@@ -31,6 +31,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - `Artifact.link()` now defers fetching the linked artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13250)
 - `Artifact.save()` now defers fetching the updated artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13258)
+- `wandb leet symon` now keeps 6 hours of history per chart and drops older samples, so its memory use stays flat when it is left running. `symon_history_minutes` in `wandb leet config` changes the window (@dmitryduev in https://github.com/wandb/wandb/pull/13039)
 
 ### Deprecated
 
