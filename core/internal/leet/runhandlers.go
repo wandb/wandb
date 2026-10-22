@@ -963,7 +963,7 @@ func (r *Run) readChunkCmd(
 	chunkSize int,
 	maxTimePerChunk time.Duration,
 ) tea.Cmd {
-	return func() tea.Msg {
+	return r.own(func() tea.Msg {
 		if source == nil {
 			return nil
 		}
@@ -974,7 +974,12 @@ func (r *Run) readChunkCmd(
 		}
 
 		return msg
-	}
+	})
+}
+
+// liveReadCmd reads the records the run wrote since the last read.
+func (r *Run) liveReadCmd() tea.Cmd {
+	return r.own(r.ReadLiveBatchCmd(r.historySource))
 }
 
 func (r *Run) ReadLiveBatchCmd(source HistorySource) tea.Cmd {
@@ -1105,7 +1110,7 @@ func (r *Run) nextLiveReadCmd(hasMore bool) tea.Cmd {
 	if r.historySource == nil {
 		return nil
 	}
-	return r.historySource.NextLiveReadCmd(r.ReadLiveBatchCmd(r.historySource), hasMore)
+	return r.historySource.NextLiveReadCmd(r.liveReadCmd(), hasMore)
 }
 
 // handleHeartbeat triggers a live read and re-arms the heartbeat.
@@ -1123,7 +1128,7 @@ func (r *Run) handleHeartbeat() []tea.Cmd {
 	}
 	r.heartbeatMgr.Reset(r.isRunning)
 	return []tea.Cmd{
-		r.ReadLiveBatchCmd(r.historySource),
+		r.liveReadCmd(),
 		r.watcherMgr.WaitForMsg,
 	}
 }
@@ -1157,7 +1162,7 @@ func (r *Run) handleFileChange() []tea.Cmd {
 	}
 	r.heartbeatMgr.Reset(r.isRunning)
 	return []tea.Cmd{
-		r.ReadLiveBatchCmd(r.historySource),
+		r.liveReadCmd(),
 		r.watcherMgr.WaitForMsg,
 		r.ensureLivePulseCmd(),
 	}
@@ -1201,7 +1206,7 @@ func (r *Run) handleLivePulse() []tea.Cmd {
 // boundary, it moves to the next available region.
 func (r *Run) handleSidebarTabNav(msg tea.KeyPressMsg) tea.Cmd {
 	direction := 1
-	if msg.Code == tea.KeyTab && msg.Mod == tea.ModShift {
+	if msg.String() == "shift+tab" {
 		direction = -1
 	}
 
