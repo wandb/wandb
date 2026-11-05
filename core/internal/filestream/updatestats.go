@@ -6,6 +6,7 @@ import (
 
 	"github.com/wandb/simplejsonext"
 
+	"github.com/wandb/wandb/core/internal/systemmetrics"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -24,7 +25,9 @@ func (u *StatsUpdate) Apply(ctx UpdateContext) error {
 	row["_timestamp"] = float64(timestamp.Seconds) + float64(timestamp.Nanos)/1e9
 	row["_runtime"] = timestamp.AsTime().Sub(u.StartTime).Seconds()
 
-	for _, item := range u.Record.Item {
+	// Without a typed filestream body, every server gets the legacy items;
+	// servers with TYPED_SYSTEM_METRICS will get the typed sample.
+	for _, item := range systemmetrics.LegacyStats(u.Record).GetItem() {
 		val, err := simplejsonext.UnmarshalString(item.ValueJson)
 		if err != nil {
 			ctx.Logger.CaptureError(

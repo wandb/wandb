@@ -19,6 +19,7 @@ import (
 	"github.com/wandb/wandb/core/internal/runwork"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/sharedmode"
+	"github.com/wandb/wandb/core/internal/systemmetrics"
 
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -85,6 +86,10 @@ type SystemMonitor struct {
 
 	// Unique identifier of the writer to the run.
 	writerID sharedmode.ClientID
+
+	// writer is set on typed samples, which are stored only when typed
+	// history values are.
+	writer *spb.WriterInfo
 }
 
 // SystemMonitorFactory constructs a SystemMonitor.
@@ -124,6 +129,10 @@ func (f *SystemMonitorFactory) New(extraWork runwork.ExtraWork) *SystemMonitor {
 		samplingInterval: defaultSamplingInterval,
 		graphqlClient:    f.GraphqlClient,
 		writerID:         f.WriterID,
+	}
+
+	if sm.settings.IsHistoryValueEncodingTyped() {
+		sm.writer = writerInfo(sm.writerID, sm.settings.GetLabel())
 	}
 
 	if sm.settings.IsDisableStats() || sm.settings.IsDisableMachineInfo() {
@@ -449,31 +458,36 @@ func (sm *SystemMonitor) lockedUpdateSubscription() {
 //
 // It may block until ctx is done.
 func (sm *SystemMonitor) publish(ctx context.Context, response *spb.SubscribeResponse) {
-	metrics := response.GetRecord().GetStats()
-	if len(metrics.GetItem()) == 0 {
+	stats := systemmetrics.StatsRecord(response)
+	if len(stats.GetItem()) == 0 {
 		return // nothing to do
 	}
 
 	// Push metrics to the in-memory buffer when enabled.
 	if sm.buffer != nil {
-		sm.buffer.Push(metrics)
+		sm.buffer.Push(stats)
 	}
 
 	// Label for custom grouping of stats, e.g. per node in a multi-node run.
 	if label := sm.settings.GetLabel(); label != "" {
-		for _, item := range metrics.Item {
+		for _, item := range stats.Item {
 			item.Key = fmt.Sprintf("%s/l:%s", item.Key, label)
 		}
 	}
 
-	record := &spb.Record{
-		RecordType: &spb.Record_Stats{
-			Stats: metrics,
-		},
+	if sample := response.GetSample(); sm.writer != nil && sample != nil {
+		sample.Writer = sm.writer
+		stats.Sample = sample
+		if !sm.settings.IsHistoryValueEncodingJSON() {
+			stats.Item = nil // a typed-only log stores the sample alone
+		}
 	}
+
 	sm.extraWork.AddWorkOrCancel(
 		ctx.Done(),
-		runwork.NoRequest(runwork.WorkFromRecord(record)),
+		runwork.NoRequest(runwork.WorkFromRecord(&spb.Record{
+			RecordType: &spb.Record_Stats{Stats: stats},
+		})),
 	)
 }
 
