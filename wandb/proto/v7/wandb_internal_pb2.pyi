@@ -4,6 +4,7 @@ from google.protobuf import empty_pb2 as _empty_pb2
 from google.protobuf import struct_pb2 as _struct_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from wandb.proto import wandb_base_pb2 as _wandb_base_pb2
+from wandb.proto import wandb_system_metrics_pb2 as _wandb_system_metrics_pb2
 from wandb.proto import wandb_telemetry_pb2 as _wandb_telemetry_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
@@ -57,6 +58,7 @@ class ServerFeature(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD: _ClassVar[ServerFeature]
     AUTOMATION_EVENT_SANDBOX_STATE: _ClassVar[ServerFeature]
     ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION: _ClassVar[ServerFeature]
+    TYPED_SYSTEM_METRICS: _ClassVar[ServerFeature]
 SERVER_FEATURE_UNSPECIFIED: ServerFeature
 LARGE_FILENAMES: ServerFeature
 ARTIFACT_TAGS: ServerFeature
@@ -98,6 +100,7 @@ EVAL_TABLES_CES: ServerFeature
 ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD: ServerFeature
 AUTOMATION_EVENT_SANDBOX_STATE: ServerFeature
 ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION: ServerFeature
+TYPED_SYSTEM_METRICS: ServerFeature
 
 class Record(_message.Message):
     __slots__ = ("num", "history", "summary", "output", "config", "files", "stats", "artifact", "tbrecord", "alert", "telemetry", "metric", "output_raw", "run", "exit", "final", "header", "footer", "preempting", "noop_link_artifact", "use_artifact", "environment", "output_logger", "request", "control", "uuid", "_info")
@@ -630,7 +633,7 @@ class FilesResult(_message.Message):
     def __init__(self) -> None: ...
 
 class StatsRecord(_message.Message):
-    __slots__ = ("stats_type", "timestamp", "item", "_info")
+    __slots__ = ("stats_type", "timestamp", "item", "sample", "_info")
     class StatsType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         SYSTEM: _ClassVar[StatsRecord.StatsType]
@@ -638,12 +641,14 @@ class StatsRecord(_message.Message):
     STATS_TYPE_FIELD_NUMBER: _ClassVar[int]
     TIMESTAMP_FIELD_NUMBER: _ClassVar[int]
     ITEM_FIELD_NUMBER: _ClassVar[int]
+    SAMPLE_FIELD_NUMBER: _ClassVar[int]
     _INFO_FIELD_NUMBER: _ClassVar[int]
     stats_type: StatsRecord.StatsType
     timestamp: _timestamp_pb2.Timestamp
     item: _containers.RepeatedCompositeFieldContainer[StatsItem]
+    sample: _wandb_system_metrics_pb2.SystemMetricsSample
     _info: _wandb_base_pb2._RecordInfo
-    def __init__(self, stats_type: _Optional[_Union[StatsRecord.StatsType, str]] = ..., timestamp: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., item: _Optional[_Iterable[_Union[StatsItem, _Mapping]]] = ..., _info: _Optional[_Union[_wandb_base_pb2._RecordInfo, _Mapping]] = ...) -> None: ...
+    def __init__(self, stats_type: _Optional[_Union[StatsRecord.StatsType, str]] = ..., timestamp: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., item: _Optional[_Iterable[_Union[StatsItem, _Mapping]]] = ..., sample: _Optional[_Union[_wandb_system_metrics_pb2.SystemMetricsSample, _Mapping]] = ..., _info: _Optional[_Union[_wandb_base_pb2._RecordInfo, _Mapping]] = ...) -> None: ...
 
 class StatsItem(_message.Message):
     __slots__ = ("key", "value_json")
