@@ -21,3 +21,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Removed
 
 - Removed the private `x_server_side_derived_summary` setting (@timoffex in https://github.com/wandb/wandb/pull/13466)
+
+### Fixed
+
+- The Launch agent frees a job's slot even when reporting the job's failure to W&B errors, so it keeps picking up new jobs (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13331)
