@@ -51,6 +51,18 @@ func TestPublish_SampleFollowsHistoryEncoding(t *testing.T) {
 			assert.Equal(t, "writer-1", stats.GetSample().GetWriter().GetId(), encoding)
 			assert.EqualValues(t, 7,
 				stats.GetSample().GetHost().GetNetwork().GetSentBytes(), encoding)
+			assert.EqualValues(t, 1, stats.GetSample().GetSequence())
+
+			// Two dropped samples leave a gap of two in the sequence.
+			sm.publish(context.Background(), &spb.SubscribeResponse{
+				Sample: &spb.SystemMetricsSample{
+					DroppedSamples: 2,
+					Host:           &spb.HostMetrics{UptimeS: proto.Float64(1)},
+				},
+			})
+			records = work.AllRecords()
+			require.Len(t, records, 2)
+			assert.EqualValues(t, 4, records[1].GetStats().GetSample().GetSequence())
 		} else {
 			assert.Nil(t, stats.GetSample(), encoding)
 		}
