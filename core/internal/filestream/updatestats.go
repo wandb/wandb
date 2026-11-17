@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/wandb/simplejsonext"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/wandb/wandb/core/internal/systemmetrics"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
@@ -17,6 +18,15 @@ type StatsUpdate struct {
 }
 
 func (u *StatsUpdate) Apply(ctx UpdateContext) error {
+	if sample := u.Record.GetSample(); ctx.UseProto && sample != nil {
+		ctx.MakeRequest(&FileStreamRequest{
+			SystemMetrics:          []*spb.SystemMetricsSample{sample},
+			SystemMetricsSizeBytes: proto.Size(sample),
+			SystemMetricsStartTime: u.StartTime,
+		})
+		return nil
+	}
+
 	row := make(map[string]interface{})
 
 	row["_wandb"] = true
@@ -25,8 +35,6 @@ func (u *StatsUpdate) Apply(ctx UpdateContext) error {
 	row["_timestamp"] = float64(timestamp.Seconds) + float64(timestamp.Nanos)/1e9
 	row["_runtime"] = timestamp.AsTime().Sub(u.StartTime).Seconds()
 
-	// Without a typed filestream body, every server gets the legacy items;
-	// servers with TYPED_SYSTEM_METRICS will get the typed sample.
 	for _, item := range systemmetrics.LegacyStats(u.Record).GetItem() {
 		val, err := simplejsonext.UnmarshalString(item.ValueJson)
 		if err != nil {
