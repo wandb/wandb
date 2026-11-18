@@ -12,20 +12,24 @@ def _transaction_log_version(path: str) -> int:
 
 
 @pytest.mark.parametrize(
-    ("encoding", "version"),
+    ("encode_json", "encode_typed", "version"),
     [
-        ("json", 0),
-        ("typed", 1),
-        ("json,typed", 0),
+        (True, False, 0),
+        (False, True, 1),
+        (True, True, 0),
     ],
 )
 def test_transaction_log_history_encoding(
-    encoding: str,
+    encode_json: bool,
+    encode_typed: bool,
     version: int,
 ):
     with wandb.init(
         mode="offline",
-        settings=wandb.Settings(x_history_value_encoding=encoding),
+        settings=wandb.Settings(
+            x_history_value_encoding_json=encode_json,
+            x_history_value_encoding_typed=encode_typed,
+        ),
     ) as run:
         run.log({"metric": 0.5}, step=0)
 
