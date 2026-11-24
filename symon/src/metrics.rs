@@ -5,15 +5,15 @@ use std::time::Duration;
 use prost::Message;
 
 use crate::wandb_internal::{
-    DiskIoMetrics, HostMetrics, NetworkMetrics, ProcessMetrics, ProcessStats, SdkMetrics,
-    SubscribeRequest, SystemMetricsSample,
+    AcceleratorMetrics, AcceleratorType, DiskIoMetrics, HostMetrics, NetworkMetrics, NvidiaMetrics,
+    ProcessMetrics, ProcessStats, SdkMetrics, SubscribeRequest, SystemMetricsSample,
+    accelerator_metrics::Vendor,
 };
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(untagged)] // This makes the enum serialize to just the inner value without the variant name
 pub enum MetricValue {
     Int(i64),
-    Float(f64),
     String(String),
 }
 
@@ -91,33 +91,6 @@ impl From<&SubscribeRequest> for Scope {
     }
 }
 
-/// A reading that a subscriber averages over its interval or counts from its
-/// first sample: a typed record field, or a legacy metric name for the
-/// collectors that do not fill the typed record yet.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Key {
-    Legacy(String),
-    Field(Field),
-}
-
-impl From<&str> for Key {
-    fn from(key: &str) -> Self {
-        Key::Legacy(key.to_string())
-    }
-}
-
-impl From<String> for Key {
-    fn from(key: String) -> Self {
-        Key::Legacy(key)
-    }
-}
-
-impl From<Field> for Key {
-    fn from(field: Field) -> Self {
-        Key::Field(field)
-    }
-}
-
 /// The typed record fields that are averaged or counted.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Field {
@@ -134,6 +107,48 @@ pub enum Field {
     NetworkSent,
     NetworkRecv,
     NetworkTcpRetransmits,
+    /// A rate of the NVIDIA GPU with this index from this source.
+    #[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
+    Nvidia(&'static str, u32, NvidiaRate),
+}
+
+/// The NVIDIA GPU fields that are averaged: GPM and DCGM profiling metrics
+/// and PCIe throughput.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
+pub enum NvidiaRate {
+    PcieTx,
+    PcieRx,
+    NvlinkTx,
+    NvlinkRx,
+    SmActive,
+    SmOccupancy,
+    DramActive,
+    PipeTensorActive,
+    PipeTensorHmmaActive,
+    PipeFp64Active,
+    PipeFp32Active,
+    PipeFp16Active,
+}
+
+impl NvidiaRate {
+    fn set(self, nvidia: &mut NvidiaMetrics, value: f64) {
+        let field = match self {
+            NvidiaRate::PcieTx => &mut nvidia.pcie_tx_bytes_per_s,
+            NvidiaRate::PcieRx => &mut nvidia.pcie_rx_bytes_per_s,
+            NvidiaRate::NvlinkTx => &mut nvidia.nvlink_tx_bytes_per_s,
+            NvidiaRate::NvlinkRx => &mut nvidia.nvlink_rx_bytes_per_s,
+            NvidiaRate::SmActive => &mut nvidia.sm_active_ratio,
+            NvidiaRate::SmOccupancy => &mut nvidia.sm_occupancy_ratio,
+            NvidiaRate::DramActive => &mut nvidia.dram_active_ratio,
+            NvidiaRate::PipeTensorActive => &mut nvidia.pipe_tensor_active_ratio,
+            NvidiaRate::PipeTensorHmmaActive => &mut nvidia.pipe_tensor_hmma_active_ratio,
+            NvidiaRate::PipeFp64Active => &mut nvidia.pipe_fp64_active_ratio,
+            NvidiaRate::PipeFp32Active => &mut nvidia.pipe_fp32_active_ratio,
+            NvidiaRate::PipeFp16Active => &mut nvidia.pipe_fp16_active_ratio,
+        };
+        *field = Some(value);
+    }
 }
 
 impl Field {
@@ -172,6 +187,7 @@ impl Field {
             Field::NetworkSent => network(record).sent_bytes = Some(count),
             Field::NetworkRecv => network(record).recv_bytes = Some(count),
             Field::NetworkTcpRetransmits => network(record).tcp_retransmits = Some(count),
+            Field::Nvidia(source, index, rate) => rate.set(nvidia(record, source, *index), value),
         }
     }
 }
@@ -182,6 +198,39 @@ fn process(record: &mut SystemMetricsSample) -> &mut ProcessMetrics {
 
 fn sdk(record: &mut SystemMetricsSample) -> &mut SdkMetrics {
     record.sdk.get_or_insert_with(SdkMetrics::default)
+}
+
+/// The NVIDIA part of the GPU with `index` from `source`, added if missing.
+fn nvidia<'a>(
+    record: &'a mut SystemMetricsSample,
+    source: &str,
+    index: u32,
+) -> &'a mut NvidiaMetrics {
+    let accelerators = &mut record.accelerators;
+    let position = accelerators.iter().position(|device| {
+        device.r#type() == AcceleratorType::NvidiaGpu
+            && device.index == index
+            && device.source == source
+    });
+    let device = match position {
+        Some(position) => &mut accelerators[position],
+        None => {
+            accelerators.push(AcceleratorMetrics {
+                r#type: AcceleratorType::NvidiaGpu as i32,
+                index,
+                source: source.to_string(),
+                ..Default::default()
+            });
+            accelerators.last_mut().expect("just pushed")
+        }
+    };
+    if !matches!(device.vendor, Some(Vendor::Nvidia(_))) {
+        device.vendor = Some(Vendor::Nvidia(NvidiaMetrics::default()));
+    }
+    match &mut device.vendor {
+        Some(Vendor::Nvidia(nvidia)) => nvidia,
+        _ => unreachable!(),
+    }
 }
 
 fn network(record: &mut SystemMetricsSample) -> &mut NetworkMetrics {
@@ -206,25 +255,23 @@ pub fn merge(record: &mut SystemMetricsSample, other: &SystemMetricsSample) {
 pub struct Readings {
     /// Point-in-time readings in the typed record.
     pub record: SystemMetricsSample,
-    /// Point-in-time readings keyed by metric name.
-    pub metrics: Vec<(String, f64)>,
     /// Readings that describe the time since the previous sample.
-    pub averages: Vec<(Key, f64)>,
+    pub averages: Vec<(Field, f64)>,
     /// Counters that only grow. A subscriber receives their increase since
     /// its first sample.
-    pub counters: Vec<(Key, f64)>,
+    pub counters: Vec<(Field, f64)>,
     /// The monitored process and its descendants, whose use of a GPU is
     /// reported under `gpu.process.<i>.*`.
     pub pids: Vec<u32>,
 }
 
 impl Readings {
-    pub fn average(&mut self, key: impl Into<Key>, value: f64) {
-        self.averages.push((key.into(), value));
+    pub fn average(&mut self, field: Field, value: f64) {
+        self.averages.push((field, value));
     }
 
-    pub fn counter(&mut self, key: impl Into<Key>, value: f64) {
-        self.counters.push((key.into(), value));
+    pub fn counter(&mut self, field: Field, value: f64) {
+        self.counters.push((field, value));
     }
 }
 
@@ -234,17 +281,16 @@ pub struct Sample {
     /// Point-in-time readings in the typed record.
     pub record: SystemMetricsSample,
 
-    /// Point-in-time readings keyed by metric name. Keys starting with `_`
-    /// are static facts used for metadata and are not reported as metrics.
+    /// Static facts used for metadata, keyed by names starting with `_`.
     pub metrics: Vec<(String, MetricValue)>,
 
     /// Readings that describe the time since the previous sample, such as
     /// GPM utilization. A subscriber receives their mean over its interval.
-    pub averages: Vec<(Key, f64)>,
+    pub averages: Vec<(Field, f64)>,
 
     /// Host-wide counters that only grow, such as bytes sent over the
     /// network. A subscriber receives their increase since its first sample.
-    pub counters: Vec<(Key, f64)>,
+    pub counters: Vec<(Field, f64)>,
 
     /// The host readings that depend on the subscriber, by scope.
     pub scoped: HashMap<Scope, Readings>,
@@ -268,7 +314,6 @@ impl Sample {
         for (scope, readings) in other.scoped {
             let mine = self.scoped.entry(scope).or_default();
             merge(&mut mine.record, &readings.record);
-            mine.metrics.extend(readings.metrics);
             mine.averages.extend(readings.averages);
             mine.counters.extend(readings.counters);
             mine.pids.extend(readings.pids);
