@@ -166,13 +166,15 @@ func (fs *fileStream) send(
 	if resp.StatusCode < 200 || resp.StatusCode > 300 {
 		// If we reach here, that means all retries were exhausted. This could
 		// mean, for instance, that the user's internet connection broke.
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-
+		if req.Header.Get("Content-Type") == protoContentType {
+			return fmt.Errorf("filestream: failed to upload: %v url=%v", resp.Status, req.URL)
+		}
+		details, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
 		return fmt.Errorf(
 			"filestream: failed to upload: %v url=%v: %s",
 			resp.Status,
 			req.URL,
-			string(body),
+			string(details),
 		)
 	}
 
@@ -190,7 +192,9 @@ func (fs *fileStream) send(
 		fs.logger.CaptureError("filestream",
 			fmt.Errorf("filestream: json decode error: %v", err))
 	} else {
-		fs.logger.Debug("filestream: post response", "response", res)
+		if req.Header.Get("Content-Type") != protoContentType {
+			fs.logger.Debug("filestream: post response", "response", res)
+		}
 		feedbackChan <- res
 	}
 
@@ -205,19 +209,17 @@ func (fs *fileStream) prepareRequest(
 	data *FileStreamRequestJSON,
 	report *filestreamstats.RequestReport,
 ) (*retryablehttp.Request, error) {
-	jsonData, err := fs.jsonMarshalTimed(data)
+	body, contentType, err := fs.marshalTimed(data)
 	if err != nil {
-		return nil, fmt.Errorf(
-			"filestream: json marshal error in send(): %v", err)
+		return nil, err
 	}
-	fs.logger.Debug("filestream: post request", "request", string(jsonData))
 
 	useGzip := fs.settings.IsFileStreamGzipEnabled() &&
 		fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_GZIP)
 
-	requestBody := jsonData
+	requestBody := body
 	if useGzip {
-		compressed, err := fs.gzipTimed(jsonData)
+		compressed, err := fs.gzipTimed(body)
 		if err != nil {
 			return nil, fmt.Errorf("filestream: compress request: %v", err)
 		}
@@ -234,7 +236,7 @@ func (fs *fileStream) prepareRequest(
 		return nil, fmt.Errorf("filestream: error constructing request: %v", err)
 	}
 
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	if useGzip {
 		req.Header.Set("Content-Encoding", "gzip")
 	}
@@ -242,21 +244,21 @@ func (fs *fileStream) prepareRequest(
 		req.Header.Set("X-Wandb-Segment-ID", fs.segmentID)
 	}
 
-	report.UncompressedBytes = len(jsonData)
+	report.UncompressedBytes = len(body)
 	report.CompressedBytes = len(requestBody)
 	report.Compressed = useGzip
 	return req, nil
 }
 
-// jsonMarshalTimed calls json.Marshal() and tracks how long it takes.
-func (fs *fileStream) jsonMarshalTimed(
+// marshalTimed encodes a request and tracks how long it takes.
+func (fs *fileStream) marshalTimed(
 	data *FileStreamRequestJSON,
-) ([]byte, error) {
+) ([]byte, string, error) {
 	marshalStart := time.Now()
 
-	encoded, err := json.Marshal(data)
+	encoded, contentType, err := fs.marshalRequest(data)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	fs.stats.RecordSegment(
@@ -266,7 +268,7 @@ func (fs *fileStream) jsonMarshalTimed(
 		time.Since(marshalStart),
 	)
 
-	return encoded, nil
+	return encoded, contentType, nil
 }
 
 // gzipTimed compresses the data and tracks how long it takes.
@@ -302,7 +304,11 @@ func (fs *fileStream) trackUploadOperation(
 ) *wboperation.WandbOperation {
 	parts := make([]string, 0, 3)
 
-	if history, ok := data.Files[HistoryFileName]; ok && len(history.Content) > 0 {
+	if history := data.TypedHistory; history != nil && history.RowCount > 0 {
+		parts = append(parts,
+			fmt.Sprintf("history steps %d-%d",
+				history.Offset, history.Offset+history.RowCount-1))
+	} else if history, ok := data.Files[HistoryFileName]; ok && len(history.Content) > 0 {
 		parts = append(parts,
 			fmt.Sprintf("history steps %d-%d",
 				history.Offset,
@@ -338,7 +344,11 @@ func (fs *fileStream) logRequestSummary(data *FileStreamRequestJSON) {
 
 	attrs = append(attrs, "total_files", len(data.Files))
 
-	if history, ok := data.Files[HistoryFileName]; ok {
+	if history := data.TypedHistory; history != nil {
+		attrs = append(attrs,
+			"history_offset", history.Offset,
+			"history_lines", history.RowCount)
+	} else if history, ok := data.Files[HistoryFileName]; ok {
 		attrs = append(attrs,
 			"history_offset", history.Offset,
 			"history_lines", len(history.Content))
