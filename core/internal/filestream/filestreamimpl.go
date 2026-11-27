@@ -41,8 +41,9 @@ func (fs *fileStream) startProcessingUpdates(
 					requests <- req
 				},
 
-				Settings: fs.settings,
-				UseProto: fs.useProto,
+				Settings:     fs.settings,
+				UseProto:     fs.useProto,
+				typedHistory: fs.typedHistoryEnabled,
 
 				Logger:  fs.logger,
 				Printer: fs.printer,
