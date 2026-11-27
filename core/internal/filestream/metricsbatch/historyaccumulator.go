@@ -4,18 +4,29 @@ import (
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
+// FileStreamUpload.history (2) wraps the chunk: one tag byte and a length prefix.
+// MetricsBatchChunk contains offset (1), row_count (2), and embedded batch (3).
+// Charge ten bytes each for the int64 varints (offset is assigned at Pop)
+// and the maximum length prefix for the batch and the outer chunk.
+const historyFramingOverhead = 4 + 2*10 + 2*maxLengthPrefixBytes
+
+type sealedHistoryBatch struct {
+	batch       *filestreamv1.MetricsBatch
+	budgetBytes int
+}
+
 // HistoryAccumulator batches prepared history rows in arrival order.
 type HistoryAccumulator struct {
 	maxBatchBytes int
 	open          *builder
-	sealed        []*filestreamv1.MetricsBatch
+	sealed        []sealedHistoryBatch
 }
 
-// NewHistoryAccumulator caps batches at a conservative encoded size, except
-// that a single row larger than the cap gets its own batch.
-func NewHistoryAccumulator(maxBatchBytes int) *HistoryAccumulator {
+// NewHistoryAccumulator caps the conservative framed size of a history batch,
+// except that a single row larger than the cap gets its own batch.
+func NewHistoryAccumulator(maxHistoryBytes int) *HistoryAccumulator {
 	return &HistoryAccumulator{
-		maxBatchBytes: maxBatchBytes,
+		maxBatchBytes: maxHistoryBytes - historyFramingOverhead,
 		open:          newBuilder(),
 	}
 }
@@ -35,23 +46,49 @@ func (a *HistoryAccumulator) Append(row *Row) {
 }
 
 func (a *HistoryAccumulator) seal() {
-	a.sealed = append(a.sealed, a.open.finish())
+	bytes := a.open.size + historyFramingOverhead
+	a.sealed = append(a.sealed, sealedHistoryBatch{
+		batch:       a.open.finish(),
+		budgetBytes: bytes,
+	})
 }
 
-// Pop returns the oldest sealed batch, or the open batch if none is sealed.
+// HasMore reports whether any sealed or open batch can be popped.
+func (a *HistoryAccumulator) HasMore() bool {
+	return a != nil && (len(a.sealed) > 0 || a.open.rows() > 0)
+}
+
+// SizeHint is the typed counterpart of IsAtSizeLimit: a waiting sealed batch
+// means full. Otherwise it reports the open batch's conservative framed size.
+func (a *HistoryAccumulator) SizeHint() (budgetBytes int, ready bool) {
+	if a == nil {
+		return 0, false
+	}
+	if len(a.sealed) > 0 {
+		return 0, true
+	}
+	if a.open.rows() == 0 {
+		return 0, false
+	}
+	return a.open.size + historyFramingOverhead, a.open.size >= a.maxBatchBytes
+}
+
+// Pop returns the oldest sealed batch, or the open batch if none is sealed,
+// together with its conservative framed size.
 // It returns nil when there are no rows.
-func (a *HistoryAccumulator) Pop() *filestreamv1.MetricsBatch {
+func (a *HistoryAccumulator) Pop() (*filestreamv1.MetricsBatch, int) {
 	if len(a.sealed) == 0 {
 		if a.open.rows() == 0 {
-			return nil
+			return nil, 0
 		}
-		return a.open.finish()
+		bytes := a.open.size + historyFramingOverhead
+		return a.open.finish(), bytes
 	}
 	batch := a.sealed[0]
-	a.sealed[0] = nil
+	a.sealed[0] = sealedHistoryBatch{}
 	a.sealed = a.sealed[1:]
 	if len(a.sealed) == 0 {
 		a.sealed = nil
 	}
-	return batch
+	return batch.batch, batch.budgetBytes
 }
