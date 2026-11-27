@@ -20,14 +20,23 @@ func TestHistoryAccumulatorExactFitAndRollover(t *testing.T) {
 	oracle := newBuilder()
 	oracle.append(first)
 	oracle.append(second)
-	batchLimit := oracle.size
+	batchLimit := oracle.size + historyFramingOverhead
 
 	a := NewHistoryAccumulator(batchLimit)
-	require.Nil(t, a.Pop())
+	empty, charge := a.Pop()
+	require.Nil(t, empty)
+	require.Zero(t, charge)
 	a.Append(first)
 	a.Append(second)
+	charge, ready := a.SizeHint()
+	require.Equal(t, batchLimit, charge)
+	require.True(t, ready)
 	a.Append(third)
-	sealed := popHistoryBatchForTest(t, a)
+	sealedRows, charge := a.Pop()
+	require.NotNil(t, sealedRows)
+	require.Equal(t, batchLimit, charge)
+	sealed := Build(sealedRows)
+	checkHistoryBatchForTest(t, sealed, charge)
 	require.Equal(t, []int64{1, 2}, sealed.Seqs)
 	require.Equal(t, []string{"overlap"}, sealed.Keys)
 	require.Equal(t, []string{"a", "b"}, sealed.Strings)
@@ -37,7 +46,9 @@ func TestHistoryAccumulatorExactFitAndRollover(t *testing.T) {
 	require.Equal(t, []int64{3, 4}, remaining.Seqs)
 	require.Equal(t, []string{"new"}, remaining.Keys)
 	require.Equal(t, []uint32{0, 0}, remaining.CellKeys)
-	require.Nil(t, a.Pop())
+	empty, charge = a.Pop()
+	require.Nil(t, empty)
+	require.Zero(t, charge)
 	require.Equal(t, []int64{1, 2}, sealed.Seqs)
 	require.Equal(t, []string{"a", "b"}, sealed.Strings)
 
@@ -64,7 +75,9 @@ func TestHistoryAccumulatorOversizedSingleton(t *testing.T) {
 	tail := popHistoryBatchForTest(t, a)
 	require.Equal(t, []int64{2}, tail.Seqs)
 	require.Equal(t, []string{"tail"}, tail.Strings)
-	require.Nil(t, a.Pop())
+	empty, charge := a.Pop()
+	require.Nil(t, empty)
+	require.Zero(t, charge)
 }
 
 func historyRow(t *testing.T, step int64, key, value string) *Row {
@@ -79,13 +92,29 @@ func historyRow(t *testing.T, step int64, key, value string) *Row {
 
 func popHistoryBatchForTest(t *testing.T, a *HistoryAccumulator) *filestreamv1.MetricsBatch {
 	t.Helper()
-	rows := a.Pop()
+	rows, charge := a.Pop()
 	require.NotNil(t, rows)
 	batch := Build(rows)
+	checkHistoryBatchForTest(t, batch, charge)
+	return batch
+}
+
+func checkHistoryBatchForTest(t *testing.T, batch *filestreamv1.MetricsBatch, charge int) {
+	t.Helper()
 	wire, err := proto.Marshal(batch)
 	require.NoError(t, err)
+	// A negative int64 occupies the maximum possible offset width.
+	envelope := &filestreamv1.FileStreamUpload{
+		History: &filestreamv1.MetricsBatchChunk{
+			Offset:   -1,
+			RowCount: int64(len(batch.RowEnds)),
+			Batch:    batch,
+		},
+	}
+	actual := proto.Size(envelope)
+	require.GreaterOrEqual(t, charge, actual)
+	require.LessOrEqual(t, charge-actual, packedColumnsOverhead+historyFramingOverhead)
 	decoded := &filestreamv1.MetricsBatch{}
 	require.NoError(t, proto.Unmarshal(wire, decoded))
 	require.True(t, proto.Equal(batch, decoded))
-	return batch
 }
