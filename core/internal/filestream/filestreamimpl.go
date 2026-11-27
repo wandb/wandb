@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -156,26 +157,17 @@ func (fs *fileStream) send(
 	if err != nil {
 		return fmt.Errorf("filestream: failed to send: %v", err)
 	}
-	defer resp.Body.Close()
 
 	if !isHeartbeat { // Heartbeats are not interesting to track.
 		report.HTTPDuration = time.Since(httpStart)
 		fs.stats.RecordRequest(ctx, report)
 	}
 
+	contentType := req.Header.Get("Content-Type")
 	if resp.StatusCode < 200 || resp.StatusCode > 300 {
 		// If we reach here, that means all retries were exhausted. This could
 		// mean, for instance, that the user's internet connection broke.
-		if req.Header.Get("Content-Type") == protoContentType {
-			return fmt.Errorf("filestream: failed to upload: %v url=%v", resp.Status, req.URL)
-		}
-		details, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-		return fmt.Errorf(
-			"filestream: failed to upload: %v url=%v: %s",
-			resp.Status,
-			req.URL,
-			string(details),
-		)
+		return uploadResponseError(resp, req.URL, contentType)
 	}
 
 	if shouldLogStartAndEnd {
@@ -184,21 +176,44 @@ func (fs *fileStream) send(
 		fs.logger.Info("filestream: request sent", "status", resp.Status)
 	}
 
+	fs.receiveFeedback(resp.Body, contentType, feedbackChan)
+	return nil
+}
+
+func uploadResponseError(resp *http.Response, requestURL *url.URL, contentType string) error {
+	defer resp.Body.Close()
+	if contentType == protoContentType {
+		return fmt.Errorf("filestream: failed to upload: %v url=%v", resp.Status, requestURL)
+	}
+	details, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+	return fmt.Errorf(
+		"filestream: failed to upload: %v url=%v: %s",
+		resp.Status,
+		requestURL,
+		details,
+	)
+}
+
+func (fs *fileStream) receiveFeedback(
+	body io.ReadCloser,
+	contentType string,
+	feedbackChan chan<- map[string]any,
+) {
+	defer body.Close()
+
 	var res map[string]any
-	err = json.NewDecoder(resp.Body).Decode(&res)
-	if err != nil {
+	if err := json.NewDecoder(body).Decode(&res); err != nil {
 		// We don't fail (and stop uploading) if we can't parse the response,
 		// as the responses are mostly informational.
 		fs.logger.CaptureError("filestream",
 			fmt.Errorf("filestream: json decode error: %v", err))
-	} else {
-		if req.Header.Get("Content-Type") != protoContentType {
-			fs.logger.Debug("filestream: post response", "response", res)
-		}
-		feedbackChan <- res
+		return
 	}
 
-	return nil
+	if contentType != protoContentType {
+		fs.logger.Debug("filestream: post response", "response", res)
+	}
+	feedbackChan <- res
 }
 
 // prepareRequest creates the FileStream request.
