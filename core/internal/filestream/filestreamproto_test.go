@@ -54,7 +54,7 @@ func TestProtobufBody(t *testing.T) {
 	}
 	data, more := state.Pop(request, observability.NewNoOpLogger(), observability.NewPrinter(0))
 	require.False(t, more)
-	body, contentType, err := marshalRequest(data)
+	body, contentType, err := (&fileStream{}).marshalRequest(data)
 	require.NoError(t, err)
 	require.Equal(t, "application/vnd.wandb.filestream.proto+v1", contentType)
 	var upload filestreamv1.FileStreamUpload
@@ -118,7 +118,7 @@ func TestLegacyStatsUseJSON(t *testing.T) {
 	}
 	data, more := state.Pop(request, logger, observability.NewPrinter(0))
 	require.False(t, more)
-	body, contentType, err := marshalRequest(data)
+	body, contentType, err := (&fileStream{}).marshalRequest(data)
 	require.NoError(t, err)
 	require.Equal(t, "application/json", contentType)
 	var upload FileStreamRequestJSON

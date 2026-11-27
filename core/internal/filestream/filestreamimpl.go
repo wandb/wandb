@@ -214,13 +214,15 @@ func (fs *fileStream) send(
 	if resp.StatusCode < 200 || resp.StatusCode > 300 {
 		// If we reach here, that means all retries were exhausted. This could
 		// mean, for instance, that the user's internet connection broke.
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-
+		if req.Header.Get("Content-Type") == protoContentType {
+			return fmt.Errorf("filestream: failed to upload: %v url=%v", resp.Status, req.URL)
+		}
+		details, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
 		return fmt.Errorf(
 			"filestream: failed to upload: %v url=%v: %s",
 			resp.Status,
 			req.URL,
-			string(body),
+			string(details),
 		)
 	}
 	report.Result = filestreamstats.RequestResultOK
@@ -241,7 +243,9 @@ func (fs *fileStream) send(
 		fs.logger.CaptureError("filestream",
 			fmt.Errorf("filestream: json decode error: %v", err))
 	} else {
-		fs.logger.Debug("filestream: post response", "response", res)
+		if req.Header.Get("Content-Type") != protoContentType {
+			fs.logger.Debug("filestream: post response", "response", res)
+		}
 		feedbackChan <- res
 	}
 
@@ -403,7 +407,6 @@ func (fs *fileStream) prepareRequest(
 		report.WireEncoding = filestreamstats.WireEncodingProtoV1
 	} else {
 		report.WireEncoding = filestreamstats.WireEncodingJSONL
-		fs.logger.Debug("filestream: post request", "request", string(body))
 	}
 
 	useGzip := fs.settings.IsFileStreamGzipEnabled() &&
@@ -442,13 +445,13 @@ func (fs *fileStream) prepareRequest(
 	return req, nil
 }
 
-// marshalTimed encodes the request body and tracks how long it takes.
+// marshalTimed encodes a request and tracks how long it takes.
 func (fs *fileStream) marshalTimed(
 	data *FileStreamRequestJSON,
-) (body []byte, contentType string, err error) {
+) ([]byte, string, error) {
 	marshalStart := time.Now()
 
-	body, contentType, err = marshalRequest(data)
+	encoded, contentType, err := fs.marshalRequest(data)
 	if err != nil {
 		return nil, "", err
 	}
@@ -460,7 +463,7 @@ func (fs *fileStream) marshalTimed(
 		time.Since(marshalStart),
 	)
 
-	return body, contentType, nil
+	return encoded, contentType, nil
 }
 
 // gzipTimed compresses the data and tracks how long it takes.
@@ -496,7 +499,11 @@ func (fs *fileStream) trackUploadOperation(
 ) *wboperation.WandbOperation {
 	parts := make([]string, 0, 3)
 
-	if history, ok := data.Files[HistoryFileName]; ok && len(history.Content) > 0 {
+	if history := data.TypedHistory; history != nil && history.RowCount > 0 {
+		parts = append(parts,
+			fmt.Sprintf("history steps %d-%d",
+				history.Offset, history.Offset+history.RowCount-1))
+	} else if history, ok := data.Files[HistoryFileName]; ok && len(history.Content) > 0 {
 		parts = append(parts,
 			fmt.Sprintf("history steps %d-%d",
 				history.Offset,
@@ -532,7 +539,11 @@ func (fs *fileStream) logRequestSummary(data *FileStreamRequestJSON) {
 
 	attrs = append(attrs, "total_files", len(data.Files))
 
-	if history, ok := data.Files[HistoryFileName]; ok {
+	if history := data.TypedHistory; history != nil {
+		attrs = append(attrs,
+			"history_offset", history.Offset,
+			"history_lines", history.RowCount)
+	} else if history, ok := data.Files[HistoryFileName]; ok {
 		attrs = append(attrs,
 			"history_offset", history.Offset,
 			"history_lines", len(history.Content))
