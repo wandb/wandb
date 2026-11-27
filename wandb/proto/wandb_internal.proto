@@ -1782,7 +1782,6 @@ enum ServerFeature {
   // Indicates that the server supports paginating
   // ArtifactCollectionMembership's aliases via `aliasesConnection`.
   ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION = 41;
-
   // Indicates that the server accepts typed system metrics
   TYPED_SYSTEM_METRICS = 42;
 
@@ -1796,4 +1795,7 @@ enum ServerFeature {
   // A filestream 404 without that header then likely came from something in
   // front of the server, like a load balancer, rather than from the server.
   RESPONSE_ORIGIN_HEADER = 44;
+
+  // Indicates that the server accepts protobuf filestream requests.
+  FILESTREAM_PROTO_V1 = 45;
 }
