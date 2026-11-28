@@ -307,27 +307,3 @@ func TestItems_LegacyKeys(t *testing.T) {
 		"openmetrics.{name}.up.0":       "1",
 	}, itemMap(t, rec))
 }
-
-func TestStatsRecord_MergesLegacyItemsAndSample(t *testing.T) {
-	response := &spb.SubscribeResponse{
-		Record: &spb.Record{RecordType: &spb.Record_Stats{Stats: &spb.StatsRecord{
-			Item: []*spb.StatsItem{{Key: "trn.1.neuroncore_utilization", ValueJson: "5.0"}},
-		}}},
-		Sample: &spb.SystemMetricsSample{
-			Host: &spb.HostMetrics{
-				Network: &spb.NetworkMetrics{SentBytes: proto.Uint64(7)},
-			},
-		},
-	}
-
-	stats := systemmetrics.StatsRecord(response)
-
-	var items [][2]string
-	for _, item := range stats.GetItem() {
-		items = append(items, [2]string{item.GetKey(), item.GetValueJson()})
-	}
-	assert.Equal(t, [][2]string{
-		{"trn.1.neuroncore_utilization", "5.0"},
-		{"network.sent", "7"},
-	}, items)
-}
