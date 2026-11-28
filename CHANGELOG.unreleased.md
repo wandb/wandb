@@ -14,6 +14,10 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ## Unreleased
 
+### Changed
+
+- `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
+
 ### Fixed
 
 - Interactive `wandb init` and the `wandb projects` command no longer crash with `TypeError: object of type 'Projects' has no len()` when listing an entity's projects (@inchang-ing in https://github.com/wandb/wandb/pull/13336)
