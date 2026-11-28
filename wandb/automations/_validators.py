@@ -4,12 +4,9 @@ from enum import Enum
 from typing import Annotated, Any, TypeVar
 
 from pydantic import BeforeValidator, Json, PlainSerializer
-from pydantic_core import PydanticUseDefault
 
+from wandb._filters import And, MongoLikeFilter, Or, simplify_expr
 from wandb._pydantic import to_json
-
-from ._filters import And, MongoLikeFilter, Or
-from ._filters.filterutils import simplify_expr
 
 T = TypeVar("T")
 
@@ -54,16 +51,6 @@ class LenientStrEnum(str, Enum):
         return None
 
 
-def default_if_none(v: Any) -> Any:
-    """A "before"-mode field validator that coerces `None` to the field default.
-
-    See: https://docs.pydantic.dev/2.11/api/pydantic_core/#pydantic_core.PydanticUseDefault
-    """
-    if v is None:
-        raise PydanticUseDefault
-    return v
-
-
 def upper_if_str(v: Any) -> Any:
     return v.strip().upper() if isinstance(v, str) else v
 
@@ -71,17 +58,52 @@ def upper_if_str(v: Any) -> Any:
 # ----------------------------------------------------------------------------
 def parse_scope(v: Any) -> Any:
     """Convert eligible objects (including wandb types) to an automation scope."""
-    from wandb.apis.public import ArtifactCollection, Project
+    from wandb.apis.public import (
+        ArtifactCollection,
+        Organization,
+        Project,
+        Registry,
+        Team,
+    )
+    from wandb.sdk.artifacts._validators import is_artifact_registry_project
 
-    from .scopes import ProjectScope, _ArtifactPortfolioScope, _ArtifactSequenceScope
+    from ._generated import ProjectScopeFields
+    from .scopes import (
+        OrgScope,
+        ProjectScope,
+        RegistryScope,
+        TeamScope,
+        _ArtifactPortfolioScope,
+        _ArtifactSequenceScope,
+        _BaseScope,
+    )
 
     match v:
+        # Already parsed as an automation scope
+        case _BaseScope():
+            return v
+
+        # GraphQL fragments
+        case ProjectScopeFields(name=name) if is_artifact_registry_project(name):
+            return RegistryScope.model_validate(v)
+        case ProjectScopeFields():
+            return ProjectScope.model_validate(v)
+
+        case Registry():
+            return RegistryScope.model_validate(v)
         case Project():
             return ProjectScope.model_validate(v)
+
         case ArtifactCollection() if v.is_sequence():
             return _ArtifactSequenceScope.model_validate(v)
         case ArtifactCollection():
             return _ArtifactPortfolioScope.model_validate(v)
+
+        case Team():
+            return TeamScope.model_validate(v)
+        case Organization(org_entity=org_entity):
+            return OrgScope.model_validate(org_entity)
+
         case _:
             return v
 
@@ -90,10 +112,12 @@ def parse_saved_action(v: Any) -> Any:
     """If necessary (and possible), convert the object to a saved action."""
     from .actions import (
         DoNothing,
+        SavedAriaAction,
         SavedNoOpAction,
         SavedNotificationAction,
         SavedWebhookAction,
         SendNotification,
+        SendPromptToAria,
         SendWebhook,
     )
 
@@ -104,6 +128,8 @@ def parse_saved_action(v: Any) -> Any:
             return SavedWebhookAction(integration={"id": id_}, **v.model_dump())
         case DoNothing():
             return SavedNoOpAction(**v.model_dump())
+        case SendPromptToAria():
+            return SavedAriaAction(**v.model_dump())
         case _:
             return v
 
@@ -112,10 +138,12 @@ def parse_input_action(v: Any) -> Any:
     """If necessary (and possible), convert the object to an input action."""
     from .actions import (
         DoNothing,
+        SavedAriaAction,
         SavedNoOpAction,
         SavedNotificationAction,
         SavedWebhookAction,
         SendNotification,
+        SendPromptToAria,
         SendWebhook,
     )
 
@@ -126,6 +154,8 @@ def parse_input_action(v: Any) -> Any:
             return SendWebhook(integration_id=integration.id, **v.model_dump())
         case SavedNoOpAction():
             return DoNothing(**v.model_dump())
+        case SavedAriaAction():
+            return SendPromptToAria(**v.model_dump())
         case _:
             return v
 

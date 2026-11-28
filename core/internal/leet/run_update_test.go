@@ -140,6 +140,30 @@ func TestFocus_Clicks_SetClear(t *testing.T) {
 	require.Equal(t, leet.FocusNone, model.TestFocusState().Type)
 }
 
+func TestFocus_TabIntoMetricsGrid_SetsChartTitle(t *testing.T) {
+	logger := observability.NewNoOpLogger()
+	cfg := leet.NewConfigManager(filepath.Join(t.TempDir(), "config.json"), logger)
+	runParams := &leet.RunParams{
+		RunFile: "dummy",
+	}
+	var m tea.Model = leet.NewRun(runParams, cfg, logger)
+
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 180, Height: 60})
+	m, _ = m.Update(leet.HistoryMsg{Metrics: map[string]leet.MetricData{
+		"loss": {X: []float64{0}, Y: []float64{1}},
+	}})
+
+	// Clear any auto-seeded focus, then Tab back into the metrics grid.
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	model := m.(*leet.Run)
+	require.Equal(t, leet.FocusNone, model.TestFocusState().Type)
+
+	_, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	fs := model.TestFocusState()
+	require.Equal(t, leet.FocusMainChart, fs.Type)
+	require.Equal(t, "loss", fs.Title, "focused chart title feeds the status bar")
+}
+
 func TestHandleOverviewFilter_TypingSpaceBackspaceEnterEsc(t *testing.T) {
 	logger := observability.NewNoOpLogger()
 	cfg := leet.NewConfigManager(filepath.Join(t.TempDir(), "config.json"), logger)
@@ -228,7 +252,7 @@ func TestHeartbeat_LiveRun(t *testing.T) {
 	// Create a wandb file with initial data
 	path := filepath.Join(t.TempDir(), "heartbeat.wandb")
 
-	w, err := transactionlog.OpenWriter(path)
+	w, err := transactionlog.OpenWriter(path, 0)
 	require.NoError(t, err)
 
 	// Write initial records
@@ -305,7 +329,7 @@ func TestHeartbeat_LiveRun(t *testing.T) {
 	go func() {
 		time.Sleep(100 * time.Millisecond)
 		_ = os.Remove(path)
-		w, _ := transactionlog.OpenWriter(path)
+		w, _ := transactionlog.OpenWriter(path, 0)
 
 		for i := 5; i < 10; i++ {
 			h := &spb.HistoryRecord{
@@ -378,7 +402,7 @@ func TestHeartbeat_ResetsOnDataReceived(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), "reset.wandb")
 
-	w, err := transactionlog.OpenWriter(path)
+	w, err := transactionlog.OpenWriter(path, 0)
 	require.NoError(t, err)
 	require.NoError(t, w.Write(&spb.Record{
 		RecordType: &spb.Record_Run{

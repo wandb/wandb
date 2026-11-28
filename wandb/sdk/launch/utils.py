@@ -11,14 +11,13 @@ import subprocess
 import sys
 from collections import defaultdict
 from collections.abc import Iterator
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import click
 
 import wandb
 import wandb.docker as docker
 from wandb import util
-from wandb.apis.internal import Api
 from wandb.sdk.launch.errors import LaunchError
 from wandb.sdk.launch.git_reference import GitReference
 from wandb.sdk.launch.wandb_reference import WandbReference
@@ -35,6 +34,7 @@ FAILED_PACKAGES_REGEX = re.compile(
 
 if TYPE_CHECKING:  # pragma: no cover
     from wandb.sdk.launch.agent.job_status_tracker import JobAndRunStatusTracker
+    from wandb.sdk.launch.api import LaunchApi
 
 
 # TODO: this should be restricted to just Git repos and not S3 and stuff like that
@@ -148,9 +148,7 @@ def event_loop_thread_exec(func: Any) -> Any:
 
     async def wrapper(*args: Any, **kwargs: Any) -> Any:
         loop = asyncio.get_event_loop()
-        result = cast(
-            Any, await loop.run_in_executor(None, lambda: func(*args, **kwargs))
-        )
+        result = await loop.run_in_executor(None, lambda: func(*args, **kwargs))
         return result
 
     return wrapper
@@ -191,7 +189,7 @@ def get_project_from_job(job: str) -> str | None:
 def set_project_entity_defaults(
     uri: str | None,
     job: str | None,
-    api: Api,
+    api: LaunchApi,
     project: str | None,
     entity: str | None,
     launch_config: dict[str, Any] | None,
@@ -221,7 +219,7 @@ def set_project_entity_defaults(
     return project, entity
 
 
-def get_default_entity(api: Api, launch_config: dict[str, Any] | None):
+def get_default_entity(api: LaunchApi, launch_config: dict[str, Any] | None):
     config_entity = None
     if launch_config:
         config_entity = launch_config.get("entity")
@@ -240,7 +238,7 @@ def strip_resource_args_and_template_vars(launch_spec: dict[str, Any]) -> None:
 def construct_launch_spec(
     uri: str | None,
     job: str | None,
-    api: Api,
+    api: LaunchApi,
     name: str | None,
     project: str | None,
     entity: str | None,
@@ -603,19 +601,41 @@ def inject_restricted_security_context(manifest: Any) -> None:
                     )
 
 
-def validate_launch_resource_args(resource_args: dict[str, Any]) -> None:
+def validate_launch_resource_args(
+    resource_args: dict[str, Any],
+    *,
+    secure_mode: bool = False,
+) -> None:
+    """Validate runner-specific settings in the job's run spec.
+
+    Kubernetes and local-container runner-specific settings are always validated in
+    ``validate_kubernetes_resource_args`` and ``validate_local_container_resource_args``.
+
+    When ``secure_mode`` is True, arguments for runners other than ``kubernetes`` and ``local-container``
+    are rejected.
+
+    Args:
+        resource_args: Runner-specific settings from the job's run spec, keyed by runner name,
+            e.g. ``{"kubernetes": {...}}`` for Job manifest overrides or ``{"local-container": {...}}``
+            for ``docker run`` flags.
+        secure_mode: When True, arguments for runners other than ``kubernetes`` and ``local-container``
+            are rejected
+    """
     if not resource_args:
         return
     if not isinstance(resource_args, dict):
         raise LaunchError("resource_args must be a dictionary")
 
-    local_container_args = resource_args.get("local-container")
-    if local_container_args is not None:
-        validate_local_container_resource_args(local_container_args)
-
-    kubernetes_args = resource_args.get("kubernetes")
-    if kubernetes_args is not None:
-        validate_kubernetes_resource_args(kubernetes_args)
+    for runner, args in resource_args.items():
+        if runner == "kubernetes":
+            validate_kubernetes_resource_args(args or {})
+        elif runner == "local-container":
+            validate_local_container_resource_args(args or {})
+        elif secure_mode:
+            raise LaunchError(
+                f"Unsupported resource_args runner '{runner}' in secure mode: "
+                "no secure-mode resource argument policy is defined"
+            )
 
 
 def parse_wandb_uri(uri: str) -> tuple[str, str, str]:
@@ -862,23 +882,6 @@ def resolve_build_and_registry_config(
     return resolved_build_config, resolved_registry_config
 
 
-def check_logged_in(api: Api) -> bool:
-    """Check if a user is logged in.
-
-    Raises an error if the viewer doesn't load (likely a broken API key). Expected time
-    cost is 0.1-0.2 seconds.
-    """
-    res = api.api.viewer()
-    if not res:
-        raise LaunchError(
-            "Could not connect with current API-key. "
-            "Please relogin using `wandb login --relogin`"
-            " and try again (see `wandb login --help` for more options)"
-        )
-
-    return True
-
-
 def make_name_dns_safe(name: str) -> str:
     resp = name.replace("_", "-").lower()
     resp = re.sub(r"[^a-z\.\-]", "", resp)
@@ -914,7 +917,7 @@ def make_k8s_label_safe(value: str) -> str:
 
 
 def warn_failed_packages_from_build_logs(
-    log: str, image_uri: str, api: Api, job_tracker: JobAndRunStatusTracker | None
+    log: str, image_uri: str, api: LaunchApi, job_tracker: JobAndRunStatusTracker | None
 ) -> None:
     match = FAILED_PACKAGES_REGEX.search(log)
     if match:

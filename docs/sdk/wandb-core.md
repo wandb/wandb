@@ -50,6 +50,7 @@ flowchart TD
     Router --> Record["handleInformRecord"]
     Router --> Sync["handleSync"]
     Router --> API["handleApi"]
+    Router --> Sweep["handleSweepScheduler*"]
     Router --> Other["attach, authenticate, cancel, finish, teardown, ..."]
     Init --> StreamMux["StreamMux.AddStream"]
     Record --> StreamMux
@@ -61,7 +62,8 @@ The diagram shows the main routes; the full `switch` in `handleIncomingRequests`
 
 - `StreamMux`: stream ID to per-run stream.
 - `RunSyncManager`: `wandb beta sync` operations.
-- `XPUResourceManager`: expensive accelerator metric resources.
+- `IPCSessionBroker`: sweep scheduler session mux.
+- `SymonResourceManager`: the system metrics sidecar process.
 - Listener and connection lifetime.
 
 `server.Connection` owns one socket connection. It runs three goroutines:
@@ -207,16 +209,16 @@ Core artifact work is mostly under:
 - [`core/pkg/launch`](../../core/pkg/launch) for job artifacts
 - Sender artifact cases in [`core/internal/stream/sender.go`](../../core/internal/stream/sender.go)
 
-## System metrics and XPU
+## System metrics and Symon
 
 The handler starts the system monitor after run start and stops it during exit. The monitor writes stats records into the same stream.
 
 Core packages:
 
 - [`core/internal/monitor`](../../core/internal/monitor)
-- [`xpu`](../../xpu) for Rust accelerator metric collection
+- [`symon`](../../symon) for Rust system metrics collection
 
-Process isolation for accelerator monitoring matters. Treat direct GPU/TPU library access as a reliability-sensitive boundary.
+Process isolation for system metrics matters. Treat direct GPU/TPU library access as a reliability-sensitive boundary.
 
 ## Public API through core
 
@@ -230,6 +232,24 @@ Primary code:
 - `handleApiInit`, `handleApi`, and `handleApiCleanup` in [`core/pkg/server/connection.go`](../../core/pkg/server/connection.go)
 
 API failures surface as `WandbApiFailedError` rather than raw `requests` exceptions.
+
+## Sweep scheduler
+
+The sweep scheduler state machine is driven by Step() calls from the NextTask() handler on the server connection.
+Each scheduler is a session held by the server's `IPCSessionBroker`. Sessions provide uniqueness on locally running
+schedulers, but cannot prevent a separate machine starting a scheduler for the same sweep.
+
+The scheduler adds 3 requests to the server IPC definition:
+
+- `sweep_scheduler_init` (`SweepSchedulerClientInitRequest`) opens a session for the sweep.
+- `sweep_scheduler_next_task` (`SweepSchedulerClientNextTaskRequest`) syncs state with the backend
+  and waits for updates to any of the run states.
+- `sweep_scheduler_stop` (`SweepSchedulerClientStopRequest`) gracefully closes the session.
+
+Primary code:
+
+- [`core/internal/sweeps/scheduler`](../../core/internal/sweeps/scheduler): `ipcsessionbroker.go`, `scheduler.go`
+- `handleSweepScheduler*` in [`core/pkg/server/connection.go`](../../core/pkg/server/connection.go)
 
 ## Debugging checklist
 

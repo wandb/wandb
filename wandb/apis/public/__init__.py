@@ -1,6 +1,5 @@
 __all__ = (
     "Api",
-    "requests",  # doc:exclude
     "ArtifactCollection",
     "ArtifactCollections",
     "ProjectArtifactCollections",
@@ -10,11 +9,14 @@ __all__ = (
     "ArtifactTypes",
     "DownloadHistoryResult",
     "RunArtifacts",
-    "Automations",
+    "Automations",  # doc:exclude
+    "ConsoleLogLine",
+    "ConsoleLogs",
     "File",
     "Files",
     "HistoryScan",  # doc:exclude
     "IncompleteRunHistoryError",
+    "Integrations",  # doc:exclude
     "SlackIntegrations",  # doc:exclude
     "WebhookIntegrations",  # doc:exclude
     "Job",  # doc:exclude
@@ -35,10 +37,11 @@ __all__ = (
     "Reports",
     "Run",
     "Runs",
-    "AgentRuns",
+    "AgentRuns",  # doc:exclude
     "Sweep",
     "Member",
     "Team",
+    "Organization",
     "User",
 )
 
@@ -55,9 +58,14 @@ from wandb.apis.public.artifacts import (
     RunArtifacts,
 )
 from wandb.apis.public.automations import Automations
+from wandb.apis.public.console_logs import ConsoleLogLine, ConsoleLogs
 from wandb.apis.public.files import FILE_FRAGMENT, File, Files
 from wandb.apis.public.history import HistoryScan
-from wandb.apis.public.integrations import SlackIntegrations, WebhookIntegrations
+from wandb.apis.public.integrations import (
+    Integrations,
+    SlackIntegrations,
+    WebhookIntegrations,
+)
 from wandb.apis.public.jobs import (
     Job,
     QueuedRun,
@@ -66,6 +74,7 @@ from wandb.apis.public.jobs import (
     RunQueuePrioritizationMode,
     RunQueueResourceType,
 )
+from wandb.apis.public.organizations import Organization
 from wandb.apis.public.projects import Project, Projects, Sweeps
 from wandb.apis.public.query_generator import QueryGenerator
 from wandb.apis.public.registries import Registries, Registry

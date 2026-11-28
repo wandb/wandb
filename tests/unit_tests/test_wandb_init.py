@@ -54,6 +54,15 @@ def test_makedirs_raises_oserror__uses_temp_dir(tmp_path, monkeypatch):
     assert run.settings.root_dir == tempfile.gettempdir()
 
 
+@pytest.mark.parametrize("resume", ["must", "never", "allow", "auto"])
+def test_offline_resume_valid(resume):
+    with wandb.init(
+        mode="offline", id=f"offline-resume-valid-{resume}", resume=resume
+    ) as run:
+        run.log({"test": 2})
+    assert run.settings.resume == resume
+
+
 def test_avoids_sync_dir_conflict(mocker):
     # Make the run start time the same for all runs.
     mocker.patch("time.time", return_value=123)
@@ -65,8 +74,27 @@ def test_avoids_sync_dir_conflict(mocker):
     with wandb.init(mode="offline", id="sync-dir-test") as run3:
         pass
 
-    assert run2.settings.sync_dir == run1.settings.sync_dir + "-1"
-    assert run3.settings.sync_dir == run1.settings.sync_dir + "-2"
+    assert run2.sync_dir == run1.sync_dir + "-1"
+    assert run3.sync_dir == run1.sync_dir + "-2"
+
+
+def test_init_with_previous_run_config():
+    with wandb.init(mode="offline", config={"lr": 0.1}) as prev:
+        pass
+
+    with wandb.init(mode="offline", config=prev.config) as run:
+        assert set(run.config._as_dict()) - {"_wandb"} == {"lr"}
+        assert run.config.lr == 0.1
+
+
+def test_config_update_with_previous_run_config():
+    with wandb.init(mode="offline", config={"lr": 0.1}) as prev:
+        pass
+
+    with wandb.init(mode="offline") as run:
+        run.config.update(prev.config)
+        assert set(run.config._as_dict()) - {"_wandb"} == {"lr"}
+        assert run.config.lr == 0.1
 
 
 def test_temp_dir_cleanup_on_exit(tmp_path, monkeypatch):

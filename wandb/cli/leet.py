@@ -17,11 +17,11 @@ from typing import Any
 import click
 from typing_extensions import Never
 
-from wandb.analytics import get_sentry
+from wandb.analytics import get_telemetry_recorder
 from wandb.env import error_reporting_enabled, is_debug
 from wandb.errors import WandbCoreNotAvailableError
 from wandb.sdk import wandb_setup
-from wandb.sdk.lib import wbauth
+from wandb.sdk.lib import urls, wbauth
 from wandb.util import get_core_path
 
 
@@ -64,8 +64,11 @@ def leet() -> None:
     Examples:
         wandb leet                    View the latest run
         wandb leet ./wandb            Browse runs in a wandb directory
+        wandb leet <project-url>      Browse a remote W&B project
         wandb leet <run-url>          View a remote W&B run
         wandb leet symon              View live local system metrics
+        wandb leet inspect [PATH]     Browse the raw records in a .wandb log
+        wandb leet inspect --summary  Print the latest run's state and metrics
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
 
 
@@ -84,7 +87,7 @@ def run(path: str | None = None, pprof: str = "") -> None:
     LEET is a terminal UI for viewing a W&B run specified by an optional PATH.
 
     PATH can include a .wandb file, a run directory containing a .wandb file,
-    or a W&B run URL.
+    or a W&B project/run URL.
     If PATH is not provided, the command will look for the latest run.
     """
     launch(path, pprof)
@@ -110,6 +113,67 @@ def symon(pprof: str = "", interval: str = "") -> None:
 
 
 @leet.command()
+@click.argument("path", nargs=1, type=click.STRING, required=False)
+@click.option(
+    "--summary",
+    is_flag=True,
+    help="Print the run's state, latest metric values, config and console"
+    " tail instead of its records.",
+)
+@click.option(
+    "--json",
+    "json_output",
+    is_flag=True,
+    help="Print JSON: one line per record, or one object with --summary.",
+)
+@click.option(
+    "--follow",
+    "-f",
+    is_flag=True,
+    help="Keep printing records as the run writes them until it exits.",
+)
+@click.option(
+    "--idle-timeout",
+    default="",
+    metavar="DURATION",
+    help="With --follow, stop once the run's file has gone this long without"
+    " a write (e.g. 30s, 1h; 0 waits forever). Defaults to 10m.",
+)
+@click.help_option("-h", "--help")
+def inspect(
+    path: str | None = None,
+    summary: bool = False,
+    json_output: bool = False,
+    follow: bool = False,
+    idle_timeout: str = "",
+) -> None:
+    """Inspect a run's .wandb transaction log.
+
+    Opens a browsable list of the records stored in the log next to a
+    text view of the selected record. When stdout is not a terminal, or
+    with --json or --follow, prints the records instead.
+
+    \b
+    Examples:
+        wandb leet inspect --summary            State, latest metrics, console tail
+        wandb leet inspect --summary --json     The same as one JSON object
+        wandb leet inspect --json | grep '"type":"history"' | tail -n 5
+        wandb leet inspect --follow --json      Stream records as they are written
+        wandb leet inspect run.wandb | less     Browse the records as text
+
+    PATH can be a .wandb file, a run directory containing one, or a
+    wandb directory. If PATH is not provided, the latest run is used.
+    """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
+    launch_inspect(
+        path,
+        summary=summary,
+        json_output=json_output,
+        follow=follow,
+        idle_timeout=idle_timeout,
+    )
+
+
+@leet.command()
 def config() -> None:
     """Edit LEET configuration."""
     launch_config()
@@ -129,11 +193,11 @@ class LocalLaunchConfig(LaunchConfig):
 
 @dataclasses.dataclass(frozen=True)
 class RemoteLaunchConfig(LaunchConfig):
-    """Configuration for launching LEET against a remote run.
+    """Configuration for launching LEET against a remote project or run.
 
     The URL is the single source of truth: it is parsed here for early
     validation and host canonicalization, and again by wandb-core to
-    derive the entity, project, and run ID.
+    derive the entity, project, and optional run ID.
     """
 
     remote_url: str
@@ -191,18 +255,25 @@ def _resolve_path(path: str | None) -> LaunchConfig:
     _fatal(f"Path does not exist: {resolved}")
 
 
-def _base_args() -> list[str]:
-    """Build the common base arguments for wandb-core leet commands."""
+def _base_args(command: str) -> list[str]:
+    """Build the arguments for a wandb-core leet command and its common flags."""
     try:
         core_path = get_core_path()
     except WandbCoreNotAvailableError as e:
-        get_sentry().exception(f"using `wandb leet`. failed with {e}")
+        get_telemetry_recorder().exception(
+            WandbCoreNotAvailableError(f"using `wandb leet`. failed with {e}"),
+            attributes=e.context,
+        )
         _fatal(str(e))
 
-    args = [core_path, "leet"]
+    args = [core_path, "leet", command]
 
-    if not error_reporting_enabled():
+    settings = wandb_setup.singleton().settings
+    if settings._offline or settings._noop or not error_reporting_enabled():
         args.append("--no-observability")
+    else:
+        # Tell wandb-core which W&B server to upload telemetry to.
+        args.extend(["--base-url", settings.base_url])
 
     if is_debug(default="False"):
         args.extend(["--log-level", "-4"])
@@ -216,19 +287,17 @@ def _run_core(args: list[str], env: dict[str, str] | None = None) -> Never:
         result = subprocess.run(args, env=env, close_fds=True)
         sys.exit(result.returncode)
     except Exception as e:
-        get_sentry().reraise(e)
+        get_telemetry_recorder().reraise(e)
 
 
 def launch(path: str | None, pprof: str) -> Never:
     """Launch the LEET TUI."""
-    get_sentry().configure_scope(process_context="leet")
-
     if path is not None and (path.startswith("https://") or path.startswith("http://")):
         config = _create_remote_launch_config(path)
     else:
         config = _resolve_path(path)
 
-    args = _base_args()
+    args = _base_args("run")
     env = os.environ.copy()
 
     if pprof:
@@ -245,22 +314,40 @@ def launch(path: str | None, pprof: str) -> Never:
     _run_core(args, env)
 
 
-def launch_config() -> Never:
-    """Launch the LEET configuration editor."""
-    get_sentry().configure_scope(process_context="leet-config")
+def launch_inspect(
+    path: str | None,
+    summary: bool = False,
+    json_output: bool = False,
+    follow: bool = False,
+    idle_timeout: str = "",
+) -> Never:
+    """Launch the transaction log record inspector."""
+    config = _resolve_path(path)
+    if not isinstance(config, LocalLaunchConfig):
+        _fatal("`wandb leet inspect` requires a local .wandb file.")
 
-    args = _base_args()
-    args.append("--config")
+    args = _base_args("inspect")
+    if summary:
+        args.append("--summary")
+    if json_output:
+        args.append("--json")
+    if follow:
+        args.append("--follow")
+    if idle_timeout:
+        args.extend(["--idle-timeout", idle_timeout])
+    args.extend(_get_local_launch_args(config))
 
     _run_core(args)
 
 
+def launch_config() -> Never:
+    """Launch the LEET configuration editor."""
+    _run_core(_base_args("config"))
+
+
 def launch_symon(pprof: str = "", interval: str = "") -> Never:
     """Launch the standalone system monitor."""
-    get_sentry().configure_scope(process_context="leet-symon")
-
-    args = _base_args()
-    args.append("--symon")
+    args = _base_args("symon")
 
     if pprof:
         args.extend(["--pprof", pprof])
@@ -286,7 +373,7 @@ def _get_remote_launch_args(config: RemoteLaunchConfig) -> list[str]:
 
 
 def _create_remote_launch_config(path: str) -> RemoteLaunchConfig:
-    """Create a LEET launch configuration for a remote run."""
+    """Create a LEET launch configuration for a remote project or run."""
     base_url, remote_url = _parse_remote_url(path)
 
     auth = wbauth.authenticate_session(
@@ -302,27 +389,39 @@ def _create_remote_launch_config(path: str) -> RemoteLaunchConfig:
 
 
 def _parse_remote_url(path: str) -> tuple[str, str]:
-    """Validate a W&B run URL and return (base_url, canonical_url).
+    """Validate a W&B project or run URL and return (base_url, canonical_url).
 
-    Canonicalization rewrites the wandb.ai host to api.wandb.ai and drops
-    any query string or fragment.
+    Canonicalization maps W&B app URLs to their API base URLs and keeps only
+    the entity, the project and, for a run page, the run ID.
     """
     parsed_url = urllib.parse.urlparse(path)
     if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
         _fatal(
             f"Invalid remote URL: {path!r}."
-            " Expected format: https://<host>/<entity>/<project>/runs/<run_id>"
+            " Expected format: https://<host>/<entity>/<project>"
+            " or https://<host>/<entity>/<project>/runs/<run_id>"
         )
 
-    parts = parsed_url.path.strip("/").split("/")
-    if len(parts) == 4 and parts[2] == "runs":
-        parts = [parts[0], parts[1], parts[3]]
-    if len(parts) != 3 or not all(parts):
+    base_url = f"{parsed_url.scheme}://{parsed_url.netloc}"
+    run_path = parsed_url.path
+    if parsed_url.netloc == "wandb.ai":
+        base_url = urls.DEFAULT_BASE_URL
+    elif parsed_url.hostname in urls.FORGE_HOSTS:
+        base_url = f"https://api.{parsed_url.hostname}"
+        for prefix in (urls.FORGE_API_PATH, urls.FORGE_APP_PATH):
+            if run_path.startswith(prefix + "/"):
+                run_path = run_path.removeprefix(prefix)
+                break
+
+    parts = run_path.strip("/").split("/")
+    if len(parts) < 2 or not all(parts[:2]):
         _fatal(
             f"Invalid remote URL: {path!r}."
-            " Expected format: https://<host>/<entity>/<project>/runs/<run_id>"
+            " Expected format: https://<host>/<entity>/<project>"
+            " or https://<host>/<entity>/<project>/runs/<run_id>"
         )
 
-    netloc = "api.wandb.ai" if parsed_url.netloc == "wandb.ai" else parsed_url.netloc
-    base_url = f"{parsed_url.scheme}://{netloc}"
-    return base_url, f"{base_url}{parsed_url.path}"
+    remote_url = f"{base_url}/{parts[0]}/{parts[1]}"
+    if len(parts) >= 4 and parts[2] == "runs" and parts[3]:
+        remote_url += f"/runs/{parts[3]}"
+    return base_url, remote_url

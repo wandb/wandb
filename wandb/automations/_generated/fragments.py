@@ -13,6 +13,11 @@ from wandb._pydantic import GQLId, GQLResult, Typename
 from .enums import AlertSeverity, EventTriggeringConditionType
 
 
+class AriaActionFields(GQLResult):
+    typename__: Typename[Literal["ARIATriggeredAction"]] = "ARIATriggeredAction"
+    prompt: str
+
+
 class ArtifactPortfolioScopeFields(GQLResult):
     typename__: Typename[Literal["ArtifactPortfolio"]] = "ArtifactPortfolio"
     id: GQLId
@@ -23,6 +28,13 @@ class ArtifactSequenceScopeFields(GQLResult):
     typename__: Typename[Literal["ArtifactSequence"]] = "ArtifactSequence"
     id: GQLId
     name: str
+
+
+class EntityScopeFields(GQLResult):
+    typename__: Typename[Literal["Entity"]] = "Entity"
+    id: GQLId
+    name: str
+    entity_type: str | None = Field(alias="entityType")
 
 
 class FilterEventFields(GQLResult):
@@ -99,6 +111,14 @@ class ProjectScopeFields(GQLResult):
     name: str
 
 
+class PushNotificationActionFields(GQLResult):
+    typename__: Typename[Literal["PushNotificationTriggeredAction"]] = (
+        "PushNotificationTriggeredAction"
+    )
+    title: str | None
+    body: str | None
+
+
 class QueueJobActionFields(GQLResult):
     typename__: Typename[Literal["QueueJobTriggeredAction"]] = "QueueJobTriggeredAction"
     queue: QueueJobActionFieldsQueue | None
@@ -121,25 +141,18 @@ class TriggerFields(GQLResult):
     scope: (
         ArtifactPortfolioScopeFields
         | ArtifactSequenceScopeFields
-        | TriggerFieldsScopeEntity
+        | EntityScopeFields
         | ProjectScopeFields
     ) = Field(discriminator="typename__")
     event: FilterEventFields
     action: (
-        GenericWebhookActionFields
+        AriaActionFields
+        | GenericWebhookActionFields
         | NoOpActionFields
         | NotificationActionFields
-        | TriggerFieldsActionPushNotificationTriggeredAction
+        | PushNotificationActionFields
         | QueueJobActionFields
     ) = Field(discriminator="typename__")
-
-
-class TriggerFieldsScopeEntity(GQLResult):
-    typename__: Typename[Literal["Entity"]]
-
-
-class TriggerFieldsActionPushNotificationTriggeredAction(GQLResult):
-    typename__: Typename[Literal["PushNotificationTriggeredAction"]]
 
 
 class ProjectTriggersFields(GQLResult):
@@ -147,8 +160,10 @@ class ProjectTriggersFields(GQLResult):
     triggers: list[TriggerFields]
 
 
+AriaActionFields.model_rebuild()
 ArtifactPortfolioScopeFields.model_rebuild()
 ArtifactSequenceScopeFields.model_rebuild()
+EntityScopeFields.model_rebuild()
 FilterEventFields.model_rebuild()
 WebhookIntegrationFields.model_rebuild()
 GenericWebhookActionFields.model_rebuild()
@@ -157,6 +172,7 @@ SlackIntegrationFields.model_rebuild()
 NotificationActionFields.model_rebuild()
 PageInfoFields.model_rebuild()
 ProjectScopeFields.model_rebuild()
+PushNotificationActionFields.model_rebuild()
 QueueJobActionFields.model_rebuild()
 TriggerFields.model_rebuild()
 ProjectTriggersFields.model_rebuild()

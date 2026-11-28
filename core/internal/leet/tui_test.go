@@ -14,12 +14,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/wandb/wandb/core/internal/leet"
 	"github.com/wandb/wandb/core/internal/observability"
-	"github.com/wandb/wandb/core/pkg/leveldb"
+	"github.com/wandb/wandb/core/internal/transactionlog"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -67,17 +66,6 @@ func newTestModel(
 	return tm
 }
 
-// writeRecord marshals and writes a single protobuf record to the leveldb writer.
-func writeRecord(t *testing.T, w *leveldb.Writer, rec *spb.Record) {
-	t.Helper()
-	data, err := proto.Marshal(rec)
-	require.NoError(t, err)
-	dst, err := w.Next()
-	require.NoError(t, err)
-	_, err = dst.Write(data)
-	require.NoError(t, err)
-}
-
 // forceRepaint nudges Bubble Tea to produce a fresh frame.
 // Why needed: teatest.WaitFor consumes tm.Output(). Without a new render, a second
 // WaitFor may time out even if the content is already on-screen. Sending a slightly
@@ -86,15 +74,30 @@ func forceRepaint(tm *teatest.TestModel, w, h int) {
 	tm.Send(tea.WindowSizeMsg{Width: w + 1, Height: h})
 }
 
+// waitForFrame is waitForContent for conditions that must see a complete
+// frame, such as parsing a value whose cells were only partly redrawn.
+// Before each check it resends the window size, which makes the renderer
+// erase and redraw the whole screen.
+func waitForFrame(t *testing.T, tm *teatest.TestModel, w, h int, cond func(string) bool) {
+	t.Helper()
+	teatest.WaitFor(t, tm.Output(), func(b []byte) bool {
+		if cond(stripANSI(string(b))) {
+			return true
+		}
+		tm.Send(tea.WindowSizeMsg{Width: w, Height: h})
+		return false
+	}, teatest.WithDuration(longWait))
+}
+
 func TestLoadingScreenAndQuit(t *testing.T) {
 	logger := observability.NewNoOpLogger()
 	cfg := leet.NewConfigManager(filepath.Join(t.TempDir(), "config.json"), logger)
-	tmp, err := os.CreateTemp(t.TempDir(), "loading-*.wandb")
+	path := filepath.Join(t.TempDir(), "loading.wandb")
+	writer, err := transactionlog.OpenWriter(path, 0)
 	require.NoError(t, err)
-	writer := leveldb.NewWriterExt(tmp, leveldb.CRCAlgoIEEE, 0)
 	t.Cleanup(func() { _ = writer.Close() })
 
-	tm := newTestModel(t, cfg, tmp.Name(), 100, 30)
+	tm := newTestModel(t, cfg, path, 100, 30)
 
 	// Wait for loading screen text.
 	waitForContent(t, tm.Output(),
@@ -118,15 +121,13 @@ func TestMetricsAndSystemMetrics_RenderAndSeriesCount(t *testing.T) {
 	_ = cfg.SetRightSidebarVisible(true)
 
 	// Create a writable .wandb file and keep it open to simulate a live run.
-	tmp, err := os.CreateTemp(t.TempDir(), "test-*.wandb")
-	if err != nil {
-		t.Fatalf("CreateTemp: %v", err)
-	}
-	defer tmp.Close()
-	writer := leveldb.NewWriterExt(tmp, leveldb.CRCAlgoIEEE, 0)
+	path := filepath.Join(t.TempDir(), "test.wandb")
+	writer, err := transactionlog.OpenWriter(path, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = writer.Close() })
 
 	// Seed minimal run + metrics so both the main grid and system grid can render.
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_Run{
 			Run: &spb.RunRecord{
 				RunId:       "test-run",
@@ -134,8 +135,8 @@ func TestMetricsAndSystemMetrics_RenderAndSeriesCount(t *testing.T) {
 				Project:     "test-project",
 			},
 		},
-	})
-	writeRecord(t, writer, &spb.Record{
+	}))
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_History{
 			History: &spb.HistoryRecord{
 				Step: &spb.HistoryStep{Num: 1},
@@ -145,10 +146,10 @@ func TestMetricsAndSystemMetrics_RenderAndSeriesCount(t *testing.T) {
 				},
 			},
 		},
-	})
+	}))
 
 	ts := time.Now().Unix()
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_Stats{
 			Stats: &spb.StatsRecord{
 				Timestamp: &timestamppb.Timestamp{Seconds: ts},
@@ -159,12 +160,12 @@ func TestMetricsAndSystemMetrics_RenderAndSeriesCount(t *testing.T) {
 				},
 			},
 		},
-	})
+	}))
 	require.NoError(t, writer.Flush())
 
 	// Spin up the TUI against the live file.
 	const W, H = 240, 80
-	tm := newTestModel(t, cfg, tmp.Name(), W, H)
+	tm := newTestModel(t, cfg, path, W, H)
 
 	// Track width bumps so each forceRepaint produces a distinct layout,
 	// forcing the Cursed Renderer to re-send content.
@@ -187,7 +188,7 @@ func TestMetricsAndSystemMetrics_RenderAndSeriesCount(t *testing.T) {
 	)
 
 	// Append more stats (2 GPUs -> series count [2]) and notify the app.
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_Stats{
 			Stats: &spb.StatsRecord{
 				Timestamp: &timestamppb.Timestamp{Seconds: ts + 1},
@@ -198,7 +199,7 @@ func TestMetricsAndSystemMetrics_RenderAndSeriesCount(t *testing.T) {
 				},
 			},
 		},
-	})
+	}))
 	require.NoError(t, writer.Flush())
 	tm.Send(leet.FileChangedMsg{}) // triggers ReadAvailableRecords + redraw in Update.
 
@@ -216,7 +217,7 @@ func TestMetricsAndSystemMetrics_RenderAndSeriesCount(t *testing.T) {
 	)
 
 	// Add a 3rd GPU and then a RunExit, close the writer, and notify again.
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_Stats{
 			Stats: &spb.StatsRecord{
 				Timestamp: &timestamppb.Timestamp{Seconds: ts + 2},
@@ -228,12 +229,12 @@ func TestMetricsAndSystemMetrics_RenderAndSeriesCount(t *testing.T) {
 				},
 			},
 		},
-	})
-	writeRecord(t, writer, &spb.Record{
+	}))
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_Exit{
 			Exit: &spb.RunExitRecord{ExitCode: 0},
 		},
-	})
+	}))
 	require.NoError(t, writer.Close())
 	tm.Send(leet.FileChangedMsg{}) // live read + redraw.
 
@@ -267,9 +268,9 @@ func newWorkspaceTestModel(
 	logger := observability.NewNoOpLogger()
 
 	m := leet.NewModel(leet.ModelParams{
-		WandbDir: wandbDir,
-		Config:   cfg,
-		Logger:   logger,
+		Backend: leet.NewLocalWorkspaceBackend(wandbDir, logger),
+		Config:  cfg,
+		Logger:  logger,
 	})
 
 	tm := teatest.NewTestModel(t, m, teatest.WithInitialTermSize(w, h))
@@ -287,14 +288,11 @@ func writeWorkspaceRunWandbFile(
 	runFile := filepath.Join(wandbDir, runKey, "run-"+runID+".wandb")
 	require.NoError(t, os.MkdirAll(filepath.Dir(runFile), 0o755))
 
-	f, err := os.Create(runFile)
+	writer, err := transactionlog.OpenWriter(runFile, 0)
 	require.NoError(t, err)
-	defer func() { _ = f.Close() }()
-
-	writer := leveldb.NewWriterExt(f, leveldb.CRCAlgoIEEE, 0)
 
 	// Minimal Run record (powers run overview preload + nicer UI).
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_Run{
 			Run: &spb.RunRecord{
 				RunId:       runID,
@@ -302,10 +300,10 @@ func writeWorkspaceRunWandbFile(
 				Project:     "test-project",
 			},
 		},
-	})
+	}))
 
 	// Minimal History record with a single metric ("loss") so the MetricsGrid renders.
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_History{
 			History: &spb.HistoryRecord{
 				Step: &spb.HistoryStep{Num: 1},
@@ -315,7 +313,7 @@ func writeWorkspaceRunWandbFile(
 				},
 			},
 		},
-	})
+	}))
 
 	require.NoError(t, writer.Flush())
 	require.NoError(t, writer.Close())
@@ -479,15 +477,13 @@ func TestConsoleLogsPanel_ToggleAppendAndNavigate(t *testing.T) {
 	require.NoError(t, cfg.SetRightSidebarVisible(false))
 
 	// Create a writable .wandb file and keep it open to simulate a live run.
-	tmp, err := os.CreateTemp(t.TempDir(), "logs-*.wandb")
+	path := filepath.Join(t.TempDir(), "logs.wandb")
+	writer, err := transactionlog.OpenWriter(path, 0)
 	require.NoError(t, err)
-	defer tmp.Close()
-
-	writer := leveldb.NewWriterExt(tmp, leveldb.CRCAlgoIEEE, 0)
-	defer func() { _ = writer.Close() }()
+	t.Cleanup(func() { _ = writer.Close() })
 
 	// Minimal Run record (avoid loading screen).
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_Run{
 			Run: &spb.RunRecord{
 				RunId:       "test-run",
@@ -495,10 +491,10 @@ func TestConsoleLogsPanel_ToggleAppendAndNavigate(t *testing.T) {
 				Project:     "test-project",
 			},
 		},
-	})
+	}))
 
 	// Minimal History record so the MetricsGrid renders ("loss").
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_History{
 			History: &spb.HistoryRecord{
 				Step: &spb.HistoryStep{Num: 1},
@@ -508,13 +504,13 @@ func TestConsoleLogsPanel_ToggleAppendAndNavigate(t *testing.T) {
 				},
 			},
 		},
-	})
+	}))
 	require.NoError(t, writer.Flush())
 
 	// Height chosen so ConsoleLogsPane expands to 4 lines (ratio * (H-1) => 4),
 	// which yields 2 content lines. That makes paging assertions crisp.
 	const W, H = 120, 15
-	tm := newTestModel(t, cfg, tmp.Name(), W, H)
+	tm := newTestModel(t, cfg, path, W, H)
 
 	// Wait for the main chart to show.
 	waitForContent(t, tm.Output(),
@@ -545,9 +541,10 @@ func TestConsoleLogsPanel_ToggleAppendAndNavigate(t *testing.T) {
 	}
 
 	// Append output_raw console logs.
+	const numLogs = 10
 	baseTS := time.Now().Unix()
-	for i := 1; i <= 10; i++ {
-		writeRecord(t, writer, &spb.Record{
+	for i := 1; i <= numLogs; i++ {
+		require.NoError(t, writer.Write(&spb.Record{
 			RecordType: &spb.Record_OutputRaw{
 				OutputRaw: &spb.OutputRawRecord{
 					Line:       fmt.Sprintf("log %02d\n", i),
@@ -555,49 +552,32 @@ func TestConsoleLogsPanel_ToggleAppendAndNavigate(t *testing.T) {
 					Timestamp:  &timestamppb.Timestamp{Seconds: baseTS + int64(i)},
 				},
 			},
-		})
+		}))
 	}
 	require.NoError(t, writer.Flush())
 
 	// Trigger live read + redraw.
 	tm.Send(leet.FileChangedMsg{})
 
-	// Track width bumps so we always get fresh bytes after WaitFor consumes output.
-	repaintW := W
-	forceRepaint(tm, repaintW, H)
-	repaintW++
-
-	// Wait until:
-	// - log 10 is visible (auto-scroll)
-	// - range is present and scrolled to the latest log
-	var start0, end0, total0 int
-	waitForContent(t, tm.Output(),
+	// Wait until all logs are loaded and the view auto-scrolled to the latest.
+	var start0, total0 int
+	waitForFrame(t, tm, W, H,
 		func(s string) bool {
-			if !strings.Contains(s, "log 10") {
-				return false
-			}
 			st, en, tot, ok := parseRange(s)
-			if !ok || tot < 2 {
+			if !ok || tot != numLogs || en != tot {
 				return false
 			}
-			if en != tot {
-				return false
-			}
-			start0, end0, total0 = st, en, tot
-			_ = end0 // captured for debugging; start0/total0 used below
+			start0, total0 = st, tot
 			return true
 		},
-		teatest.WithDuration(longWait),
 	)
 
 	// Focus logs (tab) and page up (left).
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyTab})
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyLeft})
-	forceRepaint(tm, repaintW, H)
-	repaintW++
 
 	var start1, total1 int
-	waitForContent(t, tm.Output(),
+	waitForFrame(t, tm, W, H,
 		func(s string) bool {
 			st, _, tot, ok := parseRange(s)
 			if !ok {
@@ -606,25 +586,20 @@ func TestConsoleLogsPanel_ToggleAppendAndNavigate(t *testing.T) {
 			start1, total1 = st, tot
 			return total1 == total0 && start1 < start0
 		},
-		teatest.WithDuration(longWait),
 	)
 
 	// Page down (right) back toward the end.
 	tm.Send(tea.KeyPressMsg{Code: tea.KeyRight})
-	forceRepaint(tm, repaintW, H)
-	repaintW++
 
-	waitForContent(t, tm.Output(),
+	waitForFrame(t, tm, W, H,
 		func(s string) bool {
 			st, _, tot, ok := parseRange(s)
 			return ok && tot == total0 && st > start1 && strings.Contains(s, "log 10")
 		},
-		teatest.WithDuration(longWait),
 	)
 
 	// Close console logs panel.
 	tm.Type("4")
-	forceRepaint(tm, repaintW, H)
 
 	// Quit.
 	tm.Type("q")
@@ -640,14 +615,11 @@ func writeWorkspaceRunWandbFileWithStatsAndLogs(
 	runFile := filepath.Join(wandbDir, runKey, "run-"+runID+".wandb")
 	require.NoError(t, os.MkdirAll(filepath.Dir(runFile), 0o755))
 
-	f, err := os.Create(runFile)
+	writer, err := transactionlog.OpenWriter(runFile, 0)
 	require.NoError(t, err)
-	defer func() { _ = f.Close() }()
-
-	writer := leveldb.NewWriterExt(f, leveldb.CRCAlgoIEEE, 0)
 
 	// Run record.
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_Run{
 			Run: &spb.RunRecord{
 				RunId:       runID,
@@ -655,10 +627,10 @@ func writeWorkspaceRunWandbFileWithStatsAndLogs(
 				Project:     "test-project",
 			},
 		},
-	})
+	}))
 
 	// History record.
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_History{
 			History: &spb.HistoryRecord{
 				Step: &spb.HistoryStep{Num: 1},
@@ -668,11 +640,11 @@ func writeWorkspaceRunWandbFileWithStatsAndLogs(
 				},
 			},
 		},
-	})
+	}))
 
 	// Stats records (two timestamps -> chart can render).
 	ts := time.Now().Unix()
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_Stats{
 			Stats: &spb.StatsRecord{
 				Timestamp: &timestamppb.Timestamp{Seconds: ts},
@@ -682,8 +654,8 @@ func writeWorkspaceRunWandbFileWithStatsAndLogs(
 				},
 			},
 		},
-	})
-	writeRecord(t, writer, &spb.Record{
+	}))
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_Stats{
 			Stats: &spb.StatsRecord{
 				Timestamp: &timestamppb.Timestamp{Seconds: ts + 1},
@@ -693,10 +665,10 @@ func writeWorkspaceRunWandbFileWithStatsAndLogs(
 				},
 			},
 		},
-	})
+	}))
 
 	// Console log record.
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_OutputRaw{
 			OutputRaw: &spb.OutputRawRecord{
 				Line:       "epoch 1 complete\n",
@@ -704,14 +676,14 @@ func writeWorkspaceRunWandbFileWithStatsAndLogs(
 				Timestamp:  &timestamppb.Timestamp{Seconds: ts},
 			},
 		},
-	})
+	}))
 
 	// Exit record so the reader processes everything.
-	writeRecord(t, writer, &spb.Record{
+	require.NoError(t, writer.Write(&spb.Record{
 		RecordType: &spb.Record_Exit{
 			Exit: &spb.RunExitRecord{ExitCode: 0},
 		},
-	})
+	}))
 
 	require.NoError(t, writer.Flush())
 	require.NoError(t, writer.Close())

@@ -9,7 +9,7 @@ from pydantic import Field
 
 from wandb._pydantic import GQLId, GQLResult, Typename
 
-from .enums import ArtifactState
+from .enums import ArtifactDigestAlgorithm, ArtifactState
 
 
 class ArtifactAliasFragment(GQLResult):
@@ -19,6 +19,8 @@ class ArtifactAliasFragment(GQLResult):
 
 
 class ProjectInfoFragment(GQLResult):
+    id: GQLId
+    internal_id: GQLId = Field(alias="internalId")
     name: str
     entity: ProjectInfoFragmentEntity
 
@@ -84,6 +86,9 @@ class ArtifactFragment(GQLResult):
     state: ArtifactState
     size: int
     digest: str
+    digest_algorithm: ArtifactDigestAlgorithm | None = Field(
+        alias="digestAlgorithm", default=None
+    )
     commit_hash: str | None = Field(alias="commitHash")
     file_count: int = Field(alias="fileCount")
     created_at: str = Field(alias="createdAt")
@@ -107,7 +112,8 @@ class ArtifactMembershipFragment(GQLResult):
     )
     id: GQLId
     version_index: int | None = Field(alias="versionIndex")
-    aliases: list[ArtifactAliasFragment]
+    created_at: str = Field(alias="createdAt")
+    aliases: list[ArtifactAliasFragment] | None = None
     artifact_collection: CollectionInfoFragment | None = Field(
         alias="artifactCollection"
     )
@@ -204,6 +210,7 @@ class RegistryCollectionFragmentTagsEdges(GQLResult):
 class RegistryFragment(GQLResult):
     typename__: Typename[Literal["Project"]] = "Project"
     id: GQLId
+    internal_id: GQLId = Field(alias="internalId")
     name: str
     entity: RegistryFragmentEntity
     description: str | None
@@ -268,6 +275,7 @@ class TeamFragment(GQLResult):
     read_only: bool | None = Field(alias="readOnly")
     read_only_admin: bool = Field(alias="readOnlyAdmin")
     is_team: bool = Field(alias="isTeam")
+    entity_type: str | None = Field(alias="entityType")
     private_only: bool = Field(alias="privateOnly")
     storage_bytes: int = Field(alias="storageBytes")
     code_saving_enabled: bool = Field(alias="codeSavingEnabled")

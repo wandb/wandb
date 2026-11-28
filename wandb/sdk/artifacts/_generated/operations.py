@@ -7,6 +7,7 @@ __all__ = [
     "ARTIFACT_BY_ID_GQL",
     "ARTIFACT_COLLECTION_ALIASES_GQL",
     "ARTIFACT_CREATED_BY_GQL",
+    "ARTIFACT_MEMBERSHIP_ALIASES_GQL",
     "ARTIFACT_MEMBERSHIP_BY_NAME_GQL",
     "ARTIFACT_MEMBERSHIP_FILES_GQL",
     "ARTIFACT_TYPE_ARTIFACT_COLLECTIONS_GQL",
@@ -20,9 +21,10 @@ __all__ = [
     "DELETE_ARTIFACT_SEQUENCE_GQL",
     "DELETE_REGISTRY_GQL",
     "DELETE_REGISTRY_MEMBERS_GQL",
+    "FETCH_ADVANCED_REGISTRY_FEATURES_GQL",
     "FETCH_ARTIFACT_MANIFEST_GQL",
     "FETCH_LINKED_ARTIFACTS_GQL",
-    "FETCH_ORG_ENTITY_FROM_ORGANIZATION_GQL",
+    "FETCH_ORGANIZATION_GQL",
     "FETCH_ORG_INFO_FROM_ENTITY_GQL",
     "FETCH_REGISTRIES_GQL",
     "FETCH_REGISTRY_GQL",
@@ -105,6 +107,8 @@ fragment ArtifactCollectionFragment on ArtifactCollection {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -151,6 +155,8 @@ fragment ArtifactCollectionFragment on ArtifactCollection {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -197,6 +203,8 @@ fragment ArtifactCollectionFragment on ArtifactCollection {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -288,6 +296,8 @@ fragment PageInfoFragment on PageInfo {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -353,6 +363,8 @@ fragment PageInfoFragment on PageInfo {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -401,6 +413,8 @@ fragment ArtifactCollectionFragment on ArtifactCollection {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -620,6 +634,7 @@ fragment ArtifactFragment on Artifact {
   state
   size
   digest
+  digestAlgorithm @include(if: true)
   commitHash
   fileCount
   createdAt
@@ -647,6 +662,8 @@ fragment PageInfoFragment on PageInfo {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -714,6 +731,7 @@ fragment ArtifactFragment on Artifact {
   state
   size
   digest
+  digestAlgorithm @include(if: true)
   commitHash
   fileCount
   createdAt
@@ -741,6 +759,8 @@ fragment PageInfoFragment on PageInfo {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -808,6 +828,7 @@ fragment ArtifactFragment on Artifact {
   state
   size
   digest
+  digestAlgorithm @include(if: true)
   commitHash
   fileCount
   createdAt
@@ -835,6 +856,8 @@ fragment PageInfoFragment on PageInfo {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -863,6 +886,7 @@ query FetchLinkedArtifacts($artifactID: ID!) {
       edges {
         node {
           versionIndex
+          createdAt
           aliases {
             ...ArtifactAliasFragment
           }
@@ -891,6 +915,8 @@ fragment CollectionInfoFragment on ArtifactCollection {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -948,6 +974,7 @@ fragment ArtifactFragment on Artifact {
   state
   size
   digest
+  digestAlgorithm @include(if: true)
   commitHash
   fileCount
   createdAt
@@ -969,6 +996,8 @@ fragment CollectionInfoFragment on ArtifactCollection {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -1026,6 +1055,7 @@ fragment ArtifactFragment on Artifact {
   state
   size
   digest
+  digestAlgorithm @include(if: true)
   commitHash
   fileCount
   createdAt
@@ -1042,7 +1072,8 @@ fragment ArtifactMembershipFragment on ArtifactCollectionMembership {
   __typename
   id
   versionIndex
-  aliases {
+  createdAt
+  aliases @include(if: true) {
     ...ArtifactAliasFragment
   }
   artifactCollection {
@@ -1062,6 +1093,8 @@ fragment CollectionInfoFragment on ArtifactCollection {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -1083,6 +1116,37 @@ fragment TagFragment on Tag {
 }
 """
 
+ARTIFACT_MEMBERSHIP_ALIASES_GQL = """
+query ArtifactMembershipAliases($entity: String!, $project: String!, $name: String!, $cursor: String, $perPage: Int!) {
+  project(name: $project, entityName: $entity) {
+    artifactCollectionMembership(name: $name) {
+      aliasesConnection(after: $cursor, first: $perPage) {
+        pageInfo {
+          ...PageInfoFragment
+        }
+        edges {
+          node {
+            ...ArtifactAliasFragment
+          }
+        }
+      }
+    }
+  }
+}
+
+fragment ArtifactAliasFragment on ArtifactAlias {
+  __typename
+  id
+  alias
+}
+
+fragment PageInfoFragment on PageInfo {
+  __typename
+  endCursor
+  hasNextPage
+}
+"""
+
 ARTIFACT_USED_BY_GQL = """
 query ArtifactUsedBy($id: ID!) {
   artifact(id: $id) {
@@ -1097,6 +1161,8 @@ query ArtifactUsedBy($id: ID!) {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -1126,6 +1192,8 @@ query ArtifactCreatedBy($id: ID!) {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -1176,6 +1244,9 @@ mutation UpdateArtifact($input: UpdateArtifactInput!, $includeAliases: Boolean =
     artifact {
       ...ArtifactFragment
     }
+    artifactMembership @include(if: true) {
+      ...ArtifactMembershipFragment
+    }
   }
 }
 
@@ -1206,6 +1277,7 @@ fragment ArtifactFragment on Artifact {
   state
   size
   digest
+  digestAlgorithm @include(if: true)
   commitHash
   fileCount
   createdAt
@@ -1218,6 +1290,22 @@ fragment ArtifactFragment on Artifact {
   }
 }
 
+fragment ArtifactMembershipFragment on ArtifactCollectionMembership {
+  __typename
+  id
+  versionIndex
+  createdAt
+  aliases @include(if: true) {
+    ...ArtifactAliasFragment
+  }
+  artifactCollection {
+    ...CollectionInfoFragment
+  }
+  artifact {
+    ...ArtifactFragment
+  }
+}
+
 fragment CollectionInfoFragment on ArtifactCollection {
   __typename
   name
@@ -1227,6 +1315,8 @@ fragment CollectionInfoFragment on ArtifactCollection {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -1295,6 +1385,7 @@ fragment ArtifactFragment on Artifact {
   state
   size
   digest
+  digestAlgorithm @include(if: true)
   commitHash
   fileCount
   createdAt
@@ -1311,7 +1402,8 @@ fragment ArtifactMembershipFragment on ArtifactCollectionMembership {
   __typename
   id
   versionIndex
-  aliases {
+  createdAt
+  aliases @include(if: true) {
     ...ArtifactAliasFragment
   }
   artifactCollection {
@@ -1331,6 +1423,8 @@ fragment CollectionInfoFragment on ArtifactCollection {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -1382,11 +1476,26 @@ fragment OrgInfoFragment on Organization {
 }
 """
 
-FETCH_ORG_ENTITY_FROM_ORGANIZATION_GQL = """
-query FetchOrgEntityFromOrganization($organization: String!) {
-  organization(name: $organization) {
+FETCH_ORGANIZATION_GQL = """
+query FetchOrganization($org: String!) {
+  organization(name: $org) {
+    id
+    name
     orgEntity {
+      __typename
+      id
       name
+      entityType
+    }
+  }
+}
+"""
+
+FETCH_ADVANCED_REGISTRY_FEATURES_GQL = """
+query FetchAdvancedRegistryFeatures($organization: String!) {
+  organization(name: $organization) {
+    advancedRegistryFeatures {
+      advancedSearch
     }
   }
 }
@@ -1445,6 +1554,7 @@ fragment ArtifactFragment on Artifact {
   state
   size
   digest
+  digestAlgorithm @include(if: true)
   commitHash
   fileCount
   createdAt
@@ -1461,7 +1571,8 @@ fragment ArtifactMembershipFragment on ArtifactCollectionMembership {
   __typename
   id
   versionIndex
-  aliases {
+  createdAt
+  aliases @include(if: true) {
     ...ArtifactAliasFragment
   }
   artifactCollection {
@@ -1487,6 +1598,8 @@ fragment PageInfoFragment on PageInfo {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -1543,6 +1656,8 @@ fragment PageInfoFragment on PageInfo {
 }
 
 fragment ProjectInfoFragment on Project {
+  id
+  internalId
   name
   entity {
     name
@@ -1590,6 +1705,7 @@ query FetchRegistry($name: String, $entity: String) {
 fragment RegistryFragment on Project {
   __typename
   id
+  internalId
   name
   entity {
     name
@@ -1639,6 +1755,7 @@ fragment PageInfoFragment on PageInfo {
 fragment RegistryFragment on Project {
   __typename
   id
+  internalId
   name
   entity {
     name
@@ -1674,6 +1791,7 @@ mutation RenameRegistry($input: RenameProjectInput!) {
 fragment RegistryFragment on Project {
   __typename
   id
+  internalId
   name
   entity {
     name
@@ -1709,6 +1827,7 @@ mutation UpsertRegistry($input: UpsertModelInput!) {
 fragment RegistryFragment on Project {
   __typename
   id
+  internalId
   name
   entity {
     name
@@ -1785,6 +1904,7 @@ fragment TeamFragment on Entity {
   readOnly
   readOnlyAdmin
   isTeam
+  entityType
   privateOnly
   storageBytes
   codeSavingEnabled

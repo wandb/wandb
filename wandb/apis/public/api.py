@@ -28,12 +28,9 @@ import wandb
 from wandb import env
 from wandb._analytics import tracked
 from wandb._iterutils import one
-from wandb._strutils import nameof
 from wandb.apis import public
 from wandb.apis.normalize import normalize_exceptions
-from wandb.apis.public.const import RETRY_TIMEDELTA
 from wandb.apis.public.registries import Registries, Registry
-from wandb.apis.public.registries._utils import fetch_org_entity_from_organization
 from wandb.apis.public.service_api import ServiceApi
 from wandb.apis.public.utils import (
     PathType,
@@ -41,27 +38,26 @@ from wandb.apis.public.utils import (
     parse_org_from_registry_path,
 )
 from wandb.errors import UsageError
+from wandb.errors.errors import UnsupportedError
+from wandb.proto import wandb_api_pb2 as apb
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.proto.wandb_telemetry_pb2 import Deprecated
 from wandb.sdk import wandb_login, wandb_setup
 from wandb.sdk.artifacts._gqlutils import resolve_org_entity_name
-from wandb.sdk.internal.internal_api import Api as InternalApi
 from wandb.sdk.launch.utils import LAUNCH_DEFAULT_PROJECT
-from wandb.sdk.lib import runid, wbauth
+from wandb.sdk.lib import json_util, runid, wbauth
 from wandb.sdk.lib.deprecation import warn_and_record_deprecation
 from wandb.sdk.lib.service.service_connection import WandbApiFailedError
 
 if TYPE_CHECKING:
     from wandb.automations import (
-        ActionType,
         Automation,
-        EventType,
         Integration,
         NewAutomation,
         SlackIntegration,
         WebhookIntegration,
     )
-    from wandb.automations._utils import WriteAutomationsKwargs
+    from wandb.automations._inputs import WriteAutomationsKwargs
     from wandb.sdk.artifacts.artifact import Artifact
 
     from .artifacts import (
@@ -71,6 +67,7 @@ if TYPE_CHECKING:
         ArtifactType,
         ArtifactTypes,
     )
+    from .organizations import Organization
     from .teams import Team
     from .users import User
 
@@ -123,7 +120,7 @@ class Api:
 
         Args:
             overrides: You can set `base_url` if you are
-                using a W&B server other than `https://api.wandb.ai`. You can also
+                using a W&B server other than `https://api.forge.coreweave.com`. You can also
                 set defaults for `entity`, `project`, and `run`.
             timeout: HTTP timeout in seconds for API requests. If not
                 specified, the default timeout will be used.
@@ -132,7 +129,13 @@ class Api:
                 Prompts for an API key if none is provided
                 or configured in the environment.
         """
-        self.settings = InternalApi().settings()
+        global_settings = wandb_setup.singleton().settings
+        self.settings: dict[str, Any] = {
+            "base_url": env.get_base_url(global_settings.base_url),
+            "entity": env.get_entity(global_settings.entity),
+            "project": env.get_project(global_settings.project),
+            "organization": env.get_organization(global_settings.organization),
+        }
         self.settings.update(overrides or {})
         self.settings["base_url"] = self.settings["base_url"].rstrip("/")
 
@@ -148,10 +151,6 @@ class Api:
 
         if isinstance(self._auth, wbauth.AuthApiKey):
             self.api_key = self._auth.api_key
-            wandb_login._verify_login(
-                key=self.api_key,
-                base_url=base_url,
-            )
         else:
             self.api_key = None
 
@@ -185,8 +184,9 @@ class Api:
             settings=settings,
             timeout=self._timeout,
         )
-        self._sentry = wandb.analytics.sentry.Sentry(pid=os.getpid())
-        self._configure_sentry()
+
+        if isinstance(self._auth, wbauth.AuthApiKey):
+            wandb_login._verify_login(self._auth, service_api=self._service_api)
 
     def _load_auth(self, base_url: str) -> wbauth.Auth:
         """Load or prompt for authentication credentials."""
@@ -195,6 +195,7 @@ class Api:
             source="wandb.Api()",
             no_offline=True,
             input_timeout=wandb_setup.singleton().settings.login_timeout,
+            update_session=False,
         )
 
         if not auth:
@@ -203,26 +204,6 @@ class Api:
             )
 
         return auth
-
-    def _configure_sentry(self) -> None:
-        if not env.error_reporting_enabled():
-            return
-
-        try:
-            viewer = self.viewer
-        except (ValueError, WandbApiFailedError):
-            # we need the viewer to configure the entity, and user email
-            return
-
-        email = viewer.email if viewer else None
-        entity = self.default_entity
-
-        self._sentry.configure_scope(
-            tags={
-                "entity": entity,
-                "email": email,
-            },
-        )
 
     def _resolve_org_entity_name(
         self,
@@ -283,7 +264,6 @@ class Api:
         entity: str | None = None,
         state: Literal["running", "pending"] = "running",
     ) -> public.Run:
-        self._sentry.message("Invoking Run.create", level="info")
         run_id = run_id or runid.generate_id()
         project = project or self.settings.get("project") or "uncategorized"
         mutation = """
@@ -399,33 +379,48 @@ class Api:
         # 1. create required default launch project in the entity
         self.create_project(LAUNCH_DEFAULT_PROJECT, entity)
 
-        api = InternalApi(
-            default_settings={
-                "entity": entity,
-                "project": self.project(LAUNCH_DEFAULT_PROJECT),
-            },
-            retry_timedelta=RETRY_TIMEDELTA,
+        # 2. create default resource config, receive config id
+        config_json = json_util.dumps({"resource_args": {type: config}})
+        template_variables_json = (
+            json_util.dumps(template_variables) if template_variables else "{}"
         )
 
-        # 2. create default resource config, receive config id
-        config_json = json.dumps({"resource_args": {type: config}})
-        create_config_result = api.create_default_resource_config(
-            entity, type, config_json, template_variables
+        response = self._service_api.send_api_request(
+            apb.ApiRequest(
+                run_queue_operation_request=apb.RunQueueOperationRequest(
+                    create_default_resource_config_request=apb.CreateDefaultResourceConfigRequest(
+                        entity_name=entity,
+                        resource=type,
+                        config=config_json,
+                        template_variables=template_variables_json,
+                    )
+                )
+            )
         )
-        if not create_config_result["success"]:
+        create_config_result = response.run_queue_operation_response.create_default_resource_config_response
+        if not create_config_result.success:
             raise wandb.Error("failed to create default resource config")
-        config_id = create_config_result["defaultResourceConfigID"]
+        config_id = create_config_result.default_resource_config_id
 
         # 3. create run queue
-        create_queue_result = api.create_run_queue(
-            entity,
-            LAUNCH_DEFAULT_PROJECT,
-            name,
-            "PROJECT",
-            prioritization_mode,
-            config_id,
+        response = self._service_api.send_api_request(
+            apb.ApiRequest(
+                run_queue_operation_request=apb.RunQueueOperationRequest(
+                    create_run_queue_request=apb.CreateRunQueueRequest(
+                        entity=entity,
+                        project=LAUNCH_DEFAULT_PROJECT,
+                        queue_name=name,
+                        access="PROJECT",
+                        default_resource_config_id=config_id,
+                        prioritization_mode=prioritization_mode,
+                    )
+                )
+            )
         )
-        if not create_queue_result["success"]:
+        create_queue_result = (
+            response.run_queue_operation_response.create_run_queue_response
+        )
+        if not create_queue_result.success:
             raise wandb.Error("failed to create run queue")
 
         return public.RunQueue(
@@ -504,19 +499,21 @@ class Api:
         """
         # Convert user-facing lowercase access to backend uppercase
         backend_access = access.upper()
+        spec_json = spec if isinstance(spec, str) else json.dumps(spec)
 
-        api = InternalApi(retry_timedelta=RETRY_TIMEDELTA)
-        result = api.create_custom_chart(
-            entity=entity,
-            name=name,
-            display_name=display_name,
-            spec_type=spec_type,
-            access=backend_access,
-            spec=spec,
+        response = self._service_api.send_api_request(
+            apb.ApiRequest(
+                create_custom_chart_request=apb.CreateCustomChartRequest(
+                    entity=entity,
+                    name=name,
+                    display_name=display_name,
+                    spec_type=spec_type,
+                    access=backend_access,
+                    spec=spec_json,
+                )
+            )
         )
-        if result is None or result.get("chart") is None:
-            raise wandb.Error("failed to create custom chart")
-        return result["chart"]["id"]
+        return response.create_custom_chart_response.chart_id
 
     def upsert_run_queue(
         self,
@@ -585,13 +582,6 @@ class Api:
             )
 
         self.create_project(LAUNCH_DEFAULT_PROJECT, entity)
-        api = InternalApi(
-            default_settings={
-                "entity": entity,
-                "project": self.project(LAUNCH_DEFAULT_PROJECT),
-            },
-            retry_timedelta=RETRY_TIMEDELTA,
-        )
         # User provides external_links as a dict with name: url format
         # but backend stores it as a list of dicts with url and label keys.
         external_links = external_links or {}
@@ -604,20 +594,37 @@ class Api:
                 for key, value in external_links.items()
             ]
         }
-        upsert_run_queue_result = api.upsert_run_queue(
-            name,
-            entity,
-            resource_type,
-            {"resource_args": {resource_type: resource_config}},
-            template_variables=template_variables,
-            external_links=external_links,
-            prioritization_mode=prioritization_mode,
+        response = self._service_api.send_api_request(
+            apb.ApiRequest(
+                run_queue_operation_request=apb.RunQueueOperationRequest(
+                    upsert_run_queue_request=apb.UpsertRunQueueRequest(
+                        entity_name=entity,
+                        project_name=LAUNCH_DEFAULT_PROJECT,
+                        queue_name=name,
+                        resource_type=resource_type,
+                        resource_config=json.dumps(
+                            {"resource_args": {resource_type: resource_config}}
+                        ),
+                        external_links=(
+                            json.dumps(external_links) if external_links else None
+                        ),
+                        prioritization_mode=prioritization_mode,
+                        template_variables=(
+                            json.dumps(template_variables)
+                            if template_variables
+                            else None
+                        ),
+                    )
+                )
+            )
         )
-        if not upsert_run_queue_result["success"]:
+        upsert_run_queue_result = (
+            response.run_queue_operation_response.upsert_run_queue_response
+        )
+
+        if not upsert_run_queue_result.success:
             raise wandb.Error("failed to create run queue")
-        schema_errors = (
-            upsert_run_queue_result.get("configSchemaValidationErrors") or []
-        )
+        schema_errors = upsert_run_queue_result.config_schema_validation_errors
         for error in schema_errors:
             wandb.termwarn(f"resource config validation: {error}")
 
@@ -677,8 +684,10 @@ class Api:
         from wandb.apis._generated import GET_DEFAULT_ENTITY_GQL, GetDefaultEntity
 
         if self._default_entity is None:
-            data = self._service_api.execute_graphql(GET_DEFAULT_ENTITY_GQL)
-            result = GetDefaultEntity.model_validate(data)
+            result = self._service_api.execute_graphql(
+                GET_DEFAULT_ENTITY_GQL,
+                parse=GetDefaultEntity.model_validate_json,
+            )
             if (viewer := result.viewer) and (entity := viewer.entity):
                 self._default_entity = entity
         return self._default_entity
@@ -696,8 +705,10 @@ class Api:
         from .users import User
 
         if self._viewer is None:
-            data = self._service_api.execute_graphql(GET_VIEWER_GQL)
-            result = GetViewer.model_validate(data)
+            result = self._service_api.execute_graphql(
+                GET_VIEWER_GQL,
+                parse=GetViewer.model_validate_json,
+            )
             if (viewer := result.viewer) is None:
                 msg = "Unable to fetch user data from W&B, please verify your API key is valid."
                 raise ValueError(msg)
@@ -995,8 +1006,12 @@ class Api:
     def create_team(self, team: str, admin_username: str | None = None) -> Team:
         """Create a new team.
 
+        For W&B Multi-tenant Cloud users, set the Default API organization in
+        your user settings in the W&B UI before calling `create_team()`.
+        This setting determines the organization the new team will belong to.
+
         Args:
-            team: The name of the team
+            team: The name of the team.
             admin_username: Username of the admin user of the team.
                 Defaults to the current user.
 
@@ -1020,6 +1035,42 @@ class Api:
 
         return Team(self._service_api, team)
 
+    @normalize_exceptions
+    def organization(self, name: str | None = None) -> Organization:
+        """Return the matching `Organization`.
+
+        Args:
+            name: The name of the organization. If omitted, this method will
+                attempt to infer and return the current default organization.
+
+        Returns:
+            An `Organization` object.
+        """
+        from wandb.sdk.artifacts._generated import (
+            FETCH_ORGANIZATION_GQL,
+            FetchOrganization,
+        )
+        from wandb.sdk.artifacts._gqlutils import resolve_org_name
+
+        from .organizations import Organization
+
+        # If needed, try to infer the default org name, following similar fallback
+        # logic already used elsewhere (eg `resolve_org_entity_name`).
+        if not (org_name := (name or self.settings.get("organization"))):
+            org_name = resolve_org_name(
+                self._service_api,
+                non_org_entity=self.settings.get("entity") or self.default_entity,
+            )
+
+        result = self._service_api.execute_graphql(
+            FETCH_ORGANIZATION_GQL,
+            variables={"org": org_name},
+            parse=FetchOrganization.model_validate_json,
+        )
+        if (org := result.organization) is None:
+            raise ValueError(f"Organization {org_name!r} not found.")
+        return Organization(self._service_api, **org.model_dump())
+
     def user(self, username_or_email: str) -> User | None:
         """Return a user from a username or email address.
 
@@ -1036,11 +1087,11 @@ class Api:
 
         from .users import User
 
-        data = self._service_api.execute_graphql(
+        result = self._service_api.execute_graphql(
             SEARCH_USERS_GQL,
-            {"query": username_or_email},
+            variables={"query": username_or_email},
+            parse=SearchUsers.model_validate_json,
         )
-        result = SearchUsers.model_validate(data)
         if not (conn := result.users) or not (edges := conn.edges):
             return None
         if len(edges) > 1:
@@ -1064,11 +1115,11 @@ class Api:
 
         from .users import User
 
-        data = self._service_api.execute_graphql(
+        result = self._service_api.execute_graphql(
             SEARCH_USERS_GQL,
-            {"query": username_or_email},
+            variables={"query": username_or_email},
+            parse=SearchUsers.model_validate_json,
         )
-        result = SearchUsers.model_validate(data)
         if not ((conn := result.users) and (edges := conn.edges)):
             return []
         return [
@@ -1163,16 +1214,18 @@ class Api:
 
         ```python
         # Find runs in project where config.experiment_name matches a regex
-        # (anchors are not supported)
         Api.runs(
             path="my_entity/project",
             filters={"config.experiment_name": {"$regex": "b.*"}},
         )
         ```
 
+        Note:
+            Regular expressions use Google's RE2 syntax:
+            https://github.com/google/re2/wiki/Syntax
+
         ```python
         # Find runs in project where the run name matches a regex
-        # (anchors are not supported)
         Api.runs(
             path="my_entity/project", filters={"display_name": {"$regex": "^foo.*"}}
         )
@@ -1210,7 +1263,7 @@ class Api:
         return self._runs[key]
 
     @normalize_exceptions
-    def run(self, path=""):
+    def run(self, path: str = "") -> public.Run:
         """Return a single run by parsing path in the form `entity/project/run_id`.
 
         Args:
@@ -1884,7 +1937,10 @@ class Api:
         """Returns a lazy iterator of `Registry` objects.
 
         Use the iterator to search and filter registries, collections,
-        or artifact versions across your organization's registry.
+        or artifact versions across your organization's registry. Results are
+        fetched lazily as you iterate, so you can stop after any number of
+        items—for example, with :func:`itertools.islice`—without requesting
+        the rest.
 
         Args:
             organization: The organization of the registry to fetch.
@@ -1904,7 +1960,9 @@ class Api:
                 from a previous paginator's `.cursor` attribute.
 
         Returns:
-            A lazy iterator of `Registry` objects.
+            A lazy iterator of `Registry` objects. The returned object supports
+            Python's iterator protocol and fetches results lazily as you
+            iterate. See https://docs.python.org/3/library/itertools.html.
 
         Examples:
         Find all registries with the names that contain "model"
@@ -1967,7 +2025,7 @@ class Api:
             )
 
         organization = organization or fetch_org_from_settings_or_entity(
-            self.settings, self.default_entity
+            self._service_api, self.settings, self.default_entity
         )
         return Registries(
             self._service_api,
@@ -2012,16 +2070,12 @@ class Api:
                 + " at support@wandb.com."
             )
         organization = organization or fetch_org_from_settings_or_entity(
-            self.settings, self.default_entity
-        )
-        org_entity = fetch_org_entity_from_organization(
-            self._service_api,
-            organization,
+            self._service_api, self.settings, self.default_entity
         )
         registry = Registry(
             self._service_api,
             organization,
-            org_entity,
+            self.organization(organization).org_entity.name,
             name,
         )
         registry.load()
@@ -2081,7 +2135,7 @@ class Api:
             )
 
         organization = organization or fetch_org_from_settings_or_entity(
-            self.settings, self.default_entity
+            self._service_api, self.settings, self.default_entity
         )
 
         try:
@@ -2218,78 +2272,6 @@ class Api:
             self._service_api, variables=variables, per_page=per_page, start=start
         )
 
-    def _supports_automation(
-        self,
-        *,
-        event: EventType | None = None,
-        action: ActionType | None = None,
-    ) -> bool:
-        """Returns whether the server recognizes the automation event and/or action."""
-        from wandb.automations._utils import (
-            ALWAYS_SUPPORTED_ACTIONS,
-            ALWAYS_SUPPORTED_EVENTS,
-        )
-
-        supports_event = (
-            (event is None)
-            or (event in ALWAYS_SUPPORTED_EVENTS)
-            or self._service_api.feature_enabled(f"AUTOMATION_EVENT_{event.value}")
-        )
-        supports_action = (
-            (action is None)
-            or (action in ALWAYS_SUPPORTED_ACTIONS)
-            or self._service_api.feature_enabled(f"AUTOMATION_ACTION_{action.value}")
-        )
-        return supports_event and supports_action
-
-    def _omitted_automation_fragments(self) -> set[str]:
-        """Returns the names of unsupported automation-related fragments.
-
-        Older servers won't recognize newer GraphQL types, so a valid request may
-        unnecessarily error out because it won't recognize fragments defined on those types.
-
-        So e.g. if a server does not support `NO_OP` action types, then the following need to be
-        removed from the body of the GraphQL request:
-
-            - Fragment definition:
-                ```
-                fragment NoOpActionFields on NoOpTriggeredAction {
-                    noOp
-                }
-                ```
-
-            - Fragment spread in selection set:
-                ```
-                {
-                    ...NoOpActionFields
-                    # ... other fields ...
-                }
-                ```
-        """
-        from wandb.automations import ActionType
-        from wandb.automations._generated import (
-            GenericWebhookActionFields,
-            NoOpActionFields,
-            NotificationActionFields,
-            QueueJobActionFields,
-        )
-
-        # Note: we can't currently define this as a constant outside the method
-        # and still keep it nearby in this module, because it relies on pydantic v2-only imports
-        fragment_names: dict[ActionType, str] = {
-            ActionType.NO_OP: nameof(NoOpActionFields),
-            ActionType.QUEUE_JOB: nameof(QueueJobActionFields),
-            ActionType.NOTIFICATION: nameof(NotificationActionFields),
-            ActionType.GENERIC_WEBHOOK: nameof(GenericWebhookActionFields),
-        }
-
-        return set(
-            name
-            for action in ActionType
-            if (not self._supports_automation(action=action))
-            and (name := fragment_names.get(action))
-        )
-
     @tracked
     def automation(
         self,
@@ -2363,33 +2345,34 @@ class Api:
         automations = api.automations(entity="my-team")
         ```
         """
-        from wandb.apis.public.automations import Automations
-        from wandb.automations._generated import (
-            GET_AUTOMATIONS_BY_ENTITY_GQL,
-            GET_AUTOMATIONS_GQL,
+        from wandb.apis.public.automations import (
+            Automations,
+            EntityAutomations,
+            LegacyEntityAutomations,
         )
 
-        # For now, we need to use different queries depending on whether entity is given
-        variables = {"entity": entity}
-        if entity is None:
-            gql_str = GET_AUTOMATIONS_GQL  # Automations for viewer
-        else:
-            gql_str = GET_AUTOMATIONS_BY_ENTITY_GQL  # Automations for entity
+        kwargs = dict(per_page=per_page, start=start)
 
-        # If needed, rewrite the GraphQL field selection set to omit unsupported fields/fragments/types
-        iterator = Automations(
-            self._service_api,
-            variables=variables,
-            per_page=per_page,
-            start=start,
-            _query=gql_str,
-            omit_fragments=self._omitted_automation_fragments(),
-        )
+        if entity and self._service_api.feature_enabled(pb.QUERY_AUTOMATIONS_ON_ENTITY):
+            return EntityAutomations(
+                self._service_api,
+                entity=entity,
+                filter={"name": name} if name else None,
+                **kwargs,
+            )
+        elif entity:
+            # TODO: Remove this project-walking fallback once the minimum supported
+            # server version is v0.83.0 or newer. That release added `Entity.triggers`
+            # (wandb/core#43336).
+            return LegacyEntityAutomations(
+                self._service_api,
+                entity=entity,
+                name=name,
+                **kwargs,
+            )
 
-        # FIXME: this is crude, move this client-side filtering logic into backend
-        if name is not None:
-            return filter(lambda x: x.name == name, iterator)
-        return iterator
+        # Legacy implementation: walk the viewer's projects for visible automations
+        return Automations(self._service_api, name=name, **kwargs)
 
     @normalize_exceptions
     @tracked
@@ -2451,23 +2434,28 @@ class Api:
         ```
         """
         from wandb.automations import Automation
+        from wandb.automations._compat import (
+            automation_enabled,
+            omit_automation_fragments,
+        )
         from wandb.automations._generated import CREATE_AUTOMATION_GQL, CreateAutomation
-        from wandb.automations._utils import prepare_to_create
+        from wandb.automations._inputs import prepare_to_create
 
         gql_input = prepare_to_create(obj, **kwargs)
 
-        if not self._supports_automation(
+        if not automation_enabled(
+            self._service_api,
+            scope=(scope := gql_input.scope_type),
             event=(event := gql_input.triggering_event_type),
             action=(action := gql_input.triggered_action_type),
         ):
-            raise ValueError(
-                f"Automation event or action ({event!r} -> {action!r}) "
+            msg = (
+                f"Automation scope, event, and/or action ({scope.value!r}, {event.value!r}, {action.value!r}) "
                 "is not supported on this wandb server version. "
-                "Please upgrade your server version, or contact support at "
-                "support@wandb.com."
+                "Please upgrade your server version, or contact support at support@wandb.com."
             )
+            raise UnsupportedError(msg) from None
 
-        omit_fragments = self._omitted_automation_fragments()
         variables = {"input": gql_input.model_dump()}
 
         name = gql_input.name
@@ -2475,7 +2463,8 @@ class Api:
             data = self._service_api.execute_graphql(
                 CREATE_AUTOMATION_GQL,
                 variables=variables,
-                omit_fragments=omit_fragments,
+                omit_fragments=omit_automation_fragments(self._service_api),
+                parse=CreateAutomation.model_validate_json,
             )
         except WandbApiFailedError as e:
             status = _api_error_status(e)
@@ -2488,18 +2477,15 @@ class Api:
                     f"Automation {name!r} exists. Unable to create another with the same name."
                 ) from None
             raise
-
-        try:
-            result = CreateAutomation.model_validate(data).result
         except ValidationError as e:
             msg = f"Invalid response while creating automation {name!r}"
             raise RuntimeError(msg) from e
 
-        if (result is None) or (result.trigger is None):
+        if not (result := data.result) or not (trigger := result.trigger):
             msg = f"Empty response while creating automation {name!r}"
             raise RuntimeError(msg)
 
-        return Automation.model_validate(result.trigger)
+        return Automation.model_validate(trigger)
 
     @normalize_exceptions
     @tracked
@@ -2561,33 +2547,28 @@ class Api:
         )
         ```
         """
-        from wandb.automations import ActionType, Automation
+        from wandb.automations import Automation
+        from wandb.automations._compat import (
+            automation_enabled,
+            omit_automation_fragments,
+        )
         from wandb.automations._generated import UPDATE_AUTOMATION_GQL, UpdateAutomation
-        from wandb.automations._utils import prepare_to_update
-
-        # Check if the server even supports updating automations.
-        #
-        # NOTE: Unfortunately, there is no current server feature flag for this.  As a workaround,
-        # we check whether the server supports the NO_OP action, which is a reasonably safe proxy
-        # for whether it supports updating automations.
-        if not self._supports_automation(action=ActionType.NO_OP):
-            raise RuntimeError(
-                "Updating existing automations is not enabled on this wandb server version. "
-                "Please upgrade your server version, or contact support at support@wandb.com."
-            )
+        from wandb.automations._inputs import prepare_to_update
 
         gql_input = prepare_to_update(obj, **kwargs)
 
-        if not self._supports_automation(
+        if not automation_enabled(
+            self._service_api,
+            scope=(scope := gql_input.scope_type),
             event=(event := gql_input.triggering_event_type),
             action=(action := gql_input.triggered_action_type),
         ):
-            raise ValueError(
-                f"Automation event or action ({event.value} -> {action.value}) "
+            msg = (
+                f"Automation scope, event, and/or action ({scope.value!r}, {event.value!r}, {action.value!r}) "
                 "is not supported on this wandb server version. "
-                "Please upgrade your server version, or contact support at "
-                "support@wandb.com."
+                "Please upgrade your server version, or contact support at support@wandb.com."
             )
+            raise UnsupportedError(msg)
 
         variables = {"input": gql_input.model_dump()}
 
@@ -2596,7 +2577,8 @@ class Api:
             data = self._service_api.execute_graphql(
                 UPDATE_AUTOMATION_GQL,
                 variables=variables,
-                omit_fragments=self._omitted_automation_fragments(),
+                omit_fragments=omit_automation_fragments(self._service_api),
+                parse=UpdateAutomation.model_validate_json,
             )
         except WandbApiFailedError as e:
             status = _api_error_status(e)
@@ -2612,18 +2594,15 @@ class Api:
             # Not a (known) recoverable API error
             wandb.termerror(f"Got API error: {e}")
             raise
-
-        try:
-            result = UpdateAutomation.model_validate(data).result
         except ValidationError as e:
             msg = f"Invalid response while updating automation {name!r}"
             raise RuntimeError(msg) from e
 
-        if (result is None) or (result.trigger is None):
+        if not (result := data.result) or not (trigger := result.trigger):
             msg = f"Empty response while updating automation {name!r}"
             raise RuntimeError(msg)
 
-        return Automation.model_validate(result.trigger)
+        return Automation.model_validate(trigger)
 
     @normalize_exceptions
     @tracked
@@ -2637,25 +2616,25 @@ class Api:
             True if the automation was deleted successfully.
         """
         from wandb.automations._generated import DELETE_AUTOMATION_GQL, DeleteAutomation
-        from wandb.automations._utils import extract_id
+        from wandb.automations._inputs import extract_id
 
         id_ = extract_id(obj)
-        mutation = DELETE_AUTOMATION_GQL
-        variables = {"id": id_}
-
-        data = self._service_api.execute_graphql(mutation, variables=variables)
 
         try:
-            result = DeleteAutomation.model_validate(data).result
+            data = self._service_api.execute_graphql(
+                DELETE_AUTOMATION_GQL,
+                variables={"id": id_},
+                parse=DeleteAutomation.model_validate_json,
+            )
         except ValidationError as e:
             msg = f"Invalid response while deleting automation {id_!r}"
             raise RuntimeError(msg) from e
 
-        if result is None:
+        if not (result := data.result):
             msg = f"Empty response while deleting automation {id_!r}"
             raise RuntimeError(msg)
 
-        if not result.success:
+        if not (success := result.success):
             raise RuntimeError(f"Failed to delete automation: {id_!r}")
 
-        return result.success
+        return success
