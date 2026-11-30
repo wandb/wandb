@@ -10,6 +10,7 @@ import (
 
 	ces "github.com/wandb/cwevals-go"
 
+	"github.com/wandb/wandb/core/internal/evaltables/media"
 	"github.com/wandb/wandb/core/internal/runbranch"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -32,7 +33,7 @@ type rowColumn struct {
 
 // rowEncoder writes the CES row JSON of an EvalTable's typed rows.
 type rowEncoder struct {
-	media *mediaConverter
+	mediaConverter *media.Converter
 
 	inputs  []rowColumn
 	outputs []rowColumn
@@ -44,7 +45,7 @@ func newRowEncoder(
 	data *spb.EvalTableData,
 	runPath runbranch.RunPath,
 ) (*rowEncoder, error) {
-	e := &rowEncoder{media: &mediaConverter{runPath: runPath}}
+	e := &rowEncoder{mediaConverter: &media.Converter{RunPath: runPath}}
 
 	for _, field := range data.GetDatasetFields() {
 		column, err := newRowColumn(
@@ -225,7 +226,7 @@ func (e *rowEncoder) appendValue(
 		}
 		return out.Bytes(), nil
 	case *spb.EvalTableValue_WandbMediaJson:
-		converted, err := e.media.convertMedia(
+		converted, err := e.mediaConverter.Convert(
 			json.RawMessage(value.WandbMediaJson),
 			column.mediaType,
 		)
