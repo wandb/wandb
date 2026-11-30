@@ -49,38 +49,54 @@ func (c *Converter) imageValue(
 	}
 
 	if image.Boxes != nil {
-		boxes := make(map[string]ces.WandbImageBoxesV1Param, len(image.Boxes))
-		for key, box := range image.Boxes {
-			uri, err := c.uri(box)
-			if err != nil {
-				return nil, fmt.Errorf("boxes %q: %v", key, err)
-			}
-			boxes[key] = ces.WandbImageBoxesV1Param{
-				Sha256: ces.F(box.Sha256),
-				Size:   ces.F(box.Size),
-				Uri:    ces.F(uri),
-				Type:   ces.F(ces.WandbImageBoxesV1_Type(box.Type)),
-			}
+		boxes, err := overlayValues(c, "boxes", image.Boxes,
+			func(box wandbFile, uri string) ces.WandbImageBoxesV1Param {
+				return ces.WandbImageBoxesV1Param{
+					Sha256: ces.F(box.Sha256),
+					Size:   ces.F(box.Size),
+					Uri:    ces.F(uri),
+					Type:   ces.F(ces.WandbImageBoxesV1_Type(box.Type)),
+				}
+			})
+		if err != nil {
+			return nil, err
 		}
 		value.Boxes = ces.F(boxes)
 	}
 
 	if image.Masks != nil {
-		masks := make(map[string]ces.WandbImageMaskV1Param, len(image.Masks))
-		for key, mask := range image.Masks {
-			uri, err := c.uri(mask)
-			if err != nil {
-				return nil, fmt.Errorf("masks %q: %v", key, err)
-			}
-			masks[key] = ces.WandbImageMaskV1Param{
-				Sha256: ces.F(mask.Sha256),
-				Size:   ces.F(mask.Size),
-				Uri:    ces.F(uri),
-				Type:   ces.F(ces.WandbImageMaskV1_Type(mask.Type)),
-			}
+		masks, err := overlayValues(c, "masks", image.Masks,
+			func(mask wandbFile, uri string) ces.WandbImageMaskV1Param {
+				return ces.WandbImageMaskV1Param{
+					Sha256: ces.F(mask.Sha256),
+					Size:   ces.F(mask.Size),
+					Uri:    ces.F(uri),
+					Type:   ces.F(ces.WandbImageMaskV1_Type(mask.Type)),
+				}
+			})
+		if err != nil {
+			return nil, err
 		}
 		value.Masks = ces.F(masks)
 	}
 
 	return value, nil
+}
+
+// overlayValues returns the CES values of an image's box or mask files.
+func overlayValues[T any](
+	c *Converter,
+	kind string,
+	files map[string]wandbFile,
+	value func(file wandbFile, uri string) T,
+) (map[string]T, error) {
+	values := make(map[string]T, len(files))
+	for key, file := range files {
+		uri, err := c.uri(file)
+		if err != nil {
+			return nil, fmt.Errorf("%s %q: %v", kind, key, err)
+		}
+		values[key] = value(file, uri)
+	}
+	return values, nil
 }
