@@ -170,6 +170,9 @@ def test_ces_eval_table_writes_columns_rows_and_version(
         "dataset_id": "dataset-1",
         "dataset_version_id": "dataset-version-1",
     }
+    assert run._telemetry_obj.feature.eval_table is True
+    assert run._telemetry_obj.feature.eval_table_ces is True
+    assert run._telemetry_obj.feature.eval_table_weave is False
 
 
 def test_ces_eval_table_sends_large_tables_in_a_rows_file(
@@ -702,6 +705,9 @@ def test_ces_eval_table_rejects_integers_outside_int64(
         run.log({"eval": et})
 
     deliver_upload_eval_table.assert_not_called()
+    assert run._telemetry_obj.feature.eval_table is False
+    assert run._telemetry_obj.feature.eval_table_ces is False
+    assert run._telemetry_obj.feature.eval_table_weave is False
 
 
 def test_ces_eval_table_infers_python_and_numpy_integers(
