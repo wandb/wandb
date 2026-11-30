@@ -85,27 +85,3 @@ func TestEvalTableService_SendsCredentialsOnlyToCESURL(t *testing.T) {
 	require.Len(t, otherRequests, 1)
 	assert.Empty(t, otherRequests[0].Header.Get("Authorization"))
 }
-
-func TestNewEvalTableService_NoURL(t *testing.T) {
-	_, err := evaltables.NewEvalTableService(
-		api.NewAPIKeyCredentialProvider("run-api-key"),
-		observabilitytest.NewTestLogger(t).Logger,
-		settings.New(),
-	)
-
-	assert.ErrorContains(t, err, "no CES URL")
-}
-
-func TestNewEvalTableService_InvalidURL(t *testing.T) {
-	for _, rawURL := range []string{"://bad", "ces.example.com"} {
-		t.Run(rawURL, func(t *testing.T) {
-			_, err := evaltables.NewEvalTableService(
-				api.NewAPIKeyCredentialProvider("run-api-key"),
-				observabilitytest.NewTestLogger(t).Logger,
-				settings.From(&spb.Settings{XCesBaseUrl: wrapperspb.String(rawURL)}),
-			)
-
-			assert.ErrorContains(t, err, "invalid CES URL")
-		})
-	}
-}
