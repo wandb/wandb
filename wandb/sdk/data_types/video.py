@@ -388,8 +388,9 @@ class Video(BatchableMedia):
                 write_kwargs["audio_fps"] = self._audio_sample_rate
             clip_with_audio.write_videofile(filename, **write_kwargs)
         finally:
-            if audio_clip is not None:
-                audio_clip.close()
+            close_audio = getattr(audio_clip, "close", None)
+            if callable(close_audio):
+                close_audio()
             for tmp_path in (tmp_wav_path, temp_audiofile):
                 if tmp_path is not None and os.path.exists(tmp_path):
                     os.remove(tmp_path)
@@ -420,7 +421,9 @@ class Video(BatchableMedia):
             else:
                 clip.write_videofile(filename, logger=None)
         finally:
-            clip.close()
+            close_clip = getattr(clip, "close", None)
+            if callable(close_clip):
+                close_clip()
 
         self._set_file(filename, is_tmp=True)
 
