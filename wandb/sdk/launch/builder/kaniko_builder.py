@@ -240,13 +240,13 @@ class KanikoBuilder(AbstractBuilder):
         with tarfile.TarFile.open(fileobj=context_file, mode="w:gz") as context_tgz:
             context_tgz.add(context_path, arcname=".")
         context_file.close()
-        if PVC_MOUNT_PATH is None:
-            destination = f"{self.build_context_store}/{run_id}.tgz"
-            if self.environment is None:
-                raise LaunchError("No environment specified for Kaniko build.")
-            await self.environment.upload_file(context_file.name, destination)
-            return destination
-        else:
+        try:
+            if PVC_MOUNT_PATH is None:
+                destination = f"{self.build_context_store}/{run_id}.tgz"
+                if self.environment is None:
+                    raise LaunchError("No environment specified for Kaniko build.")
+                await self.environment.upload_file(context_file.name, destination)
+                return destination
             destination = f"{PVC_MOUNT_PATH}/{run_id}.tgz"
             try:
                 shutil.copy(context_file.name, destination)
@@ -255,6 +255,8 @@ class KanikoBuilder(AbstractBuilder):
                     f"Error copying build context to PVC mounted at {PVC_MOUNT_PATH}: {e}"
                 ) from e
             return f"tar:///context/{run_id}.tgz"
+        finally:
+            os.unlink(context_file.name)
 
     async def build_image(
         self,
@@ -265,34 +267,39 @@ class KanikoBuilder(AbstractBuilder):
         await self.verify()
 
         build_contex_manager = BuildContextManager(launch_project=launch_project)
-        context_path, image_tag = build_contex_manager.create_build_context("kaniko")
-        run_id = launch_project.run_id
-        repo_uri = await self.registry.get_repo_uri()
-        image_uri = repo_uri + ":" + image_tag
+        try:
+            context_path, image_tag = build_contex_manager.create_build_context(
+                "kaniko"
+            )
+            run_id = launch_project.run_id
+            repo_uri = await self.registry.get_repo_uri()
+            image_uri = repo_uri + ":" + image_tag
 
-        # The DOCKER_CONFIG_SECRET option is mutually exclusive with the
-        # registry classes, so we must skip the check for image existence in
-        # that case.
-        if not launch_project.build_required():
-            if DOCKER_CONFIG_SECRET:
-                wandb.termlog(
-                    f"Skipping check for existing image {image_uri} due to custom dockerconfig."
-                )
-            else:
-                if await self.registry.check_image_exists(image_uri):
-                    return image_uri
+            # The DOCKER_CONFIG_SECRET option is mutually exclusive with the
+            # registry classes, so we must skip the check for image existence in
+            # that case.
+            if not launch_project.build_required():
+                if DOCKER_CONFIG_SECRET:
+                    wandb.termlog(
+                        f"Skipping check for existing image {image_uri} due to custom dockerconfig."
+                    )
+                else:
+                    if await self.registry.check_image_exists(image_uri):
+                        return image_uri
 
-        _logger.info(f"Building image {image_uri}...")
-        _, api_client = await get_kube_context_and_api_client(
-            kubernetes, launch_project.resource_args
-        )
-        # TODO: use same client as kubernetes_runner.py
-        batch_v1 = client.BatchV1Api(api_client)
-        core_v1 = client.CoreV1Api(api_client)
+            _logger.info(f"Building image {image_uri}...")
+            _, api_client = await get_kube_context_and_api_client(
+                kubernetes, launch_project.resource_args
+            )
+            # TODO: use same client as kubernetes_runner.py
+            batch_v1 = client.BatchV1Api(api_client)
+            core_v1 = client.CoreV1Api(api_client)
 
-        build_job_name = f"{self.build_job_name}-{run_id}"
+            build_job_name = f"{self.build_job_name}-{run_id}"
 
-        build_context = await self._upload_build_context(run_id, context_path)
+            build_context = await self._upload_build_context(run_id, context_path)
+        finally:
+            build_contex_manager.cleanup()
         build_job = await self._create_kaniko_job(
             build_job_name, repo_uri, image_uri, build_context, core_v1, api_client
         )

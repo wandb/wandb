@@ -2,8 +2,10 @@ import platform
 from unittest.mock import MagicMock
 
 import pytest
+from wandb import docker
 from wandb.sdk.launch._project_spec import EntryPoint
 from wandb.sdk.launch.builder.docker_builder import DockerBuilder
+from wandb.sdk.launch.errors import LaunchDockerError, LaunchError
 from wandb.sdk.launch.registry.local_registry import LocalRegistry
 
 
@@ -123,3 +125,26 @@ async def test_docker_builder_build(
         context_path="path",
         platform=None,
     )
+    mock_build_context_manager.cleanup.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing_step", ["create_build_context", "docker_build"])
+async def test_docker_builder_build_cleans_up_on_error(
+    mock_launch_project,
+    mock_build_context_manager,
+    mock_docker_build,
+    mock_validate_docker_installation,
+    failing_step,
+):
+    if failing_step == "create_build_context":
+        mock_build_context_manager.create_build_context.side_effect = LaunchError("x")
+    else:
+        mock_docker_build.side_effect = docker.DockerError(["build"], 1, b"", b"")
+    builder = DockerBuilder.from_config({"type": "docker"}, None, LocalRegistry())
+
+    with pytest.raises((LaunchError, LaunchDockerError)):
+        await builder.build_image(
+            mock_launch_project, mock_launch_project.override_entrypoint, MagicMock()
+        )
+    mock_build_context_manager.cleanup.assert_called_once()
