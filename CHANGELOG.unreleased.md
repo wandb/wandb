@@ -14,6 +14,10 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ## Unreleased
 
+### Added
+
+- `wandb.Video` now accepts optional `audio` and `audio_sample_rate` arguments to encode raw video arrays/tensors with synchronized audio directly without saving to disk first (@geoffhardy in https://github.com/wandb/wandb/pull/13484)
+
 ### Changed
 
 - `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
