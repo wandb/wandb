@@ -30,3 +30,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 - Fixed `wandb.setup()` hanging instead of raising an error when the W&B service fails to start (@dmitryduev in https://github.com/wandb/wandb/pull/13502)
 - Launch now accepts only `MAJOR.MINOR` or `MAJOR.MINOR.PATCH` Python versions from job runtimes and launch specs when building job images, and rejects other values before the build starts (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/PRNUM)
 - Launch now accepts only `MAJOR.MINOR` or `MAJOR.MINOR.PATCH` Python versions from job runtimes and launch specs when building job images, and rejects other values before the build starts (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13488)
+- Launch reports a clear error when a job's Python version is malformed, before it generates the job's Dockerfile (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13488)

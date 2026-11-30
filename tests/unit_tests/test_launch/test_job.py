@@ -5,7 +5,6 @@ from unittest.mock import MagicMock
 import pytest
 from wandb.apis.public import Job
 from wandb.sdk.internal.job_builder import JobBuilder
-from wandb.sdk.launch.errors import LaunchError
 
 
 def test_configure_notebook_repo_job(mocker, tmp_path):
@@ -160,21 +159,15 @@ def _runtime_job(mocker, tmp_path, source_type, runtime):
 
 
 @pytest.mark.parametrize("source_type", ["repo", "artifact"])
-def test_configure_launch_project_rejects_invalid_runtime(
-    mocker, tmp_path, source_type
-):
-    job, launch_project = _runtime_job(
-        mocker, tmp_path, source_type, "3.10\nRUN touch /tmp/runtime_injected\n#"
-    )
+@pytest.mark.parametrize("runtime", ["3.11", "CPython 3.11.11", None])
+def test_configure_launch_project_keeps_runtime(mocker, tmp_path, source_type, runtime):
+    """The runtime is only checked when a Dockerfile is generated from it.
 
-    with pytest.raises(LaunchError, match="Invalid Python version"):
-        job.configure_launch_project(launch_project)
-
-
-@pytest.mark.parametrize("source_type", ["repo", "artifact"])
-def test_configure_launch_project_sets_valid_runtime(mocker, tmp_path, source_type):
-    job, launch_project = _runtime_job(mocker, tmp_path, source_type, "3.11")
+    Jobs logged from a run record e.g. "CPython 3.11.11". Launches that use a
+    job Dockerfile or base image never read the value, so it is kept as is.
+    """
+    job, launch_project = _runtime_job(mocker, tmp_path, source_type, runtime)
 
     job.configure_launch_project(launch_project)
 
-    assert launch_project.python_version == "3.11"
+    assert launch_project.python_version == runtime

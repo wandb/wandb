@@ -25,7 +25,6 @@ from wandb.sdk.launch.utils import (
     _fetch_git_repo,
     apply_patch,
     convert_jupyter_notebook_to_script,
-    validate_python_version,
 )
 
 if TYPE_CHECKING:
@@ -134,9 +133,7 @@ class Job:
             with open(os.path.join(self._fpath, "diff.patch")) as f:
                 apply_patch(f.read(), launch_project.project_dir)
         shutil.copy(self._requirements_file, launch_project.project_dir)
-        launch_project.python_version = validate_python_version(
-            self._job_info.get("runtime")
-        )
+        launch_project.python_version = self._job_info.get("runtime")
         if self._notebook_job:
             self._configure_launch_project_notebook(launch_project)
         else:
@@ -164,9 +161,7 @@ class Job:
             raise LaunchError(f"Job {self.name} had no source artifact")
 
         code_artifact = self._get_code_artifact(artifact_string)
-        launch_project.python_version = validate_python_version(
-            self._job_info.get("runtime")
-        )
+        launch_project.python_version = self._job_info.get("runtime")
         shutil.copy(self._requirements_file, launch_project.project_dir)
 
         code_artifact.download(launch_project.project_dir)

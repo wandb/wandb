@@ -1063,25 +1063,34 @@ def get_current_python_version() -> tuple[str, str]:
     return version, major
 
 
-_PYTHON_VERSION_RE = re.compile(r"[0-9]{1,2}\.[0-9]{1,3}(\.[0-9]{1,3})?")
+_PYTHON_BUILD_VERSION_RE = re.compile(r"[0-9]{1,2}\.[0-9]{1,3}")
+_PYTHON_RUNTIME_CHARS_RE = re.compile(r"[0-9A-Za-z.+_-]+")
 
 
-def validate_python_version(python_version: Any) -> str | None:
-    """Return ``python_version`` if it is a ``MAJOR.MINOR[.PATCH]`` version.
+def get_python_build_version(python_version: Any) -> tuple[str, str] | None:
+    """Return the ``(MAJOR.MINOR, MAJOR)`` pair used to build a job image.
 
-    ``None`` and the empty string are passed through unchanged; callers treat
-    them as "use the current Python version".
+    The version is truncated to ``MAJOR.MINOR`` so a matching base image
+    exists (e.g. ``3.12.4`` and ``3.13.0rc2`` become ``3.12`` and ``3.13``).
+    The truncated value is interpolated into the generated Dockerfile and the
+    full value is written to ``runtime.txt``, so both are checked here.
+
+    Returns None for an empty value; callers then use the current Python
+    version.
     """
-    if python_version is None or python_version == "":
-        return python_version
-    if not isinstance(python_version, str) or not _PYTHON_VERSION_RE.fullmatch(
-        python_version
-    ):
-        raise LaunchError(
-            f"Invalid Python version {python_version!r}. "
-            "Expected MAJOR.MINOR or MAJOR.MINOR.PATCH, e.g. 3.10 or 3.10.12."
-        )
-    return python_version
+    if not python_version:
+        return None
+    if isinstance(python_version, str):
+        parts = python_version.split(".")[:2]
+        py_version = ".".join(parts)
+        if _PYTHON_BUILD_VERSION_RE.fullmatch(
+            py_version
+        ) and _PYTHON_RUNTIME_CHARS_RE.fullmatch(python_version):
+            return py_version, parts[0]
+    raise LaunchError(
+        f"Invalid Python version {python_version!r}. "
+        "Expected a version such as 3.10 or 3.10.12."
+    )
 
 
 def yield_containers(root: dict | list) -> Iterator[dict]:

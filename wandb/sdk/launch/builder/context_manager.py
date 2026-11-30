@@ -6,7 +6,7 @@ import tempfile
 from wandb.sdk.launch._project_spec import LaunchProject
 from wandb.sdk.launch.builder.build import image_tag_from_dockerfile_and_source
 from wandb.sdk.launch.errors import LaunchError
-from wandb.sdk.launch.utils import get_current_python_version, validate_python_version
+from wandb.sdk.launch.utils import get_current_python_version, get_python_build_version
 
 from .build import (
     _WANDB_DOCKERFILE_NAME,
@@ -66,12 +66,10 @@ class BuildContextManager:
         )
 
         # get python versions truncated to major.minor to ensure image availability
-        python_version = validate_python_version(launch_project.python_version)
-        if python_version:
-            spl = python_version.split(".")[:2]
-            py_version, py_major = (".".join(spl), spl[0])
-        else:
-            py_version, py_major = get_current_python_version()
+        py_version, py_major = (
+            get_python_build_version(launch_project.python_version)
+            or get_current_python_version()
+        )
 
         python_build_image = (
             f"python:{py_version}"  # use full python image for package installation
@@ -222,6 +220,9 @@ class BuildContextManager:
 
         # This is the case where we use our own Dockerfile template. We move
         # the user code into a src directory in the build context.
+        # Only this path uses the Python version, so validate it here, before
+        # it is written to runtime.txt or the Dockerfile.
+        get_python_build_version(self._launch_project.python_version)
         dst_path = os.path.join(self._directory, "src")
         assert self._launch_project.project_dir is not None
         shutil.copytree(

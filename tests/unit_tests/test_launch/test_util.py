@@ -6,6 +6,7 @@ from wandb.sdk.launch.errors import LaunchError
 from wandb.sdk.launch.runner.local_container import get_docker_command
 from wandb.sdk.launch.utils import (
     diff_pip_requirements,
+    get_python_build_version,
     load_wandb_config,
     macro_sub,
     make_k8s_label_safe,
@@ -17,7 +18,6 @@ from wandb.sdk.launch.utils import (
     validate_launch_resource_args,
     validate_launch_spec_source,
     validate_local_container_resource_args,
-    validate_python_version,
     yield_containers,
 )
 
@@ -693,9 +693,25 @@ def test_sanitize_identifiers_for_k8s(manifest, expected):
     assert manifest == expected
 
 
-@pytest.mark.parametrize("version", [None, "", "3.8", "3.10", "3.12.4", "3.13.10"])
-def test_validate_python_version_accepts(version):
-    assert validate_python_version(version) == version
+@pytest.mark.parametrize("version", [None, ""])
+def test_get_python_build_version_empty(version):
+    assert get_python_build_version(version) is None
+
+
+@pytest.mark.parametrize(
+    "version, expected",
+    [
+        ("3.8", ("3.8", "3")),
+        ("3.10", ("3.10", "3")),
+        ("3.12.4", ("3.12", "3")),
+        ("3.13.10", ("3.13", "3")),
+        ("3.13.0rc2", ("3.13", "3")),
+        ("3.12.0+", ("3.12", "3")),
+        ("3.12.0-dev", ("3.12", "3")),
+    ],
+)
+def test_get_python_build_version_truncates(version, expected):
+    assert get_python_build_version(version) == expected
 
 
 @pytest.mark.parametrize(
@@ -703,22 +719,23 @@ def test_validate_python_version_accepts(version):
     [
         "3.10\nRUN touch /tmp/runtime_injected\n#",
         "3\nRUN touch /tmp/runtime_injected\n#.12",
+        "3.10.1\nRUN touch /tmp/runtime_injected",
         "3.10\n",
         "3.10\r",
         " 3.10",
         "3.10 ",
         "3",
         "3.",
-        "3.10.",
-        "3.10.1.2",
         "3.10-slim",
         "3.10;id",
+        "CPython 3.11.11",
+        "python-3.10",
         "\u0663.\u0661\u0660",  # non-ASCII digits
         3.1,
         310,
         ["3.10"],
     ],
 )
-def test_validate_python_version_rejects(version):
+def test_get_python_build_version_rejects(version):
     with pytest.raises(LaunchError, match="Invalid Python version"):
-        validate_python_version(version)
+        get_python_build_version(version)
