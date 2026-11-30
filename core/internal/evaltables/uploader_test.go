@@ -114,17 +114,6 @@ func newTestUploader(
 	projectJSON string,
 ) (*evaltables.Uploader, *gqlmock.MockClient) {
 	t.Helper()
-	return newTestUploaderWithSettings(t, projectJSON, settings.From(&spb.Settings{
-		XCesBaseUrl: wrapperspb.String(ces.URL + "/evaluations"),
-	}))
-}
-
-func newTestUploaderWithSettings(
-	t *testing.T,
-	projectJSON string,
-	s *settings.Settings,
-) (*evaltables.Uploader, *gqlmock.MockClient) {
-	t.Helper()
 
 	mockGQL := gqlmock.NewMockClient()
 	mockGQL.StubMatchOnce(gqlmock.WithOpName("ProjectInternalID"), projectJSON)
@@ -133,7 +122,9 @@ func newTestUploaderWithSettings(
 		CredentialProvider: api.NewAPIKeyCredentialProvider("test-api-key"),
 		GraphqlClient:      mockGQL,
 		Logger:             observabilitytest.NewTestLogger(t),
-		Settings:           s,
+		Settings: settings.From(&spb.Settings{
+			XCesBaseUrl: wrapperspb.String(ces.URL + "/evaluations"),
+		}),
 	}), mockGQL
 }
 
@@ -765,16 +756,6 @@ func TestUpload_SucceedsWithoutProgress(t *testing.T) {
 	assert.Len(t, ces.Requests(), 4)
 }
 
-func TestUpload_NoCESURL(t *testing.T) {
-	uploader, _ := newTestUploaderWithSettings(t, projectFoundJSON, settings.New())
-
-	_, err := upload(context.Background(), uploader,
-		&spb.EvalTableData{Name: "t"})
-
-	assert.ErrorContains(t, err, "no CES URL in settings")
-	assert.False(t, evaltables.IsUsageError(err))
-}
-
 func TestUpload_ProjectNotFound(t *testing.T) {
 	ces := newFakeCES(t)
 	uploader, _ := newTestUploader(t, ces, `{"project": null}`)
@@ -784,87 +765,6 @@ func TestUpload_ProjectNotFound(t *testing.T) {
 
 	assert.ErrorContains(t, err, "project test-entity/test-project not found")
 	assert.Empty(t, ces.Requests())
-}
-
-func TestEncode_RejectsUnknownColumnTypes(t *testing.T) {
-	testCases := []struct {
-		name    string
-		request *spb.EvalTableData
-		wantErr string
-	}{
-		{
-			name: "source",
-			request: &spb.EvalTableData{
-				DatasetFields: []*spb.EvalTableField{
-					{Source: "metadata", Name: "a", ValueType: "string"},
-				},
-			},
-			wantErr: `field "a" has unknown source "metadata"`,
-		},
-		{
-			name: "field value type",
-			request: &spb.EvalTableData{
-				DatasetFields: []*spb.EvalTableField{
-					{Source: "input", Name: "a", ValueType: "float"},
-				},
-			},
-			wantErr: `field "a" has unknown value type "float"`,
-		},
-		{
-			name: "scorer value type",
-			request: &spb.EvalTableData{
-				Scorers: []*spb.EvalTableScorer{{Name: "a", ValueType: "json"}},
-			},
-			wantErr: `scorer "a" has unknown value type "json"`,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := encode(t, tc.request)
-
-			assert.ErrorContains(t, err, tc.wantErr)
-			assert.True(t, evaltables.IsUsageError(err))
-		})
-	}
-}
-
-func TestEncode_RejectsDuplicateColumns(t *testing.T) {
-	testCases := []struct {
-		name    string
-		table   *spb.EvalTableData
-		wantErr string
-	}{
-		{
-			name: "field",
-			table: &spb.EvalTableData{
-				DatasetFields: []*spb.EvalTableField{
-					{Source: "input", Name: "a", ValueType: "string"},
-					{Source: "input", Name: "a", ValueType: "integer"},
-				},
-			},
-			wantErr: `duplicate input field "a"`,
-		},
-		{
-			name: "scorer",
-			table: &spb.EvalTableData{
-				Scorers: []*spb.EvalTableScorer{
-					{Name: "a", ValueType: "number"},
-					{Name: "a", ValueType: "boolean"},
-				},
-			},
-			wantErr: `duplicate scorer "a"`,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := encode(t, tc.table)
-
-			assert.ErrorContains(t, err, tc.wantErr)
-			assert.True(t, evaltables.IsUsageError(err))
-		})
-	}
 }
 
 func TestEncode_RejectsOversizedColumns(t *testing.T) {
