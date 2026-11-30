@@ -234,6 +234,36 @@ def test_logs_ces_eval_table_with_media(wandb_backend_spy, tmp_path):
     } <= uploaded_files
 
 
+def test_logs_ces_eval_table_with_json_values(wandb_backend_spy):
+    with wandb.init() as run:
+        run.log(
+            {
+                "eval": wandb.EvalTable(
+                    columns=["messages", "parsed"],
+                    data=[[[{"role": "user", "content": "hi"}], {"n": 1, "ok": None}]],
+                    input_columns=["messages"],
+                    output_columns=["parsed"],
+                    backend="ces",
+                )
+            }
+        )
+
+    with wandb_backend_spy.freeze() as snapshot:
+        _, columns, rows, _ = snapshot.ces_requests()
+
+    assert columns.body["dataset_fields"] == [
+        {"source": "input", "name": "messages", "value_type": "json"},
+        {"source": "output", "name": "parsed", "value_type": "json"},
+    ]
+    assert rows.body["rows"] == [
+        {
+            "input": {"messages": [{"role": "user", "content": "hi"}]},
+            "output": {"parsed": {"n": 1, "ok": None}},
+            "scores": {},
+        }
+    ]
+
+
 def test_rejects_oversized_ces_media(wandb_backend_spy, tmp_path):
     image_path = tmp_path / "cat.png"
     PILImage.new("RGB", (2, 2)).save(image_path)

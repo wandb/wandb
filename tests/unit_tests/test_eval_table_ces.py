@@ -50,6 +50,8 @@ def _value(value: pb.EvalTableValue) -> Any:
         return value.number_value
     if kind == "string_value":
         return value.string_value
+    if kind == "json_value":
+        return json.loads(value.json_value)
     return json.loads(value.wandb_media_json)
 
 
@@ -767,12 +769,65 @@ def test_ces_eval_table_serializes_nan_as_typed_null(deliver_upload_eval_table, 
     assert _rows(request)[0]["output"] == {"value": None}
 
 
+def test_ces_eval_table_sends_json_values(deliver_upload_eval_table, run):
+    et = wandb.EvalTable(
+        columns=["messages", "parsed", "embedding"],
+        data=[
+            [
+                [{"role": "user", "content": "hi"}],
+                {"n": np.int64(2), "pair": (1, "a"), "missing": float("nan")},
+                np.array([0.5, 1.5]),
+            ],
+            [[], None, np.array([2.0, 3.0])],
+        ],
+        input_columns=["messages"],
+        output_columns=["parsed", "embedding"],
+        backend="ces",
+    )
+
+    run.log({"json_eval": et})
+
+    [request] = _sent(deliver_upload_eval_table)
+    assert _as_dicts(request.dataset_fields) == [
+        {"source": "input", "name": "messages", "value_type": "json"},
+        {"source": "output", "name": "parsed", "value_type": "json"},
+        {"source": "output", "name": "embedding", "value_type": "json"},
+    ]
+    assert [value.json_value for value in request.rows[0].output.values] == [
+        '{"n":2,"pair":[1,"a"],"missing":null}',
+        "[0.5,1.5]",
+    ]
+    assert _rows(request)[1] == {
+        "input": {"messages": []},
+        "output": {"parsed": None, "embedding": [2.0, 3.0]},
+        "scores": {},
+    }
+
+
+def test_ces_eval_table_rejects_json_scores(deliver_upload_eval_table, run):
+    et = wandb.EvalTable(
+        columns=["prompt", "grade"],
+        data=[["a", {"x": 1}]],
+        input_columns=["prompt"],
+        score_columns=["grade"],
+        backend="ces",
+    )
+
+    with pytest.raises(UsageError, match="only primitive values are supported"):
+        run.log({"json_score_eval": et})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("data", "message"),
     [
         ([[None], [None]], "all-null"),
         ([[float("inf")]], "non-finite"),
-        ([[{"nested": True}]], "only primitive values"),
+        ([[{1, 2}]], "primitive, dict, list, and W&B media values are supported"),
+        ([[{"x": float("inf")}]], "non-finite"),
+        ([[{"x": {1, 2}}]], "JSON value with unsupported type 'set'"),
+        ([[{(1, 2): "x"}]], "can't be encoded as JSON"),
     ],
 )
 def test_ces_eval_table_rejects_invalid_columns_before_network(
@@ -801,18 +856,27 @@ def test_ces_eval_table_rejects_mixed_column_types_on_construction():
         )
 
 
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ([[True], [1]], "mixes 'boolean' and 'integer'"),
+        ([[{"x": 1}], ["x"]], "mixes 'json' and 'string'"),
+    ],
+)
 def test_ces_eval_table_rejects_mixed_types_with_permissive_dtype_before_network(
     deliver_upload_eval_table,
     run,
+    data,
+    message,
 ):
     et = wandb.EvalTable(
         columns=["value"],
-        data=[[True], [1]],
+        data=data,
         dtype=AnyType,
         backend="ces",
     )
 
-    with pytest.raises(UsageError, match="mixes 'boolean' and 'integer'"):
+    with pytest.raises(UsageError, match=message):
         run.log({"mixed_eval": et})
 
     deliver_upload_eval_table.assert_not_called()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import gzip
+import json
 import logging
 import math
 import os
@@ -202,6 +203,63 @@ def _encode_varint(value: int) -> bytes:
         value >>= _VARINT_PAYLOAD_BITS
     encoded.append(value)
     return bytes(encoded)
+
+
+def _is_json_value(value: Any) -> bool:
+    """Whether a value goes in a "json" column: a dict, list, tuple, or array."""
+    np = wandb.util.np
+    return isinstance(value, (dict, list, tuple)) or (
+        np is not None and isinstance(value, np.ndarray)
+    )
+
+
+def _encode_json(value: Any, column: ColumnKey) -> str:
+    """Return a dict, list, tuple, or NumPy array as compact JSON.
+
+    NaN becomes null, as it does in "number" columns.
+    """
+    try:
+        return json.dumps(
+            _json_compatible(value, column),
+            allow_nan=False,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    except (TypeError, ValueError) as e:
+        raise UsageError(
+            f"CES EvalTable column {column!r} contains a value that can't be "
+            f"encoded as JSON: {e}"
+        ) from e
+
+
+def _json_compatible(value: Any, column: ColumnKey) -> Any:
+    """Return a copy of a JSON-like value with only JSON types."""
+    np = wandb.util.np
+    if np is not None and isinstance(value, np.ndarray):
+        value = value.tolist()
+    elif np is not None and isinstance(value, np.generic):
+        value = float(value) if isinstance(value, np.floating) else value.item()
+
+    if isinstance(value, dict):
+        return {key: _json_compatible(item, column) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_compatible(item, column) for item in value]
+    if isinstance(value, float):
+        if math.isnan(value):
+            return None
+        if not math.isfinite(value):
+            raise UsageError(
+                f"CES EvalTable column {column!r} contains a non-finite number."
+            )
+        return value
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+
+    raise UsageError(
+        f"CES EvalTable column {column!r} contains a JSON value with unsupported "
+        f"type {type(value).__name__!r}; only dicts, lists, and primitive values "
+        "are supported."
+    )
 
 
 def _validate_example_key_length(example_key: str | None, *, row_number: int) -> None:
@@ -445,8 +503,15 @@ class CESWriter:
                     upload_media_paths=upload_media_paths,
                     class_label_accumulator=class_label_accumulator,
                 )
+            elif _is_json_value(value):
+                normalized = pb.EvalTableValue(json_value=_encode_json(value, column))
+                value_type = _CESFieldType("json")
             else:
-                normalized, primitive_type = self._normalize_primitive(value, column)
+                normalized, primitive_type = self._normalize_primitive(
+                    value,
+                    column,
+                    supported="primitive, dict, list, and W&B media values are",
+                )
                 value_type = (
                     _CESFieldType(primitive_type)
                     if primitive_type is not None
@@ -480,7 +545,11 @@ class CESWriter:
                     f"EvalTable score column {column!r} contains unsupported value "
                     f"type {type(value).__name__!r}; only primitive values are supported."
                 )
-            normalized, value_type = self._normalize_primitive(value, column)
+            normalized, value_type = self._normalize_primitive(
+                value,
+                column,
+                supported="only primitive values are",
+            )
             if value_type is not None:
                 types[name] = self._merge_type(column, types.get(name), value_type)
             normalized_values[name] = normalized
@@ -530,8 +599,16 @@ class CESWriter:
         self,
         value: Any,
         column: ColumnKey,
+        *,
+        supported: str,
     ) -> tuple[pb.EvalTableValue, PrimitiveValueType | None]:
-        """Return a value's typed cell and its observed CES primitive type."""
+        """Return a value's typed cell and its observed CES primitive type.
+
+        Args:
+            value: The cell's value.
+            column: The cell's column, for error messages.
+            supported: The values the column supports, for error messages.
+        """
         if isinstance(value, WBValue):
             value = self._normalize_wandb_value(value, column)
 
@@ -565,7 +642,7 @@ class CESWriter:
 
         raise UsageError(
             f"CES EvalTable column {column!r} contains unsupported value "
-            f"type {type(value).__name__!r}; only primitive values are supported."
+            f"type {type(value).__name__!r}; {supported} supported."
         )
 
     def _validate_name(self, kind: str, name: str, *, max_length: int) -> None:
