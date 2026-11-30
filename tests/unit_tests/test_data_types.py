@@ -969,6 +969,28 @@ def test_video_batch_size_one_with_audio(mock_run):
         clip.close()
 
 
+def test_video_numpy_with_float16_audio(mock_run):
+    from moviepy.video.io.VideoFileClip import VideoFileClip
+
+    run = mock_run()
+    fps = 4
+    sample_rate = 16000
+    frames = np.random.randint(0, 256, size=(fps, 3, 32, 32), dtype=np.uint8)
+    audio_arr = np.zeros((sample_rate, 1), dtype=np.float16)
+
+    vid = wandb.Video(
+        frames, fps=fps, format="mp4", audio=audio_arr, audio_sample_rate=sample_rate
+    )
+    vid.bind_to_run(run, "videos", 0)
+    saved_path = os.path.join(run.dir, vid.to_json(run)["path"])
+
+    clip = VideoFileClip(saved_path)
+    try:
+        assert clip.audio is not None
+    finally:
+        clip.close()
+
+
 def test_video_audio_validation_errors():
     frames = np.random.randint(0, 256, size=(4, 3, 32, 32), dtype=np.uint8)
     audio = np.zeros((16000, 1), dtype=np.float32)

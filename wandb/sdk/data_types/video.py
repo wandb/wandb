@@ -347,6 +347,15 @@ class Video(BatchableMedia):
             )
         if raw_audio.shape[0] == 0:
             raise ValueError("Audio array must not be empty.")
+        np = util.get_module(
+            "numpy",
+            required='wandb.Video requires numpy when passing raw data. To get it, run "pip install numpy".',
+        )
+        if np.issubdtype(raw_audio.dtype, np.floating) and raw_audio.dtype not in (
+            np.float32,
+            np.float64,
+        ):
+            raw_audio = raw_audio.astype(np.float32)
         return raw_audio
 
     def _prepare_audio_source(self) -> tuple[str, str | None]:
