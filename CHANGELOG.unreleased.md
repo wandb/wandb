@@ -14,6 +14,10 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ## Unreleased
 
+### Changed
+
+- `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
+
 ### Fixed
 
 - `wandb.sklearn.plot_silhouette` now plots every cluster, including noise (`-1`) and labels that do not start at 0 (@David-Wu1119 in https://github.com/wandb/wandb/pull/13116)
