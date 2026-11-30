@@ -65,6 +65,21 @@ class Audio(BatchableMedia):
 
             self._set_file(tmp_path, is_tmp=True)
 
+    @property
+    def sample_rate(self) -> int | None:
+        """The sample rate of the audio clip in Hz, if known."""
+        return self._sample_rate
+
+    @property
+    def local_path(self) -> str | None:
+        """Path to the local audio file, or None if unset or a remote reference.
+
+        <!-- lazydoc-ignore -->
+        """
+        if self._path is None or self.path_is_reference(self._path):
+            return None
+        return self._path
+
     @classmethod
     def get_media_subdir(cls):
         """Get media subdirectory.

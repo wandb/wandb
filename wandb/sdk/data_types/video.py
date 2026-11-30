@@ -310,12 +310,13 @@ class Video(BatchableMedia):
             raise ValueError("`audio_sample_rate` must be a positive integer.")
 
         if isinstance(audio, Audio):
-            if audio._path is None or audio.path_is_reference(audio._path):
+            local_path = audio.local_path
+            if local_path is None:
                 raise ValueError(
                     "wandb.Video cannot embed a remote or unset wandb.Audio reference."
                 )
-            self._audio_path = audio._path
-            self._audio_sample_rate = audio_sample_rate or audio._sample_rate
+            self._audio_path = local_path
+            self._audio_sample_rate = audio_sample_rate or audio.sample_rate
             return
 
         self._audio_data = self._validate_raw_audio(audio, audio_sample_rate)
