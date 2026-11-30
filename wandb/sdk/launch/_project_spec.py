@@ -51,6 +51,33 @@ def _get_accelerator_base_image(
     return None
 
 
+_MAX_DOCKER_USER_ID = 2**31 - 1
+
+
+def validate_docker_user_id(user_id: Any) -> int | None:
+    """Return ``user_id`` as an int if it is a valid numeric UID.
+
+    Accepts a non-negative integer or a string of ASCII digits. ``None`` is
+    passed through so callers can fall back to a default UID.
+    """
+    if user_id is None:
+        return None
+    if isinstance(user_id, int) and not isinstance(user_id, bool):
+        uid = user_id
+    elif isinstance(user_id, str) and user_id.isascii() and user_id.isdigit():
+        uid = int(user_id)
+    else:
+        raise LaunchError(
+            f"Invalid docker.user_id {user_id!r}. Expected a non-negative integer UID."
+        )
+    if not 0 <= uid <= _MAX_DOCKER_USER_ID:
+        raise LaunchError(
+            f"Invalid docker.user_id {user_id!r}. "
+            f"Expected a UID between 0 and {_MAX_DOCKER_USER_ID}."
+        )
+    return uid
+
+
 class LaunchSource(enum.IntEnum):
     """Enumeration of possible sources for a launch project.
 
@@ -140,7 +167,9 @@ class LaunchProject:
         self.docker_image: str | None = docker_config.get(
             "docker_image"
         ) or launch_spec.get("image_uri")  # type: ignore [assignment]
-        self.docker_user_id = docker_config.get("user_id", 1000)
+        self.docker_user_id = validate_docker_user_id(
+            docker_config.get("user_id", 1000)
+        )
         self._entry_point: EntryPoint | None = (
             None  # todo: keep multiple entrypoint support?
         )

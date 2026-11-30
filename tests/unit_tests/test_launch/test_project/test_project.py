@@ -318,3 +318,46 @@ def test_init_source_placeholder_uri(mock_project_args):
     mock_project_args["docker_config"] = {}
     project_2 = LaunchProject(**mock_project_args)
     assert project_2.source == LaunchSource.SCHEDULER
+
+
+@pytest.mark.parametrize(
+    "user_id,expected",
+    [(1000, 1000), ("1000", 1000), (0, 0), (2**31 - 1, 2**31 - 1), (None, None)],
+)
+def test_project_accepts_numeric_docker_user_id(mock_project_args, user_id, expected):
+    mock_project_args["docker_config"] = {"user_id": user_id}
+
+    project = LaunchProject(**mock_project_args)
+
+    assert project.docker_user_id == expected
+
+
+def test_project_defaults_docker_user_id(mock_project_args):
+    project = LaunchProject(**mock_project_args)
+
+    assert project.docker_user_id == 1000
+
+
+@pytest.mark.parametrize(
+    "user_id",
+    [
+        "0; true #\nRUN touch /tmp/DOCKERFILE_INJECTED_005\n#",
+        "1000\n",
+        "1000\r",
+        " 1000",
+        "10 00",
+        "",
+        "-1",
+        "١٠٠٠",  # non-ASCII digits
+        -1,
+        2**31,
+        True,
+        1000.0,
+        [1000],
+    ],
+)
+def test_project_rejects_invalid_docker_user_id(mock_project_args, user_id):
+    mock_project_args["docker_config"] = {"user_id": user_id}
+
+    with pytest.raises(LaunchError, match="Invalid docker.user_id"):
+        LaunchProject(**mock_project_args)

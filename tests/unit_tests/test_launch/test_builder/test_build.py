@@ -339,3 +339,22 @@ def test_job_builder_excludes_services_in_wandb_job_json(tmp_path):
     assert artifact is not None
     job_json = _read_wandb_job_json_from_artifact(artifact)
     assert "services" not in job_json
+
+
+def test_get_docker_user_rejects_invalid_user_id():
+    launch_project = MagicMock()
+    launch_project.docker_image = None
+    launch_project.docker_user_id = "0\nRUN touch /tmp/DOCKERFILE_INJECTED_005\n#"
+
+    with pytest.raises(LaunchError, match="Invalid docker.user_id"):
+        build.get_docker_user(launch_project, "local-container")
+
+
+def test_get_docker_user_returns_validated_user_id():
+    launch_project = MagicMock()
+    launch_project.docker_image = None
+    launch_project.docker_user_id = "1234"
+
+    _, userid = build.get_docker_user(launch_project, "local-container")
+
+    assert userid == 1234
