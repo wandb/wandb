@@ -16,6 +16,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Added
 
+- CES-backed `EvalTable`s accept dicts, lists, tuples, and NumPy arrays in input and output columns, logging them as JSON (@kelu-wandb in https://github.com/wandb/wandb/pull/13483)
 - `EvalTable` takes `key_column`, which names a column that identifies each row's example, so that eval comparisons match rows by its values instead of by their inputs or position (@kelu-wandb in https://github.com/wandb/wandb/pull/13382)
 
 ### Changed
