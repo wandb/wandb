@@ -277,3 +277,36 @@ def test_create_build_context_empty_python_version_uses_current(
     dockerfile = (path / "Dockerfile.wandb").read_text()
     assert f"FROM python:{py_version} as build" in dockerfile
     assert not (path / "src" / "runtime.txt").exists()
+
+
+@pytest.mark.parametrize(
+    "field", ["job_build_context", "job_dockerfile", "override_dockerfile"]
+)
+def test_create_build_context_rejects_paths_outside_project(
+    mock_git_project, tmp_path_factory, field
+):
+    outside = tmp_path_factory.mktemp("outside") / "Dockerfile"
+    outside.write_text("FROM outside")
+    setattr(mock_git_project, field, str(outside))
+
+    with pytest.raises(LaunchError, match="outside"):
+        BuildContextManager(mock_git_project).create_build_context("docker")
+
+
+@pytest.mark.parametrize(
+    "link_name, job_dockerfile",
+    [("runtime.txt", None), ("Dockerfile.wandb", "Dockerfile")],
+)
+def test_create_build_context_does_not_write_through_symlinks(
+    mock_git_project, tmp_path_factory, link_name, job_dockerfile
+):
+    outside = tmp_path_factory.mktemp("outside") / "target"
+    outside.write_text("original")
+    (mock_git_project.project_dir / "entrypoint.py").write_text("import wandb")
+    (mock_git_project.project_dir / "Dockerfile").write_text("FROM custom:3.8")
+    (mock_git_project.project_dir / link_name).symlink_to(outside)
+    mock_git_project.job_dockerfile = job_dockerfile
+
+    with pytest.raises(LaunchError, match="outside"):
+        BuildContextManager(mock_git_project).create_build_context("docker")
+    assert outside.read_text() == "original"

@@ -25,6 +25,7 @@ from wandb.sdk.launch.utils import (
     _fetch_git_repo,
     apply_patch,
     convert_jupyter_notebook_to_script,
+    resolve_path_within,
 )
 
 if TYPE_CHECKING:
@@ -114,6 +115,10 @@ class Job:
             )
         return code_artifact
 
+    def _copy_requirements_file(self, project_dir: str) -> None:
+        dst = os.path.join(project_dir, "requirements.frozen.txt")
+        shutil.copy(self._requirements_file, resolve_path_within(project_dir, dst))
+
     def _configure_launch_project_notebook(self, launch_project: LaunchProject) -> None:
         new_fname = convert_jupyter_notebook_to_script(
             self._entrypoint[-1], launch_project.project_dir
@@ -132,7 +137,7 @@ class Job:
         if os.path.exists(os.path.join(self._fpath, "diff.patch")):
             with open(os.path.join(self._fpath, "diff.patch")) as f:
                 apply_patch(f.read(), launch_project.project_dir)
-        shutil.copy(self._requirements_file, launch_project.project_dir)
+        self._copy_requirements_file(launch_project.project_dir)
         launch_project.python_version = self._job_info.get("runtime")
         if self._notebook_job:
             self._configure_launch_project_notebook(launch_project)
@@ -162,7 +167,7 @@ class Job:
 
         code_artifact = self._get_code_artifact(artifact_string)
         launch_project.python_version = self._job_info.get("runtime")
-        shutil.copy(self._requirements_file, launch_project.project_dir)
+        self._copy_requirements_file(launch_project.project_dir)
 
         code_artifact.download(launch_project.project_dir)
 

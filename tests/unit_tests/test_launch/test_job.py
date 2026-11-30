@@ -1,10 +1,12 @@
 import json
 import os
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 from wandb.apis.public import Job
 from wandb.sdk.internal.job_builder import JobBuilder
+from wandb.sdk.launch.errors import LaunchError
 
 
 def test_configure_notebook_repo_job(mocker, tmp_path):
@@ -171,3 +173,18 @@ def test_configure_launch_project_keeps_runtime(mocker, tmp_path, source_type, r
     job.configure_launch_project(launch_project)
 
     assert launch_project.python_version == runtime
+
+
+def test_copy_requirements_file_does_not_write_through_symlink(tmp_path):
+    requirements = tmp_path / "requirements.frozen.txt"
+    requirements.write_text("wandb")
+    outside = tmp_path / "outside"
+    outside.write_text("original")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "requirements.frozen.txt").symlink_to(outside)
+
+    job = SimpleNamespace(_requirements_file=str(requirements))
+    with pytest.raises(LaunchError):
+        Job._copy_requirements_file(job, str(project))
+    assert outside.read_text() == "original"

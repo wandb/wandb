@@ -5,6 +5,7 @@ from wandb.docker import DockerError
 from wandb.sdk.launch.errors import LaunchError
 from wandb.sdk.launch.runner.local_container import get_docker_command
 from wandb.sdk.launch.utils import (
+    apply_patch,
     diff_pip_requirements,
     get_python_build_version,
     load_wandb_config,
@@ -13,6 +14,7 @@ from wandb.sdk.launch.utils import (
     parse_wandb_uri,
     pull_docker_image,
     recursive_macro_sub,
+    resolve_path_within,
     sanitize_identifiers_for_k8s,
     validate_kubernetes_resource_args,
     validate_launch_resource_args,
@@ -734,3 +736,41 @@ def test_get_python_build_version_truncates(version, expected):
 def test_get_python_build_version_rejects(version):
     with pytest.raises(LaunchError, match="Invalid Python version"):
         get_python_build_version(version)
+
+
+@pytest.mark.parametrize(
+    "relpath, symlink_to, inside",
+    [
+        ("sub/file", None, True),
+        ("link", "sub/file", True),
+        ("../outside", None, False),
+        ("{outside}", None, False),
+        ("link", "{outside}", False),
+    ],
+)
+def test_resolve_path_within(tmp_path, relpath, symlink_to, inside):
+    root, outside = tmp_path / "root", tmp_path / "outside"
+    (root / "sub").mkdir(parents=True)
+    (root / "sub" / "file").touch()
+    outside.touch()
+    if symlink_to:
+        (root / "link").symlink_to(symlink_to.format(outside=outside))
+    path = str(root / relpath.format(outside=outside))
+
+    if inside:
+        assert resolve_path_within(str(root), path) == path
+    else:
+        with pytest.raises(LaunchError):
+            resolve_path_within(str(root), path)
+
+
+def test_apply_patch_does_not_write_through_symlink(tmp_path):
+    outside = tmp_path / "outside"
+    outside.write_text("original")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "diff.patch").symlink_to(outside)
+
+    with pytest.raises(LaunchError):
+        apply_patch("patch contents", str(project))
+    assert outside.read_text() == "original"

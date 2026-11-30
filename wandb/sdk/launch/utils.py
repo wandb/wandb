@@ -737,10 +737,31 @@ def validate_wandb_python_deps(
     _logger.warning("Unable to validate local python dependencies")
 
 
+def resolve_path_within(root: str, path: str) -> str:
+    """Return `path` if it resolves to a location inside `root`.
+
+    Symlinks are resolved on both sides, so this rejects absolute paths, `..`
+    segments and symlinks that point outside `root`.
+
+    Raises:
+        LaunchError: If `path` resolves outside of `root`.
+    """
+    real_root = os.path.realpath(root)
+    real_path = os.path.realpath(path)
+    try:
+        inside = os.path.commonpath([real_root, real_path]) == real_root
+    except ValueError:  # e.g. different drives on Windows
+        inside = False
+    if not inside:
+        raise LaunchError(f"Path {path!r} resolves outside of {root!r}")
+    return path
+
+
 def apply_patch(patch_string: str, dst_dir: str) -> None:
     """Applies a patch file to a directory."""
     _logger.info("Applying diff.patch")
-    with open(os.path.join(dst_dir, "diff.patch"), "w") as fp:
+    patch_path = resolve_path_within(dst_dir, os.path.join(dst_dir, "diff.patch"))
+    with open(patch_path, "w") as fp:
         fp.write(patch_string)
     try:
         subprocess.check_call(
@@ -783,7 +804,9 @@ def convert_jupyter_notebook_to_script(fname: str, project_dir: str) -> str:
 
     _logger.info("Converting notebook to script")
     new_name = fname.replace(".ipynb", ".py")
-    with open(os.path.join(project_dir, fname)) as fh:
+    notebook_path = resolve_path_within(project_dir, os.path.join(project_dir, fname))
+    script_path = resolve_path_within(project_dir, os.path.join(project_dir, new_name))
+    with open(notebook_path) as fh:
         nb = nbformat.reads(fh.read(), nbformat.NO_CONVERT)
         for cell in nb.cells:
             if cell.cell_type == "code":
@@ -797,7 +820,7 @@ def convert_jupyter_notebook_to_script(fname: str, project_dir: str) -> str:
     exporter = nbconvert.PythonExporter()
     source, meta = exporter.from_notebook_node(nb)
 
-    with open(os.path.join(project_dir, new_name), "w+") as fh:
+    with open(script_path, "w+") as fh:
         fh.writelines(source)
     return new_name
 
