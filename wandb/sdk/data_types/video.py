@@ -36,6 +36,34 @@ def _should_print_spinner() -> bool:
     return not env.is_quiet() and not env.is_silent()
 
 
+def _to_numpy_if_tensor(data: Any) -> Any:
+    if hasattr(data, "detach"):
+        data = data.detach()
+    if hasattr(data, "cpu"):
+        data = data.cpu()
+    if hasattr(data, "numpy"):
+        return data.numpy()
+    return data
+
+
+def _audio_codec_and_ext(video_format: str) -> tuple[str, str]:
+    if video_format in ("webm", "ogg"):
+        return "libvorbis", "ogg"
+    return "aac", "m4a"
+
+
+def _attach_audio_to_clip(clip: Any, audio_clip: Any) -> Any:
+    if audio_clip.duration > clip.duration:
+        if hasattr(audio_clip, "subclipped"):
+            audio_clip = audio_clip.subclipped(0, clip.duration)
+        else:
+            audio_clip = audio_clip.subclip(0, clip.duration)
+
+    if hasattr(clip, "with_audio"):
+        return clip.with_audio(audio_clip)
+    return clip.set_audio(audio_clip)
+
+
 # This helper function is a workaround for the issue discussed here:
 # https://github.com/wandb/wandb/issues/3472
 #
@@ -189,16 +217,9 @@ class Video(BatchableMedia):
         self._audio_sample_rate: int | None = None
 
         if isinstance(data_or_path, (BytesIO, str)) and fps:
-            msg = (
+            wandb.termwarn(
                 "`fps` argument does not affect the frame rate of the video "
                 "when providing a file path or raw bytes."
-            )
-            wandb.termwarn(msg)
-
-        if isinstance(data_or_path, (BytesIO, str, pathlib.Path)) and audio is not None:
-            raise ValueError(
-                "`audio` is only supported when encoding raw video data, "
-                "not a file path or BytesIO object."
             )
 
         if audio is None and audio_sample_rate is not None:
@@ -207,54 +228,70 @@ class Video(BatchableMedia):
             )
 
         if isinstance(data_or_path, BytesIO):
-            self._format = self._require_format(format, "raw bytes (an io object)")
-            filename = os.path.join(
-                MEDIA_TMP.name, runid.generate_id() + "." + self._format
-            )
-            with open(filename, "wb") as f:
-                f.write(data_or_path.read())
-            self._set_file(filename, is_tmp=True)
+            self._reject_audio_for_non_raw(audio)
+            self._init_from_bytesio(data_or_path, format)
         elif isinstance(data_or_path, (str, pathlib.Path)):
-            data_or_path = str(data_or_path)
-
-            _, ext = os.path.splitext(data_or_path)
-            ext = ext[1:].lower()
-            if ext not in Video.EXTS:
-                raise ValueError(
-                    "wandb.Video accepts {} formats".format(", ".join(Video.EXTS))
-                )
-            self._format = ext
-            self._set_file(data_or_path, is_tmp=False)
-            # ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 data_or_path
+            self._reject_audio_for_non_raw(audio)
+            self._init_from_path(data_or_path)
         else:
-            self._format = self._require_format(format, "a numpy array")
-            raw_data: Any = data_or_path
-            if hasattr(raw_data, "detach"):
-                raw_data = raw_data.detach()
-            if hasattr(raw_data, "cpu"):
-                raw_data = raw_data.cpu()
-            if hasattr(raw_data, "numpy"):  # PyTorch / TF eager tensors
-                self.data = raw_data.numpy()
-            elif util.is_numpy_array(raw_data):
-                self.data = raw_data
-            else:
-                raise ValueError(
-                    "wandb.Video accepts a file path or numpy like data as input"
-                )
+            self._init_from_array(data_or_path, fps, format, audio, audio_sample_rate)
 
-            if audio is not None:
-                self._validate_and_store_audio(audio, audio_sample_rate)
+    @staticmethod
+    def _reject_audio_for_non_raw(audio: np.ndarray | Audio | None) -> None:
+        if audio is not None:
+            raise ValueError(
+                "`audio` is only supported when encoding raw video data, "
+                "not a file path or BytesIO object."
+            )
 
-            fps = fps or 4
+    def _init_from_bytesio(self, data: BytesIO, format: str | None) -> None:
+        self._format = self._require_format(format, "raw bytes (an io object)")
+        filename = os.path.join(
+            MEDIA_TMP.name, runid.generate_id() + "." + self._format
+        )
+        with open(filename, "wb") as f:
+            f.write(data.read())
+        self._set_file(filename, is_tmp=True)
 
-            if _should_print_spinner():
-                printer_asyncio.run_async_with_spinner(
-                    printer.new_printer(),
-                    "Encoding video...",
-                    functools.partial(self.encode, fps=fps),
-                )
-            else:
-                self.encode(fps=fps)
+    def _init_from_path(self, data_or_path: str | pathlib.Path) -> None:
+        path_str = str(data_or_path)
+        _, ext = os.path.splitext(path_str)
+        ext = ext[1:].lower()
+        if ext not in Video.EXTS:
+            raise ValueError(
+                "wandb.Video accepts {} formats".format(", ".join(Video.EXTS))
+            )
+        self._format = ext
+        self._set_file(path_str, is_tmp=False)
+
+    def _init_from_array(
+        self,
+        data_or_path: Any,
+        fps: int | None,
+        format: str | None,
+        audio: np.ndarray | Audio | None,
+        audio_sample_rate: int | None,
+    ) -> None:
+        self._format = self._require_format(format, "a numpy array")
+        raw_data = _to_numpy_if_tensor(data_or_path)
+        if not util.is_numpy_array(raw_data):
+            raise ValueError(
+                "wandb.Video accepts a file path or numpy like data as input"
+            )
+        self.data = raw_data
+
+        if audio is not None:
+            self._validate_and_store_audio(audio, audio_sample_rate)
+
+        fps = fps or 4
+        if _should_print_spinner():
+            printer_asyncio.run_async_with_spinner(
+                printer.new_printer(),
+                "Encoding video...",
+                functools.partial(self.encode, fps=fps),
+            )
+        else:
+            self.encode(fps=fps)
 
     def _validate_and_store_audio(
         self,
@@ -265,12 +302,10 @@ class Video(BatchableMedia):
             raise ValueError(
                 "GIF format does not support audio; use 'mp4', 'webm', or 'ogg'."
             )
-
         if self.data.ndim == 5 and self.data.shape[0] > 1:
             raise ValueError(
                 "`audio` is not supported for batched video arrays with batch size > 1."
             )
-
         if audio_sample_rate is not None and audio_sample_rate <= 0:
             raise ValueError("`audio_sample_rate` must be a positive integer.")
 
@@ -283,24 +318,23 @@ class Video(BatchableMedia):
             self._audio_sample_rate = audio_sample_rate or audio._sample_rate
             return
 
-        raw_audio: Any = audio
-        if hasattr(raw_audio, "detach"):
-            raw_audio = raw_audio.detach()
-        if hasattr(raw_audio, "cpu"):
-            raw_audio = raw_audio.cpu()
-        if hasattr(raw_audio, "numpy"):
-            raw_audio = raw_audio.numpy()
+        self._audio_data = self._validate_raw_audio(audio, audio_sample_rate)
+        self._audio_sample_rate = audio_sample_rate
 
+    @staticmethod
+    def _validate_raw_audio(
+        audio: Any,
+        audio_sample_rate: int | None,
+    ) -> np.ndarray:
+        raw_audio = _to_numpy_if_tensor(audio)
         if not util.is_numpy_array(raw_audio):
             raise ValueError(
                 "`audio` must be a numpy array, tensor, or wandb.Audio object."
             )
-
         if audio_sample_rate is None:
             raise ValueError(
                 "`audio_sample_rate` is required when passing raw audio data."
             )
-
         if raw_audio.ndim not in (1, 2):
             raise ValueError(
                 "Audio array must be 1D (length,) or 2D (length, channels) "
@@ -313,16 +347,58 @@ class Video(BatchableMedia):
             )
         if raw_audio.shape[0] == 0:
             raise ValueError("Audio array must not be empty.")
+        return raw_audio
 
-        self._audio_data = raw_audio
-        self._audio_sample_rate = audio_sample_rate
+    def _prepare_audio_source(self) -> tuple[str, str | None]:
+        if self._audio_data is None:
+            assert self._audio_path is not None
+            return self._audio_path, None
+
+        soundfile = util.get_module(
+            "soundfile",
+            required=(
+                "Encoding video with raw audio requires the soundfile package. "
+                'Install with "pip install wandb[media]" or "pip install soundfile".'
+            ),
+        )
+        tmp_wav_path = os.path.join(MEDIA_TMP.name, runid.generate_id() + ".wav")
+        soundfile.write(tmp_wav_path, self._audio_data, self._audio_sample_rate)
+        return tmp_wav_path, tmp_wav_path
+
+    def _encode_with_audio(self, clip: Any, filename: str) -> None:
+        mpy_audio = util.get_module(
+            "moviepy.audio.io.AudioFileClip",
+            required='wandb.Video requires moviepy when passing raw data. Install with "pip install wandb[media]"',
+        )
+        audio_source_path, tmp_wav_path = self._prepare_audio_source()
+        audio_codec, temp_audio_ext = _audio_codec_and_ext(self._format)
+        temp_audiofile = os.path.join(
+            MEDIA_TMP.name, f"{runid.generate_id()}_tmp_audio.{temp_audio_ext}"
+        )
+        audio_clip = None
+        try:
+            audio_clip = mpy_audio.AudioFileClip(audio_source_path)
+            clip_with_audio = _attach_audio_to_clip(clip, audio_clip)
+            write_kwargs: dict[str, Any] = {
+                "logger": None,
+                "audio_codec": audio_codec,
+                "temp_audiofile": temp_audiofile,
+            }
+            if self._audio_sample_rate is not None:
+                write_kwargs["audio_fps"] = self._audio_sample_rate
+            clip_with_audio.write_videofile(filename, **write_kwargs)
+        finally:
+            if audio_clip is not None:
+                audio_clip.close()
+            for tmp_path in (tmp_wav_path, temp_audiofile):
+                if tmp_path is not None and os.path.exists(tmp_path):
+                    os.remove(tmp_path)
 
     def encode(self, fps: int = 4) -> None:
         """Encode the video data to a file.
 
         <!-- lazydoc-ignore -->
         """
-        # import ImageSequenceClip from the appropriate MoviePy module
         mpy = util.get_module(
             "moviepy.video.io.ImageSequenceClip",
             required='wandb.Video requires moviepy when passing raw data. Install with "pip install wandb[media]"',
@@ -332,10 +408,6 @@ class Video(BatchableMedia):
         _, self._height, self._width, self._channels = tensor.shape  # type: ignore
 
         clip = mpy.ImageSequenceClip(list(tensor), fps=fps)
-        audio_clip = None
-        tmp_wav_path: str | None = None
-        temp_audiofile: str | None = None
-
         filename = os.path.join(
             MEDIA_TMP.name, runid.generate_id() + "." + self._format
         )
@@ -344,73 +416,11 @@ class Video(BatchableMedia):
             if self._format == "gif":
                 write_gif_with_image_io(clip, filename)
             elif self._audio_data is not None or self._audio_path is not None:
-                if self._audio_data is not None:
-                    soundfile = util.get_module(
-                        "soundfile",
-                        required=(
-                            "Encoding video with raw audio requires the soundfile package. "
-                            'Install with "pip install wandb[media]" or "pip install soundfile".'
-                        ),
-                    )
-                    tmp_wav_path = os.path.join(
-                        MEDIA_TMP.name, runid.generate_id() + ".wav"
-                    )
-                    soundfile.write(
-                        tmp_wav_path, self._audio_data, self._audio_sample_rate
-                    )
-                    audio_source_path = tmp_wav_path
-                else:
-                    audio_source_path = self._audio_path
-
-                mpy_audio = util.get_module(
-                    "moviepy.audio.io.AudioFileClip",
-                    required='wandb.Video requires moviepy when passing raw data. Install with "pip install wandb[media]"',
-                )
-                audio_clip = mpy_audio.AudioFileClip(audio_source_path)
-
-                if audio_clip.duration > clip.duration:
-                    audio_clip = (
-                        audio_clip.subclipped(0, clip.duration)
-                        if hasattr(audio_clip, "subclipped")
-                        else audio_clip.subclip(0, clip.duration)
-                    )
-
-                clip = (
-                    clip.with_audio(audio_clip)
-                    if hasattr(clip, "with_audio")
-                    else clip.set_audio(audio_clip)
-                )
-
-                if self._format in ("webm", "ogg"):
-                    audio_codec = "libvorbis"
-                    temp_audio_ext = "ogg"
-                else:
-                    audio_codec = "aac"
-                    temp_audio_ext = "m4a"
-
-                temp_audiofile = os.path.join(
-                    MEDIA_TMP.name,
-                    f"{runid.generate_id()}_tmp_audio.{temp_audio_ext}",
-                )
-
-                write_kwargs: dict[str, Any] = {
-                    "logger": None,
-                    "audio_codec": audio_codec,
-                    "temp_audiofile": temp_audiofile,
-                }
-                if self._audio_sample_rate is not None:
-                    write_kwargs["audio_fps"] = self._audio_sample_rate
-
-                clip.write_videofile(filename, **write_kwargs)
+                self._encode_with_audio(clip, filename)
             else:
                 clip.write_videofile(filename, logger=None)
         finally:
-            if audio_clip is not None:
-                audio_clip.close()
             clip.close()
-            for tmp_path in (tmp_wav_path, temp_audiofile):
-                if tmp_path is not None and os.path.exists(tmp_path):
-                    os.remove(tmp_path)
 
         self._set_file(filename, is_tmp=True)
 
