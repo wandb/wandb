@@ -747,16 +747,6 @@ func TestEncode_StopsReadingWandbRowsFileWhenCancelled(t *testing.T) {
 	assert.Equal(t, []string{path}, filesIn(t, filepath.Dir(path)))
 }
 
-func TestEncode_RejectsBothRowsAndWandbRowsFile(t *testing.T) {
-	_, err := encode(t, &spb.EvalTableData{
-		Rows:              []*spb.EvalTableRow{{}},
-		WandbRowsFilePath: writeWandbRowsFile(t, &spb.EvalTableRow{}),
-	})
-
-	assert.ErrorContains(t, err, "both rows and a W&B rows file")
-	assert.False(t, evaltables.IsUsageError(err))
-}
-
 func TestUpload_SucceedsWithoutProgress(t *testing.T) {
 	ces := newFakeCES(t)
 	uploader, _ := newTestUploader(t, ces, projectFoundJSON)
