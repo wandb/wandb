@@ -14,6 +14,7 @@ import (
 	"github.com/wandb/cwevals-go/option"
 
 	"github.com/wandb/wandb/core/internal/api"
+	"github.com/wandb/wandb/core/internal/evaltables/media"
 	"github.com/wandb/wandb/core/internal/gql"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runbranch"
@@ -314,9 +315,9 @@ func datasetFieldParams(
 				ces.EvalTableColumnNewParamsDatasetFieldsValueType(field.GetValueType())),
 		}
 
-		if extensionType, ok := mediaExtensionTypes[field.GetWandbMediaType()]; ok {
+		if extensionType, ok := media.ExtensionType(field.GetWandbMediaType()); ok {
 			params[i].ExtensionType = ces.F(extensionType)
-			params[i].ExtensionSchemaVersion = ces.F(int64(mediaSchemaVersion))
+			params[i].ExtensionSchemaVersion = ces.F(int64(media.SchemaVersion))
 		}
 	}
 
@@ -351,7 +352,7 @@ func validateColumns(
 		source := ces.EvalTableColumnNewParamsDatasetFieldsSource(field.GetSource())
 		valueType := ces.EvalTableColumnNewParamsDatasetFieldsValueType(field.GetValueType())
 		mediaType := field.GetWandbMediaType()
-		_, isKnownMediaType := mediaExtensionTypes[mediaType]
+		_, isKnownMediaType := media.ExtensionType(mediaType)
 
 		switch {
 		case !source.IsKnown():
