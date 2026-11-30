@@ -529,9 +529,10 @@ def test_artifact_lookups_say_what_was_not_found(api: Api):
         list(api.artifacts("dataset", "no-such-project/mnist"))
     with raises(ValueError, match="artifact type 'no-such-type' not found"):
         list(api.artifacts("no-such-type", "mnist"))
-    with raises(ValueError, match="artifact collection 'no-such-collection'"):
+    # The server reports a missing collection itself instead of returning null.
+    with raises(WandbApiFailedError, match="no-such-collection"):
         list(api.artifacts("dataset", "no-such-collection"))
-    with raises(CommError, match="artifact collection 'no-such-collection'"):
+    with raises(CommError, match="no-such-collection"):
         api.artifact_collection("dataset", "no-such-collection")
     with raises(CommError, match="artifact type 'no-such-type' not found"):
         api.artifact_type("no-such-type")
