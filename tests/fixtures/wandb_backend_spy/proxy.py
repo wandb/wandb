@@ -56,11 +56,8 @@ def spy_proxy(
         try:
             yield proxy
         finally:
-            try:
-                server.should_exit = True
-                proxy_thread.join(timeout=30)
-            except TimeoutError as e:
-                raise AssertionError("Backend proxy server failed to shut down.") from e
+            server.should_exit = True
+            proxy_thread.join(timeout=30)
 
 
 async def _serve_then_close(
