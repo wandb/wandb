@@ -209,3 +209,37 @@ def test_log_media_with_pathlib_path(
     with wandb_backend_spy.freeze() as snapshot:
         files = snapshot.uploaded_files(run_id=run.id)
         assert any(file.endswith(file_ext) for file in files)
+
+
+def test_log_video_with_audio_arrays(user, wandb_backend_spy):
+    import numpy as np
+    from moviepy.video.io.VideoFileClip import VideoFileClip
+
+    fps = 4
+    sample_rate = 16000
+    frames = np.random.randint(0, 256, size=(fps * 2, 3, 32, 32), dtype=np.uint8)
+    t = np.linspace(0, 2, sample_rate * 2, endpoint=False, dtype=np.float32)
+    audio = (0.5 * np.sin(2 * np.pi * 440 * t))[:, np.newaxis]
+
+    with wandb.init() as run:
+        video = wandb.Video(
+            frames,
+            fps=fps,
+            format="mp4",
+            audio=audio,
+            audio_sample_rate=sample_rate,
+        )
+        run.log({"video_with_audio": video})
+        saved_path = video._path
+
+    assert saved_path is not None
+    clip = VideoFileClip(saved_path)
+    try:
+        assert clip.audio is not None
+        assert clip.duration == pytest.approx(2.0, abs=0.15)
+    finally:
+        clip.close()
+
+    with wandb_backend_spy.freeze() as snapshot:
+        files = snapshot.uploaded_files(run_id=run.id)
+        assert any(file.endswith(".mp4") for file in files)
