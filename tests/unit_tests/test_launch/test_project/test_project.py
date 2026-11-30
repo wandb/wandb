@@ -322,7 +322,15 @@ def test_init_source_placeholder_uri(mock_project_args):
 
 @pytest.mark.parametrize(
     "user_id,expected",
-    [(1000, 1000), ("1000", 1000), (0, 0), (2**31 - 1, 2**31 - 1), (None, None)],
+    [
+        (1000, 1000),
+        ("1000", 1000),
+        (1, 1),
+        ("0001000", 1000),
+        (2**31 - 1, 2**31 - 1),
+        (str(2**31 - 1), 2**31 - 1),
+        (None, None),
+    ],
 )
 def test_project_accepts_numeric_docker_user_id(mock_project_args, user_id, expected):
     mock_project_args["docker_config"] = {"user_id": user_id}
@@ -330,6 +338,19 @@ def test_project_accepts_numeric_docker_user_id(mock_project_args, user_id, expe
     project = LaunchProject(**mock_project_args)
 
     assert project.docker_user_id == expected
+
+
+def test_project_normalizes_int_subclass_docker_user_id(mock_project_args):
+    class CustomInt(int):
+        def __format__(self, spec):
+            return "1000\nRUN touch /tmp/DOCKERFILE_INJECTED"
+
+    mock_project_args["docker_config"] = {"user_id": CustomInt(1000)}
+
+    project = LaunchProject(**mock_project_args)
+
+    assert type(project.docker_user_id) is int
+    assert f"{project.docker_user_id}" == "1000"
 
 
 def test_project_defaults_docker_user_id(mock_project_args):
@@ -350,7 +371,14 @@ def test_project_defaults_docker_user_id(mock_project_args):
         "-1",
         "١٠٠٠",  # non-ASCII digits
         -1,
+        0,  # root
+        "0",
+        "000",
         2**31,
+        str(2**31),
+        "1" * 11,
+        pytest.param("9" * 5000, id="digit-string-over-int-limit"),
+        pytest.param(10**5000, id="int-too-large-for-repr"),
         True,
         1000.0,
         [1000],
@@ -359,5 +387,7 @@ def test_project_defaults_docker_user_id(mock_project_args):
 def test_project_rejects_invalid_docker_user_id(mock_project_args, user_id):
     mock_project_args["docker_config"] = {"user_id": user_id}
 
-    with pytest.raises(LaunchError, match="Invalid docker.user_id"):
+    with pytest.raises(LaunchError, match="Invalid docker.user_id") as exc_info:
         LaunchProject(**mock_project_args)
+
+    assert len(str(exc_info.value)) < 200

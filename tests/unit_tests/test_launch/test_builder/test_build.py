@@ -358,3 +358,23 @@ def test_get_docker_user_returns_validated_user_id():
     _, userid = build.get_docker_user(launch_project, "local-container")
 
     assert userid == 1234
+
+
+def test_get_docker_user_falls_back_to_agent_uid_for_none(monkeypatch):
+    launch_project = MagicMock()
+    launch_project.docker_image = None
+    launch_project.docker_user_id = None
+    monkeypatch.setattr(build.os, "geteuid", lambda: 4242)
+
+    _, userid = build.get_docker_user(launch_project, "local-container")
+
+    assert userid == 4242
+
+
+def test_get_docker_user_rejects_root_user_id():
+    launch_project = MagicMock()
+    launch_project.docker_image = None
+    launch_project.docker_user_id = 0
+
+    with pytest.raises(LaunchError, match="Invalid docker.user_id"):
+        build.get_docker_user(launch_project, "local-container")
