@@ -1,6 +1,7 @@
 package metricsbatch
 
 import (
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -11,6 +12,39 @@ import (
 
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
+
+func TestBuilderTryAppend(t *testing.T) {
+	b := NewBuilder()
+	b.Append(&Row{cells: []cell{{key: "shared", kind: filestreamv1.MetricsBatch_KIND_NULL}}})
+
+	row := &Row{
+		cells: []cell{
+			{key: "shared", kind: filestreamv1.MetricsBatch_KIND_BOOL, bool: true},
+			{key: "new", kind: filestreamv1.MetricsBatch_KIND_STRING, text: "value"},
+		},
+		step:    math.MinInt64,
+		hasStep: true,
+	}
+	before := proto.Clone(b.batch)
+	ids := maps.Clone(b.ids)
+	size := b.size
+	predicted := b.EstimateAppendSize(row)
+	require.False(t, b.TryAppend(row, func(batchBytes, rowCount int) bool {
+		require.Equal(t, predicted, batchBytes)
+		require.Equal(t, 2, rowCount)
+		return false
+	}))
+	require.True(t, proto.Equal(before, b.batch))
+	require.Equal(t, ids, b.ids)
+	require.Equal(t, size, b.size)
+
+	require.True(t, b.TryAppend(row, func(batchBytes, rowCount int) bool {
+		return batchBytes == predicted && rowCount == 2
+	}))
+	require.Equal(t, predicted, proto.Size(b.batch))
+	require.Equal(t, predicted, b.EncodedSize())
+	require.Equal(t, []uint32{0, 0, 1}, b.batch.CellKeys)
+}
 
 func TestBuilderEstimateAppendSize(t *testing.T) {
 	b := NewBuilder()

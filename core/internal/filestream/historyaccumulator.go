@@ -24,13 +24,20 @@ func newHistoryAccumulator(maxBatchBytes int) *historyAccumulator {
 }
 
 func (a *historyAccumulator) Append(row *metricsbatch.Row) {
-	if a.open.Rows() != 0 && a.open.EstimateAppendSize(row) > a.maxBatchBytes {
+	if a.open.Rows() != 0 {
+		if a.open.TryAppend(row, a.fits) {
+			return
+		}
 		a.Seal()
 	}
 	a.open.Append(row)
 	if a.open.EncodedSize() > a.maxBatchBytes {
 		a.Seal()
 	}
+}
+
+func (a *historyAccumulator) fits(batchBytes, _ int) bool {
+	return batchBytes <= a.maxBatchBytes
 }
 
 func (a *historyAccumulator) Seal() {

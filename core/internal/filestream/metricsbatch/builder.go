@@ -38,6 +38,23 @@ func (b *Builder) EncodedSize() int {
 // EstimateAppendSize returns the exact encoded size after appending row
 // without changing the builder.
 func (b *Builder) EstimateAppendSize(row *Row) int {
+	return b.projectAppend(row).total()
+}
+
+// TryAppend calls fits with the exact encoded batch size and row count
+// after appending row. If fits returns false, the builder is unchanged.
+// The fits function must not modify the builder.
+func (b *Builder) TryAppend(row *Row, fits func(batchBytes, rowCount int) bool) bool {
+	size := b.projectAppend(row)
+	if !fits(size.total(), b.Rows()+1) {
+		return false
+	}
+	b.appendColumns(row, nil)
+	b.size = size
+	return true
+}
+
+func (b *Builder) projectAppend(row *Row) batchWireSize {
 	size := b.size
 	nextID := uint32(len(b.batch.Keys))
 	// Prepared rows contain each top-level key at most once.
@@ -51,13 +68,17 @@ func (b *Builder) EstimateAppendSize(row *Row) int {
 		size.addCell(c, id, !exists)
 	}
 	size.addRow(row, uint32(len(b.batch.CellKinds)+len(row.cells)))
-	return size.total()
+	return size
 }
 
 // Append adds a prepared row to the batch.
 //
 // New keys get dictionary IDs in the order they appear.
 func (b *Builder) Append(row *Row) {
+	b.appendColumns(row, &b.size)
+}
+
+func (b *Builder) appendColumns(row *Row, size *batchWireSize) {
 	batch := b.batch
 	b.reserve(row)
 	for i := range row.cells {
@@ -70,7 +91,9 @@ func (b *Builder) Append(row *Row) {
 		}
 		batch.CellKeys = append(batch.CellKeys, id)
 		batch.CellKinds = append(batch.CellKinds, c.kind)
-		b.size.addCell(c, id, !ok)
+		if size != nil {
+			size.addCell(c, id, !ok)
+		}
 
 		switch c.kind {
 		case filestreamv1.MetricsBatch_KIND_FLOAT:
@@ -89,7 +112,9 @@ func (b *Builder) Append(row *Row) {
 	batch.RowEnds = append(batch.RowEnds, rowEnd)
 	batch.Seqs = append(batch.Seqs, row.step)
 	batch.HasSeq = append(batch.HasSeq, row.hasStep)
-	b.size.addRow(row, rowEnd)
+	if size != nil {
+		size.addRow(row, rowEnd)
+	}
 }
 
 func (b *Builder) reserve(row *Row) {
