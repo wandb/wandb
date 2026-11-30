@@ -574,11 +574,9 @@ class LaunchProject:
         requirements_line = ""
         assert self.project_dir is not None
         base_requirements = os.path.join(self.project_dir, "requirements.txt")
-        if os.path.lexists(base_requirements):
-            ensure_path_within(self.project_dir, base_requirements)
         if os.path.exists(base_requirements):
             include_only = set()
-            with open(base_requirements) as f2:
+            with open(ensure_path_within(self.project_dir, base_requirements)) as f2:
                 for line in f2:
                     if line.strip() == "":
                         continue
