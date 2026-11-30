@@ -7,9 +7,10 @@ from wandb.sdk.launch._project_spec import LaunchProject
 from wandb.sdk.launch.builder.build import image_tag_from_dockerfile_and_source
 from wandb.sdk.launch.errors import LaunchError
 from wandb.sdk.launch.utils import (
+    ensure_path_within,
     get_current_python_version,
     get_python_build_version,
-    resolve_path_within,
+    prepare_file_destination,
 )
 
 from .build import (
@@ -55,10 +56,44 @@ class BuildContextManager:
         assert self._launch_project.project_dir is not None
         self._directory = tempfile.mkdtemp()
 
-    def _build_dockerfile_path(self) -> str:
-        """Path of the Dockerfile in the build context, confined to it."""
-        return resolve_path_within(
-            self._directory, os.path.join(self._directory, _WANDB_DOCKERFILE_NAME)
+    def _stage_dockerfile(self, contents: str) -> None:
+        """Write the Dockerfile the builder uses as a regular file in the context."""
+        path = prepare_file_destination(self._directory, _WANDB_DOCKERFILE_NAME)
+        with open(path, "w") as f:
+            f.write(contents)
+
+    def _check_builder_inputs(self) -> None:
+        """Reject symlinks that the builder would follow out of the context."""
+        for name in (
+            ".dockerignore",
+            f"{_WANDB_DOCKERFILE_NAME}.dockerignore",
+            f"{_WANDB_DOCKERFILE_NAME}.rego",
+        ):
+            path = os.path.join(self._directory, name)
+            if os.path.lexists(path):
+                ensure_path_within(self._directory, path)
+
+    def _context_with_dockerfile(
+        self, context_dir: str, dockerfile_path: str
+    ) -> tuple[str, str]:
+        """Copy `context_dir` into the build context and stage the Dockerfile.
+
+        The image tag is computed from the same Dockerfile contents that are
+        staged for the builder.
+        """
+        with open(dockerfile_path) as f:
+            contents = f.read()
+        shutil.copytree(
+            context_dir,
+            self._directory,
+            symlinks=True,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("fsmonitor--daemon.ipc"),
+        )
+        self._stage_dockerfile(contents)
+        self._check_builder_inputs()
+        return self._directory, image_tag_from_dockerfile_and_source(
+            self._launch_project, contents
         )
 
     def _generate_dockerfile(self, builder_type: str) -> str:
@@ -80,9 +115,8 @@ class BuildContextManager:
             py_version, py_major = get_python_build_version(
                 launch_project.python_version
             )
-            src_dir = os.path.join(self._directory, "src")
-            runtime_path = resolve_path_within(
-                src_dir, os.path.join(src_dir, "runtime.txt")
+            runtime_path = prepare_file_destination(
+                os.path.join(self._directory, "src"), "runtime.txt"
             )
             with open(runtime_path, "w") as fp:
                 fp.write(f"python-{launch_project.python_version}")
@@ -156,7 +190,7 @@ class BuildContextManager:
         build_context_root_dir = project_dir
         job_build_context = self._launch_project.job_build_context
         if job_build_context:
-            full_path = resolve_path_within(
+            full_path = ensure_path_within(
                 project_dir, os.path.join(build_context_root_dir, job_build_context)
             )
             if not os.path.exists(full_path):
@@ -167,41 +201,23 @@ class BuildContextManager:
         # We use the directory containing the Dockerfile as the build context.
         override_dockerfile = self._launch_project.override_dockerfile
         if override_dockerfile:
-            full_path = resolve_path_within(
+            full_path = ensure_path_within(
                 project_dir, os.path.join(build_context_root_dir, override_dockerfile)
             )
             if not os.path.exists(full_path):
                 raise LaunchError(f"Dockerfile does not exist at {full_path}")
-            shutil.copytree(
-                build_context_root_dir,
-                self._directory,
-                symlinks=True,
-                dirs_exist_ok=True,
-                ignore=shutil.ignore_patterns("fsmonitor--daemon.ipc"),
-            )
-            shutil.copy(full_path, self._build_dockerfile_path())
-            return self._directory, image_tag_from_dockerfile_and_source(
-                self._launch_project, open(full_path).read()
-            )
+            return self._context_with_dockerfile(build_context_root_dir, full_path)
 
         # If the job specifies a Dockerfile, we use that as the Dockerfile.
         job_dockerfile = self._launch_project.job_dockerfile
         if job_dockerfile:
-            dockerfile_path = resolve_path_within(
+            dockerfile_path = ensure_path_within(
                 project_dir, os.path.join(build_context_root_dir, job_dockerfile)
             )
             if not os.path.exists(dockerfile_path):
                 raise LaunchError(f"Dockerfile does not exist at {dockerfile_path}")
-            shutil.copytree(
-                build_context_root_dir,
-                self._directory,
-                symlinks=True,
-                dirs_exist_ok=True,
-                ignore=shutil.ignore_patterns("fsmonitor--daemon.ipc"),
-            )
-            shutil.copy(dockerfile_path, self._build_dockerfile_path())
-            return self._directory, image_tag_from_dockerfile_and_source(
-                self._launch_project, open(dockerfile_path).read()
+            return self._context_with_dockerfile(
+                build_context_root_dir, dockerfile_path
             )
 
         # This is the case where we find Dockerfile.wandb adjacent to the
@@ -218,22 +234,13 @@ class BuildContextManager:
         if os.path.exists(
             path
         ):  # We found a Dockerfile.wandb adjacent to the entrypoint.
-            resolve_path_within(project_dir, path)
-            shutil.copytree(
-                os.path.dirname(path),
-                self._directory,
-                symlinks=True,
-                dirs_exist_ok=True,
-                ignore=shutil.ignore_patterns("fsmonitor--daemon.ipc"),
-            )
+            context_dir = ensure_path_within(project_dir, os.path.dirname(path))
+            ensure_path_within(project_dir, path)
+            result = self._context_with_dockerfile(context_dir, path)
             # TODO: remove this once we make things more explicit for users
             if entrypoint_dir:
                 self._use_in_image_script_path(entrypoint.name)
-            with open(path) as f:
-                docker_file_contents = f.read()
-            return self._directory, image_tag_from_dockerfile_and_source(
-                self._launch_project, docker_file_contents
-            )
+            return result
 
         # This is the case where we use our own Dockerfile template. We move
         # the user code into a src directory in the build context.
@@ -256,9 +263,8 @@ class BuildContextManager:
         # TODO: we likely don't need to pass the whole git repo into the container
         # with open(os.path.join(directory, ".dockerignore"), "w") as f:
         #    f.write("**/.git")
-        with open(os.path.join(self._directory, _WANDB_DOCKERFILE_NAME), "w") as handle:
-            docker_file_contents = self._generate_dockerfile(builder_type=builder_type)
-            handle.write(docker_file_contents)
+        docker_file_contents = self._generate_dockerfile(builder_type=builder_type)
+        self._stage_dockerfile(docker_file_contents)
         image_tag = image_tag_from_dockerfile_and_source(
             self._launch_project, docker_file_contents
         )

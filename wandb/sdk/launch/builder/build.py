@@ -22,7 +22,12 @@ from wandb.util import docker_image_regex, get_module
 
 from .._project_spec import EntryPoint, LaunchProject, validate_docker_user_id
 from ..errors import ExecutionError, LaunchError
-from ..utils import LOG_PREFIX, event_loop_thread_exec
+from ..utils import (
+    LOG_PREFIX,
+    ensure_path_within,
+    event_loop_thread_exec,
+    prepare_file_destination,
+)
 from .templates.dockerfile import (
     ACCELERATOR_SETUP_TEMPLATE,
     ENTRYPOINT_TEMPLATE,
@@ -208,6 +213,18 @@ def get_base_setup(
 
 
 # Move this into the build context manager.
+def _check_dependency_files(src_dir: str) -> None:
+    """Check the dependency files we may read stay inside the copied source.
+
+    The source is copied with its symlinks, so a dependency file can be a
+    link that points elsewhere on the agent host.
+    """
+    for name in ("requirements.txt", "pyproject.toml", "requirements.frozen.txt"):
+        path = os.path.join(src_dir, name)
+        if os.path.lexists(path):
+            ensure_path_within(src_dir, path)
+
+
 def get_requirements_section(
     launch_project: LaunchProject, build_context_dir: str, builder_type: str
 ) -> str:
@@ -229,6 +246,9 @@ def get_requirements_section(
     deps_install_line = None
 
     base_path = pathlib.Path(build_context_dir)
+    src_dir = str(base_path / "src")
+    _check_dependency_files(src_dir)
+
     # If there is a requirements.txt at root of build context, use that.
     if (base_path / "src" / "requirements.txt").exists():
         requirements_files += ["src/requirements.txt"]
@@ -265,7 +285,10 @@ def get_requirements_section(
                     wandb.termwarn(
                         f"{LOG_PREFIX}wandb is not present as a dependency in pyproject.toml."
                     )
-                with open(base_path / "src" / "requirements.txt", "w") as f:
+                requirements_path = prepare_file_destination(
+                    src_dir, "requirements.txt"
+                )
+                with open(requirements_path, "w") as f:
                     f.write("\n".join(project_deps))
                 requirements_files += ["src/requirements.txt"]
                 deps_install_line = (

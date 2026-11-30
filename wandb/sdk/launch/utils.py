@@ -737,11 +737,11 @@ def validate_wandb_python_deps(
     _logger.warning("Unable to validate local python dependencies")
 
 
-def resolve_path_within(root: str, path: str) -> str:
-    """Return `path` if it resolves to a location inside `root`.
+def ensure_path_within(root: str, path: str) -> str:
+    """Return `path` unchanged if it resolves to a location inside `root`.
 
     Symlinks are resolved on both sides, so this rejects absolute paths, `..`
-    segments and symlinks that point outside `root`.
+    segments and symlinks (including dangling ones) that point outside `root`.
 
     Raises:
         LaunchError: If `path` resolves outside of `root`.
@@ -757,10 +757,30 @@ def resolve_path_within(root: str, path: str) -> str:
     return path
 
 
+def prepare_file_destination(root: str, name: str) -> str:
+    """Return the path `root/name`, ready to be written as a regular file.
+
+    `root` must be a directory the agent created (a job checkout or build
+    context). A symlink already at that path is removed so the write cannot
+    follow it, and a directory there is an error.
+
+    Raises:
+        LaunchError: If the parent directory resolves outside of `root` or
+            the path is a directory.
+    """
+    path = os.path.join(root, name)
+    ensure_path_within(root, os.path.dirname(path))
+    if os.path.islink(path):
+        os.unlink(path)
+    elif os.path.isdir(path):
+        raise LaunchError(f"Expected a file at {name!r} but found a directory")
+    return path
+
+
 def apply_patch(patch_string: str, dst_dir: str) -> None:
     """Applies a patch file to a directory."""
     _logger.info("Applying diff.patch")
-    patch_path = resolve_path_within(dst_dir, os.path.join(dst_dir, "diff.patch"))
+    patch_path = prepare_file_destination(dst_dir, "diff.patch")
     with open(patch_path, "w") as fp:
         fp.write(patch_string)
     try:
@@ -804,8 +824,8 @@ def convert_jupyter_notebook_to_script(fname: str, project_dir: str) -> str:
 
     _logger.info("Converting notebook to script")
     new_name = fname.replace(".ipynb", ".py")
-    notebook_path = resolve_path_within(project_dir, os.path.join(project_dir, fname))
-    script_path = resolve_path_within(project_dir, os.path.join(project_dir, new_name))
+    notebook_path = ensure_path_within(project_dir, os.path.join(project_dir, fname))
+    script_path = prepare_file_destination(project_dir, new_name)
     with open(notebook_path) as fh:
         nb = nbformat.reads(fh.read(), nbformat.NO_CONVERT)
         for cell in nb.cells:

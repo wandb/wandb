@@ -1,6 +1,5 @@
 import json
 import os
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -175,16 +174,30 @@ def test_configure_launch_project_keeps_runtime(mocker, tmp_path, source_type, r
     assert launch_project.python_version == runtime
 
 
-def test_copy_requirements_file_does_not_write_through_symlink(tmp_path):
-    requirements = tmp_path / "requirements.frozen.txt"
-    requirements.write_text("wandb")
-    outside = tmp_path / "outside"
-    outside.write_text("original")
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / "requirements.frozen.txt").symlink_to(outside)
+def test_configure_repo_job_rejects_requirements_directory(mocker, tmp_path):
+    def fake_fetch(dst_dir, uri, version):
+        os.makedirs(os.path.join(dst_dir, "requirements.frozen.txt"))
 
-    job = SimpleNamespace(_requirements_file=str(requirements))
-    with pytest.raises(LaunchError):
-        Job._copy_requirements_file(job, str(project))
-    assert outside.read_text() == "original"
+    mocker.patch("wandb.apis.public.jobs._fetch_git_repo", fake_fetch)
+    job_info = {
+        "source_type": "repo",
+        "source": {"git": {"remote": "x", "commit": "y"}, "entrypoint": ["a.py"]},
+        "input_types": {"wb_type": "typedDict", "params": {"type_map": {}}},
+        "output_types": {"wb_type": "typedDict", "params": {"type_map": {}}},
+    }
+
+    def mock_download(root):
+        with open(os.path.join(root, "wandb-job.json"), "w") as f:
+            json.dump(job_info, f)
+        with open(os.path.join(root, "requirements.frozen.txt"), "w") as f:
+            f.write("wandb")
+
+    mock_api = MagicMock()
+    mock_api._artifact.return_value.download.side_effect = mock_download
+    job = Job(mock_api, "test/test/test_name:latest", tmp_path)
+    mock_launch_project = MagicMock()
+    mock_launch_project.project_dir = str(tmp_path / "proj")
+    os.makedirs(mock_launch_project.project_dir)
+
+    with pytest.raises(LaunchError, match="found a directory"):
+        job.configure_launch_project(mock_launch_project)

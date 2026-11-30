@@ -255,6 +255,26 @@ def test_get_requirements_section_frozen_requirements(
     )
 
 
+@pytest.mark.parametrize("link_name", ["requirements.txt", "pyproject.toml"])
+def test_get_requirements_section_rejects_files_outside_source(
+    mock_launch_project, tmp_path, tmp_path_factory, no_buildx, link_name
+):
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    (elsewhere / "pyproject.toml").write_text("[project]\ndependencies = ['x']\n")
+    mock_launch_project.project_dir = tmp_path
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "pyproject.toml").write_text(
+        "[project]\ndependencies = ['pandas==0.0.0']\n"
+    )
+    target = elsewhere / ("missing" if link_name == "requirements.txt" else link_name)
+    (tmp_path / "src" / link_name).unlink(missing_ok=True)
+    (tmp_path / "src" / link_name).symlink_to(target)
+
+    with pytest.raises(LaunchError, match="resolves outside of"):
+        get_requirements_section(mock_launch_project, tmp_path, "docker")
+    assert not (elsewhere / "missing").exists()
+
+
 def test_get_requirements_section_pyproject(
     mocker, mock_launch_project, tmp_path, no_buildx
 ):

@@ -25,7 +25,7 @@ from wandb.sdk.launch.utils import (
     _fetch_git_repo,
     apply_patch,
     convert_jupyter_notebook_to_script,
-    resolve_path_within,
+    prepare_file_destination,
 )
 
 if TYPE_CHECKING:
@@ -116,8 +116,8 @@ class Job:
         return code_artifact
 
     def _copy_requirements_file(self, project_dir: str) -> None:
-        dst = os.path.join(project_dir, "requirements.frozen.txt")
-        shutil.copy(self._requirements_file, resolve_path_within(project_dir, dst))
+        dst = prepare_file_destination(project_dir, "requirements.frozen.txt")
+        shutil.copyfile(self._requirements_file, dst)
 
     def _configure_launch_project_notebook(self, launch_project: LaunchProject) -> None:
         new_fname = convert_jupyter_notebook_to_script(
