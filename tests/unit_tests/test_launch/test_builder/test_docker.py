@@ -1,4 +1,6 @@
+import asyncio
 import platform
+import threading
 from unittest.mock import MagicMock
 
 import pytest
@@ -147,4 +149,40 @@ async def test_docker_builder_build_cleans_up_on_error(
         await builder.build_image(
             mock_launch_project, mock_launch_project.override_entrypoint, MagicMock()
         )
+    mock_build_context_manager.cleanup.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_docker_builder_build_cleans_up_after_cancelled_build_exits(
+    mock_launch_project,
+    mock_build_context_manager,
+    mock_docker_build,
+    mock_validate_docker_installation,
+):
+    started, release = threading.Event(), threading.Event()
+
+    def slow_build(**kwargs):
+        started.set()
+        release.wait(5)
+        return "build logs"
+
+    mock_docker_build.side_effect = slow_build
+    builder = DockerBuilder.from_config({"type": "docker"}, None, LocalRegistry())
+    task = asyncio.create_task(
+        builder.build_image(
+            mock_launch_project, mock_launch_project.override_entrypoint, MagicMock()
+        )
+    )
+    await asyncio.get_running_loop().run_in_executor(None, started.wait, 5)
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    mock_build_context_manager.cleanup.assert_not_called()
+
+    release.set()
+    for _ in range(100):
+        if mock_build_context_manager.cleanup.called:
+            break
+        await asyncio.sleep(0.01)
     mock_build_context_manager.cleanup.assert_called_once()

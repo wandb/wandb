@@ -237,10 +237,10 @@ class KanikoBuilder(AbstractBuilder):
     async def _upload_build_context(self, run_id: str, context_path: str) -> str:
         # creat a tar archive of the build context and upload it to s3
         context_file = tempfile.NamedTemporaryFile(delete=False)
-        with tarfile.TarFile.open(fileobj=context_file, mode="w:gz") as context_tgz:
-            context_tgz.add(context_path, arcname=".")
-        context_file.close()
         try:
+            with tarfile.TarFile.open(fileobj=context_file, mode="w:gz") as tgz:
+                tgz.add(context_path, arcname=".")
+            context_file.close()
             if PVC_MOUNT_PATH is None:
                 destination = f"{self.build_context_store}/{run_id}.tgz"
                 if self.environment is None:
@@ -256,6 +256,7 @@ class KanikoBuilder(AbstractBuilder):
                 ) from e
             return f"tar:///context/{run_id}.tgz"
         finally:
+            context_file.close()
             os.unlink(context_file.name)
 
     async def build_image(
