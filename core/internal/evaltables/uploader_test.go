@@ -672,9 +672,11 @@ func TestUpload_RejectsBadWandbRowsFile(t *testing.T) {
 			wantErr: "truncated row",
 		},
 		{
-			name:    "oversized row",
-			write:   func(t *testing.T) string { return writeGzipFile(t, binary.AppendUvarint(nil, 1<<30)) },
-			wantErr: "row is 1073741824 bytes",
+			name: "oversized row",
+			write: func(t *testing.T) string {
+				return writeGzipFile(t, binary.AppendUvarint(nil, evaltables.MaxWandbRowBytes+1))
+			},
+			wantErr: fmt.Sprintf("row is %d bytes", evaltables.MaxWandbRowBytes+1),
 		},
 		{
 			name:    "missing",
