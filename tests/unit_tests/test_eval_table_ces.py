@@ -775,7 +775,7 @@ def test_ces_eval_table_sends_json_values(deliver_upload_eval_table, run):
         data=[
             [
                 [{"role": "user", "content": "hi"}],
-                {"n": np.int64(2), "pair": (1, "a"), "missing": float("nan")},
+                {"n": np.int64(2), "pair": (1, "a"), "missing": None},
                 np.array([0.5, 1.5]),
             ],
             [[], None, np.array([2.0, 3.0])],
@@ -825,8 +825,8 @@ def test_ces_eval_table_rejects_json_scores(deliver_upload_eval_table, run):
         ([[None], [None]], "all-null"),
         ([[float("inf")]], "non-finite"),
         ([[{1, 2}]], "primitive, dict, list, and W&B media values are supported"),
-        ([[{"x": float("inf")}]], "non-finite"),
-        ([[{"x": {1, 2}}]], "JSON value with unsupported type 'set'"),
+        ([[{"x": float("nan")}]], "can't be encoded as JSON"),
+        ([[{"x": {1, 2}}]], "can't be encoded as JSON: Object of type set"),
         ([[{(1, 2): "x"}]], "can't be encoded as JSON"),
     ],
 )

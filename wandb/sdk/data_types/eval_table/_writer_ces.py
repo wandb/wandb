@@ -214,13 +214,11 @@ def _is_json_value(value: Any) -> bool:
 
 
 def _encode_json(value: Any, column: ColumnKey) -> str:
-    """Return a dict, list, tuple, or NumPy array as compact JSON.
-
-    NaN becomes null, as it does in "number" columns.
-    """
+    """Return a dict, list, tuple, or NumPy array as compact JSON."""
     try:
         return json.dumps(
-            _json_compatible(value, column),
+            value,
+            default=_numpy_to_json,
             allow_nan=False,
             ensure_ascii=False,
             separators=(",", ":"),
@@ -232,34 +230,23 @@ def _encode_json(value: Any, column: ColumnKey) -> str:
         ) from e
 
 
-def _json_compatible(value: Any, column: ColumnKey) -> Any:
-    """Return a copy of a JSON-like value with only JSON types."""
+def _numpy_to_json(value: Any) -> Any:
+    """Return a NumPy array or scalar as Python values, for `json.dumps`."""
     np = wandb.util.np
     if np is not None and isinstance(value, np.ndarray):
-        value = value.tolist()
-    elif np is not None and isinstance(value, np.generic):
-        value = float(value) if isinstance(value, np.floating) else value.item()
+        return value.tolist()
+    if np is not None and isinstance(value, np.generic):
+        return _from_numpy_scalar(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
-    if isinstance(value, dict):
-        return {key: _json_compatible(item, column) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_compatible(item, column) for item in value]
-    if isinstance(value, float):
-        if math.isnan(value):
-            return None
-        if not math.isfinite(value):
-            raise UsageError(
-                f"CES EvalTable column {column!r} contains a non-finite number."
-            )
-        return value
-    if value is None or isinstance(value, (bool, int, str)):
-        return value
 
-    raise UsageError(
-        f"CES EvalTable column {column!r} contains a JSON value with unsupported "
-        f"type {type(value).__name__!r}; only dicts, lists, and primitive values "
-        "are supported."
-    )
+def _from_numpy_scalar(value: Any) -> Any:
+    """Return a NumPy scalar as a Python value, and other values unchanged."""
+    np = wandb.util.np
+    if np is None or not isinstance(value, np.generic):
+        return value
+    # float() also converts np.longdouble, overflowing to inf if needed.
+    return float(value) if isinstance(value, np.floating) else value.item()
 
 
 def _validate_example_key_length(example_key: str | None, *, row_number: int) -> None:
@@ -612,10 +599,7 @@ class CESWriter:
         if isinstance(value, WBValue):
             value = self._normalize_wandb_value(value, column)
 
-        np = wandb.util.np
-        if np is not None and isinstance(value, np.generic):
-            # float() also converts np.longdouble, overflowing to inf if needed.
-            value = float(value) if isinstance(value, np.floating) else value.item()
+        value = _from_numpy_scalar(value)
 
         if value is None:
             return pb.EvalTableValue(), None
