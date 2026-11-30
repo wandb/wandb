@@ -207,6 +207,10 @@ func outputRows(n, length int) []*spb.EvalTableRow {
 	return rows
 }
 
+// batchRowBytes is the size of a row such that 7 rows fit in a batch, since
+// 8 don't fit with the surrounding JSON.
+const batchRowBytes = evaltables.TargetRowBatchBytes / 8
+
 var outputFieldX = []*spb.EvalTableField{
 	{Source: "output", Name: "x", ValueType: "string"},
 }
@@ -448,10 +452,8 @@ func TestUpload_SplitsRowsIntoBatches(t *testing.T) {
 		wantBatches []int
 	}{
 		{
-			// At most 7 rows of 1 MiB fit under the 8 MiB target with the
-			// surrounding JSON.
 			name:        "by size",
-			rows:        outputRows(10, 1<<20),
+			rows:        outputRows(10, batchRowBytes),
 			wantBatches: []int{7, 3},
 		},
 		{
@@ -480,7 +482,7 @@ func TestUpload_SplitsRowsIntoBatches(t *testing.T) {
 				}
 				var body struct{ Rows []json.RawMessage }
 				require.NoError(t, json.Unmarshal([]byte(req.Body), &body))
-				assert.LessOrEqual(t, len(req.Body), 8<<20)
+				assert.LessOrEqual(t, len(req.Body), evaltables.TargetRowBatchBytes)
 				batchSizes = append(batchSizes, len(body.Rows))
 			}
 			assert.Equal(t, tc.wantBatches, batchSizes)
@@ -499,12 +501,11 @@ func TestUpload_ReportsRowProgress(t *testing.T) {
 		}
 	}
 
-	// Each row is 1 MiB, so the rows are sent in batches of 7 and 3.
 	_, err := upload(op.Context(context.Background()), uploader,
 		&spb.EvalTableData{
 			Name:          "t",
 			DatasetFields: outputFieldX,
-			Rows:          outputRows(10, 1<<20),
+			Rows:          outputRows(10, batchRowBytes),
 		})
 
 	require.NoError(t, err)
@@ -769,7 +770,7 @@ func TestUpload_ProjectNotFound(t *testing.T) {
 
 func TestEncode_RejectsOversizedColumns(t *testing.T) {
 	// Each "<" is escaped to 6 bytes, so the name alone exceeds the limit.
-	name := strings.Repeat("<", 3<<20)
+	name := strings.Repeat("<", evaltables.MaxRequestBodyBytes/6+1)
 	_, err := encode(t, &spb.EvalTableData{
 		DatasetFields: []*spb.EvalTableField{
 			{Source: "input", Name: name, ValueType: "string"},
@@ -861,11 +862,11 @@ func TestEncode_RejectsRowsThatDontFitColumns(t *testing.T) {
 }
 
 func TestEncode_RejectsOversizedRow(t *testing.T) {
-	// Each "\n" is escaped to 2 bytes, so the encoded row exceeds 16 MiB.
+	// Each "\n" is escaped to 2 bytes, so the encoded row exceeds the limit.
 	_, err := encode(t, &spb.EvalTableData{
 		DatasetFields: outputFieldX,
 		Rows: []*spb.EvalTableRow{
-			{Output: values(stringValue(strings.Repeat("\n", 8<<20)))},
+			{Output: values(stringValue(strings.Repeat("\n", evaltables.MaxRequestBodyBytes/2)))},
 		},
 	})
 
