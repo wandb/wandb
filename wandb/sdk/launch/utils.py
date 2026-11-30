@@ -1063,6 +1063,27 @@ def get_current_python_version() -> tuple[str, str]:
     return version, major
 
 
+_PYTHON_VERSION_RE = re.compile(r"[0-9]{1,2}\.[0-9]{1,3}(\.[0-9]{1,3})?")
+
+
+def validate_python_version(python_version: Any) -> str | None:
+    """Return ``python_version`` if it is a ``MAJOR.MINOR[.PATCH]`` version.
+
+    ``None`` and the empty string are passed through unchanged; callers treat
+    them as "use the current Python version".
+    """
+    if python_version is None or python_version == "":
+        return python_version
+    if not isinstance(python_version, str) or not _PYTHON_VERSION_RE.fullmatch(
+        python_version
+    ):
+        raise LaunchError(
+            f"Invalid Python version {python_version!r}. "
+            "Expected MAJOR.MINOR or MAJOR.MINOR.PATCH, e.g. 3.10 or 3.10.12."
+        )
+    return python_version
+
+
 def yield_containers(root: dict | list) -> Iterator[dict]:
     """Yield all container specs in a manifest.
 

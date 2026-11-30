@@ -6,7 +6,7 @@ import tempfile
 from wandb.sdk.launch._project_spec import LaunchProject
 from wandb.sdk.launch.builder.build import image_tag_from_dockerfile_and_source
 from wandb.sdk.launch.errors import LaunchError
-from wandb.sdk.launch.utils import get_current_python_version
+from wandb.sdk.launch.utils import get_current_python_version, validate_python_version
 
 from .build import (
     _WANDB_DOCKERFILE_NAME,
@@ -66,8 +66,9 @@ class BuildContextManager:
         )
 
         # get python versions truncated to major.minor to ensure image availability
-        if launch_project.python_version:
-            spl = launch_project.python_version.split(".")[:2]
+        python_version = validate_python_version(launch_project.python_version)
+        if python_version:
+            spl = python_version.split(".")[:2]
             py_version, py_major = (".".join(spl), spl[0])
         else:
             py_version, py_major = get_current_python_version()

@@ -21,7 +21,12 @@ from wandb.sdk.launch.utils import get_entrypoint_file
 from wandb.sdk.lib.runid import generate_id
 
 from .errors import LaunchError
-from .utils import CODE_MOUNT_DIR, LOG_PREFIX, recursive_macro_sub
+from .utils import (
+    CODE_MOUNT_DIR,
+    LOG_PREFIX,
+    recursive_macro_sub,
+    validate_python_version,
+)
 
 if TYPE_CHECKING:
     from wandb.sdk.artifacts.artifact import Artifact
@@ -171,7 +176,9 @@ class LaunchProject:
         self.resource_args = resource_args_copy
         self.sweep_id = sweep_id
         self.author = launch_spec.get("author")
-        self.python_version: str | None = launch_spec.get("python_version")
+        self.python_version: str | None = validate_python_version(
+            launch_spec.get("python_version")
+        )
         self._job_dockerfile: str | None = None
         self._job_build_context: str | None = None
         self._job_base_image: str | None = None

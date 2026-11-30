@@ -238,6 +238,23 @@ def test_project_sets_string_accelerator_base_image(mock_project_args, accelerat
     assert project.accelerator_base_image == "ubuntu:22.04"
 
 
+def test_project_rejects_invalid_python_version(mock_project_args):
+    mock_project_args["launch_spec"]["python_version"] = (
+        "3.10\nRUN touch /tmp/runtime_injected\n#"
+    )
+
+    with pytest.raises(LaunchError, match="Invalid Python version"):
+        LaunchProject(**mock_project_args)
+
+
+def test_project_sets_valid_python_version(mock_project_args):
+    mock_project_args["launch_spec"]["python_version"] = "3.12"
+
+    project = LaunchProject(**mock_project_args)
+
+    assert project.python_version == "3.12"
+
+
 def test_project_parse_existing_requirements_invalid_requirement(
     tmp_path,
     mock_project_args,

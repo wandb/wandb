@@ -17,6 +17,7 @@ from wandb.sdk.launch.utils import (
     validate_launch_resource_args,
     validate_launch_spec_source,
     validate_local_container_resource_args,
+    validate_python_version,
     yield_containers,
 )
 
@@ -690,3 +691,34 @@ def test_make_k8s_label_safe():
 def test_sanitize_identifiers_for_k8s(manifest, expected):
     sanitize_identifiers_for_k8s(manifest)
     assert manifest == expected
+
+
+@pytest.mark.parametrize("version", [None, "", "3.8", "3.10", "3.12.4", "3.13.10"])
+def test_validate_python_version_accepts(version):
+    assert validate_python_version(version) == version
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        "3.10\nRUN touch /tmp/runtime_injected\n#",
+        "3\nRUN touch /tmp/runtime_injected\n#.12",
+        "3.10\n",
+        "3.10\r",
+        " 3.10",
+        "3.10 ",
+        "3",
+        "3.",
+        "3.10.",
+        "3.10.1.2",
+        "3.10-slim",
+        "3.10;id",
+        "\u0663.\u0661\u0660",  # non-ASCII digits
+        3.1,
+        310,
+        ["3.10"],
+    ],
+)
+def test_validate_python_version_rejects(version):
+    with pytest.raises(LaunchError, match="Invalid Python version"):
+        validate_python_version(version)
