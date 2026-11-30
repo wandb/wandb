@@ -47,8 +47,9 @@ _MediaT = TypeVar("_MediaT", bound=Media)
 class PreparedMediaCell:
     """Encoded W&B media JSON for one media cell.
 
-    `media_json` is the compact JSON sent to wandb-core, which uploads the cell
-    as null if its CES extension value is too large.
+    `media_json` is the compact JSON sent to wandb-core (which rejects the table
+    if the cell's CES extension value is 3,500,000 bytes or more of compact
+    JSON, ClickHouse's single-row insert limit).
 
     `run_files` lists the run files that the media references, relative to the
     run's files directory, whether or not this call placed them there. The caller
