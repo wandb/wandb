@@ -543,17 +543,23 @@ def test_ces_eval_table_stubs_media_until_native_support_exists(
     mock_wandb_log.assert_warned("wandb.Histogram values are not yet supported")
 
 
+@pytest.mark.parametrize("unsupported_media_mode", ["stub", "raise"])
 def test_ces_eval_table_writes_supported_media(
+    monkeypatch,
     deliver_upload_eval_table,
     run,
+    unsupported_media_mode,
 ):
     from PIL import Image as PILImage
 
+    recorder = MagicMock()
+    monkeypatch.setattr(ces, "get_telemetry_recorder", lambda: recorder)
     image = wandb.Image(PILImage.new("RGB", (2, 2), color="red"))
     et = wandb.EvalTable(
         columns=["image"],
         data=[[image]],
         backend="ces",
+        unsupported_media_mode=unsupported_media_mode,
     )
 
     run.log({"media_eval": et})
@@ -564,51 +570,10 @@ def test_ces_eval_table_writes_supported_media(
     assert image_value["_type"] == "image-file"
     assert image_value["path"].startswith("media/eval_tables/images/")
     assert request.dataset_fields[0].wandb_media_type == "image-file"
-
-
-def test_ces_eval_table_records_media_telemetry(
-    monkeypatch,
-    deliver_upload_eval_table,
-    run,
-):
-    from PIL import Image as PILImage
-
-    recorder = MagicMock()
-    monkeypatch.setattr(ces, "get_telemetry_recorder", lambda: recorder)
-    image = wandb.Image(PILImage.new("RGB", (2, 2), color="red"))
-
-    run.log(
-        {
-            "media_eval": wandb.EvalTable(
-                columns=["image"], data=[[image]], backend="ces"
-            )
-        }
-    )
-
     assert [call.args[0] for call in recorder.increment_counter.call_args_list] == [
         "eval_table_ces_media_write"
     ]
     recorder.log.assert_not_called()
-
-
-def test_ces_eval_table_writes_supported_media_in_raise_mode(
-    deliver_upload_eval_table, run
-):
-    from PIL import Image as PILImage
-
-    image = wandb.Image(PILImage.new("RGB", (2, 2), color="red"))
-
-    table = wandb.EvalTable(
-        columns=["image"],
-        data=[[image]],
-        backend="ces",
-        unsupported_media_mode="raise",
-    )
-    run.log({"media_eval": table})
-
-    [request] = _sent(deliver_upload_eval_table)
-    rows = _rows(request)
-    assert rows[0]["output"]["image"]["_type"] == "image-file"
 
 
 def test_ces_writer_validates_cells_during_construction():
@@ -801,36 +766,45 @@ def test_ces_eval_table_rejects_mixed_column_types_on_construction():
         )
 
 
+def _image_and_audio_values(tmp_path):
+    from PIL import Image as PILImage
+
+    image = wandb.Image(PILImage.new("RGB", (2, 2), color="red"))
+    audio_path = tmp_path / "sound.wav"
+    audio_path.write_bytes(b"audio")
+    return [[image], [wandb.Audio(str(audio_path))]]
+
+
+@pytest.mark.parametrize(
+    ("make_data", "message"),
+    [
+        (lambda tmp_path: [[True], [1]], "mixes 'boolean' and 'integer'"),
+        (_image_and_audio_values, "mixes 'image-file' and 'audio-file'"),
+    ],
+)
 def test_ces_eval_table_rejects_mixed_types_with_permissive_dtype_before_network(
     deliver_upload_eval_table,
     run,
+    tmp_path,
+    make_data,
+    message,
 ):
     et = wandb.EvalTable(
         columns=["value"],
-        data=[[True], [1]],
+        data=make_data(tmp_path),
         dtype=AnyType,
         backend="ces",
     )
 
-    with pytest.raises(UsageError, match="mixes 'boolean' and 'integer'"):
+    with pytest.raises(UsageError, match=message):
         run.log({"mixed_eval": et})
 
     deliver_upload_eval_table.assert_not_called()
 
 
-def test_ces_eval_table_reports_media_types_in_mixed_column_error():
-    writer = ces.CESWriter()
-
-    with pytest.raises(UsageError, match="mixes 'image-file' and 'audio-file'"):
-        writer._merge_field_type(
-            "media",
-            ces._CESFieldType("json", "image-file"),
-            ces._CESFieldType("json", "audio-file"),
-        )
-
-
 @pytest.mark.parametrize(
     (
+        "key",
         "columns",
         "input_columns",
         "output_columns",
@@ -838,14 +812,16 @@ def test_ces_eval_table_reports_media_types_in_mixed_column_error():
         "message",
     ),
     [
-        (["x" * 513], ["x" * 513], None, None, "input column names"),
-        (["x" * 513], None, ["x" * 513], None, "output column names"),
-        (["x" * 257], None, None, ["x" * 257], "score column names"),
+        ("eval", ["x" * 513], ["x" * 513], None, None, "input column names"),
+        ("eval", ["x" * 513], None, ["x" * 513], None, "output column names"),
+        ("eval", ["x" * 257], None, None, ["x" * 257], "score column names"),
+        ("x" * 257, ["value"], None, None, None, "EvalTable names"),
     ],
 )
-def test_ces_eval_table_rejects_invalid_column_name_lengths_before_network(
+def test_ces_eval_table_rejects_invalid_name_lengths_before_network(
     deliver_upload_eval_table,
     run,
+    key,
     columns,
     input_columns,
     output_columns,
@@ -862,7 +838,7 @@ def test_ces_eval_table_rejects_invalid_column_name_lengths_before_network(
     )
 
     with pytest.raises(UsageError, match=message):
-        run.log({"invalid_eval": et})
+        run.log({key: et})
 
     deliver_upload_eval_table.assert_not_called()
 
@@ -886,18 +862,6 @@ def test_ces_eval_table_describes_field_limit_as_input_and_output_columns(
         match="at most 1 input and output columns combined",
     ):
         run.log({"invalid_eval": et})
-
-    deliver_upload_eval_table.assert_not_called()
-
-
-def test_ces_eval_table_rejects_invalid_table_name_length_before_network(
-    deliver_upload_eval_table,
-    run,
-):
-    et = wandb.EvalTable(columns=["value"], data=[[1]], backend="ces")
-
-    with pytest.raises(UsageError, match="EvalTable names"):
-        run.log({"x" * 257: et})
 
     deliver_upload_eval_table.assert_not_called()
 
