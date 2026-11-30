@@ -22,7 +22,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Fixed
 
-- The launch agent removes a job's temporary build context once the image is built or the build fails, instead of leaving it on disk (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/TBD)
+- The launch agent removes a job's temporary build context once the image is built or the build fails, instead of leaving it on disk (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13490)
 
 ### Removed
 
