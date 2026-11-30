@@ -7,6 +7,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	MaxRequestBodyBytes = maxRequestBodyBytes
+	TargetRowBatchBytes = targetRowBatchBytes
+	MaxWandbRowBytes    = maxWandbRowBytes
+)
+
 // ColumnsJSON returns the body of the table's column request, without its
 // scope ID.
 func (t *EncodedTable) ColumnsJSON(tb testing.TB) string {
