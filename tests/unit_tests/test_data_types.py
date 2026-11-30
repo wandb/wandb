@@ -853,7 +853,7 @@ def test_video_encodes_with_spinner__controlled_by_env_vars(
     assert mock_run_async_with_spinner.call_count == expected_calls
 
 
-@pytest.mark.parametrize("video_format", ["mp4", "webm"])
+@pytest.mark.parametrize("video_format", ["mp4", "webm", "ogg"])
 @pytest.mark.parametrize(
     "audio_shape",
     [

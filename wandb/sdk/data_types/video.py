@@ -384,6 +384,8 @@ class Video(BatchableMedia):
                 "audio_codec": audio_codec,
                 "temp_audiofile": temp_audiofile,
             }
+            if self._format == "ogg":
+                write_kwargs["codec"] = "libtheora"
             if self._audio_sample_rate is not None:
                 write_kwargs["audio_fps"] = self._audio_sample_rate
             clip_with_audio.write_videofile(filename, **write_kwargs)
