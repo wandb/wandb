@@ -524,6 +524,21 @@ def test_artifact_manual_error(api: Api):
 
 
 @mark.usefixtures("sample_data")
+def test_artifact_lookups_say_what_was_not_found(api: Api):
+    with raises(ValueError, match="project 'no-such-project' not found"):
+        list(api.artifacts("dataset", "no-such-project/mnist"))
+    with raises(ValueError, match="artifact type 'no-such-type' not found"):
+        list(api.artifacts("no-such-type", "mnist"))
+    # The server reports a missing collection itself instead of returning null.
+    with raises(WandbApiFailedError, match="no-such-collection"):
+        list(api.artifacts("dataset", "no-such-collection"))
+    with raises(CommError, match="no-such-collection"):
+        api.artifact_collection("dataset", "no-such-collection")
+    with raises(CommError, match="artifact type 'no-such-type' not found"):
+        api.artifact_type("no-such-type")
+
+
+@mark.usefixtures("sample_data")
 def test_artifact_verify(api: Api):
     art = api.artifact("mnist:v0", type="dataset")
     art.download()

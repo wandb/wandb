@@ -25,3 +25,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Fixed
 
 - The Launch agent frees a job's slot even when reporting the job's failure to W&B errors, so it keeps picking up new jobs (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13331)
+- `Api.artifacts()` and the other public API artifact lookups (artifact types, artifact collections, collection aliases and `Artifact.files()`) say which project, artifact type, collection or version was not found or is not accessible, instead of `Unable to parse ... response data` or `Could not find artifact type` (@mrobers1982 in https://github.com/wandb/wandb/pull/13350)
