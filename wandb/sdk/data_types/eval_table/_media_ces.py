@@ -48,8 +48,8 @@ class PreparedMediaCell:
     """Encoded W&B media JSON for one media cell.
 
     `media_json` is the compact JSON sent to wandb-core (which rejects the table
-    if the cell's CES extension value is 3,500,000 bytes or more of compact
-    JSON, ClickHouse's single-row insert limit).
+    if the cell's CES extension value is 3.5 MB or more of compact JSON,
+    ClickHouse's single-row insert limit).
 
     `run_files` lists the run files that the media references, relative to the
     run's files directory, whether or not this call placed them there. The caller
