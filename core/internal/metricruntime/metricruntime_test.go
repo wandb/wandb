@@ -39,6 +39,16 @@ func Test_FromHistoryRecord_NoRelativeTime(t *testing.T) {
 	assert.Equal(t, 7500*time.Millisecond, runtime)
 }
 
+func Test_FromHistoryRecord_Nothing(t *testing.T) {
+	runtime := metricruntime.FromHistoryRecord(
+		1234*time.Millisecond,
+		runhistory.New(),
+		&spb.HistoryRecord{},
+	)
+
+	assert.EqualValues(t, -1, runtime)
+}
+
 func Test_FromExitRecord_RelativeTime(t *testing.T) {
 	relativeTimeMs := int64(50000)
 

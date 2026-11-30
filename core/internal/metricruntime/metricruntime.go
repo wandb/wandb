@@ -31,18 +31,24 @@ var (
 //
 // The `history` object is expected to have been constructed from the `record`.
 // The `startRuntime` is this run segment's initial runtime.
+//
+// It returns exactly -1 if there is no _runtime metric. This happens for
+// TensorBoard history records, for example.
 func FromHistoryRecord(
 	startRuntime time.Duration,
 	history *runhistory.RunHistory,
 	record *spb.HistoryRecord,
 ) time.Duration {
+	if record.RelativeTimeMs != nil {
+		return fromRelativeTimeMs(startRuntime, *record.RelativeTimeMs)
+	}
+
 	// Older SDKs set _runtime on history.
-	if record.RelativeTimeMs == nil {
-		runtime, _ := history.GetNumber(runtimeKey)
+	if runtime, ok := history.GetNumber(runtimeKey); ok {
 		return time.Duration(runtime*1000) * time.Millisecond
 	}
 
-	return fromRelativeTimeMs(startRuntime, *record.RelativeTimeMs)
+	return -1
 }
 
 // FromExitRecord returns the value of _runtime metric in an exit record.

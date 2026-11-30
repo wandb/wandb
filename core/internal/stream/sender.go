@@ -933,13 +933,14 @@ func (s *Sender) sendHistory(record *spb.HistoryRecord) {
 
 	summaryUpdates := runsummary.NoUpdates()
 
-	runtime := metricruntime.FromHistoryRecord(
+	if runtime := metricruntime.FromHistoryRecord(
 		upserter.StartRuntime(),
 		history,
 		record,
-	)
-	metricruntime.SetInHistory(history, runtime)
-	metricruntime.SetInSummary(summaryUpdates, runtime)
+	); runtime != -1 {
+		metricruntime.SetInHistory(history, runtime)
+		metricruntime.SetInSummary(summaryUpdates, runtime)
+	}
 
 	if !s.settings.IsSharedMode() {
 		step := s.stepTracker.ApplyHistoryStep(upserter, history)
