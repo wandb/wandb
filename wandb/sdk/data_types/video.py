@@ -371,7 +371,12 @@ class Video(BatchableMedia):
             ),
         )
         tmp_wav_path = os.path.join(MEDIA_TMP.name, runid.generate_id() + ".wav")
-        soundfile.write(tmp_wav_path, self._audio_data, self._audio_sample_rate)
+        try:
+            soundfile.write(tmp_wav_path, self._audio_data, self._audio_sample_rate)
+        except Exception:
+            if os.path.exists(tmp_wav_path):
+                os.remove(tmp_wav_path)
+            raise
         return tmp_wav_path, tmp_wav_path
 
     def _encode_with_audio(self, clip: Any, filename: str) -> None:
