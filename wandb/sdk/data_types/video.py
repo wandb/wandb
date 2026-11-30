@@ -377,7 +377,13 @@ class Video(BatchableMedia):
         )
         audio_clip = None
         try:
-            audio_clip = mpy_audio.AudioFileClip(audio_source_path)
+            audio_clip = (
+                mpy_audio.AudioFileClip(
+                    audio_source_path, fps=self._audio_sample_rate
+                )
+                if self._audio_sample_rate is not None
+                else mpy_audio.AudioFileClip(audio_source_path)
+            )
             clip_with_audio = _attach_audio_to_clip(clip, audio_clip)
             write_kwargs: dict[str, Any] = {
                 "logger": None,
