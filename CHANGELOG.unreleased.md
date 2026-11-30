@@ -29,3 +29,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 - Fixed system metrics collection hanging and leaving an unkillable process behind when a mounted file system other than the monitored ones stops responding (@dmitryduev in https://github.com/wandb/wandb/pull/13496)
 - Fixed `wandb.setup()` hanging instead of raising an error when the W&B service fails to start (@dmitryduev in https://github.com/wandb/wandb/pull/13502)
 - Launch now accepts only `MAJOR.MINOR` or `MAJOR.MINOR.PATCH` Python versions from job runtimes and launch specs when building job images, and rejects other values before the build starts (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/PRNUM)
+- Launch now accepts only `MAJOR.MINOR` or `MAJOR.MINOR.PATCH` Python versions from job runtimes and launch specs when building job images, and rejects other values before the build starts (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13488)
