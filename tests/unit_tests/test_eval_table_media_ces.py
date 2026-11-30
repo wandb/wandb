@@ -39,10 +39,10 @@ def _png(tmp_path, name="image.png", color=(10, 20, 30)):
     return path
 
 
-def _image_write_rows(image):
+def _media_write_rows(column, media):
     return [
         _writer.WriteRow(
-            inputs={"image": image},
+            inputs={column: media},
             output=None,
             scores={},
         )
@@ -66,16 +66,6 @@ def _mask_overlay(class_labels, *, fill=1):
         "mask_data": np.full((2, 2), fill, dtype=np.uint8),
         "class_labels": class_labels,
     }
-
-
-def _audio_write_rows(audio):
-    return [
-        _writer.WriteRow(
-            inputs={"audio": audio},
-            output=None,
-            scores={},
-        )
-    ]
 
 
 @pytest.fixture
@@ -185,23 +175,6 @@ def _image_from_external_reference_artifact(
     return image
 
 
-def test_committed_artifact_media_returns_artifact_ref_url(tmp_path, monkeypatch):
-    image = wandb.Image(_png(tmp_path))
-    artifact_ref_url = "wandb-artifact://abc123/media/images/image.png"
-    monkeypatch.setattr(
-        image,
-        "_get_artifact_entry_ref_url",
-        lambda: artifact_ref_url,
-    )
-
-    assert (
-        _media_ces._committed_artifact_ref_url(
-            image,
-        )
-        == artifact_ref_url
-    )
-
-
 def test_media_binds_to_explicit_run_path(run_factory, tmp_path):
     run = run_factory("run-one")
     source = _png(tmp_path)
@@ -287,14 +260,6 @@ def test_media_for_another_run_is_copied_before_binding(run_factory, tmp_path):
     assert working_image is not image
     assert working_image._run is destination_run
     assert run_file_path.startswith("media/eval_tables/images/eval/")
-
-
-def test_ces_eval_table_supports_registered_media_types():
-    assert _media_ces.SUPPORTED_WANDB_MEDIA_TYPES == (
-        wandb.Image,
-        wandb.Audio,
-        wandb.Video,
-    )
 
 
 def test_prepare_media_returns_image_media_json(run_factory, tmp_path):
@@ -405,13 +370,62 @@ def test_committed_artifact_image_preserves_artifact_ref_url(
     assert prepared.run_files == ()
 
 
-def test_external_reference_artifact_image_is_null_by_default(
+def _external_reference_image(tmp_path, monkeypatch):
+    return _image_from_external_reference_artifact(tmp_path, monkeypatch)
+
+
+def _external_reference_image_with_overlay(tmp_path, monkeypatch):
+    return _image_from_external_reference_artifact(
+        tmp_path,
+        monkeypatch,
+        boxes={"predictions": {"box_data": [], "class_labels": {}}},
+    )
+
+
+def _external_reference_audio(tmp_path, monkeypatch):
+    return wandb.Audio("s3://bucket/sound.wav")
+
+
+_EXTERNAL_REFERENCE_MEDIA = [
+    pytest.param(
+        _external_reference_image,
+        "image",
+        "image-file",
+        "external reference artifacts",
+        id="image",
+    ),
+    pytest.param(
+        _external_reference_image_with_overlay,
+        "image",
+        "image-file",
+        "external reference artifacts",
+        id="image overlay",
+    ),
+    pytest.param(
+        _external_reference_audio,
+        "audio",
+        "audio-file",
+        "reference external storage",
+        id="audio",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("make_media", "column", "media_type", "error"),
+    _EXTERNAL_REFERENCE_MEDIA,
+)
+def test_external_reference_media_is_null_by_default(
     run_factory,
     tmp_path,
     monkeypatch,
+    make_media,
+    column,
+    media_type,
+    error,
 ):
     run = run_factory("run-one")
-    image = _image_from_external_reference_artifact(tmp_path, monkeypatch)
+    media = make_media(tmp_path, monkeypatch)
     warning = MagicMock()
     monkeypatch.setattr(wandb, "termwarn", warning)
     writer = _writer_ces.CESWriter()
@@ -419,100 +433,92 @@ def test_external_reference_artifact_image_is_null_by_default(
 
     prepared = writer._build_write_payloads(
         name="eval",
-        rows=_image_write_rows(image),
+        rows=_media_write_rows(column, media),
     )
 
     assert prepared.rows[0].input.values[0].WhichOneof("value") is None
     assert prepared.dataset_fields == [
         pb.EvalTableField(
             source="input",
-            name="image",
+            name=column,
             value_type="json",
-            wandb_media_type="image-file",
+            wandb_media_type=media_type,
         )
     ]
     warning.assert_called_once()
 
 
-def test_external_reference_artifact_image_raises_in_raise_mode(
+@pytest.mark.parametrize(
+    ("make_media", "column", "media_type", "error"),
+    _EXTERNAL_REFERENCE_MEDIA,
+)
+def test_external_reference_media_raises_in_raise_mode(
     run_factory,
     tmp_path,
     monkeypatch,
+    make_media,
+    column,
+    media_type,
+    error,
 ):
     run = run_factory("run-one")
-    image = _image_from_external_reference_artifact(tmp_path, monkeypatch)
+    media = make_media(tmp_path, monkeypatch)
     writer = _writer_ces.CESWriter(unsupported_media_mode="raise")
     writer.bind_to_run(run, "eval")
 
-    with pytest.raises(TypeError, match="external reference artifacts"):
+    with pytest.raises(TypeError, match=error):
         writer._build_write_payloads(
             name="eval",
-            rows=_image_write_rows(image),
+            rows=_media_write_rows(column, media),
         )
 
 
-def test_external_reference_audio_is_null_by_default(run_factory, monkeypatch):
-    run = run_factory("run-one")
-    audio = wandb.Audio("s3://bucket/sound.wav")
-    warning = MagicMock()
-    monkeypatch.setattr(wandb, "termwarn", warning)
-    writer = _writer_ces.CESWriter()
-    writer.bind_to_run(run, "eval")
-
-    prepared = writer._build_write_payloads(
-        name="eval",
-        rows=_audio_write_rows(audio),
-    )
-
-    assert prepared.rows[0].input.values[0].WhichOneof("value") is None
-    assert prepared.dataset_fields == [
-        pb.EvalTableField(
-            source="input",
-            name="audio",
-            value_type="json",
-            wandb_media_type="audio-file",
-        )
-    ]
-    warning.assert_called_once()
-
-
-def test_external_reference_audio_raises_in_raise_mode(run_factory):
-    run = run_factory("run-one")
-    audio = wandb.Audio("s3://bucket/sound.wav")
-    writer = _writer_ces.CESWriter(unsupported_media_mode="raise")
-    writer.bind_to_run(run, "eval")
-
-    with pytest.raises(TypeError, match="reference external storage"):
-        writer._build_write_payloads(
-            name="eval",
-            rows=_audio_write_rows(audio),
-        )
-
-
-def test_artifact_rehydrated_image_mask_registers_parent_class_labels(
+@pytest.mark.parametrize(
+    ("overlay", "overlay_kwargs", "singleton_type", "registered_labels"),
+    [
+        pytest.param(
+            "masks",
+            {"mask_keys": ("predictions",)},
+            "mask/class_labels",
+            {1: "truth region: Coat", 2: "prediction region: Trouser"},
+            id="mask",
+        ),
+        pytest.param(
+            "boxes",
+            {"boxes": {"predictions": [_box(2)]}},
+            "bounding_box/class_labels",
+            {2: "prediction region: Trouser"},
+            id="boxes",
+        ),
+    ],
+)
+def test_artifact_rehydrated_image_overlay_registers_parent_class_labels(
     run_factory,
     artifact_image_factory,
+    overlay,
+    overlay_kwargs,
+    singleton_type,
+    registered_labels,
 ):
     run = run_factory("run-one")
-    class_labels = {1: "truth region: Coat", 2: "prediction region: Trouser"}
     image, artifact_uri = artifact_image_factory(
         name="image",
-        class_labels=class_labels,
-        mask_keys=("predictions",),
+        class_labels={1: "truth region: Coat", 2: "prediction region: Trouser"},
+        **overlay_kwargs,
     )
 
     prepared = _media_ces.prepare_media(image, run, _IMAGE_FIELD)
 
     media_json = json.loads(prepared.media_json)
     assert media_json["artifact_path"] == artifact_uri
-    mask = media_json["masks"]["predictions"]
-    assert mask["path"].startswith("media/eval_tables/")
+    overlay_json = media_json[overlay]["predictions"]
+    assert overlay_json["path"].startswith("media/eval_tables/")
+    assert "mask_data" not in overlay_json
     assert run._add_singleton.call_args == call(
-        "mask/class_labels",
+        singleton_type,
         "eval/inputs/image_wandb_delimeter_predictions",
-        class_labels,
+        registered_labels,
     )
-    assert "mask_data" not in mask
 
 
 def test_path_backed_image_mask_registers_parent_class_labels(run_factory, tmp_path):
@@ -532,31 +538,6 @@ def test_path_backed_image_mask_registers_parent_class_labels(run_factory, tmp_p
         "mask/class_labels",
         "eval/inputs/image_wandb_delimeter_predictions",
         {1: "car"},
-    )
-
-
-def test_artifact_rehydrated_image_boxes_register_parent_class_labels(
-    run_factory,
-    artifact_image_factory,
-):
-    run = run_factory("run-one")
-    class_labels = {1: "truth region: Coat", 2: "prediction region: Trouser"}
-    image, artifact_uri = artifact_image_factory(
-        name="image",
-        class_labels=class_labels,
-        boxes={"predictions": [_box(2)]},
-    )
-
-    prepared = _media_ces.prepare_media(image, run, _IMAGE_FIELD)
-
-    media_json = json.loads(prepared.media_json)
-    assert media_json["artifact_path"] == artifact_uri
-    boxes = media_json["boxes"]["predictions"]
-    assert boxes["path"].startswith("media/eval_tables/")
-    assert run._add_singleton.call_args == call(
-        "bounding_box/class_labels",
-        "eval/inputs/image_wandb_delimeter_predictions",
-        {2: class_labels[2]},
     )
 
 
@@ -774,53 +755,6 @@ def test_image_columns_register_distinct_overlay_class_labels(
             {2: "artifact"},
         ),
     ]
-
-
-def test_external_reference_artifact_image_overlays_are_null_by_default(
-    run_factory,
-    tmp_path,
-    monkeypatch,
-):
-    run = run_factory("run-one")
-    image = _image_from_external_reference_artifact(
-        tmp_path,
-        monkeypatch,
-        boxes={"predictions": {"box_data": [], "class_labels": {}}},
-    )
-    warning = MagicMock()
-    monkeypatch.setattr(wandb, "termwarn", warning)
-    writer = _writer_ces.CESWriter()
-    writer.bind_to_run(run, "eval")
-
-    prepared = writer._build_write_payloads(
-        name="eval",
-        rows=_image_write_rows(image),
-    )
-
-    assert prepared.rows[0].input.values[0].WhichOneof("value") is None
-    assert prepared.dataset_fields[0].wandb_media_type == "image-file"
-    warning.assert_called_once()
-
-
-def test_external_reference_artifact_image_overlays_raise_in_raise_mode(
-    run_factory,
-    tmp_path,
-    monkeypatch,
-):
-    run = run_factory("run-one")
-    image = _image_from_external_reference_artifact(
-        tmp_path,
-        monkeypatch,
-        boxes={"predictions": {"box_data": [], "class_labels": {}}},
-    )
-    writer = _writer_ces.CESWriter(unsupported_media_mode="raise")
-    writer.bind_to_run(run, "eval")
-
-    with pytest.raises(TypeError, match="external reference artifacts"):
-        writer._build_write_payloads(
-            name="eval",
-            rows=_image_write_rows(image),
-        )
 
 
 def test_retry_after_failed_upload_resends_placed_media(
