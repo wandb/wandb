@@ -511,6 +511,17 @@ class Sweep(Attrs):
     def enqueue_run(self, config: dict, display_name: str | None = None) -> str:
         """Enqueue a run for the sweep.
 
+        Create the sweep with a local scheduler by setting the `scheduler`
+        field in its configuration, for example:
+
+        ```yaml
+        scheduler:
+          engine: wandb
+        ```
+
+        The `controller: {type: local}` setting configures the separate local
+        sweep controller.
+
         Args:
             config: The config for the run.
             display_name: The optional display name for the run.
