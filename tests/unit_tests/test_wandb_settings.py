@@ -9,6 +9,7 @@ import sys
 import tempfile
 from unittest import mock
 
+import pydantic
 import pytest
 import wandb
 from wandb import Settings
@@ -27,6 +28,55 @@ def test_mapping_interface():
     settings = Settings()
     for _ in settings:
         pass
+
+
+def test_freeze__is_immutable():
+    settings = Settings(entity="xyz", fork_from="other-run?_step=123")
+
+    frozen = settings.freeze()
+    settings.fork_from = "new-run?_step=321"
+    settings.entity = "new-entity"
+    settings.project = "new-project"
+
+    assert frozen.fork_from == RunMoment("other-run", 123)
+    assert frozen.entity == "xyz"
+    assert frozen.model_fields_set == {"entity", "fork_from"}
+    with pytest.raises(pydantic.ValidationError):
+        frozen.entity = "something-else"
+
+
+def test_freeze__frozen__returns_self():
+    settings = Settings(entity="xyz")
+
+    frozen = settings.freeze()
+    frozen2 = frozen.freeze()
+
+    assert frozen2 is frozen
+
+
+def test_clone__is_mutable():
+    settings = Settings(fork_from="other-run?_step=123", entity="xyz")
+
+    cloned = settings.clone()
+    settings.entity = "new-entity-1"
+    settings.project = "test-project"
+    cloned.entity = "new-entity-2"
+
+    assert settings.entity == "new-entity-1"
+    assert cloned.entity == "new-entity-2"
+    assert cloned.fork_from == RunMoment("other-run", 123)
+    assert cloned.model_fields_set == {"entity", "fork_from"}
+
+
+def test_clone__unfreezes():
+    settings = Settings(entity="xyz")
+
+    frozen = settings.freeze()
+    cloned = frozen.clone()
+    cloned.entity = "abc"
+
+    assert settings.entity == "xyz"
+    assert cloned.entity == "abc"
 
 
 def test_is_local():

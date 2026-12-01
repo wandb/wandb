@@ -743,8 +743,11 @@ class Run:
     @_log_to_run
     @_attach
     def settings(self) -> Settings:
-        """A frozen copy of run's Settings object."""
-        return self._settings.model_copy(deep=True)
+        """A frozen copy of run's Settings object.
+
+        Call `clone()` on the returned value to get a mutable copy.
+        """
+        return self._settings.freeze()
 
     @property
     @_log_to_run
