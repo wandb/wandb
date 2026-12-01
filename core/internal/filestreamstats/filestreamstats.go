@@ -302,9 +302,6 @@ type RequestReport struct {
 
 	// Compressed reports whether the body was gzipped.
 	Compressed bool
-
-	// HTTPDuration is the request itself, retries included.
-	HTTPDuration time.Duration
 }
 
 // RecordRequest reports one filestream request that carried data.

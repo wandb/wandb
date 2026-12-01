@@ -151,7 +151,6 @@ func (fs *fileStream) send(
 		fs.logRequestSummary(data)
 	}
 
-	httpStart := time.Now()
 	resp, err := fs.apiClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("filestream: failed to send: %v", err)
@@ -159,7 +158,6 @@ func (fs *fileStream) send(
 	defer resp.Body.Close()
 
 	if !isHeartbeat { // Heartbeats are not interesting to track.
-		report.HTTPDuration = time.Since(httpStart)
 		fs.stats.RecordRequest(ctx, report)
 	}
 
@@ -199,7 +197,7 @@ func (fs *fileStream) send(
 
 // prepareRequest creates the FileStream request.
 //
-// On success, it sets all fields of RequestReport other than HTTPDuration.
+// On success, it sets all fields of RequestReport.
 func (fs *fileStream) prepareRequest(
 	ctx context.Context,
 	data *FileStreamRequestJSON,
