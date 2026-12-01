@@ -20,11 +20,7 @@ type wandbImage struct {
 	Masks   map[string]wandbFile `json:"masks"`
 }
 
-func (c *Converter) imageValue(mediaJSON json.RawMessage, uri string) (any, error) {
-	return c.imageExtensionValue(mediaJSON, uri)
-}
-
-func (c *Converter) imageExtensionValue(
+func (c *Converter) imageValue(
 	mediaJSON json.RawMessage,
 	uri string,
 ) (ces.WandbImageV1Param, error) {

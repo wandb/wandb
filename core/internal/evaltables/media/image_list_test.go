@@ -45,7 +45,11 @@ func TestConvert_ImageListValidatesItems(t *testing.T) {
 		{"missing items", `{"_type":"image-list"}`, "must contain an items array"},
 		{"null items", `{"_type":"image-list","items":null}`, "must contain an items array"},
 		{"null child", imageList(image + ",null"), "image list item 2: expected image-file"},
-		{"mixed media", imageList(image + `,{"_type":"video-file","path":"clip.mp4"}`), "image list item 2: expected image-file"},
+		{
+			"mixed media",
+			imageList(image + `,{"_type":"video-file","path":"clip.mp4"}`),
+			"image list item 2: expected image-file",
+		},
 		{"nested list", imageList(imageList(image)), "image list item 1: expected image-file"},
 		{"129 images", imageList(strings.Repeat(image+",", 128) + image), "must have at most 128"},
 	}
@@ -62,7 +66,10 @@ func TestConvert_ImageListValidatesItems(t *testing.T) {
 
 func TestConvert_ImageListEnforcesWholeCellSizeLimit(t *testing.T) {
 	image := `{"_type":"image-file","path":"cat.png","format":"png","sha256":"cat","size":1,"caption":"` +
-		strings.Repeat("猫", 600_000) + `"}`
+		strings.Repeat(
+			"猫",
+			600_000,
+		) + `"}`
 	_, err := convert(t, image, "image-file")
 	require.NoError(t, err)
 	_, err = convert(t, imageList(image+","+image), "image-list")

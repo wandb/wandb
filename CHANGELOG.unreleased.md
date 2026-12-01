@@ -20,7 +20,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - `EvalTable` takes `key_column`, which names a column that identifies each row's example, so that eval comparisons match rows by its values instead of by their inputs or position (@kelu-wandb in https://github.com/wandb/wandb/pull/13382)
 
-- CES-backed `EvalTable` input and output columns support lists of up to 128 images (@domphan-wandb in https://github.com/wandb/wandb/pull/13341)
+- `EvalTable` input and output columns support lists of up to 128 images (@domphan-wandb in https://github.com/wandb/wandb/pull/13341)
 
 ### Changed
 

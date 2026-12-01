@@ -640,29 +640,63 @@ def test_ces_eval_table_requires_image_list_dtype_without_any_images(
 ):
     table = wandb.EvalTable(columns=["images"], data=[[[]]], backend="ces")
 
-    with pytest.raises(UsageError, match="Set an explicit image-list dtype"):
+    with pytest.raises(UsageError, match="set an explicit image-list dtype"):
         run.log({"image_lists": table})
 
     deliver_upload_eval_table.assert_not_called()
 
 
 @pytest.mark.parametrize(
-    ("items", "message"),
-    [
-        ("too_many", "at most 128"),
-        ("null", "only wandb.Image"),
-        ("mixed", "only wandb.Image"),
-    ],
+    "data", [[[[]], [1]], [[1], [[]]]], ids=["list-first", "scalar-first"]
 )
-def test_ces_eval_table_rejects_invalid_image_lists(items, message):
+def test_ces_eval_table_rejects_empty_list_mixed_with_scalar(
+    deliver_upload_eval_table, run, data
+):
+    table = wandb.EvalTable(columns=["value"], data=data, dtype=[AnyType()])
+
+    with pytest.raises(UsageError, match="empty list.*requires an image-list column"):
+        run.log({"invalid_lists": table})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
+def test_ces_eval_table_rejects_image_lists_over_the_limit():
     image = wandb.Image(np.zeros((2, 2, 3), dtype=np.uint8))
-    invalid = {
-        "too_many": [image] * 129,
-        "null": [image, None],
-        "mixed": [image, "text"],
-    }[items]
-    with pytest.raises(UsageError, match=message):
-        wandb.EvalTable(columns=["images"], data=[[invalid]], backend="ces")
+    with pytest.raises(UsageError, match="at most 128"):
+        wandb.EvalTable(columns=["images"], data=[[[image] * 129]], backend="ces")
+
+
+@pytest.mark.parametrize("invalid_items", [[None], ["text"]], ids=["null", "string"])
+def test_ces_eval_table_rejects_invalid_image_lists(invalid_items):
+    image = wandb.Image(np.zeros((2, 2, 3), dtype=np.uint8))
+    with pytest.raises(UsageError, match="only wandb.Image"):
+        wandb.EvalTable(
+            columns=["images"], data=[[[image, *invalid_items]]], backend="ces"
+        )
+
+
+def test_ces_eval_table_revalidates_mutated_image_list(deliver_upload_eval_table, run):
+    images = [wandb.Image(np.zeros((2, 2, 3), dtype=np.uint8))]
+    table = wandb.EvalTable(columns=["images"], data=[[images]])
+    images.append(None)
+
+    with pytest.raises(UsageError, match="only wandb.Image"):
+        run.log({"invalid_lists": table})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["stub", "raise"])
+def test_ces_eval_table_rejects_image_list_scores(deliver_upload_eval_table, run, mode):
+    images = [wandb.Image(np.zeros((2, 2, 3), dtype=np.uint8))]
+    table = wandb.EvalTable(
+        score_columns=["images"], data=[[images]], unsupported_media_mode=mode
+    )
+
+    with pytest.raises(UsageError, match="score column.*only primitive values"):
+        run.log({"invalid_scores": table})
+
+    deliver_upload_eval_table.assert_not_called()
 
 
 def test_ces_writer_validates_cells_during_construction():

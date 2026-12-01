@@ -329,7 +329,7 @@ class CESWriter:
         *,
         name: str,
         rows: Sequence[WriteRow],
-        column_types: Mapping[ColumnKey, _dtypes.Type] | None = None,
+        column_types: Mapping[ColumnKey, _dtypes.Type],
     ) -> _CESWritePayloads:
         """Validate and normalize rows, infer schemas, and encode the rows."""
         self._validate_name(
@@ -346,7 +346,7 @@ class CESWriter:
             )
 
         bound_run = self._require_bound()
-        dataset_field_types = self._infer_image_list_fields(rows, column_types or {})
+        dataset_field_types = self._infer_image_list_fields(rows, column_types)
         dataset_field_order: dict[tuple[_CESFieldSource, str], None] = {}
         scorer_types: dict[str, PrimitiveValueType] = {}
         scorer_order: dict[str, None] = {}
@@ -463,6 +463,7 @@ class CESWriter:
             for source, values in parts:
                 for column, value in values.items():
                     if isinstance(value, list):
+                        # Table retains the list beyond add_data().
                         self.validate_cell_value(value, column)
                     if column in declared or (isinstance(value, list) and value):
                         fields[(source, str(column))] = _IMAGE_LIST_FIELD_TYPE
@@ -498,9 +499,10 @@ class CESWriter:
                 order[key] = None
             if isinstance(value, list) and types.get(key) != _IMAGE_LIST_FIELD_TYPE:
                 raise UsageError(
-                    f"CES EvalTable column {column!r} has only empty image lists. "
-                    "Set an explicit image-list dtype, such as dtype=[[wandb.Image]] "
-                    "for a table with one column."
+                    f"An empty list in CES EvalTable column {column!r} requires an "
+                    "image-list column. If the column contains only empty lists or "
+                    "missing values, set an explicit image-list dtype, such as "
+                    "dtype=[[wandb.Image]] for a table with one column."
                 )
             if isinstance(value, list) or _media_ces.is_supported_wandb_media(value):
                 media_cells += 1

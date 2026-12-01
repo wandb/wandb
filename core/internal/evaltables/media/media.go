@@ -24,10 +24,8 @@ const clickhouseSingleRowInsertBytesLimit = 3_500_000 // 3.5 MB
 type mediaType struct {
 	extensionType ces.EvalTableColumnNewParamsDatasetFieldsExtensionType
 
-	// value returns the CES extension value of the media JSON, whose file
-	// has the given URI.
-	value     func(c *Converter, mediaJSON json.RawMessage, uri string) (any, error)
-	listValue func(c *Converter, mediaJSON json.RawMessage) (any, error)
+	// value converts media JSON to its CES extension value.
+	value func(c *Converter, mediaJSON json.RawMessage) (any, error)
 }
 
 // mediaTypes maps the "_type" of each W&B media type that EvalTables support
@@ -35,35 +33,35 @@ type mediaType struct {
 var mediaTypes = map[string]mediaType{
 	imageType: {
 		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbImage,
-		value:         (*Converter).imageValue,
+		value:         fileMediaValue(imageType, (*Converter).imageValue),
 	},
 	imageListType: {
 		extensionType: imageListExtensionType,
-		listValue:     (*Converter).imageListValue,
+		value:         (*Converter).imageListValue,
 	},
 	audioType: {
 		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbAudio,
-		value:         (*Converter).audioValue,
+		value:         fileMediaValue(audioType, (*Converter).audioValue),
 	},
 	videoType: {
 		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbVideo,
-		value:         (*Converter).videoValue,
+		value:         fileMediaValue(videoType, (*Converter).videoValue),
 	},
 	htmlType: {
 		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbHTML,
-		value:         (*Converter).htmlValue,
+		value:         fileMediaValue(htmlType, (*Converter).htmlValue),
 	},
 	bokehType: {
 		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbBokeh,
-		value:         (*Converter).bokehValue,
+		value:         fileMediaValue(bokehType, (*Converter).bokehValue),
 	},
 	object3dType: {
 		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbObject3d,
-		value:         (*Converter).object3dValue,
+		value:         fileMediaValue(object3dType, (*Converter).object3dValue),
 	},
 	moleculeType: {
 		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbMolecule,
-		value:         (*Converter).moleculeValue,
+		value:         fileMediaValue(moleculeType, (*Converter).moleculeValue),
 	},
 }
 
@@ -108,17 +106,7 @@ func (c *Converter) Convert(
 		return nil, fmt.Errorf("unknown media type %q", wandbType)
 	}
 
-	var value any
-	var err error
-	if t.listValue != nil {
-		value, err = t.listValue(c, mediaJSON)
-	} else {
-		uri, uriErr := c.fileURI(mediaJSON, wandbType)
-		if uriErr != nil {
-			return nil, uriErr
-		}
-		value, err = t.value(c, mediaJSON, uri)
-	}
+	value, err := t.value(c, mediaJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +123,25 @@ func (c *Converter) Convert(
 	return converted, nil
 }
 
-func (c *Converter) fileURI(mediaJSON json.RawMessage, wandbType string) (string, error) {
+// fileMediaValue validates a file reference before converting its metadata.
+func fileMediaValue[T any](
+	wandbType string,
+	value func(c *Converter, mediaJSON json.RawMessage, uri string) (T, error),
+) func(c *Converter, mediaJSON json.RawMessage) (any, error) {
+	return func(c *Converter, mediaJSON json.RawMessage) (any, error) {
+		uri, err := c.fileURI(mediaJSON, wandbType)
+		if err != nil {
+			return nil, err
+		}
+		return value(c, mediaJSON, uri)
+	}
+}
+
+// fileURI validates the W&B media type before resolving its file reference.
+func (c *Converter) fileURI(
+	mediaJSON json.RawMessage,
+	wandbType string,
+) (string, error) {
 	var file wandbFile
 	if err := json.Unmarshal(mediaJSON, &file); err != nil {
 		return "", invalidMediaError(err)
