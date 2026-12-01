@@ -8,53 +8,35 @@ import (
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
-// Builder accumulates prepared rows into one MetricsBatch.
-//
-// Use NewBuilder to create one.
-type Builder struct {
+type builder struct {
 	ids   map[string]uint32
 	batch *filestreamv1.MetricsBatch
-	size  batchWireSize
+	size  int
 }
 
-// NewBuilder returns an empty builder for history rows.
-func NewBuilder() *Builder {
-	b := &Builder{}
+func newBuilder() *builder {
+	b := &builder{}
 	b.reset()
 	return b
 }
 
-func (b *Builder) reset() {
+func (b *builder) reset() {
 	b.ids = make(map[string]uint32)
 	b.batch = &filestreamv1.MetricsBatch{SeqKey: seqKey}
-	b.size = batchWireSize{unpacked: proto.Size(b.batch)}
+	b.size = proto.Size(b.batch) + packedColumnsOverhead
 }
 
-// EncodedSize returns the number of bytes in the current batch's wire encoding.
-func (b *Builder) EncodedSize() int {
-	return b.size.total()
-}
-
-// EstimateAppendSize returns the exact encoded size after appending row
-// without changing the builder.
-func (b *Builder) EstimateAppendSize(row *Row) int {
-	return b.projectAppend(row).total()
-}
-
-// TryAppend calls fits with the exact encoded batch size and row count
-// after appending row. If fits returns false, the builder is unchanged.
-// The fits function must not modify the builder.
-func (b *Builder) TryAppend(row *Row, fits func(batchBytes, rowCount int) bool) bool {
+func (b *builder) tryAppend(row *Row, maxBytes int) (fits bool, sizeBytes int) {
 	size := b.projectAppend(row)
-	if !fits(size.total(), b.Rows()+1) {
-		return false
+	if size > maxBytes {
+		return false, size
 	}
-	b.appendColumns(row, nil)
+	b.appendColumns(row)
 	b.size = size
-	return true
+	return true, size
 }
 
-func (b *Builder) projectAppend(row *Row) batchWireSize {
+func (b *builder) projectAppend(row *Row) int {
 	size := b.size
 	nextID := uint32(len(b.batch.Keys))
 	// Prepared rows contain each top-level key at most once.
@@ -65,20 +47,17 @@ func (b *Builder) projectAppend(row *Row) batchWireSize {
 			id = nextID
 			nextID++
 		}
-		size.addCell(c, id, !exists)
+		size += cellWireSize(c, id, !exists)
 	}
-	size.addRow(row, uint32(len(b.batch.CellKinds)+len(row.cells)))
-	return size
+	return size + rowWireSize(row, uint32(len(b.batch.CellKinds)+len(row.cells)))
 }
 
-// Append adds a prepared row to the batch.
-//
-// New keys get dictionary IDs in the order they appear.
-func (b *Builder) Append(row *Row) {
-	b.appendColumns(row, &b.size)
+func (b *builder) append(row *Row) {
+	b.size = b.projectAppend(row)
+	b.appendColumns(row)
 }
 
-func (b *Builder) appendColumns(row *Row, size *batchWireSize) {
+func (b *builder) appendColumns(row *Row) {
 	batch := b.batch
 	b.reserve(row)
 	for i := range row.cells {
@@ -91,10 +70,6 @@ func (b *Builder) appendColumns(row *Row, size *batchWireSize) {
 		}
 		batch.CellKeys = append(batch.CellKeys, id)
 		batch.CellKinds = append(batch.CellKinds, c.kind)
-		if size != nil {
-			size.addCell(c, id, !ok)
-		}
-
 		switch c.kind {
 		case filestreamv1.MetricsBatch_KIND_FLOAT:
 			batch.Floats = append(batch.Floats, c.float)
@@ -112,12 +87,9 @@ func (b *Builder) appendColumns(row *Row, size *batchWireSize) {
 	batch.RowEnds = append(batch.RowEnds, rowEnd)
 	batch.Seqs = append(batch.Seqs, row.step)
 	batch.HasSeq = append(batch.HasSeq, row.hasStep)
-	if size != nil {
-		size.addRow(row, rowEnd)
-	}
 }
 
-func (b *Builder) reserve(row *Row) {
+func (b *builder) reserve(row *Row) {
 	batch := b.batch
 	batch.CellKeys = slices.Grow(batch.CellKeys, len(row.cells))
 	batch.CellKinds = slices.Grow(batch.CellKinds, len(row.cells))
@@ -128,16 +100,11 @@ func (b *Builder) reserve(row *Row) {
 	batch.Jsons = slices.Grow(batch.Jsons, row.counts[filestreamv1.MetricsBatch_KIND_JSON])
 }
 
-// Rows returns the number of rows in the current batch.
-func (b *Builder) Rows() int {
+func (b *builder) rows() int {
 	return len(b.batch.RowEnds)
 }
 
-// Finish returns the batch and starts a new one.
-//
-// Later appends do not change the returned batch. An empty batch has
-// SeqKey set and no rows.
-func (b *Builder) Finish() *filestreamv1.MetricsBatch {
+func (b *builder) finish() *filestreamv1.MetricsBatch {
 	batch := b.batch
 	b.reset()
 	return batch
