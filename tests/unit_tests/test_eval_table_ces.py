@@ -928,6 +928,7 @@ def test_ces_eval_table_rejects_mixed_type_mode():
     [
         ("html", "html-file", ".html"),
         ("bokeh", "bokeh-file", ".bokeh.json"),
+        ("bokeh_document", "bokeh-file", ".bokeh.json"),
         ("point_cloud", "object3D-file", ".pts.json"),
         ("pdb", "molecule-file", ".pdb"),
         ("cif", "molecule-file", ".cif"),
@@ -938,11 +939,18 @@ def test_ces_eval_table_sends_rich_media(
 ):
     if media_kind == "html":
         media = wandb.Html("<p>Evaluation result</p>")
-    elif media_kind == "bokeh":
+    elif media_kind in {"bokeh", "bokeh_document"}:
         plotting = pytest.importorskip("bokeh.plotting")
         plot = plotting.figure()
         plot.line([1, 2], [3, 4])
-        media = wandb.data_types.Bokeh(plot)
+        if media_kind == "bokeh_document":
+            from bokeh.document import Document
+
+            document = Document()
+            document.add_root(plot)
+            media = wandb.data_types.Bokeh(document)
+        else:
+            media = wandb.data_types.Bokeh(plot)
     elif media_kind == "point_cloud":
         media = wandb.Object3D(np.array([[0, 1, 2], [3, 4, 5]]))
     else:
@@ -968,6 +976,33 @@ def test_ces_eval_table_sends_rich_media(
     assert (Path(run.dir) / value["path"]).stat().st_size == value["size"]
     if media_kind in {"pdb", "cif"}:
         assert value["caption"] == "example"
+
+
+@pytest.mark.parametrize("mode", ["stub", "raise"])
+def test_ces_eval_table_uses_unsupported_media_mode_for_rich_media_scores(
+    deliver_upload_eval_table, run, mode
+):
+    table = wandb.EvalTable(
+        output_columns=["answer"],
+        score_columns=["feedback"],
+        backend="ces",
+        unsupported_media_mode=mode,
+    )
+    feedback = wandb.Html("<p>Feedback</p>")
+    if mode == "raise":
+        with pytest.raises(TypeError, match="unsupported wandb media type 'Html'"):
+            table.add_data("answer", feedback)
+        return
+
+    table.add_data("answer", feedback)
+    run.log({"eval": table})
+
+    [request] = _sent(deliver_upload_eval_table)
+    [scorer] = request.scorers
+    assert (scorer.name, scorer.value_type) == ("feedback", "string")
+    [row] = _rows(request)
+    assert row["scores"] == {"feedback": "[wandb.Html not yet supported]"}
+    assert not request.upload_media_paths
 
 
 @pytest.mark.parametrize(

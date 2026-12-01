@@ -156,15 +156,16 @@ class EvalTable(Table):
         self._backend: Backend = backend if backend is not None else "ces"
         if key_column is not None and self._backend != "ces":
             raise UsageError("EvalTable key_column requires backend='ces'.")
+        self._score_columns = list(score_columns or [])
         self._writer: EvalTableWriter = create_writer(
             self._backend,
             allow_mixed_types=allow_mixed_types,
             unsupported_media_mode=unsupported_media_mode,
+            score_columns=self._score_columns,
         )
 
         self._input_columns = list(input_columns or [])
         self._output_columns = list(output_columns or [])
-        self._score_columns = list(score_columns or [])
         self._key_column = key_column
         self._immutable_write_result: WriteResult | None = None
         self._run_log_key: str | None = None

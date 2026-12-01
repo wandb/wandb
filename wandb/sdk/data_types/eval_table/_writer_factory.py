@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
 from wandb.errors import UsageError
@@ -15,6 +16,7 @@ def create_writer(
     *,
     allow_mixed_types: bool,
     unsupported_media_mode: str,
+    score_columns: Sequence[str],
 ) -> EvalTableWriter:
     if backend == "weave":
         return WeaveWriter(
@@ -25,6 +27,7 @@ def create_writer(
             raise UsageError("CES EvalTable logging requires allow_mixed_types=False.")
         return CESWriter(
             unsupported_media_mode=unsupported_media_mode,
+            score_columns=score_columns,
         )
     raise UsageError(
         f"Unsupported EvalTable backend {backend!r}; expected 'weave' or 'ces'."

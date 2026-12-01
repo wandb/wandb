@@ -155,15 +155,23 @@ class UnsupportedMediaVariantError(TypeError):
         self.stub_warning = stub_warning
 
 
+_RICH_MEDIA_TYPES: tuple[tuple[type[Media], MediaType], ...] = (
+    (Html, "html-file"),
+    (Bokeh, "bokeh-file"),
+    (Object3D, "object3D-file"),
+    (Molecule, "molecule-file"),
+)
+RICH_WANDB_MEDIA_TYPES: tuple[type[Media], ...] = tuple(
+    media_class for media_class, _ in _RICH_MEDIA_TYPES
+)
+
+
 # Supported media classes and the `_type` of their W&B media JSON.
 _MEDIA_TYPES: tuple[tuple[type[Media], MediaType], ...] = (
     (Image, "image-file"),
     (Audio, "audio-file"),
     (Video, "video-file"),
-    (Html, "html-file"),
-    (Bokeh, "bokeh-file"),
-    (Object3D, "object3D-file"),
-    (Molecule, "molecule-file"),
+    *_RICH_MEDIA_TYPES,
 )
 SUPPORTED_WANDB_MEDIA_TYPES: tuple[type[Media], ...] = tuple(
     media_class for media_class, _ in _MEDIA_TYPES
