@@ -28,7 +28,7 @@ import (
 // Injectors from streaminject.go:
 
 // InjectStream returns a new Stream.
-func InjectStream(commit GitCommitHash, symonResourceManager *monitor.SymonResourceManager, debugCorePath DebugCorePath, logLevel slog.Level, settings2 *settings.Settings) *Stream {
+func InjectStream(source filestream.FileStreamSource, commit GitCommitHash, symonResourceManager *monitor.SymonResourceManager, debugCorePath DebugCorePath, logLevel slog.Level, settings2 *settings.Settings) *Stream {
 	streamStreamLoggerFile := openStreamLoggerFile(settings2)
 	openTelemetryProxy := streamOTelProxy(settings2)
 	coreLogger := streamLogger(streamStreamLoggerFile, openTelemetryProxy, settings2, logLevel)
@@ -84,6 +84,7 @@ func InjectStream(commit GitCommitHash, symonResourceManager *monitor.SymonResou
 		Operations:      wandbOperations,
 		Printer:         printer,
 		Settings:        settings2,
+		Source:          source,
 		Stats:           stats,
 	}
 	fileTransferManager := NewFileTransferManager(wbBaseURL, fileTransferStats, coreLogger, settings2)

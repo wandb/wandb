@@ -211,6 +211,9 @@ def test_syncs_run(
         files = snapshot.uploaded_files(run_id=run.id)
         assert "test_file.txt" in files
 
+        sources = snapshot.file_stream_sources(run_id=run.id)
+        assert set(sources) == {"wandb-sync"}
+
 
 # This test is a reminder to add typed-only case to
 # test_syncs_history_values_from_completed_offline_run below.

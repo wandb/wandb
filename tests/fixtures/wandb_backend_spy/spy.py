@@ -235,6 +235,7 @@ class WandbBackendSpy:
         project: str,
         run_id: str,
         content_encoding: str | None,
+        sync_source: str | None,
     ) -> None:
         """Spy on a FileStream request and response."""
         if content_encoding == "gzip":
@@ -244,6 +245,7 @@ class WandbBackendSpy:
         with self._lock:
             run = self._runs.setdefault(entity, project, run_id, _RunData())
             run._file_stream_content_encodings.append(content_encoding or "identity")
+            run._file_stream_sources.append(sync_source)
 
             run._was_ever_preempting |= request.get("preempting", False)
             run._uploaded_files |= set(request.get("uploaded", []))
@@ -309,8 +311,13 @@ class WandbBackendSnapshot:
         """Returns the Content-Encoding of each successful FileStream request."""
         spy = self._assert_valid()
         run = spy._runs.get(run_id)
-
         return list(run._file_stream_content_encodings)
+
+    def file_stream_sources(self, *, run_id: str) -> list[str | None]:
+        """Returns the X-Wandb-Sync-Source of each successful request."""
+        spy = self._assert_valid()
+        run = spy._runs.get(run_id)
+        return list(run._file_stream_sources)
 
     def output(self, *, run_id: str) -> dict[int, str]:
         """Returns the run's console logs uploaded via FileStream.
@@ -581,6 +588,7 @@ class _RunData:
         self._uploaded_files: set[str] = set()
         self._file_stream_files: dict[str, dict[int, str]] = {}
         self._file_stream_content_encodings: list[str] = []
+        self._file_stream_sources: list[str | None] = []
         self._config_json_string: str | None = None
         self._job_type: str | None = None
         self._tags: list[str] = []

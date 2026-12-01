@@ -241,6 +241,7 @@ func (fs *fileStream) prepareRequest(
 	if fs.segmentID != "" {
 		req.Header.Set("X-Wandb-Segment-ID", fs.segmentID)
 	}
+	req.Header.Set(SourceHeader, string(fs.source))
 
 	report.UncompressedBytes = len(jsonData)
 	report.CompressedBytes = len(requestBody)

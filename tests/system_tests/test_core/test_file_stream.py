@@ -3,6 +3,8 @@ import pytest
 import wandb
 from wandb.proto import wandb_internal_pb2 as pb
 
+from tests.fixtures.wandb_backend_spy import WandbBackendSpy
+
 
 @pytest.mark.parametrize("status_code", [429, 500])
 def test_retries_retryable_codes(status_code, wandb_backend_spy):
@@ -85,3 +87,12 @@ def test_gzip_requests_are_processed(user, wandb_backend_spy):
         assert encodings
         assert set(encodings) == {"gzip"}
         assert snapshot.history(run_id=run.id)[0]["acc"] == 1
+
+
+def test_sync_source(wandb_backend_spy: WandbBackendSpy):
+    with wandb.init() as run:
+        run.log({"x": 1})
+
+    with wandb_backend_spy.freeze() as snapshot:
+        sources = snapshot.file_stream_sources(run_id=run.id)
+        assert set(sources) == {"online-run"}

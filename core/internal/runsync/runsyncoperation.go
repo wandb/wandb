@@ -10,6 +10,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/wandb/wandb/core/internal/analytics"
+	"github.com/wandb/wandb/core/internal/filestream"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/settings"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
@@ -75,6 +76,7 @@ func (f *RunSyncOperationFactory) New(
 		}
 
 		factory := InjectRunSyncerFactory(
+			filestream.SourceSync,
 			MakeSyncSettings(globalSettings, userPath),
 			op.logger.With([]any{"sync_path", userPath}, nil),
 		)

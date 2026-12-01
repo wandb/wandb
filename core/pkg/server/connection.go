@@ -16,6 +16,7 @@ import (
 
 	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/clients"
+	"github.com/wandb/wandb/core/internal/filestream"
 	"github.com/wandb/wandb/core/internal/gql"
 	"github.com/wandb/wandb/core/internal/monitor"
 	"github.com/wandb/wandb/core/internal/observability"
@@ -418,6 +419,7 @@ func (nc *Connection) handleInformInit(
 	slog.Info("handleInformInit: received", "streamId", streamId, "id", nc.id)
 
 	strm := stream.InjectStream(
+		filestream.SourceOnlineRun,
 		stream.GitCommitHash(nc.commit),
 		nc.symonResourceManager,
 		stream.DebugCorePath(nc.loggerPath),

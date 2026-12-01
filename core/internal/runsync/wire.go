@@ -22,6 +22,7 @@ import (
 )
 
 func InjectRunSyncerFactory(
+	source filestream.FileStreamSource,
 	settings *settings.Settings,
 	logger *observability.CoreLogger,
 ) *RunSyncerFactory {

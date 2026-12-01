@@ -106,6 +106,9 @@ type fileStream struct {
 	// like when syncing a .wandb file from a previous SDK version.
 	segmentID string
 
+	// source is the value of the X-Wandb-Sync-Source telemetry header.
+	source FileStreamSource
+
 	mu              sync.Mutex
 	isFinished      bool
 	beforeRunEndCtx context.Context
@@ -166,6 +169,7 @@ type FileStreamFactory struct {
 	Operations      *wboperation.WandbOperations
 	Printer         *observability.Printer
 	Settings        *settings.Settings
+	Source          FileStreamSource
 	Stats           *filestreamstats.Stats
 }
 
@@ -187,6 +191,7 @@ func (f *FileStreamFactory) New(
 	}
 
 	fs := &fileStream{
+		source:          f.Source,
 		beforeRunEndCtx: beforeRunEndCtx,
 		settings:        f.Settings,
 		featureProvider: f.FeatureProvider,

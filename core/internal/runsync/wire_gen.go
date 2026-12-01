@@ -27,7 +27,7 @@ import (
 
 // Injectors from wire.go:
 
-func InjectRunSyncerFactory(settings2 *settings.Settings, logger *observability.CoreLogger) *RunSyncerFactory {
+func InjectRunSyncerFactory(source filestream.FileStreamSource, settings2 *settings.Settings, logger *observability.CoreLogger) *RunSyncerFactory {
 	wandbOperations := wboperation.NewOperations()
 	printer := providePrinter()
 	wbBaseURL := stream.BaseURLFromSettings(logger, settings2)
@@ -58,6 +58,7 @@ func InjectRunSyncerFactory(settings2 *settings.Settings, logger *observability.
 		Operations:      wandbOperations,
 		Printer:         printer,
 		Settings:        settings2,
+		Source:          source,
 		Stats:           stats,
 	}
 	fileTransferStats := filetransfer.NewFileTransferStats()

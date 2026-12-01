@@ -223,6 +223,7 @@ class WandbBackendProxy:
                 project=project,
                 run_id=run_id,
                 content_encoding=request.headers.get("content-encoding"),
+                sync_source=request.headers.get("x-wandb-sync-source"),
             )
 
         return response

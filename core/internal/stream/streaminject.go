@@ -24,6 +24,7 @@ import (
 
 // InjectStream returns a new Stream.
 func InjectStream(
+	source filestream.FileStreamSource,
 	commit GitCommitHash,
 	symonResourceManager *monitor.SymonResourceManager,
 	debugCorePath DebugCorePath,
