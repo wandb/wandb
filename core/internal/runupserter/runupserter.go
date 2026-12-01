@@ -64,6 +64,9 @@ type RunUpserter struct {
 	// the Runtime field can be dropped from the RunRecord.
 	startRuntime time.Duration
 
+	// segmentID identifies the current run segment / transaction log.
+	segmentID string
+
 	params      *runbranch.RunParams
 	config      *runconfig.RunConfig
 	telemetry   *spb.TelemetryRecord
@@ -171,6 +174,7 @@ func InitRun(
 		done:  make(chan struct{}),
 		dirty: make(chan struct{}, 1),
 
+		segmentID:   runRecord.SegmentId,
 		params:      runParams,
 		config:      config,
 		telemetry:   telemetry,
@@ -365,6 +369,12 @@ func (upserter *RunUpserter) FillRunRecord(record *spb.RunRecord) {
 	}
 }
 
+// SegmentID returns the ID for the current run segment / transaction log.
+func (upserter *RunUpserter) SegmentID() string {
+	// No mutex because this field is immutable.
+	return upserter.segmentID
+}
+
 // RunPath returns the run's entity, project and run ID.
 func (upserter *RunUpserter) RunPath() runbranch.RunPath {
 	upserter.mu.Lock()
@@ -421,6 +431,8 @@ func (upserter *RunUpserter) StartingStep() int64 {
 }
 
 // StartRuntime returns the run's initial `_runtime` metric.
+//
+// This is invalid for offline resumed runs.
 func (upserter *RunUpserter) StartRuntime() time.Duration {
 	upserter.mu.Lock()
 	defer upserter.mu.Unlock()

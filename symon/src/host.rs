@@ -219,6 +219,7 @@ impl Host {
         state
             .system
             .refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
+        #[cfg(not(unix))]
         state
             .disks
             .refresh_specifics(true, DiskRefreshKind::nothing().with_storage());
@@ -304,10 +305,14 @@ fn refresh(
             .with_memory()
             .without_tasks(),
     );
-    disks.refresh_specifics(
-        true,
-        DiskRefreshKind::nothing().with_storage().with_io_usage(),
-    );
+    let mut disk_kind = DiskRefreshKind::nothing().with_io_usage();
+    // Unix reads usage with statfs on the requested paths alone. Storage
+    // makes sysinfo stat every mount, and one that stopped responding
+    // blocks the thread for good.
+    if cfg!(not(unix)) {
+        disk_kind = disk_kind.with_storage();
+    }
+    disks.refresh_specifics(true, disk_kind);
     networks.refresh(true);
 }
 
@@ -1082,5 +1087,19 @@ mod tests {
         assert!(value(&second.scoped[&scope], "cpu").is_some());
         assert!(value(&second.scoped[&scope], "cpu.0.cpu_percent").is_some());
         assert!(!second.processes.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sweep_stats_only_the_requested_disk_paths() {
+        let host = Host::new();
+        let scope = Scope {
+            disk_paths: vec!["/".into()],
+            ..Default::default()
+        };
+        let sample = host.sweep(std::slice::from_ref(&scope));
+        assert!(value(&sample.scoped[&scope], "disk./.usagePercent").is_some());
+        let state = host.state.lock().unwrap();
+        assert!(state.disks.list().iter().all(|d| d.total_space() == 0));
     }
 }
