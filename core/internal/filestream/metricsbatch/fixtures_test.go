@@ -12,8 +12,10 @@ import (
 // A fixture declares one test value with its expected wire kind and
 // extended JSON text, independent of the implementation.
 //
-// For KIND_JSON, json is the text that the builder emits. Thus a nested
-// float with no fractional part has no decimal point: 1.0 is 1.
+// For KIND_JSON, json holds the value that the builder emits. The test
+// decodes both sides before comparing, so object key order does not
+// matter. A nested float with no fractional part is emitted as an
+// integer: 1.0 is 1.
 type fixture struct {
 	name string
 	item *spb.HistoryItem
