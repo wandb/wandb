@@ -18,6 +18,11 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
 
+### Removed
+
+- Removed the private `x_server_side_derived_summary` setting (@timoffex in https://github.com/wandb/wandb/pull/13466)
+
 ### Fixed
 
+- The Launch agent frees a job's slot even when reporting the job's failure to W&B errors, so it keeps picking up new jobs (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13331)
 - Interactive `wandb init` and the `wandb projects` command no longer crash with `TypeError: object of type 'Projects' has no len()` when listing an entity's projects (@inchang-ing in https://github.com/wandb/wandb/pull/13336)
