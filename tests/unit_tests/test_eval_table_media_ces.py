@@ -804,3 +804,28 @@ def test_image_score_is_rejected_as_non_primitive(run_factory, tmp_path):
 
     with pytest.raises(UsageError, match="only primitive values"):
         writer._build_write_payloads(name="eval", rows=rows)
+
+
+@pytest.mark.parametrize("mode", ["stub", "raise"])
+def test_image_list_with_external_reference_skips_files_and_labels(
+    run_factory, tmp_path, mode
+):
+    run = run_factory("external-reference")
+    local_image = wandb.Image(
+        _png(tmp_path), boxes={"predictions": _box_overlay({1: "local"})}
+    )
+    external_image = wandb.Image("https://example.test/image.png")
+    writer = _writer_ces.CESWriter(unsupported_media_mode=mode)
+    writer.bind_to_run(run, "eval")
+    rows = _media_write_rows("images", [local_image, external_image])
+
+    if mode == "stub":
+        payload = writer._build_write_payloads(name="eval", rows=rows)
+        assert payload.rows[0].input.values[0].WhichOneof("value") is None
+        assert not payload.upload_media_paths
+    else:
+        with pytest.raises(TypeError, match="external storage"):
+            writer._build_write_payloads(name="eval", rows=rows)
+
+    run._add_singleton.assert_not_called()
+    assert not (Path(run.dir) / "media" / "eval_tables").exists()

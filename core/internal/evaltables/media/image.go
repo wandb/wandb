@@ -20,13 +20,17 @@ type wandbImage struct {
 	Masks   map[string]wandbFile `json:"masks"`
 }
 
-func (c *Converter) imageValue(
+func (c *Converter) imageValue(mediaJSON json.RawMessage, uri string) (any, error) {
+	return c.imageExtensionValue(mediaJSON, uri)
+}
+
+func (c *Converter) imageExtensionValue(
 	mediaJSON json.RawMessage,
 	uri string,
-) (any, error) {
+) (ces.WandbImageV1Param, error) {
 	var image wandbImage
 	if err := json.Unmarshal(mediaJSON, &image); err != nil {
-		return nil, invalidMediaError(err)
+		return ces.WandbImageV1Param{}, invalidMediaError(err)
 	}
 
 	value := ces.WandbImageV1Param{
@@ -59,7 +63,7 @@ func (c *Converter) imageValue(
 				}
 			})
 		if err != nil {
-			return nil, err
+			return ces.WandbImageV1Param{}, err
 		}
 		value.Boxes = ces.F(boxes)
 	}
@@ -75,7 +79,7 @@ func (c *Converter) imageValue(
 				}
 			})
 		if err != nil {
-			return nil, err
+			return ces.WandbImageV1Param{}, err
 		}
 		value.Masks = ces.F(masks)
 	}

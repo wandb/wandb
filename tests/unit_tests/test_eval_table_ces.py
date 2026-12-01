@@ -579,6 +579,83 @@ def test_ces_eval_table_writes_supported_media(
     recorder.log.assert_not_called()
 
 
+def test_ces_eval_table_sends_image_lists_in_order(deliver_upload_eval_table, run):
+    first = wandb.Image(np.full((2, 2, 3), 10, dtype=np.uint8), caption="first")
+    second = wandb.Image(np.full((2, 2, 3), 20, dtype=np.uint8), caption="second")
+    table = wandb.EvalTable(
+        columns=["images", "generated"],
+        data=[[[], []], [[first, second, first], [second] * 128], [None, None]],
+        input_columns=["images"],
+        backend="ces",
+    )
+    run.log({"image_lists": table})
+
+    [request] = _sent(deliver_upload_eval_table)
+    assert [
+        (field.source, field.name, field.value_type, field.wandb_media_type)
+        for field in request.dataset_fields
+    ] == [
+        ("input", "images", "json", "image-list"),
+        ("output", "generated", "json", "image-list"),
+    ]
+    empty, populated, null = _rows(request)
+    assert empty["input"]["images"] == {"_type": "image-list", "items": []}
+    assert empty["output"]["generated"]["items"] == []
+    items = populated["input"]["images"]["items"]
+    assert [item["caption"] for item in items] == ["first", "second", "first"]
+    assert items[0] == items[2]
+    assert populated["output"]["generated"]["items"] == [items[1]] * 128
+    assert list(request.upload_media_paths) == [items[0]["path"], items[1]["path"]]
+    assert null["input"]["images"] is None
+    assert null["output"]["generated"] is None
+
+
+@pytest.mark.parametrize("cell", [[], None])
+def test_ces_eval_table_uses_image_list_dtype_for_empty_column(
+    deliver_upload_eval_table, run, cell
+):
+    table = wandb.EvalTable(
+        columns=["images"], data=[[cell]], dtype=[[wandb.Image]], backend="ces"
+    )
+    run.log({"image_lists": table})
+
+    [request] = _sent(deliver_upload_eval_table)
+    assert request.dataset_fields[0].wandb_media_type == "image-list"
+    assert _rows(request)[0]["output"]["images"] == (
+        None if cell is None else {"_type": "image-list", "items": []}
+    )
+
+
+def test_ces_eval_table_requires_image_list_dtype_without_any_images(
+    deliver_upload_eval_table, run
+):
+    table = wandb.EvalTable(columns=["images"], data=[[[]]], backend="ces")
+
+    with pytest.raises(UsageError, match="Set an explicit image-list dtype"):
+        run.log({"image_lists": table})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("items", "message"),
+    [
+        ("too_many", "at most 128"),
+        ("null", "only wandb.Image"),
+        ("mixed", "only wandb.Image"),
+    ],
+)
+def test_ces_eval_table_rejects_invalid_image_lists(items, message):
+    image = wandb.Image(np.zeros((2, 2, 3), dtype=np.uint8))
+    invalid = {
+        "too_many": [image] * 129,
+        "null": [image, None],
+        "mixed": [image, "text"],
+    }[items]
+    with pytest.raises(UsageError, match=message):
+        wandb.EvalTable(columns=["images"], data=[[invalid]], backend="ces")
+
+
 def test_ces_writer_validates_cells_during_construction():
     nested_table = wandb.Table(columns=["value"], data=[[1]])
 

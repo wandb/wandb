@@ -114,6 +114,11 @@ class EvalTable(Table):
                   for use during development.)
                 - "raise": fail fast when unsupported wandb value types are added.
 
+        CES input and output columns accept lists of up to 128 wandb.Image
+        values, preserving order and duplicates. All-empty or all-null
+        image-list columns need an explicit dtype, such as `dtype=[[wandb.Image]]`
+        for a table with one column.
+
         Examples:
             et1 = wandb.EvalTable(
                 input_columns=["image"],
@@ -395,6 +400,7 @@ class EvalTable(Table):
         return self._writer.write(
             name=self._run_log_key,
             rows=rows,
+            column_types=self._column_types.params["type_map"],
             ncols=len(self.columns),
             log_mode=self.log_mode,
         )

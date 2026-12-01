@@ -54,6 +54,10 @@ _MediaFieldSource = Literal["inputs", "outputs"]
 _DIGEST_PATH_LENGTH = 30
 _MediaT = TypeVar("_MediaT", bound=Media)
 
+MediaCellType = MediaType | Literal["image-list"]
+IMAGE_LIST_TYPE: Literal["image-list"] = "image-list"
+MAX_IMAGE_LIST_ITEMS = 128
+
 
 @dataclass(frozen=True)
 class PreparedMediaCell:
@@ -69,7 +73,7 @@ class PreparedMediaCell:
     """
 
     media_json: str
-    media_type: MediaType
+    media_type: MediaCellType
     run_files: tuple[str, ...]
 
 
@@ -174,8 +178,10 @@ def is_supported_wandb_media(value: Any) -> bool:
     return isinstance(value, SUPPORTED_WANDB_MEDIA_TYPES)
 
 
-def media_type(media: Media) -> MediaType:
+def media_type(media: Media | list[Image]) -> MediaCellType:
     """Return the `_type` of the media's W&B media JSON."""
+    if isinstance(media, list):
+        return IMAGE_LIST_TYPE
     for media_class, wandb_media_type in _MEDIA_TYPES:
         if isinstance(media, media_class):
             return wandb_media_type
@@ -185,14 +191,51 @@ def media_type(media: Media) -> MediaType:
 
 
 def prepare_media(
-    media: Media,
+    media: Media | list[Image],
     run: Run,
     field: EvalTableMediaField,
     class_label_accumulator: ClassLabelAccumulator | None = None,
 ) -> PreparedMediaCell:
     """Prepare supported media for one EvalTable cell in the active run."""
+    if isinstance(media, list):
+        # An unsupported reference drops the whole cell, including its overlay labels.
+        for image in media:
+            _validate_image_references(image, run)
+        items = []
+        run_files = []
+        for image in media:
+            item, image_files = _prepare_media_file(
+                image, run, field, class_label_accumulator
+            )
+            items.append(item)
+            run_files.extend(image_files)
+        media_json = {"_type": IMAGE_LIST_TYPE, "items": items}
+    else:
+        media_json, run_files = _prepare_media_file(
+            media, run, field, class_label_accumulator
+        )
+    return _prepared_media_cell(
+        media_json,
+        media_type=media_type(media),
+        run_files=tuple(run_files),
+    )
+
+
+def _validate_image_references(image: Image, run: Run) -> None:
+    if _committed_artifact_ref_url(image) is None and image._run is not run:
+        _validate_run_file(image)
+    for _, overlay in _image_overlays(image):
+        if overlay._run is not run:
+            _validate_run_file(overlay)
+
+
+def _prepare_media_file(
+    media: Media,
+    run: Run,
+    field: EvalTableMediaField,
+    class_label_accumulator: ClassLabelAccumulator | None,
+) -> tuple[dict[str, Any], list[str]]:
     run_files: list[str] = []
-    wandb_media_type = media_type(media)
     working_media = (
         _image_for_run(media, run)
         if isinstance(media, Image)
@@ -209,11 +252,7 @@ def prepare_media(
             _prepare_image_overlays(working_media, run, field, class_label_accumulator)
         )
 
-    return _prepared_media_cell(
-        working_media.to_json(run),
-        media_type=wandb_media_type,
-        run_files=tuple(run_files),
-    )
+    return working_media.to_json(run), run_files
 
 
 def _check_renderable_format(media: Media, path: str) -> None:
@@ -260,7 +299,7 @@ def _prepare_image_overlays(
 def _prepared_media_cell(
     media_json: dict[str, Any],
     *,
-    media_type: MediaType,
+    media_type: MediaCellType,
     run_files: tuple[str, ...],
 ) -> PreparedMediaCell:
     encoded = json.dumps(
@@ -382,23 +421,7 @@ def _ensure_eval_table_run_file(
             f"Cannot rebind {type(media).__name__} from a different run in place."
         )
 
-    _check_external_reference_artifact(media)
-
-    if media.path_is_reference(media._path):
-        type_name = type(media).__name__
-        raise UnsupportedMediaVariantError(
-            f"EvalTable does not support wandb.{type_name} values that reference "
-            "external storage. Pass unsupported_media_mode='stub' to log null instead.",
-            stub_warning=(
-                f"wandb.{type_name} values that reference external storage are not "
-                "supported by EvalTable. They will be logged as null."
-            ),
-        )
-
-    if not media.file_is_set():
-        raise UsageError(
-            f"Cannot log {type(media).__name__} in an EvalTable without a file."
-        )
+    _validate_run_file(media)
 
     assert media._path is not None
     assert media._sha256 is not None
@@ -419,6 +442,26 @@ def _ensure_eval_table_run_file(
     )
     _place_media_file_in_run(media, run, logical_path)
     return LogicalPath(logical_path)
+
+
+def _validate_run_file(media: Media) -> None:
+    _check_external_reference_artifact(media)
+
+    if media.path_is_reference(media._path):
+        type_name = type(media).__name__
+        raise UnsupportedMediaVariantError(
+            f"EvalTable does not support wandb.{type_name} values that reference "
+            "external storage. Pass unsupported_media_mode='stub' to log null instead.",
+            stub_warning=(
+                f"wandb.{type_name} values that reference external storage are not "
+                "supported by EvalTable. They will be logged as null."
+            ),
+        )
+
+    if not media.file_is_set():
+        raise UsageError(
+            f"Cannot log {type(media).__name__} in an EvalTable without a file."
+        )
 
 
 # Mirrors the file placement in `Media.bind_to_run`, which only supports its own

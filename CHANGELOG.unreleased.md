@@ -20,6 +20,8 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - `EvalTable` takes `key_column`, which names a column that identifies each row's example, so that eval comparisons match rows by its values instead of by their inputs or position (@kelu-wandb in https://github.com/wandb/wandb/pull/13382)
 
+- CES-backed `EvalTable` input and output columns support lists of up to 128 images (@domphan-wandb in https://github.com/wandb/wandb/pull/13341)
+
 ### Changed
 
 - Hardened how the launch agent prepares a job's files: the job's Dockerfile, build context, dependency files and notebook entrypoint must stay inside the job's source directory, and jobs that point them elsewhere fail with a clear error. Files the agent generates are always written as regular files (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13486)
