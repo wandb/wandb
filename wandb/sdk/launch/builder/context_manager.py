@@ -100,6 +100,25 @@ class BuildContextManager:
         )
         return dockerfile_contents
 
+    def _use_in_image_script_path(self, original_path: str) -> None:
+        """Point the entry points at the script's path inside the image.
+
+        Used when the script's directory is the build context, so the script
+        sits at the image's working directory root.
+        """
+        new_path = os.path.basename(original_path)
+        job_entrypoint = self._launch_project.get_job_entry_point()
+        if job_entrypoint is not None:
+            job_entrypoint.update_entrypoint_path(new_path)
+        # An entry point override that runs the same script needs the same
+        # path inside the image; its arguments are kept as-is.
+        override_entrypoint = self._launch_project.override_entrypoint
+        if (
+            override_entrypoint is not None
+            and override_entrypoint is not job_entrypoint
+        ):
+            override_entrypoint.replace_script_path(original_path, new_path)
+
     def create_build_context(self, builder_type: str) -> tuple[str, str]:
         """Create the build context for the container image.
 
@@ -193,10 +212,7 @@ class BuildContextManager:
             )
             # TODO: remove this once we make things more explicit for users
             if entrypoint_dir:
-                new_path = os.path.basename(entrypoint.name)
-                entrypoint = self._launch_project.get_job_entry_point()
-                if entrypoint is not None:
-                    entrypoint.update_entrypoint_path(new_path)
+                self._use_in_image_script_path(entrypoint.name)
             with open(path) as f:
                 docker_file_contents = f.read()
             return self._directory, image_tag_from_dockerfile_and_source(
