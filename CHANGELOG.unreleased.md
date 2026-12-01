@@ -17,6 +17,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Changed
 
 - `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
+- Launch now accepts only positive integer values for `docker.user_id` when building job images, and rejects other values before the build starts (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13487)
 
 ### Removed
 
@@ -26,4 +27,5 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - The Launch agent frees a job's slot even when reporting the job's failure to W&B errors, so it keeps picking up new jobs (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13331)
 - Fixed system metrics collection hanging and leaving an unkillable process behind when a mounted file system other than the monitored ones stops responding (@dmitryduev in https://github.com/wandb/wandb/pull/13496)
+- Fixed `wandb.setup()` hanging instead of raising an error when the W&B service fails to start (@dmitryduev in https://github.com/wandb/wandb/pull/13502)
 - A live run keeps uploading through a temporary outage in front of the W&B server, like a missing load balancer: a run data upload that gets a 404 without the server's `X-Wandb-Server` header is now retried for up to 2 hours instead of stopping uploads. This needs a server that advertises the `RESPONSE_ORIGIN_HEADER` feature (@guanw in https://github.com/wandb/wandb/pull/13461)
