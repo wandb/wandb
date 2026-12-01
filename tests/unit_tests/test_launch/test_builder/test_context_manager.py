@@ -223,7 +223,7 @@ def test_create_build_context_rejects_invalid_python_version(
         build_context_manager.create_build_context("docker")
 
     # Nothing is written to the build context before the version is checked.
-    assert not (pathlib.Path(build_context_manager._directory) / "src").exists()
+    assert not any(pathlib.Path(build_context_manager._directory).iterdir())
 
 
 @pytest.mark.parametrize(
