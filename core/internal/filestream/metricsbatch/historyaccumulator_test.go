@@ -6,12 +6,31 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/runhistory"
 )
+
+func TestHistoryFramingOverhead(t *testing.T) {
+	upload := (&filestreamv1.FileStreamUpload{}).ProtoReflect().Descriptor().Fields()
+	chunk := (&filestreamv1.MetricsBatchChunk{}).ProtoReflect().Descriptor().Fields()
+	history := upload.ByName("history").Number()
+	offset := chunk.ByName("offset").Number()
+	rowCount := chunk.ByName("row_count").Number()
+	batch := chunk.ByName("batch").Number()
+	require.EqualValues(t, 2, history)
+	require.EqualValues(t, 1, offset)
+	require.EqualValues(t, 2, rowCount)
+	require.EqualValues(t, 3, batch)
+
+	overhead := protowire.SizeTag(history) + protowire.SizeTag(offset) +
+		protowire.SizeTag(rowCount) + protowire.SizeTag(batch) +
+		2*protowire.SizeVarint(^uint64(0)) + 2*maxLengthPrefixBytes
+	require.Equal(t, historyFramingOverhead, overhead)
+}
 
 func TestHistoryAccumulatorExactFitAndRollover(t *testing.T) {
 	first := historyRow(t, 1, "overlap", "a")
