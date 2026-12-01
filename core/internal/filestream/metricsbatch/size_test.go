@@ -13,9 +13,9 @@ import (
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
-func TestBuilderTryAppend(t *testing.T) {
-	b := NewBuilder()
-	b.Append(&Row{cells: []cell{{key: "shared", kind: filestreamv1.MetricsBatch_KIND_NULL}}})
+func TestBuilderTryAppendRejectsWithoutMutation(t *testing.T) {
+	b := newBuilder()
+	b.append(&Row{cells: []cell{{key: "shared", kind: filestreamv1.MetricsBatch_KIND_NULL}}})
 
 	row := &Row{
 		cells: []cell{
@@ -28,35 +28,33 @@ func TestBuilderTryAppend(t *testing.T) {
 	before := proto.Clone(b.batch)
 	ids := maps.Clone(b.ids)
 	size := b.size
-	predicted := b.EstimateAppendSize(row)
-	require.False(t, b.TryAppend(row, func(batchBytes, rowCount int) bool {
-		require.Equal(t, predicted, batchBytes)
-		require.Equal(t, 2, rowCount)
-		return false
-	}))
+	fits, predicted := b.tryAppend(row, size)
+	require.False(t, fits)
+	fits, rejectedSize := b.tryAppend(row, predicted-1)
+	require.False(t, fits)
+	require.Equal(t, predicted, rejectedSize)
 	require.True(t, proto.Equal(before, b.batch))
 	require.Equal(t, ids, b.ids)
 	require.Equal(t, size, b.size)
 
-	require.True(t, b.TryAppend(row, func(batchBytes, rowCount int) bool {
-		return batchBytes == predicted && rowCount == 2
-	}))
-	require.Equal(t, predicted, proto.Size(b.batch))
-	require.Equal(t, predicted, b.EncodedSize())
+	fits, acceptedSize := b.tryAppend(row, predicted)
+	require.True(t, fits)
+	require.Equal(t, predicted, acceptedSize)
+	require.Equal(t, 2, b.rows())
+	require.Equal(t, predicted, b.size)
 	require.Equal(t, []uint32{0, 0, 1}, b.batch.CellKeys)
 }
 
-func TestBuilderEstimateAppendSize(t *testing.T) {
-	b := NewBuilder()
+func TestBuilderTryAppend(t *testing.T) {
+	b := newBuilder()
 	check := func(row *Row) {
 		t.Helper()
-		before := proto.Size(b.batch)
-		predicted := b.EstimateAppendSize(row)
-		require.Equal(t, before, proto.Size(b.batch))
-		require.Equal(t, before, b.EncodedSize())
-		b.Append(row)
-		require.Equal(t, proto.Size(b.batch), predicted)
-		require.Equal(t, predicted, b.EncodedSize())
+		fits, predicted := b.tryAppend(row, math.MaxInt)
+		require.True(t, fits)
+		require.Equal(t, predicted, b.size)
+		actual := proto.Size(b.batch)
+		require.GreaterOrEqual(t, predicted, actual)
+		require.LessOrEqual(t, predicted-actual, packedColumnsOverhead)
 	}
 
 	check(&Row{})
@@ -89,8 +87,10 @@ func TestBuilderEstimateAppendSize(t *testing.T) {
 	check(&Row{cells: wide.cells[8180:]})
 	check(&Row{cells: []cell{wide.cells[0], wide.cells[128], wide.cells[16384]}})
 
-	finishedSize := b.EncodedSize()
-	finished := b.Finish()
+	finishedSize := b.size
+	finished := b.finish()
+	require.Equal(t, proto.Size(b.batch)+packedColumnsOverhead, b.size)
 	check(&Row{cells: []cell{wide.cells[16384]}})
-	require.Equal(t, finishedSize, proto.Size(finished))
+	require.GreaterOrEqual(t, finishedSize, proto.Size(finished))
+	require.LessOrEqual(t, finishedSize-proto.Size(finished), packedColumnsOverhead)
 }

@@ -37,11 +37,11 @@ func prepared(t *testing.T, items ...*spb.HistoryItem) *Row {
 
 func build(t *testing.T, rows ...*Row) *filestreamv1.MetricsBatch {
 	t.Helper()
-	b := NewBuilder()
+	b := newBuilder()
 	for _, row := range rows {
-		b.Append(row)
+		b.append(row)
 	}
-	return b.Finish()
+	return b.finish()
 }
 
 // typedValue is a decoded cell with its kind.
@@ -185,13 +185,13 @@ func joinedErrors(err error) []error {
 // TestFixtures runs each T16 fixture through SetFromRecord, Prepare,
 // Append, Finish and checkAndDecode.
 func TestFixtures(t *testing.T) {
-	b := NewBuilder()
+	b := newBuilder()
 	for _, f := range fixtures {
 		item := proto.Clone(f.item).(*spb.HistoryItem)
 		item.Key = "metric"
-		b.Append(prepared(t, item))
+		b.append(prepared(t, item))
 	}
-	rows := checkAndDecode(t, b.Finish())
+	rows := checkAndDecode(t, b.finish())
 	require.Len(t, rows, len(fixtures))
 
 	seen := make(map[filestreamv1.MetricsBatch_Kind]bool)
@@ -345,22 +345,22 @@ func TestEmptyRows(t *testing.T) {
 	}, checkAndDecode(t, batch))
 
 	// A batch with no rows is valid.
-	assert.Empty(t, checkAndDecode(t, NewBuilder().Finish()))
+	assert.Empty(t, checkAndDecode(t, newBuilder().finish()))
 }
 
 func TestDictionary(t *testing.T) {
-	b := NewBuilder()
-	b.Append(prepared(t,
+	b := newBuilder()
+	b.append(prepared(t,
 		&spb.HistoryItem{Key: "z", ValueJson: "1"},
 		&spb.HistoryItem{Key: "m", ValueJson: `"s"`},
 	))
-	b.Append(prepared(t,
+	b.append(prepared(t,
 		&spb.HistoryItem{Key: "z", ValueJson: `"now a string"`},
 		&spb.HistoryItem{Key: "b", ValueJson: "true"},
 		&spb.HistoryItem{Key: "a", ValueJson: "1.5"},
 	))
-	assert.Equal(t, 2, b.Rows())
-	batch := b.Finish()
+	assert.Equal(t, 2, b.rows())
+	batch := b.finish()
 
 	assert.Equal(t, []string{"m", "z", "a", "b"}, batch.Keys)
 	assert.Equal(t, []uint32{0, 1, 2, 3, 1}, batch.CellKeys)
@@ -493,22 +493,22 @@ func TestOwnership(t *testing.T) {
 
 	// Append the same row to two builders. The first batch must have the
 	// values from before the history changed.
-	first, second := NewBuilder(), NewBuilder()
-	first.Append(row)
-	second.Append(row)
-	batch := first.Finish()
+	first, second := newBuilder(), newBuilder()
+	first.append(row)
+	second.append(row)
+	batch := first.finish()
 	assert.Equal(t, []string{"[1,2]", `{"x":1}`}, batch.Jsons)
 
 	// Finish resets the builder. More appends to the first builder must not
 	// change the batch it already returned.
 	before := proto.Clone(batch)
-	first.Append(prepared(t, &spb.HistoryItem{Key: "arr", ValueJson: "3"}))
-	first.Finish()
+	first.append(prepared(t, &spb.HistoryItem{Key: "arr", ValueJson: "3"}))
+	first.finish()
 	assert.True(t, proto.Equal(before, batch))
 
 	// Append must not change the row, so the second builder gives the same
 	// batch as the first.
-	assert.True(t, proto.Equal(batch, second.Finish()))
+	assert.True(t, proto.Equal(batch, second.finish()))
 	assert.Equal(t, []map[string]typedValue{{
 		"arr": {filestreamv1.MetricsBatch_KIND_JSON, []any{int64(1), int64(2)}},
 		"obj": {filestreamv1.MetricsBatch_KIND_JSON, map[string]any{"x": int64(1)}},
