@@ -17,7 +17,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Changed
 
 - `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
-- The `wandb.Run.settings` property now returns a frozen object as documented. Use `clone()` on the result to get an unfrozen copy (@timoffex in https://github.com/wandb/wandb/pull/13495)
+- The `wandb.Run.settings` property now returns a frozen object as documented. Use `clone()` on the result to get a mutable copy (@timoffex in https://github.com/wandb/wandb/pull/13495)
 
 ### Removed
 
