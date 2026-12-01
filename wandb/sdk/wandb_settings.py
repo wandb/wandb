@@ -2129,7 +2129,7 @@ class Settings(BaseModel):
         """Returns an immutable copy of self.
 
         If this instance is already frozen, returns self directly without
-        copying.
+        copying. Use `clone()` on a frozen instance to get a mutable copy.
         """
         # Using model_construct(), which doesn't validate the result,
         # relies on this class having validate_assignment=True.

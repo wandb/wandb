@@ -195,7 +195,7 @@ class _WandbInit:
         #
         # Calling login() may change settings on the singleton,
         # so these may not be the final run settings.
-        run_settings = self._wl.settings.model_copy()
+        run_settings = self._wl.settings.clone()
         run_settings.update_from_settings(init_settings)
 
         # NOTE: _noop or _offline can become true after _login().
@@ -296,7 +296,7 @@ class _WandbInit:
         ]
 
         # Inherit global settings.
-        settings = self._wl.settings.model_copy()
+        settings = self._wl.settings.clone()
 
         # Apply settings from wandb.init() call.
         settings.update_from_settings(init_settings)
@@ -1043,7 +1043,7 @@ def _attach(
     except Exception as e:
         raise UsageError(f"Unable to attach to run {attach_id}") from e
 
-    settings = _wl.settings.model_copy()
+    settings = _wl.settings.clone()
     settings.update_from_dict(
         {
             "run_id": attach_id,
