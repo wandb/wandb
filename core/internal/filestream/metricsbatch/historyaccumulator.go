@@ -4,10 +4,11 @@ import (
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
-// FileStreamUpload.history (2) wraps the chunk: one tag byte and a length prefix.
-// MetricsBatchChunk contains offset (1), row_count (2), and embedded batch (3).
-// Charge ten bytes each for the int64 varints (offset is assigned at Pop)
-// and the maximum length prefix for the batch and the outer chunk.
+// historyFramingOverhead is the upper bound of the on-wire byte count for
+// the FileStreamUpload and contained messages. 
+// FileStreamUpload.history's 1 tag + prefix => maxLengthPrefixBytes
+// MetricsBatchChunk's offset (varint) and row_count (varint) => 2 * 10 bytes
+// MetricsBatch's 1 tag + prefix => maxLengthPrefixBytes
 const historyFramingOverhead = 4 + 2*10 + 2*maxLengthPrefixBytes
 
 type sealedHistoryBatch struct {
