@@ -1,7 +1,7 @@
 package metricsbatch
 
 // historyFramingOverhead is the upper bound of the on-wire byte count for
-// the FileStreamUpload and contained messages. 
+// the FileStreamUpload and contained messages.
 // FileStreamUpload.history's 1 tag + prefix => maxLengthPrefixBytes
 // MetricsBatchChunk's offset (varint) and row_count (varint) => 2 * 10 bytes
 // MetricsBatch's 1 tag + prefix => maxLengthPrefixBytes
