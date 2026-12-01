@@ -7,6 +7,7 @@ import pytest
 from wandb.sdk.launch._project_spec import EntryPoint
 from wandb.sdk.launch.builder.context_manager import BuildContextManager
 from wandb.sdk.launch.errors import LaunchError
+from wandb.sdk.launch.utils import get_current_python_version
 
 
 @pytest.fixture
@@ -259,3 +260,20 @@ def test_create_build_context_job_dockerfile_ignores_python_version(
 
     dockerfile = (pathlib.Path(path) / "Dockerfile.wandb").read_text()
     assert dockerfile.strip() == "FROM custom:3.8"
+
+
+@pytest.mark.parametrize("python_version", [None, ""])
+def test_create_build_context_empty_python_version_uses_current(
+    mock_git_project, python_version
+):
+    (mock_git_project.project_dir / "entrypoint.py").write_text("import wandb")
+    mock_git_project.python_version = python_version
+
+    build_context_manager = BuildContextManager(mock_git_project)
+    path, _ = build_context_manager.create_build_context("docker")
+
+    path = pathlib.Path(path)
+    py_version, _ = get_current_python_version()
+    dockerfile = (path / "Dockerfile.wandb").read_text()
+    assert f"FROM python:{py_version} as build" in dockerfile
+    assert not (path / "src" / "runtime.txt").exists()

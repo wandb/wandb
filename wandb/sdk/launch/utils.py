@@ -1067,7 +1067,7 @@ _PYTHON_BUILD_VERSION_RE = re.compile(r"[0-9]{1,2}\.[0-9]{1,3}")
 _PYTHON_RUNTIME_CHARS_RE = re.compile(r"[0-9A-Za-z.+_-]+")
 
 
-def get_python_build_version(python_version: Any) -> tuple[str, str] | None:
+def get_python_build_version(python_version: str) -> tuple[str, str]:
     """Return the ``(MAJOR.MINOR, MAJOR)`` pair used to build a job image.
 
     The version is truncated to ``MAJOR.MINOR`` so a matching base image
@@ -1075,11 +1075,11 @@ def get_python_build_version(python_version: Any) -> tuple[str, str] | None:
     The truncated value is interpolated into the generated Dockerfile and the
     full value is written to ``runtime.txt``, so both are checked here.
 
-    Returns None for an empty value; callers then use the current Python
-    version.
+    Raises:
+        LaunchError: If the version is malformed.
     """
-    if not python_version:
-        return None
+    # The value comes from job metadata or a launch spec (JSON/YAML), so it
+    # may not be a string despite the annotation.
     if isinstance(python_version, str):
         parts = python_version.split(".")[:2]
         py_version = ".".join(parts)

@@ -66,10 +66,15 @@ class BuildContextManager:
         )
 
         # get python versions truncated to major.minor to ensure image availability
-        py_version, py_major = (
-            get_python_build_version(launch_project.python_version)
-            or get_current_python_version()
-        )
+        if launch_project.python_version:
+            py_version, py_major = get_python_build_version(
+                launch_project.python_version
+            )
+            runtime_path = os.path.join(self._directory, "src", "runtime.txt")
+            with open(runtime_path, "w") as fp:
+                fp.write(f"python-{launch_project.python_version}")
+        else:
+            py_version, py_major = get_current_python_version()
 
         python_build_image = (
             f"python:{py_version}"  # use full python image for package installation
@@ -222,7 +227,8 @@ class BuildContextManager:
         # the user code into a src directory in the build context.
         # Only this path uses the Python version, so validate it here, before
         # it is written to runtime.txt or the Dockerfile.
-        get_python_build_version(self._launch_project.python_version)
+        if self._launch_project.python_version:
+            get_python_build_version(self._launch_project.python_version)
         dst_path = os.path.join(self._directory, "src")
         assert self._launch_project.project_dir is not None
         shutil.copytree(
@@ -235,11 +241,6 @@ class BuildContextManager:
             os.path.join(os.path.dirname(__file__), "templates", "_wandb_bootstrap.py"),
             os.path.join(self._directory),
         )
-        if self._launch_project.python_version:
-            runtime_path = os.path.join(dst_path, "runtime.txt")
-            with open(runtime_path, "w") as fp:
-                fp.write(f"python-{self._launch_project.python_version}")
-
         # TODO: we likely don't need to pass the whole git repo into the container
         # with open(os.path.join(directory, ".dockerignore"), "w") as f:
         #    f.write("**/.git")

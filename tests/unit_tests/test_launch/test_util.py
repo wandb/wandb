@@ -693,11 +693,6 @@ def test_sanitize_identifiers_for_k8s(manifest, expected):
     assert manifest == expected
 
 
-@pytest.mark.parametrize("version", [None, ""])
-def test_get_python_build_version_empty(version):
-    assert get_python_build_version(version) is None
-
-
 @pytest.mark.parametrize(
     "version, expected",
     [
