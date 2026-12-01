@@ -20,7 +20,7 @@ from wandb.sdk.launch.loader import (
 )
 from wandb.util import docker_image_regex, get_module
 
-from .._project_spec import EntryPoint, LaunchProject
+from .._project_spec import EntryPoint, LaunchProject, validate_docker_user_id
 from ..errors import ExecutionError, LaunchError
 from ..utils import LOG_PREFIX, event_loop_thread_exec
 from .templates.dockerfile import (
@@ -166,7 +166,7 @@ def get_docker_user(launch_project: LaunchProject, runner_type: str) -> tuple[st
         # unless user has provided their own image, sagemaker must run as root but keep the name for workdir etc
         return username, 0
 
-    userid = launch_project.docker_user_id or os.geteuid()
+    userid = validate_docker_user_id(launch_project.docker_user_id) or os.geteuid()
     return username, userid
 
 
