@@ -66,9 +66,7 @@ func (s *FileStreamState) merge(request, next *FileStreamRequest) {
 		return
 	}
 	if request.typedHistory == nil {
-		limit := s.MaxRequestSizeBytes
-		historyLimit := (limit/5)*4 + (limit%5)*4/5
-		request.typedHistory = metricsbatch.NewHistoryAccumulator(historyLimit)
+		request.typedHistory = metricsbatch.NewHistoryAccumulator(s.MaxRequestSizeBytes)
 	}
 	for _, row := range next.typedHistoryRows {
 		request.typedHistory.Append(row)
