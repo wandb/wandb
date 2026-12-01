@@ -8,12 +8,32 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
-func TestPackedColumnsOverhead(t *testing.T) {
+func TestMetricsBatchSizingConstants(t *testing.T) {
+	fields := (&filestreamv1.MetricsBatch{}).ProtoReflect().Descriptor().Fields()
+	require.EqualValues(t, keysField, fields.ByName("keys").Number())
+	require.EqualValues(t, stringsField, fields.ByName("strings").Number())
+	require.EqualValues(t, jsonsField, fields.ByName("jsons").Number())
+
+	var packed []string
+	overhead := 0
+	for i := range fields.Len() {
+		field := fields.Get(i)
+		if field.IsList() && field.IsPacked() {
+			packed = append(packed, string(field.Name()))
+			overhead += protowire.SizeTag(field.Number()) + maxLengthPrefixBytes
+		}
+	}
+	require.ElementsMatch(t, []string{
+		"row_ends", "cell_keys", "cell_kinds", "floats", "ints", "bools", "seqs", "has_seq",
+	}, packed)
+	require.Len(t, packed, packedColumnCount)
+	require.Equal(t, overhead, packedColumnsOverhead)
 	require.Equal(t, 48, packedColumnsOverhead)
 }
 
