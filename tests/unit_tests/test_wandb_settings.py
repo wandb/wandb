@@ -9,6 +9,7 @@ import sys
 import tempfile
 from unittest import mock
 
+import pydantic
 import pytest
 import wandb
 from wandb import Settings
@@ -27,6 +28,49 @@ def test_mapping_interface():
     settings = Settings()
     for _ in settings:
         pass
+
+
+def test_freeze__is_immutable():
+    settings = Settings()
+    settings.entity = "xyz"
+
+    frozen = settings.freeze()
+    settings.entity = "abc"
+
+    assert frozen.entity == "xyz"
+    with pytest.raises(pydantic.ValidationError):
+        frozen.entity = "changed"
+
+
+def test_freeze__frozen__returns_self():
+    settings = Settings(entity="xyz")
+
+    frozen = settings.freeze()
+    frozen2 = frozen.freeze()
+
+    assert frozen2 is frozen
+
+
+def test_clone__is_mutable():
+    settings = Settings(entity="xyz")
+
+    cloned = settings.clone()
+    settings.entity = "one"
+    cloned.entity = "two"
+
+    assert settings.entity == "one"
+    assert cloned.entity == "two"
+
+
+def test_clone__unfreezes():
+    settings = Settings(entity="xyz")
+
+    frozen = settings.freeze()
+    cloned = frozen.clone()
+    cloned.entity = "abc"
+
+    assert settings.entity == "xyz"
+    assert cloned.entity == "abc"
 
 
 def test_is_local():

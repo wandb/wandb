@@ -744,7 +744,7 @@ class Run:
     @_attach
     def settings(self) -> Settings:
         """A frozen copy of run's Settings object."""
-        return self._settings.model_copy(deep=True)
+        return self._settings.freeze()
 
     @property
     @_log_to_run

@@ -17,7 +17,7 @@ from urllib.parse import quote, unquote
 
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int32Value, StringValue
 from pydantic import BaseModel, ConfigDict, Field
-from typing_extensions import Self
+from typing_extensions import Self, override
 
 import wandb
 from wandb import env, util
@@ -71,7 +71,7 @@ HISTORY_VALUE_ENCODING_DEFAULT = HISTORY_VALUE_ENCODING_JSON
 """The form written when `x_history_value_encoding` is unset or unrecognized."""
 
 
-class Settings(BaseModel, validate_assignment=True):
+class Settings(BaseModel):
     """Settings for the W&B SDK.
 
     This class manages configuration settings for the W&B SDK,
@@ -110,6 +110,7 @@ class Settings(BaseModel, validate_assignment=True):
     # Pydantic Model configuration.
     model_config = ConfigDict(
         extra="forbid",  # throw an error if extra fields are provided
+        validate_assignment=True,  # required for freeze() implementation
         validate_default=True,  # validate default values
         use_attribute_docstrings=True,  # for field descriptions
         revalidate_instances="always",
@@ -2124,6 +2125,29 @@ class Settings(BaseModel, validate_assignment=True):
 
     # Helper methods.
 
+    def freeze(self) -> Settings:
+        """Returns an immutable copy of self.
+
+        If this instance is already frozen, returns self directly without
+        copying.
+        """
+        # Using model_construct(), which doesn't validate the result,
+        # relies on this class having validate_assignment=True.
+        return _FrozenSettings.model_construct(
+            _fields_set=self.model_fields_set,
+            **self.model_dump(),
+        )
+
+    def clone(self) -> Settings:
+        """Returns a mutable copy of self."""
+        # This explictly uses Settings.model_construct(), instead of
+        # self.model_copy(), so that calling it on a _FrozenSettings instance
+        # still creates a mutable Settings instance.
+        return Settings.model_construct(
+            _fields_set=self.model_fields_set,
+            **self.model_dump(),
+        )
+
     def to_proto(self) -> wandb_settings_pb2.Settings:
         """Generate a protobuf representation of the settings.
 
@@ -2320,6 +2344,16 @@ class Settings(BaseModel, validate_assignment=True):
             os.path.join(self.x_jupyter_root, program)
         )
         self.program_relpath = program
+
+
+class _FrozenSettings(Settings):
+    """An immutable version of Settings."""
+
+    model_config = ConfigDict(frozen=True)
+
+    @override
+    def freeze(self) -> _FrozenSettings:
+        return self
 
 
 def _parse_system_settings(
