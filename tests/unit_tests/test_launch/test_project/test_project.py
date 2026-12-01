@@ -387,7 +387,10 @@ def test_project_defaults_docker_user_id(mock_project_args):
 def test_project_rejects_invalid_docker_user_id(mock_project_args, user_id):
     mock_project_args["docker_config"] = {"user_id": user_id}
 
-    with pytest.raises(LaunchError, match="Invalid docker.user_id") as exc_info:
+    with pytest.raises(LaunchError) as exc_info:
         LaunchProject(**mock_project_args)
 
-    assert len(str(exc_info.value)) < 200
+    # The message must not include the rejected value.
+    assert str(exc_info.value) == (
+        "Invalid docker.user_id. Expected an integer from 1 to 2147483647."
+    )

@@ -54,18 +54,12 @@ def _get_accelerator_base_image(
 _MIN_DOCKER_USER_ID = 1
 _MAX_DOCKER_USER_ID = 2**31 - 1
 _MAX_DOCKER_USER_ID_DIGITS = len(str(_MAX_DOCKER_USER_ID))
-_MAX_ERROR_VALUE_LENGTH = 64
-
-
-def _describe_invalid_value(value: Any) -> str:
-    """Return a short repr of ``value`` that is safe to put in an error message."""
-    try:
-        text = repr(value)
-    except ValueError:  # an int too large to convert to a decimal string
-        return f"<{type(value).__name__} too large to display>"
-    if len(text) > _MAX_ERROR_VALUE_LENGTH:
-        return text[: _MAX_ERROR_VALUE_LENGTH - 3] + "..."
-    return text
+# The rejected value is left out on purpose: the message is copied into the
+# run queue failure, the saved error log and telemetry.
+_INVALID_DOCKER_USER_ID_MESSAGE = (
+    "Invalid docker.user_id. "
+    f"Expected an integer from {_MIN_DOCKER_USER_ID} to {_MAX_DOCKER_USER_ID}."
+)
 
 
 def validate_docker_user_id(user_id: Any) -> int | None:
@@ -79,26 +73,22 @@ def validate_docker_user_id(user_id: Any) -> int | None:
     if user_id is None:
         return None
 
-    range_error = LaunchError(
-        f"Invalid docker.user_id {_describe_invalid_value(user_id)}. "
-        f"Expected a UID between {_MIN_DOCKER_USER_ID} and {_MAX_DOCKER_USER_ID}."
-    )
     if isinstance(user_id, int) and not isinstance(user_id, bool):
         # Convert int subclasses to a plain int before the value is formatted
         # into the Dockerfile.
         uid = int(user_id)
-    elif isinstance(user_id, str) and user_id.isascii() and user_id.isdigit():
+    elif (
+        isinstance(user_id, str)
+        and user_id.isascii()
+        and user_id.isdigit()
         # Check the length first so int() cannot hit Python's digit limit.
-        if len(user_id) > _MAX_DOCKER_USER_ID_DIGITS:
-            raise range_error
+        and len(user_id) <= _MAX_DOCKER_USER_ID_DIGITS
+    ):
         uid = int(user_id)
     else:
-        raise LaunchError(
-            f"Invalid docker.user_id {_describe_invalid_value(user_id)}. "
-            "Expected a positive integer UID."
-        )
+        raise LaunchError(_INVALID_DOCKER_USER_ID_MESSAGE)
     if not _MIN_DOCKER_USER_ID <= uid <= _MAX_DOCKER_USER_ID:
-        raise range_error
+        raise LaunchError(_INVALID_DOCKER_USER_ID_MESSAGE)
     return uid
 
 
