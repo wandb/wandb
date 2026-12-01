@@ -11,6 +11,7 @@ import socket
 import sys
 import traceback
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import quote, unquote
@@ -2134,8 +2135,8 @@ class Settings(BaseModel):
         # Using model_construct(), which doesn't validate the result,
         # relies on this class having validate_assignment=True.
         return _FrozenSettings.model_construct(
-            _fields_set=self.model_fields_set,
-            **self.model_dump(),
+            _fields_set=set(self.model_fields_set),
+            **deepcopy(dict(self)),
         )
 
     def clone(self) -> Settings:
@@ -2144,8 +2145,8 @@ class Settings(BaseModel):
         # self.model_copy(), so that calling it on a _FrozenSettings instance
         # still creates a mutable Settings instance.
         return Settings.model_construct(
-            _fields_set=self.model_fields_set,
-            **self.model_dump(),
+            _fields_set=set(self.model_fields_set),
+            **deepcopy(dict(self)),
         )
 
     def to_proto(self) -> wandb_settings_pb2.Settings:

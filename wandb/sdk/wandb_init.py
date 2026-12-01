@@ -760,18 +760,18 @@ class _WandbInit:
         """
         run_id = settings.run_id or runid.generate_id()
         project = settings.project if settings.project != "uncategorized" else "dummy"
-        disabled_settings = settings.model_copy(
-            update={
-                "mode": "disabled",
-                "run_id": run_id,
-                "run_name": settings.run_name or f"dummy-{run_id}",
-                "project": project,
-                "entity": settings.entity or "dummy",
-                "root_dir": tempfile.gettempdir(),
-            }
-        )
+        settings.mode = "disabled"
+        settings.run_id = run_id
+        settings.project = project
+        settings.root_dir = tempfile.gettempdir()
+
+        if not settings.run_name:
+            settings.run_name = f"dummy-{run_id}"
+        if not settings.entity:
+            settings.entity = "dummy"
+
         return noop_run.init_noop_run(
-            settings=disabled_settings,
+            settings=settings,
             config={**config.base_no_artifacts, **config.sweep_no_artifacts},
         )
 

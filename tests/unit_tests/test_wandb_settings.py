@@ -31,15 +31,18 @@ def test_mapping_interface():
 
 
 def test_freeze__is_immutable():
-    settings = Settings()
-    settings.entity = "xyz"
+    settings = Settings(entity="xyz", fork_from="other-run?_step=123")
 
     frozen = settings.freeze()
-    settings.entity = "abc"
+    settings.fork_from = "new-run?_step=321"
+    settings.entity = "new-entity"
+    settings.project = "new-project"
 
+    assert frozen.fork_from == RunMoment("other-run", 123)
     assert frozen.entity == "xyz"
+    assert frozen.model_fields_set == {"entity", "fork_from"}
     with pytest.raises(pydantic.ValidationError):
-        frozen.entity = "changed"
+        frozen.entity = "something-else"
 
 
 def test_freeze__frozen__returns_self():
@@ -52,14 +55,17 @@ def test_freeze__frozen__returns_self():
 
 
 def test_clone__is_mutable():
-    settings = Settings(entity="xyz")
+    settings = Settings(fork_from="other-run?_step=123", entity="xyz")
 
     cloned = settings.clone()
-    settings.entity = "one"
-    cloned.entity = "two"
+    settings.entity = "new-entity-1"
+    settings.project = "test-project"
+    cloned.entity = "new-entity-2"
 
-    assert settings.entity == "one"
-    assert cloned.entity == "two"
+    assert settings.entity == "new-entity-1"
+    assert cloned.entity == "new-entity-2"
+    assert cloned.fork_from == RunMoment("other-run", 123)
+    assert cloned.model_fields_set == {"entity", "fork_from"}
 
 
 def test_clone__unfreezes():
