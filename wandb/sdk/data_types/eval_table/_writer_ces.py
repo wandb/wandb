@@ -79,6 +79,23 @@ class _CESFieldType:
 _IMAGE_LIST_FIELD_TYPE = _CESFieldType("json", _media_ces.IMAGE_LIST_TYPE)
 
 
+def _dataset_primitive_type(
+    cell: pb.EvalTableValue,
+    observed: PrimitiveValueType | None,
+    existing: _CESFieldType | None,
+) -> _CESFieldType | None:
+    if observed is None:
+        return None
+    if (
+        existing == _IMAGE_LIST_FIELD_TYPE
+        and observed == "number"
+        and cell.WhichOneof("value") is None
+    ):
+        # Table treats NaN as missing in nullable image-list columns.
+        return None
+    return _CESFieldType(observed)
+
+
 def _is_image_list_dtype(dtype: _dtypes.Type) -> bool:
     if isinstance(dtype, _dtypes.UnionType):
         members = [
@@ -454,19 +471,20 @@ class CESWriter:
             for column, dtype in column_types.items()
             if _is_image_list_dtype(dtype)
         }
+        cells: Iterator[tuple[_CESFieldSource, ColumnKey, Any]] = (
+            (source, column, value)
+            for row in rows
+            for source, values in (("input", row.inputs), ("output", row.output or {}))
+            for column, value in values.items()
+        )
         fields: dict[tuple[_CESFieldSource, str], _CESFieldType] = {}
-        for row in rows:
-            parts: tuple[tuple[_CESFieldSource, Mapping[ColumnKey, Any]], ...] = (
-                ("input", row.inputs),
-                ("output", row.output or {}),
-            )
-            for source, values in parts:
-                for column, value in values.items():
-                    if isinstance(value, list):
-                        # Table retains the list beyond add_data().
-                        self.validate_cell_value(value, column)
-                    if column in declared or (isinstance(value, list) and value):
-                        fields[(source, str(column))] = _IMAGE_LIST_FIELD_TYPE
+        for source, column, value in cells:
+            is_list = isinstance(value, list)
+            if is_list:
+                # Table retains the list beyond add_data().
+                self.validate_cell_value(value, column)
+            if column in declared or (is_list and value):
+                fields[(source, str(column))] = _IMAGE_LIST_FIELD_TYPE
         return fields
 
     def _normalize_row_input_or_output_values(
@@ -516,17 +534,8 @@ class CESWriter:
                 )
             else:
                 normalized, primitive_type = self._normalize_primitive(value, column)
-                if (
-                    types.get(key) == _IMAGE_LIST_FIELD_TYPE
-                    and primitive_type == "number"
-                    and normalized.WhichOneof("value") is None
-                ):
-                    # Table treats NaN as missing in nullable image-list columns.
-                    primitive_type = None
-                value_type = (
-                    _CESFieldType(primitive_type)
-                    if primitive_type is not None
-                    else None
+                value_type = _dataset_primitive_type(
+                    normalized, primitive_type, types.get(key)
                 )
             if value_type is not None:
                 types[key] = self._merge_field_type(column, types.get(key), value_type)
