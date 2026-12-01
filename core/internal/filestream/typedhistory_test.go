@@ -20,36 +20,61 @@ import (
 )
 
 func TestTypedHistoryReservation(t *testing.T) {
-	for _, tc := range []struct {
-		requestBytes int
-		historyBytes int
-	}{
-		{defaultMaxRequestSizeBytes, 8 << 20},
-		{15<<20 + 3, 12<<20 + 2},
-	} {
-		state := &FileStreamState{MaxRequestSizeBytes: tc.requestBytes}
+	for _, requestBytes := range []int{defaultMaxRequestSizeBytes, 15<<20 + 3} {
+		state := &FileStreamState{MaxRequestSizeBytes: requestBytes}
 		buffer := &FileStreamRequest{}
 		state.merge(buffer, typedHistoryUpdate(&metricsbatch.Row{}))
 		require.False(t, state.IsAtSizeLimit(buffer))
 
 		// Keep the payload length in the same varint width while sizing
 		// the fixture for the reservation boundary.
-		payloadBytes := tc.historyBytes - 256
+		payloadBytes := requestBytes - 256
 		probe := metricsbatch.NewHistoryAccumulator(math.MaxInt)
 		probe.Append(historyRow(t, 1, "metric", strings.Repeat("x", payloadBytes)))
 		budgetBytes, _ := probe.SizeHint()
-		payloadBytes += tc.historyBytes - budgetBytes
+		payloadBytes += requestBytes - budgetBytes
 		for _, delta := range []int{-1, 0} {
 			buffer := &FileStreamRequest{}
 			state.merge(buffer, typedHistoryUpdate(
 				historyRow(t, 1, "metric", strings.Repeat("x", payloadBytes+delta)),
 			))
 			bytes, ready := buffer.typedHistory.SizeHint()
-			require.Equal(t, tc.historyBytes+delta, bytes)
+			require.Equal(t, requestBytes+delta, bytes)
 			require.Equal(t, delta == 0, ready)
 			require.Equal(t, delta == 0, state.IsAtSizeLimit(buffer))
 		}
 	}
+}
+
+func TestTypedHistoryAtRequestLimitDefersOtherData(t *testing.T) {
+	row := historyRow(t, 1, "metric", "value")
+	probe := metricsbatch.NewHistoryAccumulator(math.MaxInt)
+	probe.Append(row)
+	historyBytes, _ := probe.SizeHint()
+	state := &FileStreamState{
+		MaxRequestSizeBytes: historyBytes,
+		MaxFileLineSize:     historyBytes,
+		UnsentSummary:       "{}",
+	}
+	console := &sparselist.SparseList[string]{}
+	console.Put(0, "output")
+	buffer := &FileStreamRequest{
+		EventsLines:  []string{"event"},
+		ConsoleLines: console,
+	}
+	state.merge(buffer, typedHistoryUpdate(row))
+
+	first, more := popTypedHistoryForTest(state, buffer)
+	require.True(t, more)
+	require.NotNil(t, first.TypedHistory)
+	require.Empty(t, first.Files)
+
+	last, more := popTypedHistoryForTest(state, buffer)
+	require.False(t, more)
+	require.Nil(t, last.TypedHistory)
+	require.Equal(t, []string{"event"}, last.Files[EventsFileName].Content)
+	require.Equal(t, []string{"{}"}, last.Files[SummaryFileName].Content)
+	require.Equal(t, []string{"output"}, last.Files[OutputFileName].Content)
 }
 
 func TestTypedHistoryPopSharesBudget(t *testing.T) {
@@ -64,7 +89,7 @@ func TestTypedHistoryPopSharesBudget(t *testing.T) {
 	buffer := &FileStreamRequest{Complete: true, ExitCode: 7}
 	state.merge(buffer, typedHistoryUpdate(
 		&metricsbatch.Row{},
-		historyRow(t, 123, "metric", "value"),
+		historyRow(t, 123, "metric", strings.Repeat("v", 65)),
 	))
 	buffer.ConsoleLines = &sparselist.SparseList[string]{}
 	buffer.ConsoleLines.Put(2, "a")
