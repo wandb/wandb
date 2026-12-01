@@ -1396,7 +1396,7 @@ def init(  # noqa: C901
     if isinstance(settings, dict):
         init_settings = Settings(**settings)
     elif isinstance(settings, Settings):
-        init_settings = settings
+        init_settings = settings.clone()
 
     # Explicit function arguments take precedence over settings
     if job_type is not None:
