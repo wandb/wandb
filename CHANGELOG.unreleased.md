@@ -24,4 +24,5 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Fixed
 
+- The LightGBM callback logs cross-validation metrics when LightGBM supplies separate dataset and metric names.
 - The Launch agent frees a job's slot even when reporting the job's failure to W&B errors, so it keeps picking up new jobs (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13331)
