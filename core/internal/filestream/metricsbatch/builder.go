@@ -26,8 +26,11 @@ func (b *builder) reset() {
 	b.size = proto.Size(b.batch) + packedColumnsOverhead
 }
 
+// tryAppend appends row if the resulting estimated batch size is at most
+// maxBytes. It returns the estimate even if the row does not fit and the
+// builder is unchanged.
 func (b *builder) tryAppend(row *Row, maxBytes int) (fits bool, sizeBytes int) {
-	size := b.projectAppend(row)
+	size := b.computeAppendSize(row)
 	if size > maxBytes {
 		return false, size
 	}
@@ -36,7 +39,9 @@ func (b *builder) tryAppend(row *Row, maxBytes int) (fits bool, sizeBytes int) {
 	return true, size
 }
 
-func (b *builder) projectAppend(row *Row) int {
+// computeAppendSize estimates the encoded batch size after appending row
+// without changing the builder.
+func (b *builder) computeAppendSize(row *Row) int {
 	size := b.size
 	nextID := uint32(len(b.batch.Keys))
 	// Prepared rows contain each top-level key at most once.
@@ -52,8 +57,11 @@ func (b *builder) projectAppend(row *Row) int {
 	return size + rowWireSize(row, uint32(len(b.batch.CellKinds)+len(row.cells)))
 }
 
+// append adds a prepared row to the batch.
+//
+// New keys get dictionary IDs in the order they appear.
 func (b *builder) append(row *Row) {
-	b.size = b.projectAppend(row)
+	b.size = b.computeAppendSize(row)
 	b.appendColumns(row)
 }
 
