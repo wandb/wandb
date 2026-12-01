@@ -4,6 +4,7 @@ import pathlib
 from unittest.mock import MagicMock
 
 import pytest
+from wandb.sdk.launch._project_spec import EntryPoint
 from wandb.sdk.launch.builder.context_manager import BuildContextManager
 
 
@@ -88,6 +89,55 @@ def test_create_build_context_dockerfile_dot_wandb(mock_git_project):
     assert (
         image_tag == "74fc4318"
     )  # This is the hash of the Dockerfile + image_source_string.
+
+
+def test_create_build_context_dockerfile_dot_wandb_rebases_override_entrypoint(
+    mock_git_project,
+):
+    """An override that runs the job's script gets the in-image script path.
+
+    The override's arguments are kept.
+    """
+    job_entrypoint = EntryPoint(
+        "subdir/entrypoint.py", ["python", "subdir/entrypoint.py"]
+    )
+    override_entrypoint = EntryPoint(
+        "subdir/entrypoint.py", ["python", "subdir/entrypoint.py", "--epochs", "3"]
+    )
+    mock_git_project.get_job_entry_point.return_value = job_entrypoint
+    mock_git_project.override_entrypoint = override_entrypoint
+    subdir = mock_git_project.project_dir / "subdir"
+    subdir.mkdir()
+    (subdir / "Dockerfile.wandb").write_text("FROM custom:3.8 # dockerfile.wandb")
+    (subdir / "entrypoint.py").write_text("import wandb")
+
+    BuildContextManager(mock_git_project).create_build_context("docker")
+
+    assert job_entrypoint.command == ["python", "entrypoint.py"]
+    assert override_entrypoint.command == ["python", "entrypoint.py", "--epochs", "3"]
+    assert override_entrypoint.name == "entrypoint.py"
+
+
+def test_create_build_context_dockerfile_dot_wandb_keeps_other_override_script(
+    mock_git_project,
+):
+    """An override that runs a different script is left unchanged."""
+    job_entrypoint = EntryPoint(
+        "subdir/entrypoint.py", ["python", "subdir/entrypoint.py"]
+    )
+    override_entrypoint = EntryPoint(
+        "eval.py", ["python", "eval.py", "--split", "test"]
+    )
+    mock_git_project.get_job_entry_point.return_value = job_entrypoint
+    mock_git_project.override_entrypoint = override_entrypoint
+    subdir = mock_git_project.project_dir / "subdir"
+    subdir.mkdir()
+    (subdir / "Dockerfile.wandb").write_text("FROM custom:3.8 # dockerfile.wandb")
+    (subdir / "entrypoint.py").write_text("import wandb")
+
+    BuildContextManager(mock_git_project).create_build_context("docker")
+
+    assert override_entrypoint.command == ["python", "eval.py", "--split", "test"]
 
 
 def test_create_build_context_job_dockerfile(mock_git_project):
