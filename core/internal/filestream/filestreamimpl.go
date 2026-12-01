@@ -146,9 +146,9 @@ func (fs *fileStream) send(
 	}
 
 	isHeartbeat := data.IsHeartbeat()
-	shouldLogStartAndEnd := !isHeartbeat
-	if shouldLogStartAndEnd {
+	if !isHeartbeat { // Heartbeats are not interesting to track.
 		fs.logRequestSummary(data)
+		fs.stats.RecordRequest(ctx, report)
 	}
 
 	resp, err := fs.apiClient.Do(req)
@@ -156,10 +156,6 @@ func (fs *fileStream) send(
 		return fmt.Errorf("filestream: failed to send: %v", err)
 	}
 	defer resp.Body.Close()
-
-	if !isHeartbeat { // Heartbeats are not interesting to track.
-		fs.stats.RecordRequest(ctx, report)
-	}
 
 	if resp.StatusCode < 200 || resp.StatusCode > 300 {
 		// If we reach here, that means all retries were exhausted. This could
@@ -174,7 +170,7 @@ func (fs *fileStream) send(
 		)
 	}
 
-	if shouldLogStartAndEnd {
+	if !isHeartbeat {
 		// Log after sending to record that the backend responded and should
 		// have the data in the request.
 		fs.logger.Info("filestream: request sent", "status", resp.Status)
