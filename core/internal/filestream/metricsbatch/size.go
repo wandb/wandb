@@ -6,27 +6,17 @@ import (
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
-const maxLengthPrefixBytes = 5
+const (
+	keysField    = 1
+	stringsField = 8
+	jsonsField   = 9
 
-var (
-	metricsBatchFields = (&filestreamv1.MetricsBatch{}).ProtoReflect().Descriptor().Fields()
-	keysField          = metricsBatchFields.ByName("keys").Number()
-	stringsField       = metricsBatchFields.ByName("strings").Number()
-	jsonsField         = metricsBatchFields.ByName("jsons").Number()
-
-	packedColumnsOverhead = computePackedColumnsOverhead()
+	maxLengthPrefixBytes = 5
+	// row_ends, cell_keys, cell_kinds, floats, ints, bools, seqs and has_seq
+	// each have a one-byte tag and a length prefix of at most five bytes.
+	packedColumnCount     = 8
+	packedColumnsOverhead = packedColumnCount * (1 + maxLengthPrefixBytes)
 )
-
-func computePackedColumnsOverhead() int {
-	overhead := 0
-	for i := range metricsBatchFields.Len() {
-		field := metricsBatchFields.Get(i)
-		if field.IsList() && field.IsPacked() {
-			overhead += protowire.SizeTag(field.Number()) + maxLengthPrefixBytes
-		}
-	}
-	return overhead
-}
 
 // cellWireSize returns the bytes contributed by a cell, excluding packed
 // column framing. The batch estimate is an upper bound because it charges
