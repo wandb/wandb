@@ -6,17 +6,31 @@ import (
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
-const (
-	keysField    = 1
-	stringsField = 8
-	jsonsField   = 9
+const maxLengthPrefixBytes = 5
 
-	maxLengthPrefixBytes = 5
-	// row_ends, cell_keys, cell_kinds, floats, ints, bools, seqs and has_seq
-	// each have a one-byte tag and a length prefix of at most five bytes.
-	packedColumnsOverhead = 8 * (1 + maxLengthPrefixBytes)
+var (
+	metricsBatchFields = (&filestreamv1.MetricsBatch{}).ProtoReflect().Descriptor().Fields()
+	keysField          = metricsBatchFields.ByName("keys").Number()
+	stringsField       = metricsBatchFields.ByName("strings").Number()
+	jsonsField         = metricsBatchFields.ByName("jsons").Number()
+
+	packedColumnsOverhead = computePackedColumnsOverhead()
 )
 
+func computePackedColumnsOverhead() int {
+	overhead := 0
+	for i := range metricsBatchFields.Len() {
+		field := metricsBatchFields.Get(i)
+		if field.IsList() && field.IsPacked() {
+			overhead += protowire.SizeTag(field.Number()) + maxLengthPrefixBytes
+		}
+	}
+	return overhead
+}
+
+// cellWireSize returns the bytes contributed by a cell, excluding packed
+// column framing. The batch estimate is an upper bound because it charges
+// each packed column for the largest possible length prefix.
 func cellWireSize(c *cell, id uint32, newKey bool) int {
 	size := protowire.SizeVarint(uint64(id)) + protowire.SizeVarint(uint64(c.kind))
 	if newKey {
@@ -37,6 +51,9 @@ func cellWireSize(c *cell, id uint32, newKey bool) int {
 	return size
 }
 
+// rowWireSize returns the bytes contributed by the row-level columns, excluding
+// packed column framing. Charging the maximum rather than the actual prefix
+// lengths keeps the batch estimate an upper bound.
 func rowWireSize(row *Row, rowEnd uint32) int {
 	return protowire.SizeVarint(uint64(rowEnd)) +
 		protowire.SizeVarint(protowire.EncodeZigZag(row.step)) + 1
