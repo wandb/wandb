@@ -584,7 +584,11 @@ def test_ces_eval_table_sends_image_lists_in_order(deliver_upload_eval_table, ru
     second = wandb.Image(np.full((2, 2, 3), 20, dtype=np.uint8), caption="second")
     table = wandb.EvalTable(
         columns=["images", "generated"],
-        data=[[[], []], [[first, second, first], [second] * 128], [None, None]],
+        data=[
+            [[], []],
+            [[first, second, first], [second] * 128],
+            [float("nan"), None],
+        ],
         input_columns=["images"],
         backend="ces",
     )
@@ -610,9 +614,16 @@ def test_ces_eval_table_sends_image_lists_in_order(deliver_upload_eval_table, ru
     assert null["output"]["generated"] is None
 
 
-@pytest.mark.parametrize("cell", [[], None])
+@pytest.mark.parametrize(
+    ("cell", "expected"),
+    [
+        ([], {"_type": "image-list", "items": []}),
+        (None, None),
+        (float("nan"), None),
+    ],
+)
 def test_ces_eval_table_uses_image_list_dtype_for_empty_column(
-    deliver_upload_eval_table, run, cell
+    deliver_upload_eval_table, run, cell, expected
 ):
     table = wandb.EvalTable(
         columns=["images"], data=[[cell]], dtype=[[wandb.Image]], backend="ces"
@@ -621,9 +632,7 @@ def test_ces_eval_table_uses_image_list_dtype_for_empty_column(
 
     [request] = _sent(deliver_upload_eval_table)
     assert request.dataset_fields[0].wandb_media_type == "image-list"
-    assert _rows(request)[0]["output"]["images"] == (
-        None if cell is None else {"_type": "image-list", "items": []}
-    )
+    assert _rows(request)[0]["output"]["images"] == expected
 
 
 def test_ces_eval_table_requires_image_list_dtype_without_any_images(

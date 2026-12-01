@@ -514,6 +514,13 @@ class CESWriter:
                 )
             else:
                 normalized, primitive_type = self._normalize_primitive(value, column)
+                if (
+                    types.get(key) == _IMAGE_LIST_FIELD_TYPE
+                    and primitive_type == "number"
+                    and normalized.WhichOneof("value") is None
+                ):
+                    # Table treats NaN as missing in nullable image-list columns.
+                    primitive_type = None
                 value_type = (
                     _CESFieldType(primitive_type)
                     if primitive_type is not None
