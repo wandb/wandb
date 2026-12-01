@@ -25,9 +25,13 @@ from wandb import util
 from wandb.errors import UsageError
 from wandb.sdk.data_types.audio import Audio
 from wandb.sdk.data_types.base_types.media import Media
+from wandb.sdk.data_types.bokeh import Bokeh
 from wandb.sdk.data_types.helper_types.bounding_boxes_2d import BoundingBoxes2D
 from wandb.sdk.data_types.helper_types.image_mask import ImageMask
+from wandb.sdk.data_types.html import Html
 from wandb.sdk.data_types.image import Image
+from wandb.sdk.data_types.molecule import Molecule
+from wandb.sdk.data_types.object_3d import Object3D
 from wandb.sdk.data_types.video import Video
 from wandb.sdk.lib import filesystem
 from wandb.sdk.lib.paths import LogicalPath
@@ -37,7 +41,15 @@ if TYPE_CHECKING:
     from wandb.sdk.wandb_run import Run
 
 
-MediaType = Literal["image-file", "audio-file", "video-file"]
+MediaType = Literal[
+    "image-file",
+    "audio-file",
+    "video-file",
+    "html-file",
+    "bokeh-file",
+    "object3D-file",
+    "molecule-file",
+]
 _MediaFieldSource = Literal["inputs", "outputs"]
 _DIGEST_PATH_LENGTH = 30
 _MediaT = TypeVar("_MediaT", bound=Media)
@@ -148,6 +160,10 @@ _MEDIA_TYPES: tuple[tuple[type[Media], MediaType], ...] = (
     (Image, "image-file"),
     (Audio, "audio-file"),
     (Video, "video-file"),
+    (Html, "html-file"),
+    (Bokeh, "bokeh-file"),
+    (Object3D, "object3D-file"),
+    (Molecule, "molecule-file"),
 )
 SUPPORTED_WANDB_MEDIA_TYPES: tuple[type[Media], ...] = tuple(
     media_class for media_class, _ in _MEDIA_TYPES
@@ -182,6 +198,7 @@ def prepare_media(
         if isinstance(media, Image)
         else _media_for_run(media, run)
     )
+    _check_renderable_format(working_media)
     if _committed_artifact_ref_url(working_media) is None:
         run_files.append(
             _ensure_eval_table_run_file(working_media, run, field.eval_table_key)
@@ -195,6 +212,24 @@ def prepare_media(
         working_media.to_json(run),
         media_type=wandb_media_type,
         run_files=tuple(run_files),
+    )
+
+
+def _check_renderable_format(media: Media) -> None:
+    path = media._path
+    if path is None:
+        return
+    if isinstance(media, Object3D) and not path.endswith(".pts.json"):
+        supported = "point clouds (.pts.json)"
+    elif isinstance(media, Molecule) and not path.lower().endswith((".pdb", ".cif")):
+        supported = "PDB and CIF files"
+    else:
+        return
+
+    message = f"EvalTable supports only {supported} for wandb.{type(media).__name__}."
+    raise UnsupportedMediaVariantError(
+        f"{message} Pass unsupported_media_mode='stub' to log null instead.",
+        stub_warning=f"{message} This value will be logged as null.",
     )
 
 

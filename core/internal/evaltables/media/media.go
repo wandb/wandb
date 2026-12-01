@@ -44,6 +44,22 @@ var mediaTypes = map[string]mediaType{
 		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbVideo,
 		value:         (*Converter).videoValue,
 	},
+	htmlType: {
+		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbHTML,
+		value:         (*Converter).htmlValue,
+	},
+	bokehType: {
+		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbBokeh,
+		value:         (*Converter).bokehValue,
+	},
+	object3dType: {
+		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbObject3d,
+		value:         (*Converter).object3dValue,
+	},
+	moleculeType: {
+		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbMolecule,
+		value:         (*Converter).moleculeValue,
+	},
 }
 
 // ExtensionType returns the CES extension type of a W&B media type, and
@@ -68,6 +84,11 @@ type wandbFile struct {
 	ArtifactPath string `json:"artifact_path"`
 	Sha256       string `json:"sha256"`
 	Size         int64  `json:"size"`
+}
+
+type captionedWandbFile struct {
+	wandbFile
+	Caption *string `json:"caption"`
 }
 
 // Convert returns the CES extension value of W&B media JSON, as produced by

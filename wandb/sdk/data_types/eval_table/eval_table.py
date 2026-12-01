@@ -107,9 +107,13 @@ class EvalTable(Table):
             backend: Optional storage-backend override. The CoreWeave Evaluation
                 Service ("ces") is the default. Pass "weave" to use the Weave backend
                 from the private preview phase, which will be removed soon.
+                CES input and output columns support wandb.Html,
+                wandb.data_types.Bokeh, wandb.Object3D point clouds (.pts.json),
+                and wandb.Molecule files in PDB or CIF format.
             unsupported_media_mode: How to handle unsupported wandb media/value types.
                 - "stub" (default): log unsupported values as short placeholder strings
-                  like "[wandb.Html not yet supported]". (This is a temporary flag
+                  like "[wandb.Histogram not yet supported]". Object3D and Molecule
+                  files in unsupported formats log as null. (This is a temporary flag
                   for use during development.)
                 - "raise": fail fast when unsupported wandb value types are added.
 

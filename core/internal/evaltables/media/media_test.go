@@ -2,6 +2,7 @@ package media_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -34,7 +35,11 @@ func TestExtensionType(t *testing.T) {
 		{"image-file", "wandb-image", true},
 		{"audio-file", "wandb-audio", true},
 		{"video-file", "wandb-video", true},
-		{"html-file", "", false},
+		{"html-file", "wandb-html", true},
+		{"bokeh-file", "wandb-bokeh", true},
+		{"object3D-file", "wandb-object3d", true},
+		{"molecule-file", "wandb-molecule", true},
+		{"histogram", "", false},
 	}
 
 	for _, tc := range testCases {
@@ -135,9 +140,9 @@ func TestConvert_RejectsInvalidMedia(t *testing.T) {
 	}{
 		{
 			name:      "unknown media type",
-			wandbType: "html-file",
-			media:     `{"_type":"html-file","path":"a.html","sha256":"a","size":1}`,
-			wantErr:   `unknown media type "html-file"`,
+			wandbType: "histogram",
+			media:     `{"_type":"histogram"}`,
+			wantErr:   `unknown media type "histogram"`,
 		},
 		{
 			name:      "mismatched media type",
@@ -170,6 +175,36 @@ func TestConvert_RejectsInvalidMedia(t *testing.T) {
 			_, err := convert(t, tc.media, tc.wandbType)
 
 			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestConvert_RichFileMedia(t *testing.T) {
+	testCases := []struct {
+		wandbType string
+		extension string
+		file      string
+	}{
+		{"html-file", "wandb-html", "page.html"},
+		{"bokeh-file", "wandb-bokeh", "plot.bokeh.json"},
+		{"object3D-file", "wandb-object3d", "scene.pts.json"},
+		{"molecule-file", "wandb-molecule", "sample.cif"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.wandbType, func(t *testing.T) {
+			uri := "wandb-artifact://abc123/media/" + tc.file
+			input := fmt.Sprintf(
+				`{"_type":%q,"artifact_path":%q,"sha256":"abc","size":123,"caption":"sample"}`,
+				tc.wandbType, uri,
+			)
+
+			value, err := convert(t, input, tc.wandbType)
+
+			require.NoError(t, err)
+			assert.JSONEq(t, fmt.Sprintf(
+				`{"extension_type":%q,"schema_version":1,"wb_media_type":%q,"uri":%q,"sha256":"abc","size":123,"caption":"sample"}`,
+				tc.extension, tc.wandbType, uri,
+			), value)
 		})
 	}
 }
