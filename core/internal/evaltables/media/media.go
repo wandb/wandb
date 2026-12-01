@@ -86,6 +86,7 @@ type wandbFile struct {
 	Size         int64  `json:"size"`
 }
 
+// captionedWandbFile preserves the optional caption from W&B media JSON.
 type captionedWandbFile struct {
 	wandbFile
 	Caption *string `json:"caption"`

@@ -155,23 +155,15 @@ class UnsupportedMediaVariantError(TypeError):
         self.stub_warning = stub_warning
 
 
-_RICH_MEDIA_TYPES: tuple[tuple[type[Media], MediaType], ...] = (
-    (Html, "html-file"),
-    (Bokeh, "bokeh-file"),
-    (Object3D, "object3D-file"),
-    (Molecule, "molecule-file"),
-)
-RICH_WANDB_MEDIA_TYPES: tuple[type[Media], ...] = tuple(
-    media_class for media_class, _ in _RICH_MEDIA_TYPES
-)
-
-
 # Supported media classes and the `_type` of their W&B media JSON.
 _MEDIA_TYPES: tuple[tuple[type[Media], MediaType], ...] = (
     (Image, "image-file"),
     (Audio, "audio-file"),
     (Video, "video-file"),
-    *_RICH_MEDIA_TYPES,
+    (Html, "html-file"),
+    (Bokeh, "bokeh-file"),
+    (Object3D, "object3D-file"),
+    (Molecule, "molecule-file"),
 )
 SUPPORTED_WANDB_MEDIA_TYPES: tuple[type[Media], ...] = tuple(
     media_class for media_class, _ in _MEDIA_TYPES
@@ -224,12 +216,19 @@ def prepare_media(
 
 
 def _check_renderable_format(media: Media) -> None:
+    """Check the file suffix because each W&B type also accepts non-renderable formats."""
+    if not isinstance(media, (Object3D, Molecule)):
+        return
+
     path = media._path
     if path is None:
-        return
+        raise UsageError(
+            f"Cannot log {type(media).__name__} in an EvalTable without a file."
+        )
+
     if isinstance(media, Object3D) and not path.endswith(".pts.json"):
         supported = "point clouds (.pts.json)"
-    elif isinstance(media, Molecule) and not path.lower().endswith((".pdb", ".cif")):
+    elif isinstance(media, Molecule) and not path.endswith((".pdb", ".cif")):
         supported = "PDB and CIF files"
     else:
         return

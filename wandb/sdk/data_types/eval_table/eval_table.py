@@ -72,10 +72,10 @@ class EvalTable(Table):
 
         Supports arguments of parent Table class except where noted below.
 
-        Warning: Media suport is only partially implemented. We may not save all
-        metadata, and media types not yet supported will be replaced with stubs for now.
-        Use unsupported_media_mode=raise if you want to fail fast on unsupported media
-        instead.
+        CES input and output columns support `wandb.Html`, `wandb.data_types.Bokeh`,
+        `wandb.Object3D` point clouds (.pts.json), and `wandb.Molecule` files
+        in PDB or CIF format, alongside images, audio, and video. CES score columns
+        accept only primitive values.
 
         Args:
             columns: Names of the columns in the table.
@@ -107,9 +107,6 @@ class EvalTable(Table):
             backend: Optional storage-backend override. The CoreWeave Evaluation
                 Service ("ces") is the default. Pass "weave" to use the Weave backend
                 from the private preview phase, which will be removed soon.
-                CES input and output columns support wandb.Html,
-                wandb.data_types.Bokeh, wandb.Object3D point clouds (.pts.json),
-                and wandb.Molecule files in PDB or CIF format.
             unsupported_media_mode: How to handle unsupported wandb media/value types.
                 - "stub" (default): log unsupported values as short placeholder strings
                   like "[wandb.Histogram not yet supported]". Object3D and Molecule
@@ -156,16 +153,15 @@ class EvalTable(Table):
         self._backend: Backend = backend if backend is not None else "ces"
         if key_column is not None and self._backend != "ces":
             raise UsageError("EvalTable key_column requires backend='ces'.")
-        self._score_columns = list(score_columns or [])
         self._writer: EvalTableWriter = create_writer(
             self._backend,
             allow_mixed_types=allow_mixed_types,
             unsupported_media_mode=unsupported_media_mode,
-            score_columns=self._score_columns,
         )
 
         self._input_columns = list(input_columns or [])
         self._output_columns = list(output_columns or [])
+        self._score_columns = list(score_columns or [])
         self._key_column = key_column
         self._immutable_write_result: WriteResult | None = None
         self._run_log_key: str | None = None

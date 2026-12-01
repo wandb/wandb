@@ -5,7 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 from unittest.mock import DEFAULT, MagicMock
@@ -13,10 +13,12 @@ from unittest.mock import DEFAULT, MagicMock
 import numpy as np
 import pytest
 import wandb
+from bokeh.plotting import figure
 from google.protobuf.message import Message
 from wandb.errors import Error, UnsupportedError, UsageError
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk.data_types._dtypes import AnyType
+from wandb.sdk.data_types.base_types.media import Media
 from wandb.sdk.data_types.eval_table import _writer_ces as ces
 
 
@@ -923,41 +925,63 @@ def test_ces_eval_table_rejects_mixed_type_mode():
         )
 
 
+def _bokeh_plot() -> wandb.data_types.Bokeh:
+    plot = figure()
+    plot.line([1, 2], [3, 4])
+    return wandb.data_types.Bokeh(plot)
+
+
+def _molecule_file(path: Path) -> wandb.Molecule:
+    path.write_text("sample")
+    return wandb.Molecule(str(path), caption="example")
+
+
 @pytest.mark.parametrize(
-    ("media_kind", "wandb_type", "suffix"),
+    ("make_media", "wandb_type", "suffix", "caption"),
     [
-        ("html", "html-file", ".html"),
-        ("bokeh", "bokeh-file", ".bokeh.json"),
-        ("bokeh_document", "bokeh-file", ".bokeh.json"),
-        ("point_cloud", "object3D-file", ".pts.json"),
-        ("pdb", "molecule-file", ".pdb"),
-        ("cif", "molecule-file", ".cif"),
+        pytest.param(
+            lambda _: wandb.Html("<p>Evaluation result</p>"),
+            "html-file",
+            ".html",
+            None,
+            id="html",
+        ),
+        pytest.param(
+            lambda _: _bokeh_plot(), "bokeh-file", ".bokeh.json", None, id="bokeh"
+        ),
+        pytest.param(
+            lambda _: wandb.Object3D(np.array([[0, 1, 2], [3, 4, 5]])),
+            "object3D-file",
+            ".pts.json",
+            None,
+            id="point-cloud",
+        ),
+        pytest.param(
+            lambda tmp: _molecule_file(tmp / "sample.pdb"),
+            "molecule-file",
+            ".pdb",
+            "example",
+            id="pdb",
+        ),
+        pytest.param(
+            lambda tmp: _molecule_file(tmp / "sample.cif"),
+            "molecule-file",
+            ".cif",
+            "example",
+            id="cif",
+        ),
     ],
 )
 def test_ces_eval_table_sends_rich_media(
-    deliver_upload_eval_table, run, tmp_path, media_kind, wandb_type, suffix
-):
-    if media_kind == "html":
-        media = wandb.Html("<p>Evaluation result</p>")
-    elif media_kind in {"bokeh", "bokeh_document"}:
-        plotting = pytest.importorskip("bokeh.plotting")
-        plot = plotting.figure()
-        plot.line([1, 2], [3, 4])
-        if media_kind == "bokeh_document":
-            from bokeh.document import Document
-
-            document = Document()
-            document.add_root(plot)
-            media = wandb.data_types.Bokeh(document)
-        else:
-            media = wandb.data_types.Bokeh(plot)
-    elif media_kind == "point_cloud":
-        media = wandb.Object3D(np.array([[0, 1, 2], [3, 4, 5]]))
-    else:
-        path = tmp_path / f"sample{suffix}"
-        path.write_text("sample")
-        media = wandb.Molecule(str(path), caption="example")
-
+    deliver_upload_eval_table: MagicMock,
+    run,
+    tmp_path: Path,
+    make_media: Callable[[Path], Media],
+    wandb_type: str,
+    suffix: str,
+    caption: str | None,
+) -> None:
+    media = make_media(tmp_path)
     table = wandb.EvalTable(columns=["media"], data=[[media]], backend="ces")
     run.log({"media_eval": table})
 
@@ -972,61 +996,63 @@ def test_ces_eval_table_sends_rich_media(
     value = row["output"]["media"]
     assert value["_type"] == wandb_type
     assert value["path"].endswith(suffix)
+    assert value.get("caption") == caption
     assert list(request.upload_media_paths) == [value["path"]]
     assert (Path(run.dir) / value["path"]).stat().st_size == value["size"]
-    if media_kind in {"pdb", "cif"}:
-        assert value["caption"] == "example"
 
 
 @pytest.mark.parametrize("mode", ["stub", "raise"])
-def test_ces_eval_table_uses_unsupported_media_mode_for_rich_media_scores(
-    deliver_upload_eval_table, run, mode
-):
+def test_ces_eval_table_rejects_media_scores(deliver_upload_eval_table, run, mode):
     table = wandb.EvalTable(
         output_columns=["answer"],
         score_columns=["feedback"],
+        data=[["answer", wandb.Html("<p>Feedback</p>")]],
         backend="ces",
         unsupported_media_mode=mode,
     )
-    feedback = wandb.Html("<p>Feedback</p>")
-    if mode == "raise":
-        with pytest.raises(TypeError, match="unsupported wandb media type 'Html'"):
-            table.add_data("answer", feedback)
-        return
 
-    table.add_data("answer", feedback)
-    run.log({"eval": table})
+    with pytest.raises(UsageError, match="score column 'feedback'.*only primitive"):
+        run.log({"eval": table})
 
-    [request] = _sent(deliver_upload_eval_table)
-    [scorer] = request.scorers
-    assert (scorer.name, scorer.value_type) == ("feedback", "string")
-    [row] = _rows(request)
-    assert row["scores"] == {"feedback": "[wandb.Html not yet supported]"}
-    assert not request.upload_media_paths
+    deliver_upload_eval_table.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    ("file_extension", "constructor"),
-    [(".obj", wandb.Object3D), (".sdf", wandb.Molecule)],
+@pytest.fixture(
+    params=[(".obj", wandb.Object3D), (".sdf", wandb.Molecule)], ids=["obj", "sdf"]
 )
-def test_ces_eval_table_handles_unsupported_media_formats(
-    deliver_upload_eval_table, run, tmp_path, file_extension, constructor
-):
-    path = tmp_path / f"sample{file_extension}"
+def unsupported_rich_media(request: pytest.FixtureRequest, tmp_path: Path) -> Media:
+    suffix, constructor = request.param
+    path = tmp_path / f"sample{suffix}"
     path.write_text("sample")
-    media = constructor(str(path))
+    return constructor(str(path))
 
-    table = wandb.EvalTable(columns=["media"], data=[[media]], backend="ces")
-    run.log({"stub": table})
+
+def test_ces_eval_table_stubs_unsupported_media_formats(
+    deliver_upload_eval_table, run, unsupported_rich_media
+):
+    table = wandb.EvalTable(
+        columns=["media"], data=[[unsupported_rich_media]], backend="ces"
+    )
+
+    run.log({"eval": table})
 
     [request] = _sent(deliver_upload_eval_table)
     [row] = _rows(request)
     assert row["output"]["media"] is None
     assert not request.upload_media_paths
 
-    strict_table = wandb.EvalTable(
-        columns=["media"], data=[[media]], backend="ces", unsupported_media_mode="raise"
+
+def test_ces_eval_table_rejects_unsupported_media_formats_in_raise_mode(
+    deliver_upload_eval_table, run, unsupported_rich_media
+):
+    table = wandb.EvalTable(
+        columns=["media"],
+        data=[[unsupported_rich_media]],
+        backend="ces",
+        unsupported_media_mode="raise",
     )
+
     with pytest.raises(TypeError, match="EvalTable supports only"):
-        run.log({"strict": strict_table})
-    assert _sent(deliver_upload_eval_table) == [request]
+        run.log({"eval": table})
+
+    deliver_upload_eval_table.assert_not_called()

@@ -220,19 +220,13 @@ class CESWriter:
         self,
         *,
         unsupported_media_mode: str = "stub",
-        score_columns: Sequence[str] = (),
     ) -> None:
         self._unsupported_media_mode = unsupported_media_mode
-        self._score_columns = frozenset(score_columns)
         self._bound: _BoundRun | None = None
 
     def validate_cell_value(self, value: Any, column: ColumnKey) -> None:
         """Validate W&B values before the table is bound or written."""
         if _media_ces.is_supported_wandb_media(value):
-            if str(column) in self._score_columns and isinstance(
-                value, _media_ces.RICH_WANDB_MEDIA_TYPES
-            ):
-                self._validate_wandb_value(value, column)
             return
         if isinstance(value, WBValue):
             self._validate_wandb_value(value, column)
@@ -473,8 +467,6 @@ class CESWriter:
         """Normalize one score mapping and accumulate its inferred types."""
         normalized_values: dict[str, pb.EvalTableValue] = {}
         for column, value in values.items():
-            if isinstance(value, _media_ces.RICH_WANDB_MEDIA_TYPES):
-                value = self._normalize_wandb_value(value, column)
             name = str(column)
             if name not in order:
                 self._validate_name(
@@ -483,7 +475,7 @@ class CESWriter:
                     max_length=_MAX_SCORER_NAME_LENGTH,
                 )
                 order[name] = None
-            if _media_ces.is_supported_wandb_media(value):
+            if isinstance(value, WBValue):
                 raise UsageError(
                     f"EvalTable score column {column!r} contains unsupported value "
                     f"type {type(value).__name__!r}; only primitive values are supported."

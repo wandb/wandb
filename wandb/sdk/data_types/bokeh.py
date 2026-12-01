@@ -29,10 +29,10 @@ def _doc_to_json(doc):
 
 
 class Bokeh(Media):
-    """Wandb class for Bokeh plots.
+    """A Bokeh plot or document to log with W&B.
 
     Args:
-        val: Bokeh plot
+        data_or_path: Bokeh model, document, or path to a Bokeh JSON file.
     """
 
     _log_type = "bokeh-file"

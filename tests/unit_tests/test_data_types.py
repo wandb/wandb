@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import platform
 from pathlib import Path
@@ -13,6 +14,7 @@ import rdkit.Chem
 import responses
 import torch
 import wandb
+from bokeh.document import Document
 from bokeh.plotting import figure
 from PIL import Image
 from wandb import data_types, env
@@ -698,6 +700,24 @@ def test_create_bokeh_plot(
     bp = bokeh_plot()
     bp = wandb.data_types.Bokeh(bp)
     bp.bind_to_run(mock_run(), "bokeh", 0)
+
+
+def test_log_bokeh_document(mock_run, bokeh_plot) -> None:
+    plot = bokeh_plot()
+    plot.name = "original plot"
+    document = Document()
+    document.add_root(plot)
+    run = mock_run()
+
+    bokeh_media = wandb.data_types.Bokeh(document)
+    bokeh_media.bind_to_run(run, "bokeh", 0)
+
+    data = bokeh_media.to_json(run)
+    assert data["_type"] == "bokeh-file"
+    path = Path(run.dir) / data["path"]
+    logged_document = Document.from_json(json.loads(path.read_text(encoding="utf-8")))
+    assert logged_document.get_model_by_name("original plot") is not None
+    assert plot.document is document
 
 
 ################################################################################

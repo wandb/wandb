@@ -180,31 +180,40 @@ func TestConvert_RejectsInvalidMedia(t *testing.T) {
 }
 
 func TestConvert_RichFileMedia(t *testing.T) {
+	const caption = `,"caption":"sample"`
 	testCases := []struct {
-		wandbType string
-		extension string
-		file      string
+		wandbType   string
+		extension   string
+		file        string
+		captionJSON string
 	}{
-		{"html-file", "wandb-html", "page.html"},
-		{"bokeh-file", "wandb-bokeh", "plot.bokeh.json"},
-		{"object3D-file", "wandb-object3d", "scene.pts.json"},
-		{"molecule-file", "wandb-molecule", "sample.cif"},
+		{"html-file", "wandb-html", "page.html", ""},
+		{"bokeh-file", "wandb-bokeh", "plot.bokeh.json", ""},
+		{"object3D-file", "wandb-object3d", "scene.pts.json", caption},
+		{"molecule-file", "wandb-molecule", "sample.cif", caption},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.wandbType, func(t *testing.T) {
-			uri := "wandb-artifact://abc123/media/" + tc.file
+			uri := "wandb-artifact://abc123/media/100% ready/" + tc.file
 			input := fmt.Sprintf(
-				`{"_type":%q,"artifact_path":%q,"sha256":"abc","size":123,"caption":"sample"}`,
-				tc.wandbType, uri,
+				`{"_type":%q,"artifact_path":%q,"sha256":"abc","size":123%s}`,
+				tc.wandbType,
+				uri,
+				tc.captionJSON,
 			)
 
 			value, err := convert(t, input, tc.wandbType)
 
 			require.NoError(t, err)
-			assert.JSONEq(t, fmt.Sprintf(
-				`{"extension_type":%q,"schema_version":1,"wb_media_type":%q,"uri":%q,"sha256":"abc","size":123,"caption":"sample"}`,
-				tc.extension, tc.wandbType, uri,
-			), value)
+			want := fmt.Sprintf(
+				`{"extension_type":%q,"schema_version":1,"wb_media_type":%q,`+
+					`"uri":%q,"sha256":"abc","size":123%s}`,
+				tc.extension,
+				tc.wandbType,
+				uri,
+				tc.captionJSON,
+			)
+			assert.JSONEq(t, want, value)
 		})
 	}
 }
