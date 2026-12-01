@@ -5,6 +5,7 @@ import copy
 import json
 import logging
 import os
+import pathlib
 import platform
 import re
 import subprocess
@@ -21,6 +22,7 @@ from wandb import util
 from wandb.sdk.launch.errors import LaunchError
 from wandb.sdk.launch.git_reference import GitReference
 from wandb.sdk.launch.wandb_reference import WandbReference
+from wandb.sdk.lib.paths import StrPath
 from wandb.sdk.wandb_config import Config
 
 from .builder.templates._wandb_bootstrap import (
@@ -737,7 +739,7 @@ def validate_wandb_python_deps(
     _logger.warning("Unable to validate local python dependencies")
 
 
-def ensure_path_within(root: str, path: str) -> str:
+def ensure_path_within(root: StrPath, path: StrPath) -> pathlib.Path:
     """Return `path` unchanged if it resolves to a location inside `root`.
 
     Symlinks are resolved on both sides, so this rejects absolute paths, `..`
@@ -746,18 +748,13 @@ def ensure_path_within(root: str, path: str) -> str:
     Raises:
         LaunchError: If `path` resolves outside of `root`.
     """
-    real_root = os.path.realpath(root)
-    real_path = os.path.realpath(path)
-    try:
-        inside = os.path.commonpath([real_root, real_path]) == real_root
-    except ValueError:  # e.g. different drives on Windows
-        inside = False
-    if not inside:
-        raise LaunchError(f"Path {path!r} resolves outside of {root!r}")
+    root, path = pathlib.Path(root), pathlib.Path(path)
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise LaunchError(f"Path {str(path)!r} resolves outside of {str(root)!r}")
     return path
 
 
-def prepare_file_destination(root: str, name: str) -> str:
+def prepare_file_destination(root: StrPath, name: StrPath) -> pathlib.Path:
     """Return the path `root/name`, ready to be written as a regular file.
 
     `root` must be a directory the agent created (a job checkout or build
@@ -768,12 +765,12 @@ def prepare_file_destination(root: str, name: str) -> str:
         LaunchError: If the parent directory resolves outside of `root` or
             the path is a directory.
     """
-    path = os.path.join(root, name)
-    ensure_path_within(root, os.path.dirname(path))
-    if os.path.islink(path):
-        os.unlink(path)
-    elif os.path.isdir(path):
-        raise LaunchError(f"Expected a file at {name!r} but found a directory")
+    path = pathlib.Path(root) / name
+    ensure_path_within(root, path.parent)
+    if path.is_symlink():
+        path.unlink()
+    elif path.is_dir():
+        raise LaunchError(f"Expected a file at {str(name)!r} but found a directory")
     return path
 
 

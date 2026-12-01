@@ -1,4 +1,5 @@
 import os
+import pathlib
 import random
 
 import pytest
@@ -762,7 +763,7 @@ def test_ensure_path_within(tmp_path, relpath, symlink_to, inside):
     path = str(root / relpath.format(outside=outside))
 
     if inside:
-        assert ensure_path_within(str(root), path) == path
+        assert ensure_path_within(str(root), path) == pathlib.Path(path)
     else:
         with pytest.raises(LaunchError, match="resolves outside of"):
             ensure_path_within(str(root), path)
@@ -793,7 +794,7 @@ def test_prepare_file_destination(tmp_path, name, setup, error):
             prepare_file_destination(str(root), name)
     else:
         path = prepare_file_destination(str(root), name)
-        assert path == str(root / name) and not os.path.lexists(path)
+        assert path == root / name and not os.path.lexists(path)
     assert (outside / "file").read_text() == "original"
 
 

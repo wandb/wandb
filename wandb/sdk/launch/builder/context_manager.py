@@ -12,6 +12,7 @@ from wandb.sdk.launch.utils import (
     get_python_build_version,
     prepare_file_destination,
 )
+from wandb.sdk.lib.paths import StrPath
 
 from .build import (
     _WANDB_DOCKERFILE_NAME,
@@ -74,7 +75,9 @@ class BuildContextManager:
                 ensure_path_within(self._directory, path)
 
     def _context_with_dockerfile(
-        self, context_dir: str, dockerfile_path: str
+        self,
+        context_dir: StrPath,
+        dockerfile_path: StrPath,
     ) -> tuple[str, str]:
         """Copy `context_dir` into the build context and stage the Dockerfile.
 
