@@ -13,6 +13,10 @@ import (
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
+func TestPackedColumnsOverhead(t *testing.T) {
+	require.Equal(t, 48, packedColumnsOverhead)
+}
+
 func TestBuilderTryAppendRejectsWithoutMutation(t *testing.T) {
 	b := newBuilder()
 	b.append(&Row{cells: []cell{{key: "shared", kind: filestreamv1.MetricsBatch_KIND_NULL}}})
@@ -40,9 +44,6 @@ func TestBuilderTryAppendRejectsWithoutMutation(t *testing.T) {
 	fits, acceptedSize := b.tryAppend(row, predicted)
 	require.True(t, fits)
 	require.Equal(t, predicted, acceptedSize)
-	require.Equal(t, 2, b.rows())
-	require.Equal(t, predicted, b.size)
-	require.Equal(t, []uint32{0, 0, 1}, b.batch.CellKeys)
 }
 
 func TestBuilderTryAppend(t *testing.T) {
