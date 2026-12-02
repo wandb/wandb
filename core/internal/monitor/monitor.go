@@ -137,7 +137,7 @@ func (f *SystemMonitorFactory) New(extraWork runwork.ExtraWork) *SystemMonitor {
 		writerID:         f.WriterID,
 	}
 
-	if sm.settings.IsHistoryValueEncodingTyped() {
+	if sm.settings.IsStatsTyped() {
 		sm.writer = writerInfo(
 			sm.writerID, sm.settings.GetLabel(), sm.settings.GetStatsPid())
 	}
@@ -486,9 +486,6 @@ func (sm *SystemMonitor) publish(ctx context.Context, response *spb.SubscribeRes
 		sample.Writer = sm.writer
 		sample.Sequence = sm.sequence.Add(uint64(sample.GetDroppedSamples()) + 1)
 		stats.Sample = sample
-		if !sm.settings.IsHistoryValueEncodingJSON() {
-			stats.Item = nil // a typed-only log stores the sample alone
-		}
 	}
 
 	sm.extraWork.AddWorkOrCancel(
