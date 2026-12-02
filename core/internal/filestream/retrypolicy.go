@@ -169,11 +169,14 @@ func (s *unmarked404Retry) shouldRetry(
 	}
 
 	if s.streakStart.IsZero() {
+		// Start the deadline before the check, which may take time if it
+		// queries the server's features.
+		start := time.Now()
 		if !s.allowed() {
 			return false
 		}
 
-		s.streakStart = time.Now()
+		s.streakStart = start
 		s.logger.Warn(
 			"filestream: got a 404 without the server's response-origin"+
 				" header, likely from a load balancer or proxy; retrying",

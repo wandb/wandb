@@ -206,6 +206,7 @@ func (fs *fileStream) send(
 // response-origin header if shouldRetryUnmarked404s allows it when the first
 // one arrives. Deciding then keeps the server feature lookup, which may query
 // GraphQL, off the path of requests that never get such a 404.
+// recordSuccessOrigin loads the features ahead of time.
 func (fs *fileStream) requestContext(
 	op *wboperation.WandbOperation,
 ) context.Context {
@@ -238,6 +239,10 @@ func (fs *fileStream) shouldRetryUnmarked404s() bool {
 
 // recordSuccessOrigin records whether a successful response carried the
 // server's response-origin header.
+//
+// On the first such response, it loads the server features in the
+// background. Server features are cached, so shouldRetryUnmarked404s can then
+// decide without GraphQL, which a load balancer outage would also break.
 func (fs *fileStream) recordSuccessOrigin(resp *http.Response) {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return
@@ -247,6 +252,11 @@ func (fs *fileStream) recordSuccessOrigin(resp *http.Response) {
 		fs.logger.Info(
 			"filestream: server marks its responses with the" +
 				" response-origin header")
+
+		go fs.featureProvider.Enabled(
+			fs.beforeRunEndCtx,
+			spb.ServerFeature_RESPONSE_ORIGIN_HEADER,
+		)
 	}
 }
 
