@@ -740,7 +740,7 @@ def validate_wandb_python_deps(
 
 
 def ensure_path_within(root: StrPath, path: StrPath) -> pathlib.Path:
-    """Return `path` unchanged if it resolves to a location inside `root`.
+    """Return `path` as a `pathlib.Path` if it resolves to a location inside `root`.
 
     Symlinks are resolved on both sides, so this rejects absolute paths, `..`
     segments and symlinks (including dangling ones) that point outside `root`.
