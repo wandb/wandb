@@ -1063,6 +1063,36 @@ def get_current_python_version() -> tuple[str, str]:
     return version, major
 
 
+_PYTHON_BUILD_VERSION_RE = re.compile(r"[0-9]{1,2}\.[0-9]{1,3}")
+_PYTHON_RUNTIME_CHARS_RE = re.compile(r"[0-9A-Za-z.+_-]+")
+
+
+def get_python_build_version(python_version: str) -> tuple[str, str]:
+    """Return the ``(MAJOR.MINOR, MAJOR)`` pair used to build a job image.
+
+    The version is truncated to ``MAJOR.MINOR`` so a matching base image
+    exists (e.g. ``3.12.4`` and ``3.13.0rc2`` become ``3.12`` and ``3.13``).
+    The truncated value is interpolated into the generated Dockerfile and the
+    full value is written to ``runtime.txt``, so both are checked here.
+
+    Raises:
+        LaunchError: If the version is malformed.
+    """
+    # The value comes from job metadata or a launch spec (JSON/YAML), so it
+    # may not be a string despite the annotation.
+    if isinstance(python_version, str):
+        parts = python_version.split(".")[:2]
+        py_version = ".".join(parts)
+        if _PYTHON_BUILD_VERSION_RE.fullmatch(
+            py_version
+        ) and _PYTHON_RUNTIME_CHARS_RE.fullmatch(python_version):
+            return py_version, parts[0]
+    raise LaunchError(
+        f"Invalid Python version {python_version!r}. "
+        "Expected a version such as 3.10 or 3.10.12."
+    )
+
+
 def yield_containers(root: dict | list) -> Iterator[dict]:
     """Yield all container specs in a manifest.
 
