@@ -613,6 +613,16 @@ class EntryPoint:
         ):
             self.command[1] = new_path
 
+    def replace_script_path(self, old_path: str, new_path: str) -> None:
+        """Replaces the script path in the command, keeping any arguments."""
+        # The script is the first element (e.g. "train.py") or the second one
+        # (e.g. "python train.py"), matching get_entrypoint_file.
+        for index in (0, 1):
+            if index < len(self.command) and self.command[index] == old_path:
+                self.command[index] = new_path
+                self.name = new_path
+                return
+
 
 def _inject_wandb_config_env_vars(
     config: dict[str, Any], env_dict: dict[str, Any], maximum_env_length: int
