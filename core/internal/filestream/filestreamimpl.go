@@ -218,9 +218,8 @@ func (fs *fileStream) requestContext(
 // shouldRetryUnmarked404s reports whether the next request should retry 404s
 // that lack the server's response-origin header.
 //
-// That requires all of:
+// That requires both of:
 //
-//   - a positive deadline
 //   - a successful request in this run that carried the header, which shows
 //     the header reaches this client
 //   - the RESPONSE_ORIGIN_HEADER server feature, which old servers don't list
@@ -228,8 +227,7 @@ func (fs *fileStream) requestContext(
 //
 // Otherwise, a 404 stops uploads as before.
 func (fs *fileStream) shouldRetryUnmarked404s() bool {
-	return fs.unmarked404RetryDeadline > 0 &&
-		fs.sawMarkedSuccess.Load() &&
+	return fs.sawMarkedSuccess.Load() &&
 		fs.featureProvider.Enabled(
 			fs.beforeRunEndCtx,
 			spb.ServerFeature_RESPONSE_ORIGIN_HEADER,
