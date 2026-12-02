@@ -50,9 +50,9 @@ message RunMoment {
 //
 // Some fields such as `run_id` only make sense at the run level.
 //
-// Next ID: 213
+// Next ID: 214
 message Settings {
-  reserved 3, 6, 8, 9, 12, 19, 36, 43, 44, 45, 50, 51, 54, 70, 91, 94, 100, 124, 136, 137, 173, 176, 180, 190;
+  reserved 3, 6, 8, 9, 12, 19, 36, 43, 44, 45, 50, 51, 54, 70, 91, 94, 100, 124, 136, 137, 173, 176, 180, 189, 190;
 
   // The W&B API key.
   //
@@ -135,6 +135,20 @@ message Settings {
   // Used for GraphQL and "filestream" operations.
   google.protobuf.StringValue base_url = 57;
 
+  // Additional headers to add to all outgoing HTTP requests.
+  MapStringKeyStringValue x_extra_http_headers = 14;
+
+  // The W&B-provided application or feature being used.
+  //
+  // If not set, then `wandb sync` uses the default value "wandb-sync", and
+  // `wandb.init()` in Python uses the default value "wandb-init".
+  //
+  // SDKs or applications that wrap the W&B SDK can provide a different value
+  // for telemetry purposes.
+  //
+  // This is set as the X-Wandb-Application request header where appropriate.
+  google.protobuf.StringValue x_application = 212;
+
   // An approximate maximum request size for the filestream API.
   //
   // This applies when wandb-core is enabled. Its purpose is to prevent
@@ -148,9 +162,6 @@ message Settings {
 
   // Whether to disable gzip compression of filestream request bodies.
   google.protobuf.BoolValue x_file_stream_no_gzip = 208;
-
-  // Additional headers to add to all outgoing HTTP requests.
-  MapStringKeyStringValue x_extra_http_headers = 14;
 
   // Maximum number of retries for filestream operations.
   google.protobuf.Int32Value x_file_stream_retry_max = 147;
@@ -439,9 +450,6 @@ message Settings {
   // Whether to sync TensorBoard logs to W&B.
   google.protobuf.BoolValue sync_tensorboard = 179;
 
-  // Whether to delegate automatic computation of summary from history to the server.
-  google.protobuf.BoolValue x_server_side_derived_summary = 189;
-
   // Whether to skip saving the run events to the transaction log.
   //
   // This is only relevant for online runs. Can be used to reduce the
@@ -465,7 +473,7 @@ message Settings {
   google.protobuf.StringValue x_stats_coreweave_metadata_endpoint = 193;
 
   // The URL for the CoreWeave Evaluation Service (CES).
-  google.protobuf.StringValue _ces_base_url = 212;
+  google.protobuf.StringValue _ces_base_url = 213;
 
   google.protobuf.BoolValue _aws_lambda = 2;
   google.protobuf.BoolValue x_cli_only_mode = 4;
