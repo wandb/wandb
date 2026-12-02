@@ -167,6 +167,12 @@ type fileStream struct {
 	//
 	// It is DefaultUnmarked404RetryDeadline; tests shorten it.
 	unmarked404RetryDeadline time.Duration
+
+	// featurePrefetchTimeout bounds the server feature load that the first
+	// marked success starts. See prefetchFeatures.
+	//
+	// It is defaultFeaturePrefetchTimeout; tests shorten it.
+	featurePrefetchTimeout time.Duration
 }
 
 // FileStreamProviders binds FileStreamFactory.
@@ -217,6 +223,7 @@ func (f *FileStreamFactory) New(
 		stats:           f.Stats,
 
 		unmarked404RetryDeadline: DefaultUnmarked404RetryDeadline,
+		featurePrefetchTimeout:   defaultFeaturePrefetchTimeout,
 	}
 
 	fs.heartbeatPeriod = heartbeatPeriod

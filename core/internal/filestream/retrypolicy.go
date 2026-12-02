@@ -98,8 +98,8 @@ type unmarked404Retry struct {
 	// allowed reports whether to retry unmarked 404s at all.
 	//
 	// It is called only when an unmarked 404 starts a streak, because it may
-	// make a network request.
-	allowed func() bool
+	// make a network request. Its context ends at the streak's deadline.
+	allowed func(context.Context) bool
 
 	// streakStart is when the current unbroken run of unmarked 404s began.
 	//
@@ -116,7 +116,7 @@ type unmarked404Retry struct {
 func withUnmarked404Retry(
 	ctx context.Context,
 	deadline time.Duration,
-	allowed func() bool,
+	allowed func(context.Context) bool,
 	logger *observability.CoreLogger,
 ) context.Context {
 	return context.WithValue(
@@ -170,9 +170,13 @@ func (s *unmarked404Retry) shouldRetry(
 
 	if s.streakStart.IsZero() {
 		// Start the deadline before the check, which may take time if it
-		// queries the server's features.
+		// queries the server's features, and end the check by the deadline.
+		// A check that finishes at the deadline doesn't start a streak.
 		start := time.Now()
-		if !s.allowed() {
+		checkCtx, cancel := context.WithDeadline(ctx, start.Add(s.deadline))
+		allowed := s.allowed(checkCtx) && checkCtx.Err() == nil
+		cancel()
+		if !allowed {
 			return false
 		}
 
