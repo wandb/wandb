@@ -353,7 +353,7 @@ func (x *RunMoment) GetMetric() string {
 //
 // Some fields such as `run_id` only make sense at the run level.
 //
-// Next ID: 210
+// Next ID: 213
 type Settings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The W&B API key.
@@ -415,6 +415,18 @@ type Settings struct {
 	//
 	// Used for GraphQL and "filestream" operations.
 	BaseUrl *wrapperspb.StringValue `protobuf:"bytes,57,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
+	// Additional headers to add to all outgoing HTTP requests.
+	XExtraHttpHeaders *MapStringKeyStringValue `protobuf:"bytes,14,opt,name=x_extra_http_headers,json=xExtraHttpHeaders,proto3" json:"x_extra_http_headers,omitempty"`
+	// The W&B-provided application or feature being used.
+	//
+	// If not set, then `wandb sync` uses the default value "wandb-sync", and
+	// `wandb.init()` in Python uses the default value "wandb-init".
+	//
+	// SDKs or applications that wrap the W&B SDK can provide a different value
+	// for telemetry purposes.
+	//
+	// This is set as the X-Wandb-Application request header where appropriate.
+	XApplication *wrapperspb.StringValue `protobuf:"bytes,212,opt,name=x_application,json=xApplication,proto3" json:"x_application,omitempty"`
 	// An approximate maximum request size for the filestream API.
 	//
 	// This applies when wandb-core is enabled. Its purpose is to prevent
@@ -426,8 +438,6 @@ type Settings struct {
 	XFileStreamTransmitInterval *wrapperspb.DoubleValue `protobuf:"bytes,175,opt,name=x_file_stream_transmit_interval,json=xFileStreamTransmitInterval,proto3" json:"x_file_stream_transmit_interval,omitempty"`
 	// Whether to disable gzip compression of filestream request bodies.
 	XFileStreamNoGzip *wrapperspb.BoolValue `protobuf:"bytes,208,opt,name=x_file_stream_no_gzip,json=xFileStreamNoGzip,proto3" json:"x_file_stream_no_gzip,omitempty"`
-	// Additional headers to add to all outgoing HTTP requests.
-	XExtraHttpHeaders *MapStringKeyStringValue `protobuf:"bytes,14,opt,name=x_extra_http_headers,json=xExtraHttpHeaders,proto3" json:"x_extra_http_headers,omitempty"`
 	// Maximum number of retries for filestream operations.
 	XFileStreamRetryMax *wrapperspb.Int32Value `protobuf:"bytes,147,opt,name=x_file_stream_retry_max,json=xFileStreamRetryMax,proto3" json:"x_file_stream_retry_max,omitempty"`
 	// Initial wait in-between filestream retries.
@@ -656,8 +666,6 @@ type Settings struct {
 	ConsoleChunkMaxSeconds *wrapperspb.Int32Value `protobuf:"bytes,201,opt,name=console_chunk_max_seconds,json=consoleChunkMaxSeconds,proto3" json:"console_chunk_max_seconds,omitempty"`
 	// Whether to sync TensorBoard logs to W&B.
 	SyncTensorboard *wrapperspb.BoolValue `protobuf:"bytes,179,opt,name=sync_tensorboard,json=syncTensorboard,proto3" json:"sync_tensorboard,omitempty"`
-	// Whether to delegate automatic computation of summary from history to the server.
-	XServerSideDerivedSummary *wrapperspb.BoolValue `protobuf:"bytes,189,opt,name=x_server_side_derived_summary,json=xServerSideDerivedSummary,proto3" json:"x_server_side_derived_summary,omitempty"`
 	// Whether to skip saving the run events to the transaction log.
 	//
 	// This is only relevant for online runs. Can be used to reduce the
@@ -951,6 +959,20 @@ func (x *Settings) GetBaseUrl() *wrapperspb.StringValue {
 	return nil
 }
 
+func (x *Settings) GetXExtraHttpHeaders() *MapStringKeyStringValue {
+	if x != nil {
+		return x.XExtraHttpHeaders
+	}
+	return nil
+}
+
+func (x *Settings) GetXApplication() *wrapperspb.StringValue {
+	if x != nil {
+		return x.XApplication
+	}
+	return nil
+}
+
 func (x *Settings) GetXFileStreamMaxBytes() *wrapperspb.Int32Value {
 	if x != nil {
 		return x.XFileStreamMaxBytes
@@ -968,13 +990,6 @@ func (x *Settings) GetXFileStreamTransmitInterval() *wrapperspb.DoubleValue {
 func (x *Settings) GetXFileStreamNoGzip() *wrapperspb.BoolValue {
 	if x != nil {
 		return x.XFileStreamNoGzip
-	}
-	return nil
-}
-
-func (x *Settings) GetXExtraHttpHeaders() *MapStringKeyStringValue {
-	if x != nil {
-		return x.XExtraHttpHeaders
 	}
 	return nil
 }
@@ -1458,13 +1473,6 @@ func (x *Settings) GetConsoleChunkMaxSeconds() *wrapperspb.Int32Value {
 func (x *Settings) GetSyncTensorboard() *wrapperspb.BoolValue {
 	if x != nil {
 		return x.SyncTensorboard
-	}
-	return nil
-}
-
-func (x *Settings) GetXServerSideDerivedSummary() *wrapperspb.BoolValue {
-	if x != nil {
-		return x.XServerSideDerivedSummary
 	}
 	return nil
 }
@@ -2134,7 +2142,7 @@ const file_wandb_proto_wandb_settings_proto_rawDesc = "" +
 	"\tRunMoment\x12\x10\n" +
 	"\x03run\x18\x01 \x01(\tR\x03run\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x01R\x05value\x12\x16\n" +
-	"\x06metric\x18\x03 \x01(\tR\x06metric\"\x9dh\n" +
+	"\x06metric\x18\x03 \x01(\tR\x06metric\"\x8ah\n" +
 	"\bSettings\x125\n" +
 	"\aapi_key\x187 \x01(\v2\x1c.google.protobuf.StringValueR\x06apiKey\x12M\n" +
 	"\x13identity_token_file\x18\xaa\x01 \x01(\v2\x1c.google.protobuf.StringValueR\x11identityTokenFile\x12H\n" +
@@ -2158,11 +2166,12 @@ const file_wandb_proto_wandb_settings_proto_rawDesc = "" +
 	"\flog_internal\x18V \x01(\v2\x1c.google.protobuf.StringValueR\vlogInternal\x12B\n" +
 	"\fignore_globs\x18N \x01(\v2\x1f.wandb_internal.ListStringValueR\vignoreGlobs\x126\n" +
 	"\aapp_url\x18\xca\x01 \x01(\v2\x1c.google.protobuf.StringValueR\x06appUrl\x127\n" +
-	"\bbase_url\x189 \x01(\v2\x1c.google.protobuf.StringValueR\abaseUrl\x12R\n" +
+	"\bbase_url\x189 \x01(\v2\x1c.google.protobuf.StringValueR\abaseUrl\x12X\n" +
+	"\x14x_extra_http_headers\x18\x0e \x01(\v2'.wandb_internal.MapStringKeyStringValueR\x11xExtraHttpHeaders\x12B\n" +
+	"\rx_application\x18\xd4\x01 \x01(\v2\x1c.google.protobuf.StringValueR\fxApplication\x12R\n" +
 	"\x17x_file_stream_max_bytes\x18\xac\x01 \x01(\v2\x1b.google.protobuf.Int32ValueR\x13xFileStreamMaxBytes\x12c\n" +
 	"\x1fx_file_stream_transmit_interval\x18\xaf\x01 \x01(\v2\x1c.google.protobuf.DoubleValueR\x1bxFileStreamTransmitInterval\x12M\n" +
-	"\x15x_file_stream_no_gzip\x18\xd0\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\x11xFileStreamNoGzip\x12X\n" +
-	"\x14x_extra_http_headers\x18\x0e \x01(\v2'.wandb_internal.MapStringKeyStringValueR\x11xExtraHttpHeaders\x12R\n" +
+	"\x15x_file_stream_no_gzip\x18\xd0\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\x11xFileStreamNoGzip\x12R\n" +
 	"\x17x_file_stream_retry_max\x18\x93\x01 \x01(\v2\x1b.google.protobuf.Int32ValueR\x13xFileStreamRetryMax\x12k\n" +
 	"$x_file_stream_retry_wait_min_seconds\x18\x94\x01 \x01(\v2\x1c.google.protobuf.DoubleValueR\x1exFileStreamRetryWaitMinSeconds\x12k\n" +
 	"$x_file_stream_retry_wait_max_seconds\x18\x95\x01 \x01(\v2\x1c.google.protobuf.DoubleValueR\x1exFileStreamRetryWaitMaxSeconds\x12^\n" +
@@ -2236,8 +2245,7 @@ const file_wandb_proto_wandb_settings_proto_rawDesc = "" +
 	"\x11console_multipart\x18\xa6\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\x10consoleMultipart\x12S\n" +
 	"\x17console_chunk_max_bytes\x18\xc7\x01 \x01(\v2\x1b.google.protobuf.Int32ValueR\x14consoleChunkMaxBytes\x12W\n" +
 	"\x19console_chunk_max_seconds\x18\xc9\x01 \x01(\v2\x1b.google.protobuf.Int32ValueR\x16consoleChunkMaxSeconds\x12F\n" +
-	"\x10sync_tensorboard\x18\xb3\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\x0fsyncTensorboard\x12]\n" +
-	"\x1dx_server_side_derived_summary\x18\xbd\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\x19xServerSideDerivedSummary\x12P\n" +
+	"\x10sync_tensorboard\x18\xb3\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\x0fsyncTensorboard\x12P\n" +
 	"\x16x_skip_transaction_log\x18\xbf\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\x13xSkipTransactionLog\x12e\n" +
 	" x_transaction_log_flush_interval\x18\xd1\x01 \x01(\v2\x1c.google.protobuf.DoubleValueR\x1cxTransactionLogFlushInterval\x12j\n" +
 	"#x_stats_coreweave_metadata_base_url\x18\xc0\x01 \x01(\v2\x1c.google.protobuf.StringValueR\x1exStatsCoreweaveMetadataBaseUrl\x12k\n" +
@@ -2340,7 +2348,7 @@ const file_wandb_proto_wandb_settings_proto_rawDesc = "" +
 	"\x0ex_jupyter_name\x18\x8f\x01 \x01(\v2\x1c.google.protobuf.StringValueR\fxJupyterName\x12C\n" +
 	"\x0ex_jupyter_path\x18\x90\x01 \x01(\v2\x1c.google.protobuf.StringValueR\fxJupyterPath\x128\n" +
 	"\bjob_name\x18\x91\x01 \x01(\v2\x1c.google.protobuf.StringValueR\ajobNameJ\x04\b\x03\x10\x04J\x04\b\x06\x10\aJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
-	"J\x04\b\f\x10\rJ\x04\b\x13\x10\x14J\x04\b$\x10%J\x04\b+\x10,J\x04\b,\x10-J\x04\b-\x10.J\x04\b2\x103J\x04\b3\x104J\x04\b6\x107J\x04\bF\x10GJ\x04\b[\x10\\J\x04\b^\x10_J\x04\bd\x10eJ\x04\b|\x10}J\x06\b\x88\x01\x10\x89\x01J\x06\b\x89\x01\x10\x8a\x01J\x06\b\xad\x01\x10\xae\x01J\x06\b\xb0\x01\x10\xb1\x01J\x06\b\xb4\x01\x10\xb5\x01J\x06\b\xbe\x01\x10\xbf\x01B\x1bZ\x19core/pkg/service_go_protob\x06proto3"
+	"J\x04\b\f\x10\rJ\x04\b\x13\x10\x14J\x04\b$\x10%J\x04\b+\x10,J\x04\b,\x10-J\x04\b-\x10.J\x04\b2\x103J\x04\b3\x104J\x04\b6\x107J\x04\bF\x10GJ\x04\b[\x10\\J\x04\b^\x10_J\x04\bd\x10eJ\x04\b|\x10}J\x06\b\x88\x01\x10\x89\x01J\x06\b\x89\x01\x10\x8a\x01J\x06\b\xad\x01\x10\xae\x01J\x06\b\xb0\x01\x10\xb1\x01J\x06\b\xb4\x01\x10\xb5\x01J\x06\b\xbd\x01\x10\xbe\x01J\x06\b\xbe\x01\x10\xbf\x01B\x1bZ\x19core/pkg/service_go_protob\x06proto3"
 
 var (
 	file_wandb_proto_wandb_settings_proto_rawDescOnce sync.Once
@@ -2397,80 +2405,80 @@ var file_wandb_proto_wandb_settings_proto_depIdxs = []int32{
 	0,   // 23: wandb_internal.Settings.ignore_globs:type_name -> wandb_internal.ListStringValue
 	9,   // 24: wandb_internal.Settings.app_url:type_name -> google.protobuf.StringValue
 	9,   // 25: wandb_internal.Settings.base_url:type_name -> google.protobuf.StringValue
-	12,  // 26: wandb_internal.Settings.x_file_stream_max_bytes:type_name -> google.protobuf.Int32Value
-	11,  // 27: wandb_internal.Settings.x_file_stream_transmit_interval:type_name -> google.protobuf.DoubleValue
-	10,  // 28: wandb_internal.Settings.x_file_stream_no_gzip:type_name -> google.protobuf.BoolValue
-	2,   // 29: wandb_internal.Settings.x_extra_http_headers:type_name -> wandb_internal.MapStringKeyStringValue
-	12,  // 30: wandb_internal.Settings.x_file_stream_retry_max:type_name -> google.protobuf.Int32Value
-	11,  // 31: wandb_internal.Settings.x_file_stream_retry_wait_min_seconds:type_name -> google.protobuf.DoubleValue
-	11,  // 32: wandb_internal.Settings.x_file_stream_retry_wait_max_seconds:type_name -> google.protobuf.DoubleValue
-	11,  // 33: wandb_internal.Settings.x_file_stream_timeout_seconds:type_name -> google.protobuf.DoubleValue
-	12,  // 34: wandb_internal.Settings.x_file_stream_max_line_bytes:type_name -> google.protobuf.Int32Value
-	9,   // 35: wandb_internal.Settings.x_history_value_encoding:type_name -> google.protobuf.StringValue
-	12,  // 36: wandb_internal.Settings.x_file_transfer_retry_max:type_name -> google.protobuf.Int32Value
-	11,  // 37: wandb_internal.Settings.x_file_transfer_retry_wait_min_seconds:type_name -> google.protobuf.DoubleValue
-	11,  // 38: wandb_internal.Settings.x_file_transfer_retry_wait_max_seconds:type_name -> google.protobuf.DoubleValue
-	11,  // 39: wandb_internal.Settings.x_file_transfer_timeout_seconds:type_name -> google.protobuf.DoubleValue
-	12,  // 40: wandb_internal.Settings.x_graphql_retry_max:type_name -> google.protobuf.Int32Value
-	11,  // 41: wandb_internal.Settings.x_graphql_retry_wait_min_seconds:type_name -> google.protobuf.DoubleValue
-	11,  // 42: wandb_internal.Settings.x_graphql_retry_wait_max_seconds:type_name -> google.protobuf.DoubleValue
-	11,  // 43: wandb_internal.Settings.x_graphql_timeout_seconds:type_name -> google.protobuf.DoubleValue
-	9,   // 44: wandb_internal.Settings.http_proxy:type_name -> google.protobuf.StringValue
-	9,   // 45: wandb_internal.Settings.https_proxy:type_name -> google.protobuf.StringValue
-	2,   // 46: wandb_internal.Settings.x_proxies:type_name -> wandb_internal.MapStringKeyStringValue
-	9,   // 47: wandb_internal.Settings.program:type_name -> google.protobuf.StringValue
-	9,   // 48: wandb_internal.Settings.program_relpath:type_name -> google.protobuf.StringValue
-	9,   // 49: wandb_internal.Settings._code_path_local:type_name -> google.protobuf.StringValue
-	9,   // 50: wandb_internal.Settings.program_abspath:type_name -> google.protobuf.StringValue
-	0,   // 51: wandb_internal.Settings._args:type_name -> wandb_internal.ListStringValue
-	9,   // 52: wandb_internal.Settings._os:type_name -> google.protobuf.StringValue
-	9,   // 53: wandb_internal.Settings.docker:type_name -> google.protobuf.StringValue
-	9,   // 54: wandb_internal.Settings.x_executable:type_name -> google.protobuf.StringValue
-	9,   // 55: wandb_internal.Settings._python:type_name -> google.protobuf.StringValue
-	9,   // 56: wandb_internal.Settings.colab_url:type_name -> google.protobuf.StringValue
-	9,   // 57: wandb_internal.Settings.host:type_name -> google.protobuf.StringValue
-	9,   // 58: wandb_internal.Settings.username:type_name -> google.protobuf.StringValue
-	9,   // 59: wandb_internal.Settings.email:type_name -> google.protobuf.StringValue
-	9,   // 60: wandb_internal.Settings.resume:type_name -> google.protobuf.StringValue
-	5,   // 61: wandb_internal.Settings.resume_from:type_name -> wandb_internal.RunMoment
-	5,   // 62: wandb_internal.Settings.fork_from:type_name -> wandb_internal.RunMoment
-	10,  // 63: wandb_internal.Settings.disable_job_creation:type_name -> google.protobuf.BoolValue
-	9,   // 64: wandb_internal.Settings.sweep_url:type_name -> google.protobuf.StringValue
-	10,  // 65: wandb_internal.Settings.x_disable_update_check:type_name -> google.protobuf.BoolValue
-	10,  // 66: wandb_internal.Settings.x_disable_meta:type_name -> google.protobuf.BoolValue
-	10,  // 67: wandb_internal.Settings.save_code:type_name -> google.protobuf.BoolValue
-	10,  // 68: wandb_internal.Settings.stop_on_fatal_error:type_name -> google.protobuf.BoolValue
-	10,  // 69: wandb_internal.Settings.disable_git:type_name -> google.protobuf.BoolValue
-	10,  // 70: wandb_internal.Settings.disable_git_fork_point:type_name -> google.protobuf.BoolValue
-	10,  // 71: wandb_internal.Settings.x_disable_machine_info:type_name -> google.protobuf.BoolValue
-	10,  // 72: wandb_internal.Settings.x_disable_stats:type_name -> google.protobuf.BoolValue
-	12,  // 73: wandb_internal.Settings.x_stats_buffer_size:type_name -> google.protobuf.Int32Value
-	11,  // 74: wandb_internal.Settings.x_stats_sampling_interval:type_name -> google.protobuf.DoubleValue
-	12,  // 75: wandb_internal.Settings.x_stats_pid:type_name -> google.protobuf.Int32Value
-	0,   // 76: wandb_internal.Settings.x_stats_disk_paths:type_name -> wandb_internal.ListStringValue
-	9,   // 77: wandb_internal.Settings.x_stats_neuron_monitor_config_path:type_name -> google.protobuf.StringValue
-	9,   // 78: wandb_internal.Settings.x_stats_dcgm_exporter:type_name -> google.protobuf.StringValue
-	2,   // 79: wandb_internal.Settings.x_stats_open_metrics_endpoints:type_name -> wandb_internal.MapStringKeyStringValue
-	4,   // 80: wandb_internal.Settings.x_stats_open_metrics_filters:type_name -> wandb_internal.OpenMetricsFilters
-	2,   // 81: wandb_internal.Settings.x_stats_open_metrics_http_headers:type_name -> wandb_internal.MapStringKeyStringValue
-	1,   // 82: wandb_internal.Settings.x_stats_gpu_device_ids:type_name -> wandb_internal.ListIntValue
-	12,  // 83: wandb_internal.Settings.x_stats_cpu_count:type_name -> google.protobuf.Int32Value
-	12,  // 84: wandb_internal.Settings.x_stats_cpu_logical_count:type_name -> google.protobuf.Int32Value
-	12,  // 85: wandb_internal.Settings.x_stats_gpu_count:type_name -> google.protobuf.Int32Value
-	9,   // 86: wandb_internal.Settings.x_stats_gpu_type:type_name -> google.protobuf.StringValue
-	10,  // 87: wandb_internal.Settings.x_stats_track_process_tree:type_name -> google.protobuf.BoolValue
-	10,  // 88: wandb_internal.Settings.x_stats_no_cgroup:type_name -> google.protobuf.BoolValue
-	10,  // 89: wandb_internal.Settings.x_stats_self_usage:type_name -> google.protobuf.BoolValue
-	9,   // 90: wandb_internal.Settings.x_label:type_name -> google.protobuf.StringValue
-	10,  // 91: wandb_internal.Settings.x_primary:type_name -> google.protobuf.BoolValue
-	10,  // 92: wandb_internal.Settings.x_update_finish_state:type_name -> google.protobuf.BoolValue
-	10,  // 93: wandb_internal.Settings.allow_offline_artifacts:type_name -> google.protobuf.BoolValue
-	9,   // 94: wandb_internal.Settings.console:type_name -> google.protobuf.StringValue
-	10,  // 95: wandb_internal.Settings.console_multipart:type_name -> google.protobuf.BoolValue
-	12,  // 96: wandb_internal.Settings.console_chunk_max_bytes:type_name -> google.protobuf.Int32Value
-	12,  // 97: wandb_internal.Settings.console_chunk_max_seconds:type_name -> google.protobuf.Int32Value
-	10,  // 98: wandb_internal.Settings.sync_tensorboard:type_name -> google.protobuf.BoolValue
-	10,  // 99: wandb_internal.Settings.x_server_side_derived_summary:type_name -> google.protobuf.BoolValue
+	2,   // 26: wandb_internal.Settings.x_extra_http_headers:type_name -> wandb_internal.MapStringKeyStringValue
+	9,   // 27: wandb_internal.Settings.x_application:type_name -> google.protobuf.StringValue
+	12,  // 28: wandb_internal.Settings.x_file_stream_max_bytes:type_name -> google.protobuf.Int32Value
+	11,  // 29: wandb_internal.Settings.x_file_stream_transmit_interval:type_name -> google.protobuf.DoubleValue
+	10,  // 30: wandb_internal.Settings.x_file_stream_no_gzip:type_name -> google.protobuf.BoolValue
+	12,  // 31: wandb_internal.Settings.x_file_stream_retry_max:type_name -> google.protobuf.Int32Value
+	11,  // 32: wandb_internal.Settings.x_file_stream_retry_wait_min_seconds:type_name -> google.protobuf.DoubleValue
+	11,  // 33: wandb_internal.Settings.x_file_stream_retry_wait_max_seconds:type_name -> google.protobuf.DoubleValue
+	11,  // 34: wandb_internal.Settings.x_file_stream_timeout_seconds:type_name -> google.protobuf.DoubleValue
+	12,  // 35: wandb_internal.Settings.x_file_stream_max_line_bytes:type_name -> google.protobuf.Int32Value
+	9,   // 36: wandb_internal.Settings.x_history_value_encoding:type_name -> google.protobuf.StringValue
+	12,  // 37: wandb_internal.Settings.x_file_transfer_retry_max:type_name -> google.protobuf.Int32Value
+	11,  // 38: wandb_internal.Settings.x_file_transfer_retry_wait_min_seconds:type_name -> google.protobuf.DoubleValue
+	11,  // 39: wandb_internal.Settings.x_file_transfer_retry_wait_max_seconds:type_name -> google.protobuf.DoubleValue
+	11,  // 40: wandb_internal.Settings.x_file_transfer_timeout_seconds:type_name -> google.protobuf.DoubleValue
+	12,  // 41: wandb_internal.Settings.x_graphql_retry_max:type_name -> google.protobuf.Int32Value
+	11,  // 42: wandb_internal.Settings.x_graphql_retry_wait_min_seconds:type_name -> google.protobuf.DoubleValue
+	11,  // 43: wandb_internal.Settings.x_graphql_retry_wait_max_seconds:type_name -> google.protobuf.DoubleValue
+	11,  // 44: wandb_internal.Settings.x_graphql_timeout_seconds:type_name -> google.protobuf.DoubleValue
+	9,   // 45: wandb_internal.Settings.http_proxy:type_name -> google.protobuf.StringValue
+	9,   // 46: wandb_internal.Settings.https_proxy:type_name -> google.protobuf.StringValue
+	2,   // 47: wandb_internal.Settings.x_proxies:type_name -> wandb_internal.MapStringKeyStringValue
+	9,   // 48: wandb_internal.Settings.program:type_name -> google.protobuf.StringValue
+	9,   // 49: wandb_internal.Settings.program_relpath:type_name -> google.protobuf.StringValue
+	9,   // 50: wandb_internal.Settings._code_path_local:type_name -> google.protobuf.StringValue
+	9,   // 51: wandb_internal.Settings.program_abspath:type_name -> google.protobuf.StringValue
+	0,   // 52: wandb_internal.Settings._args:type_name -> wandb_internal.ListStringValue
+	9,   // 53: wandb_internal.Settings._os:type_name -> google.protobuf.StringValue
+	9,   // 54: wandb_internal.Settings.docker:type_name -> google.protobuf.StringValue
+	9,   // 55: wandb_internal.Settings.x_executable:type_name -> google.protobuf.StringValue
+	9,   // 56: wandb_internal.Settings._python:type_name -> google.protobuf.StringValue
+	9,   // 57: wandb_internal.Settings.colab_url:type_name -> google.protobuf.StringValue
+	9,   // 58: wandb_internal.Settings.host:type_name -> google.protobuf.StringValue
+	9,   // 59: wandb_internal.Settings.username:type_name -> google.protobuf.StringValue
+	9,   // 60: wandb_internal.Settings.email:type_name -> google.protobuf.StringValue
+	9,   // 61: wandb_internal.Settings.resume:type_name -> google.protobuf.StringValue
+	5,   // 62: wandb_internal.Settings.resume_from:type_name -> wandb_internal.RunMoment
+	5,   // 63: wandb_internal.Settings.fork_from:type_name -> wandb_internal.RunMoment
+	10,  // 64: wandb_internal.Settings.disable_job_creation:type_name -> google.protobuf.BoolValue
+	9,   // 65: wandb_internal.Settings.sweep_url:type_name -> google.protobuf.StringValue
+	10,  // 66: wandb_internal.Settings.x_disable_update_check:type_name -> google.protobuf.BoolValue
+	10,  // 67: wandb_internal.Settings.x_disable_meta:type_name -> google.protobuf.BoolValue
+	10,  // 68: wandb_internal.Settings.save_code:type_name -> google.protobuf.BoolValue
+	10,  // 69: wandb_internal.Settings.stop_on_fatal_error:type_name -> google.protobuf.BoolValue
+	10,  // 70: wandb_internal.Settings.disable_git:type_name -> google.protobuf.BoolValue
+	10,  // 71: wandb_internal.Settings.disable_git_fork_point:type_name -> google.protobuf.BoolValue
+	10,  // 72: wandb_internal.Settings.x_disable_machine_info:type_name -> google.protobuf.BoolValue
+	10,  // 73: wandb_internal.Settings.x_disable_stats:type_name -> google.protobuf.BoolValue
+	12,  // 74: wandb_internal.Settings.x_stats_buffer_size:type_name -> google.protobuf.Int32Value
+	11,  // 75: wandb_internal.Settings.x_stats_sampling_interval:type_name -> google.protobuf.DoubleValue
+	12,  // 76: wandb_internal.Settings.x_stats_pid:type_name -> google.protobuf.Int32Value
+	0,   // 77: wandb_internal.Settings.x_stats_disk_paths:type_name -> wandb_internal.ListStringValue
+	9,   // 78: wandb_internal.Settings.x_stats_neuron_monitor_config_path:type_name -> google.protobuf.StringValue
+	9,   // 79: wandb_internal.Settings.x_stats_dcgm_exporter:type_name -> google.protobuf.StringValue
+	2,   // 80: wandb_internal.Settings.x_stats_open_metrics_endpoints:type_name -> wandb_internal.MapStringKeyStringValue
+	4,   // 81: wandb_internal.Settings.x_stats_open_metrics_filters:type_name -> wandb_internal.OpenMetricsFilters
+	2,   // 82: wandb_internal.Settings.x_stats_open_metrics_http_headers:type_name -> wandb_internal.MapStringKeyStringValue
+	1,   // 83: wandb_internal.Settings.x_stats_gpu_device_ids:type_name -> wandb_internal.ListIntValue
+	12,  // 84: wandb_internal.Settings.x_stats_cpu_count:type_name -> google.protobuf.Int32Value
+	12,  // 85: wandb_internal.Settings.x_stats_cpu_logical_count:type_name -> google.protobuf.Int32Value
+	12,  // 86: wandb_internal.Settings.x_stats_gpu_count:type_name -> google.protobuf.Int32Value
+	9,   // 87: wandb_internal.Settings.x_stats_gpu_type:type_name -> google.protobuf.StringValue
+	10,  // 88: wandb_internal.Settings.x_stats_track_process_tree:type_name -> google.protobuf.BoolValue
+	10,  // 89: wandb_internal.Settings.x_stats_no_cgroup:type_name -> google.protobuf.BoolValue
+	10,  // 90: wandb_internal.Settings.x_stats_self_usage:type_name -> google.protobuf.BoolValue
+	9,   // 91: wandb_internal.Settings.x_label:type_name -> google.protobuf.StringValue
+	10,  // 92: wandb_internal.Settings.x_primary:type_name -> google.protobuf.BoolValue
+	10,  // 93: wandb_internal.Settings.x_update_finish_state:type_name -> google.protobuf.BoolValue
+	10,  // 94: wandb_internal.Settings.allow_offline_artifacts:type_name -> google.protobuf.BoolValue
+	9,   // 95: wandb_internal.Settings.console:type_name -> google.protobuf.StringValue
+	10,  // 96: wandb_internal.Settings.console_multipart:type_name -> google.protobuf.BoolValue
+	12,  // 97: wandb_internal.Settings.console_chunk_max_bytes:type_name -> google.protobuf.Int32Value
+	12,  // 98: wandb_internal.Settings.console_chunk_max_seconds:type_name -> google.protobuf.Int32Value
+	10,  // 99: wandb_internal.Settings.sync_tensorboard:type_name -> google.protobuf.BoolValue
 	10,  // 100: wandb_internal.Settings.x_skip_transaction_log:type_name -> google.protobuf.BoolValue
 	11,  // 101: wandb_internal.Settings.x_transaction_log_flush_interval:type_name -> google.protobuf.DoubleValue
 	9,   // 102: wandb_internal.Settings.x_stats_coreweave_metadata_base_url:type_name -> google.protobuf.StringValue

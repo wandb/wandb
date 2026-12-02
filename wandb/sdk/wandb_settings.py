@@ -657,6 +657,20 @@ class Settings(BaseModel, validate_assignment=True):
     x_extra_http_headers: dict[str, str] | None = None
     """Additional headers to add to all outgoing HTTP requests."""
 
+    x_application: str = ""
+    """The W&B-provided application or feature being used.
+
+    If not set, then `wandb sync` uses the default value "wandb-sync", and
+    `wandb.init()` in Python uses the default value "wandb-init".
+
+    SDKs or applications that wrap the W&B SDK can provide a different value
+    for telemetry purposes.
+
+    This is set as the X-Wandb-Application request header where appropriate.
+
+    <!-- lazydoc-ignore -->
+    """
+
     x_file_stream_max_bytes: int | None = None
     """An approximate maximum request size for the filestream API.
 
@@ -878,12 +892,6 @@ class Settings(BaseModel, validate_assignment=True):
 
     x_save_requirements: bool = True
     """Flag to save the requirements file."""
-
-    x_server_side_derived_summary: bool = False
-    """Flag to delegate automatic computation of summary from history to the server.
-
-    This does not disable user-provided summary updates.
-    """
 
     x_service_transport: str | None = None
     """Transport method for communication with the wandb service.
