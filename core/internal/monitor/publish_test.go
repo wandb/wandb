@@ -2,7 +2,6 @@ package monitor
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,16 +15,16 @@ import (
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
-// TestPublish_SampleFollowsHistoryEncoding checks that a stats record holds
-// the legacy items, the typed sample or both, as history values do.
-func TestPublish_SampleFollowsHistoryEncoding(t *testing.T) {
-	for _, encoding := range []string{"json", "json,typed", "typed"} {
+// TestPublish_AddsTypedSample checks that a stats record always holds the
+// legacy items, and the typed sample too when x_stats_typed is on.
+func TestPublish_AddsTypedSample(t *testing.T) {
+	for _, typed := range []bool{false, true} {
 		work := runworktest.New()
 		sm := (&SystemMonitorFactory{
 			Logger: observabilitytest.NewTestLogger(t),
 			Settings: settings.From(&spb.Settings{
-				XDisableStats:         wrapperspb.Bool(true),
-				XHistoryValueEncoding: wrapperspb.String(encoding),
+				XDisableStats: wrapperspb.Bool(true),
+				XStatsTyped:   wrapperspb.Bool(typed),
 			}),
 			SymonResourceManager: NewSymonResourceManager(false),
 			WriterID:             "writer-1",
@@ -38,21 +37,17 @@ func TestPublish_SampleFollowsHistoryEncoding(t *testing.T) {
 		})
 
 		records := work.AllRecords()
-		require.Len(t, records, 1, encoding)
+		require.Len(t, records, 1, typed)
 		stats := records[0].GetStats()
-		if strings.Contains(encoding, "json") {
-			require.Len(t, stats.GetItem(), 1, encoding)
-			assert.Equal(t, "network.sent", stats.GetItem()[0].GetKey())
-			assert.Equal(t, "7", stats.GetItem()[0].GetValueJson())
-		} else {
-			assert.Empty(t, stats.GetItem(), encoding)
-		}
-		if strings.Contains(encoding, "typed") {
-			assert.Equal(t, "writer-1", stats.GetSample().GetWriter().GetId(), encoding)
+		require.Len(t, stats.GetItem(), 1, typed)
+		assert.Equal(t, "network.sent", stats.GetItem()[0].GetKey())
+		assert.Equal(t, "7", stats.GetItem()[0].GetValueJson())
+		if typed {
+			assert.Equal(t, "writer-1", stats.GetSample().GetWriter().GetId())
 			assert.EqualValues(t, 7,
-				stats.GetSample().GetHost().GetNetwork().GetSentBytes(), encoding)
+				stats.GetSample().GetHost().GetNetwork().GetSentBytes())
 		} else {
-			assert.Nil(t, stats.GetSample(), encoding)
+			assert.Nil(t, stats.GetSample())
 		}
 	}
 }
