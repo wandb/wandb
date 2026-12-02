@@ -28,7 +28,8 @@ const DefaultUnmarked404RetryDeadline = 2 * time.Hour
 //
 // It is clients.RetryMostFailures, except that a request whose context was
 // prepared by withUnmarked404Retry also retries 404s without the
-// api.ServerHeader header, for up to a deadline.
+// api.ServerHeader header, for up to a deadline, if the context's check
+// allows it when the first such 404 arrives.
 //
 // The W&B server marks every response with that header. A 404 without it
 // likely came from a load balancer, ingress or proxy in front of the server,
@@ -94,6 +95,12 @@ type unmarked404Retry struct {
 	deadline time.Duration
 	logger   *observability.CoreLogger
 
+	// allowed reports whether to retry unmarked 404s at all.
+	//
+	// It is called only when an unmarked 404 starts a streak, because it may
+	// make a network request.
+	allowed func() bool
+
 	// streakStart is when the current unbroken run of unmarked 404s began.
 	//
 	// It is zero if the last response was not an unmarked 404.
@@ -101,19 +108,21 @@ type unmarked404Retry struct {
 }
 
 // withUnmarked404Retry returns a context in which RetryPolicy retries
-// 404s without the response-origin header for up to the deadline.
+// 404s without the response-origin header for up to the deadline, if
+// allowed returns true when the first such 404 arrives.
 //
 // The deadline is measured from the first such 404 in an unbroken run of
 // them. Any other response, like a success or a 503, ends the run.
 func withUnmarked404Retry(
 	ctx context.Context,
 	deadline time.Duration,
+	allowed func() bool,
 	logger *observability.CoreLogger,
 ) context.Context {
 	return context.WithValue(
 		ctx,
 		unmarked404RetryKey{},
-		&unmarked404Retry{deadline: deadline, logger: logger},
+		&unmarked404Retry{deadline: deadline, allowed: allowed, logger: logger},
 	)
 }
 
@@ -160,6 +169,10 @@ func (s *unmarked404Retry) shouldRetry(
 	}
 
 	if s.streakStart.IsZero() {
+		if !s.allowed() {
+			return false
+		}
+
 		s.streakStart = time.Now()
 		s.logger.Warn(
 			"filestream: got a 404 without the server's response-origin"+
