@@ -1025,6 +1025,13 @@ class Settings(BaseModel, validate_assignment=True):
     in development and release-candidate versions, off in releases.
     """
 
+    x_stats_typed: bool = False
+    """Store the typed form of each system metrics sample in the transaction log.
+
+    The typed sample is stored next to the legacy items, which are always
+    written.
+    """
+
     x_sync: bool = False
     """Flag to indicate whether we are syncing a run from the transaction log.
 
