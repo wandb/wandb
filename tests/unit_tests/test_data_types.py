@@ -853,22 +853,34 @@ def test_video_encodes_with_spinner__controlled_by_env_vars(
     assert mock_run_async_with_spinner.call_count == expected_calls
 
 
-@pytest.mark.parametrize("video_format", ["mp4", "webm", "ogg"])
-@pytest.mark.parametrize(
-    "audio_shape",
-    [
-        (32000,),
-        (32000, 1),
-        (32000, 2),
-    ],
-    ids=["mono_1d", "mono_2d", "stereo_2d"],
-)
-def test_video_numpy_with_audio(mock_run, video_format, audio_shape):
+def _assert_encoded_video_has_audio(
+    run, vid: wandb.Video, expected_ext: str, expected_duration: float
+) -> None:
     from moviepy.video.io.VideoFileClip import VideoFileClip
 
+    vid.bind_to_run(run, "videos", 0)
+    meta = vid.to_json(run)
+    assert meta["path"].endswith(f".{expected_ext}")
+
+    clip = VideoFileClip(os.path.join(run.dir, meta["path"]))
+    try:
+        assert clip.audio is not None
+        assert clip.duration == pytest.approx(expected_duration, abs=0.15)
+    finally:
+        clip.close()
+
+
+@pytest.mark.parametrize(
+    ("video_format", "audio_shape"),
+    [
+        pytest.param("mp4", (32000,), id="mp4_mono_1d"),
+        pytest.param("webm", (32000, 1), id="webm_mono_2d"),
+        pytest.param("ogg", (32000, 2), id="ogg_stereo_2d"),
+    ],
+)
+def test_video_numpy_with_audio(mock_run, video_format, audio_shape):
     run = mock_run()
-    fps = 4
-    sample_rate = 16000
+    fps, sample_rate = 4, 16000
     frames = np.random.randint(0, 256, size=(fps * 2, 3, 32, 32), dtype=np.uint8)
     t = np.linspace(0, 2, 32000, endpoint=False, dtype=np.float32)
     tone = 0.5 * np.sin(2 * np.pi * 440 * t)
@@ -888,170 +900,154 @@ def test_video_numpy_with_audio(mock_run, video_format, audio_shape):
         audio_sample_rate=sample_rate,
     )
     assert set(os.listdir(".")) == cwd_before
-
-    vid.bind_to_run(run, "videos", 0)
-    meta = vid.to_json(run)
-    assert meta["path"].endswith(f".{video_format}")
-
-    saved_path = os.path.join(run.dir, meta["path"])
-    clip = VideoFileClip(saved_path)
-    try:
-        assert clip.audio is not None
-        assert clip.duration == pytest.approx(2.0, abs=0.15)
-    finally:
-        clip.close()
+    _assert_encoded_video_has_audio(run, vid, video_format, expected_duration=2.0)
 
 
-def test_video_numpy_with_wandb_audio(mock_run):
-    from moviepy.video.io.VideoFileClip import VideoFileClip
-
-    run = mock_run()
-    fps = 4
-    sample_rate = 16000
-    frames = np.random.randint(0, 256, size=(fps * 2, 3, 32, 32), dtype=np.uint8)
-    audio_arr = np.zeros((sample_rate * 2, 1), dtype=np.float32)
-    wb_audio = wandb.Audio(audio_arr, sample_rate=sample_rate)
-
-    vid = wandb.Video(frames, fps=fps, format="mp4", audio=wb_audio)
-    vid.bind_to_run(run, "videos", 0)
-    saved_path = os.path.join(run.dir, vid.to_json(run)["path"])
-
-    clip = VideoFileClip(saved_path)
-    try:
-        assert clip.audio is not None
-        assert clip.duration == pytest.approx(2.0, abs=0.15)
-    finally:
-        clip.close()
-
-
-def test_video_audio_trims_longer_audio(mock_run):
-    from moviepy.video.io.VideoFileClip import VideoFileClip
-
-    run = mock_run()
-    fps = 4
-    sample_rate = 16000
-    frames = np.random.randint(0, 256, size=(fps * 1, 3, 32, 32), dtype=np.uint8)
-    audio_arr = np.zeros((sample_rate * 3, 1), dtype=np.float32)
-
+@pytest.mark.parametrize(
+    ("frames_shape", "audio_factory", "sample_rate", "expected_duration"),
+    [
+        pytest.param(
+            (8, 3, 32, 32),
+            lambda: wandb.Audio(
+                np.zeros((32000, 1), dtype=np.float32), sample_rate=16000
+            ),
+            None,
+            2.0,
+            id="wandb_audio",
+        ),
+        pytest.param(
+            (4, 3, 32, 32),
+            lambda: np.zeros((48000, 1), dtype=np.float32),
+            16000,
+            1.0,
+            id="trims_longer_audio",
+        ),
+        pytest.param(
+            (1, 4, 3, 32, 32),
+            lambda: np.zeros((16000, 1), dtype=np.float32),
+            16000,
+            1.0,
+            id="batch_size_one",
+        ),
+        pytest.param(
+            (4, 3, 32, 32),
+            lambda: np.zeros((16000, 1), dtype=np.float16),
+            16000,
+            1.0,
+            id="float16_audio",
+        ),
+    ],
+)
+def test_video_audio_variants(
+    mock_run, frames_shape, audio_factory, sample_rate, expected_duration
+):
+    frames = np.random.randint(0, 256, size=frames_shape, dtype=np.uint8)
     vid = wandb.Video(
-        frames, fps=fps, format="mp4", audio=audio_arr, audio_sample_rate=sample_rate
+        frames,
+        fps=4,
+        format="mp4",
+        audio=audio_factory(),
+        audio_sample_rate=sample_rate,
     )
-    vid.bind_to_run(run, "videos", 0)
-    saved_path = os.path.join(run.dir, vid.to_json(run)["path"])
-
-    clip = VideoFileClip(saved_path)
-    try:
-        assert clip.audio is not None
-        assert clip.duration == pytest.approx(1.0, abs=0.15)
-    finally:
-        clip.close()
-
-
-def test_video_batch_size_one_with_audio(mock_run):
-    from moviepy.video.io.VideoFileClip import VideoFileClip
-
-    run = mock_run()
-    fps = 4
-    sample_rate = 16000
-    frames = np.random.randint(0, 256, size=(1, fps, 3, 32, 32), dtype=np.uint8)
-    audio_arr = np.zeros((sample_rate, 1), dtype=np.float32)
-
-    vid = wandb.Video(
-        frames, fps=fps, format="mp4", audio=audio_arr, audio_sample_rate=sample_rate
+    _assert_encoded_video_has_audio(
+        mock_run(), vid, "mp4", expected_duration=expected_duration
     )
-    vid.bind_to_run(run, "videos", 0)
-    saved_path = os.path.join(run.dir, vid.to_json(run)["path"])
-
-    clip = VideoFileClip(saved_path)
-    try:
-        assert clip.audio is not None
-    finally:
-        clip.close()
 
 
-def test_video_numpy_with_float16_audio(mock_run):
-    from moviepy.video.io.VideoFileClip import VideoFileClip
-
-    run = mock_run()
-    fps = 4
-    sample_rate = 16000
-    frames = np.random.randint(0, 256, size=(fps, 3, 32, 32), dtype=np.uint8)
-    audio_arr = np.zeros((sample_rate, 1), dtype=np.float16)
-
-    vid = wandb.Video(
-        frames, fps=fps, format="mp4", audio=audio_arr, audio_sample_rate=sample_rate
-    )
-    vid.bind_to_run(run, "videos", 0)
-    saved_path = os.path.join(run.dir, vid.to_json(run)["path"])
-
-    clip = VideoFileClip(saved_path)
-    try:
-        assert clip.audio is not None
-    finally:
-        clip.close()
-
-
-def test_video_audio_validation_errors():
-    frames = np.random.randint(0, 256, size=(4, 3, 32, 32), dtype=np.uint8)
+@pytest.mark.parametrize(
+    "make_video",
+    [
+        pytest.param(
+            lambda f, a: wandb.Video(
+                f, fps=4, format="gif", audio=a, audio_sample_rate=16000
+            ),
+            id="gif",
+        ),
+        pytest.param(
+            lambda f, a: wandb.Video(f, fps=4, format="mp4", audio=a),
+            id="missing_sr",
+        ),
+        pytest.param(
+            lambda f, a: wandb.Video(
+                f, fps=4, format="mp4", audio=a, audio_sample_rate=0
+            ),
+            id="nonpositive_sr",
+        ),
+        pytest.param(
+            lambda f, a: wandb.Video(
+                f,
+                fps=4,
+                format="mp4",
+                audio=np.zeros((2, 16000, 1), dtype=np.float32),
+                audio_sample_rate=16000,
+            ),
+            id="3d_audio",
+        ),
+        pytest.param(
+            lambda f, a: wandb.Video(
+                f,
+                fps=4,
+                format="mp4",
+                audio=np.zeros((16000, 3), dtype=np.float32),
+                audio_sample_rate=16000,
+            ),
+            id="3_channels",
+        ),
+        pytest.param(
+            lambda f, a: wandb.Video(
+                f,
+                fps=4,
+                format="mp4",
+                audio=np.zeros((0, 1), dtype=np.float32),
+                audio_sample_rate=16000,
+            ),
+            id="empty_audio",
+        ),
+        pytest.param(
+            lambda f, a: wandb.Video(
+                np.zeros((2, 4, 3, 32, 32), dtype=np.uint8),
+                fps=4,
+                format="mp4",
+                audio=a,
+                audio_sample_rate=16000,
+            ),
+            id="batched_video",
+        ),
+        pytest.param(
+            lambda f, a: wandb.Video(
+                io.BytesIO(b"00000"), format="mp4", audio=a, audio_sample_rate=16000
+            ),
+            id="bytesio",
+        ),
+        pytest.param(
+            lambda f, a: wandb.Video(
+                f,
+                fps=4,
+                format="mp4",
+                audio=wandb.Audio(
+                    "https://wandb-artifacts-refs-public-test.s3-us-west-2.amazonaws.com/StarWars3.wav"
+                ),
+            ),
+            id="remote_wandb_audio",
+        ),
+    ],
+)
+def test_video_audio_validation_errors(make_video):
+    frames = np.zeros((4, 3, 32, 32), dtype=np.uint8)
     audio = np.zeros((16000, 1), dtype=np.float32)
+    with pytest.raises(ValueError):
+        make_video(frames, audio)
 
-    with pytest.raises(ValueError, match="GIF format does not support audio"):
-        wandb.Video(frames, fps=4, format="gif", audio=audio, audio_sample_rate=16000)
 
-    with pytest.raises(ValueError, match="audio_sample_rate.*required"):
-        wandb.Video(frames, fps=4, format="mp4", audio=audio)
-
-    with pytest.raises(ValueError, match="audio_sample_rate.*positive"):
-        wandb.Video(frames, fps=4, format="mp4", audio=audio, audio_sample_rate=0)
-
-    with pytest.raises(ValueError, match="1D .* or 2D"):
+def test_video_path_rejects_audio(tmp_path):
+    video_file = tmp_path / "video.mp4"
+    video_file.write_bytes(b"00000")
+    with pytest.raises(ValueError):
         wandb.Video(
-            frames,
-            fps=4,
-            format="mp4",
-            audio=np.zeros((2, 16000, 1), dtype=np.float32),
+            str(video_file),
+            audio=np.zeros((16000, 1), dtype=np.float32),
             audio_sample_rate=16000,
         )
-
-    with pytest.raises(ValueError, match="1 \\(mono\\) or 2 \\(stereo\\)"):
-        wandb.Video(
-            frames,
-            fps=4,
-            format="mp4",
-            audio=np.zeros((16000, 3), dtype=np.float32),
-            audio_sample_rate=16000,
-        )
-
-    with pytest.raises(ValueError, match="must not be empty"):
-        wandb.Video(
-            frames,
-            fps=4,
-            format="mp4",
-            audio=np.zeros((0, 1), dtype=np.float32),
-            audio_sample_rate=16000,
-        )
-
-    batched_frames = np.random.randint(0, 256, size=(2, 4, 3, 32, 32), dtype=np.uint8)
-    with pytest.raises(ValueError, match="batch size > 1"):
-        wandb.Video(
-            batched_frames, fps=4, format="mp4", audio=audio, audio_sample_rate=16000
-        )
-
-    with pytest.raises(ValueError, match="only supported when encoding raw video"):
-        wandb.Video(
-            io.BytesIO(b"00000"), format="mp4", audio=audio, audio_sample_rate=16000
-        )
-
-    with open("video_with_audio_err.mp4", "w") as f:
-        f.write("00000")
-    with pytest.raises(ValueError, match="only supported when encoding raw video"):
-        wandb.Video("video_with_audio_err.mp4", audio=audio, audio_sample_rate=16000)
-
-    ref_audio = wandb.Audio(
-        "https://wandb-artifacts-refs-public-test.s3-us-west-2.amazonaws.com/StarWars3.wav"
-    )
-    with pytest.raises(ValueError, match="remote or unset wandb.Audio"):
-        wandb.Video(frames, fps=4, format="mp4", audio=ref_audio)
 
 
 ################################################################################

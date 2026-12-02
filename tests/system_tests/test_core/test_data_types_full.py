@@ -230,10 +230,11 @@ def test_log_video_with_audio_arrays(user, wandb_backend_spy):
             audio_sample_rate=sample_rate,
         )
         run.log({"video_with_audio": video})
-        saved_path = video._path
+        run_dir = run.dir
 
-    assert saved_path is not None
-    clip = VideoFileClip(saved_path)
+    saved_files = list(Path(run_dir).glob("media/videos/*.mp4"))
+    assert len(saved_files) == 1
+    clip = VideoFileClip(str(saved_files[0]))
     try:
         assert clip.audio is not None
         assert clip.duration == pytest.approx(2.0, abs=0.15)
