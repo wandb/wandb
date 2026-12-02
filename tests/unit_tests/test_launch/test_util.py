@@ -6,6 +6,7 @@ from wandb.sdk.launch.errors import LaunchError
 from wandb.sdk.launch.runner.local_container import get_docker_command
 from wandb.sdk.launch.utils import (
     diff_pip_requirements,
+    get_python_build_version,
     load_wandb_config,
     macro_sub,
     make_k8s_label_safe,
@@ -690,3 +691,46 @@ def test_make_k8s_label_safe():
 def test_sanitize_identifiers_for_k8s(manifest, expected):
     sanitize_identifiers_for_k8s(manifest)
     assert manifest == expected
+
+
+@pytest.mark.parametrize(
+    "version, expected",
+    [
+        ("3.8", ("3.8", "3")),
+        ("3.10", ("3.10", "3")),
+        ("3.12.4", ("3.12", "3")),
+        ("3.13.10", ("3.13", "3")),
+        ("3.13.0rc2", ("3.13", "3")),
+        ("3.12.0+", ("3.12", "3")),
+        ("3.12.0-dev", ("3.12", "3")),
+    ],
+)
+def test_get_python_build_version_truncates(version, expected):
+    assert get_python_build_version(version) == expected
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        "3.10\nRUN touch /tmp/runtime_injected\n#",
+        "3\nRUN touch /tmp/runtime_injected\n#.12",
+        "3.10.1\nRUN touch /tmp/runtime_injected",
+        "3.10\n",
+        "3.10\r",
+        " 3.10",
+        "3.10 ",
+        "3",
+        "3.",
+        "3.10-slim",
+        "3.10;id",
+        "CPython 3.11.11",
+        "python-3.10",
+        "\u0663.\u0661\u0660",  # non-ASCII digits
+        3.1,
+        310,
+        ["3.10"],
+    ],
+)
+def test_get_python_build_version_rejects(version):
+    with pytest.raises(LaunchError, match="Invalid Python version"):
+        get_python_build_version(version)

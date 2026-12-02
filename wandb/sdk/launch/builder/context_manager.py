@@ -6,7 +6,7 @@ import tempfile
 from wandb.sdk.launch._project_spec import LaunchProject
 from wandb.sdk.launch.builder.build import image_tag_from_dockerfile_and_source
 from wandb.sdk.launch.errors import LaunchError
-from wandb.sdk.launch.utils import get_current_python_version
+from wandb.sdk.launch.utils import get_current_python_version, get_python_build_version
 
 from .build import (
     _WANDB_DOCKERFILE_NAME,
@@ -67,8 +67,12 @@ class BuildContextManager:
 
         # get python versions truncated to major.minor to ensure image availability
         if launch_project.python_version:
-            spl = launch_project.python_version.split(".")[:2]
-            py_version, py_major = (".".join(spl), spl[0])
+            py_version, py_major = get_python_build_version(
+                launch_project.python_version
+            )
+            runtime_path = os.path.join(self._directory, "src", "runtime.txt")
+            with open(runtime_path, "w") as fp:
+                fp.write(f"python-{launch_project.python_version}")
         else:
             py_version, py_major = get_current_python_version()
 
@@ -99,6 +103,25 @@ class BuildContextManager:
             entrypoint_section=entrypoint_section,
         )
         return dockerfile_contents
+
+    def _use_in_image_script_path(self, original_path: str) -> None:
+        """Point the entry points at the script's path inside the image.
+
+        Used when the script's directory is the build context, so the script
+        sits at the image's working directory root.
+        """
+        new_path = os.path.basename(original_path)
+        job_entrypoint = self._launch_project.get_job_entry_point()
+        if job_entrypoint is not None:
+            job_entrypoint.update_entrypoint_path(new_path)
+        # An entry point override that runs the same script needs the same
+        # path inside the image; its arguments are kept as-is.
+        override_entrypoint = self._launch_project.override_entrypoint
+        if (
+            override_entrypoint is not None
+            and override_entrypoint is not job_entrypoint
+        ):
+            override_entrypoint.replace_script_path(original_path, new_path)
 
     def create_build_context(self, builder_type: str) -> tuple[str, str]:
         """Create the build context for the container image.
@@ -193,10 +216,7 @@ class BuildContextManager:
             )
             # TODO: remove this once we make things more explicit for users
             if entrypoint_dir:
-                new_path = os.path.basename(entrypoint.name)
-                entrypoint = self._launch_project.get_job_entry_point()
-                if entrypoint is not None:
-                    entrypoint.update_entrypoint_path(new_path)
+                self._use_in_image_script_path(entrypoint.name)
             with open(path) as f:
                 docker_file_contents = f.read()
             return self._directory, image_tag_from_dockerfile_and_source(
@@ -205,6 +225,10 @@ class BuildContextManager:
 
         # This is the case where we use our own Dockerfile template. We move
         # the user code into a src directory in the build context.
+        # Only this path uses the Python version, so validate it here, before
+        # it is written to runtime.txt or the Dockerfile.
+        if self._launch_project.python_version:
+            get_python_build_version(self._launch_project.python_version)
         dst_path = os.path.join(self._directory, "src")
         assert self._launch_project.project_dir is not None
         shutil.copytree(
@@ -217,11 +241,6 @@ class BuildContextManager:
             os.path.join(os.path.dirname(__file__), "templates", "_wandb_bootstrap.py"),
             os.path.join(self._directory),
         )
-        if self._launch_project.python_version:
-            runtime_path = os.path.join(dst_path, "runtime.txt")
-            with open(runtime_path, "w") as fp:
-                fp.write(f"python-{self._launch_project.python_version}")
-
         # TODO: we likely don't need to pass the whole git repo into the container
         # with open(os.path.join(directory, ".dockerignore"), "w") as f:
         #    f.write("**/.git")
