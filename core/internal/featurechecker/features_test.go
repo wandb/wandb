@@ -138,6 +138,42 @@ func TestInvalidResponse_NilFeature(t *testing.T) {
 	assert.Contains(t, logs.String(), "nil feature in response")
 }
 
+func TestLoad_CachesFeatures(t *testing.T) {
+	mockGQL := gqlmock.NewMockClient()
+	stubServerFeaturesQuery(mockGQL)
+	featureProvider := featurechecker.New(
+		mockGQL,
+		observabilitytest.NewTestLogger(t),
+	)
+
+	loaded := featureProvider.Load(t.Context())
+	clientIDs := featureProvider.Enabled(
+		t.Context(), spb.ServerFeature_CLIENT_IDS)
+
+	assert.True(t, loaded)
+	assert.True(t, clientIDs)
+	assert.Len(t, mockGQL.AllRequests(), 1, "Enabled used the cache")
+}
+
+func TestLoad_AfterError_LoadsAgain(t *testing.T) {
+	mockGQL := gqlmock.NewMockClient()
+	mockGQL.StubMatchWithError(
+		gqlmock.WithOpName("ServerFeaturesQuery"),
+		fmt.Errorf("GraphQL Error: Internal Server Error"),
+	)
+	featureProvider := featurechecker.New(
+		mockGQL,
+		observabilitytest.NewTestLogger(t),
+	)
+
+	failed := featureProvider.Load(t.Context())
+	stubServerFeaturesQuery(mockGQL)
+	loaded := featureProvider.Load(t.Context())
+
+	assert.False(t, failed)
+	assert.True(t, loaded)
+}
+
 // newHTTPFeatureProvider returns a FeatureProvider that loads features over
 // HTTP from a server returning the given features list.
 //
