@@ -31,8 +31,8 @@ func TestTypedHistoryReservation(t *testing.T) {
 		payloadBytes := requestBytes - 256
 		probe := metricsbatch.NewHistoryAccumulator(math.MaxInt)
 		probe.Append(historyRow(t, 1, "metric", strings.Repeat("x", payloadBytes)))
-		budgetBytes, _ := probe.SizeHint()
-		payloadBytes += requestBytes - budgetBytes
+		sizeBytes, _ := probe.SizeHint()
+		payloadBytes += requestBytes - sizeBytes
 		for _, delta := range []int{-1, 0} {
 			buffer := &FileStreamRequest{}
 			state.merge(buffer, typedHistoryUpdate(
