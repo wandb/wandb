@@ -244,8 +244,9 @@ func (fs *fileStream) shouldRetryUnmarked404s(ctx context.Context) bool {
 // recordSuccessOrigin records whether a successful response carried the
 // server's response-origin header.
 //
-// Until the server features are cached, each such response starts
-// prefetchFeatures, unless it is already running.
+// Until the server features are cached, such a response starts
+// prefetchFeatures, unless it is running or failed less than
+// featurePrefetchCooldown ago.
 func (fs *fileStream) recordSuccessOrigin(resp *http.Response) {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return
@@ -261,7 +262,12 @@ func (fs *fileStream) recordSuccessOrigin(resp *http.Response) {
 				" response-origin header")
 	}
 
-	if !fs.featuresCached.Load() && fs.prefetching.CompareAndSwap(false, true) {
+	if fs.featuresCached.Load() ||
+		time.Now().UnixNano() < fs.nextPrefetch.Load() {
+		return
+	}
+
+	if fs.prefetching.CompareAndSwap(false, true) {
 		go fs.prefetchFeatures()
 	}
 }
@@ -272,6 +278,14 @@ func (fs *fileStream) recordSuccessOrigin(resp *http.Response) {
 // backoff, while keeping other feature lookups from waiting long on it.
 const defaultFeaturePrefetchTimeout = 30 * time.Second
 
+// defaultFeaturePrefetchCooldown is how long to wait after a failed
+// prefetchFeatures before starting another.
+//
+// The value is a judgment call. Uploads succeed as often as every 15
+// seconds, so without it a GraphQL failure that uploads don't share would
+// get a features query after each one.
+const defaultFeaturePrefetchCooldown = time.Minute
+
 // prefetchFeatures loads the server features while the server is reachable.
 //
 // Server features are cached, so shouldRetryUnmarked404s can then decide
@@ -280,7 +294,8 @@ const defaultFeaturePrefetchTimeout = 30 * time.Second
 // It gives up after featurePrefetchTimeout. Loading holds the feature
 // provider's lock, including through GraphQL retry waits, and other lookups,
 // like the console log format check, wait on that lock. If it gives up,
-// nothing is cached, and the next marked success starts it again.
+// nothing is cached, and a marked success after featurePrefetchCooldown
+// starts it again.
 func (fs *fileStream) prefetchFeatures() {
 	defer fs.prefetching.Store(false)
 
@@ -292,6 +307,9 @@ func (fs *fileStream) prefetchFeatures() {
 
 	if fs.featureProvider.Load(ctx) {
 		fs.featuresCached.Store(true)
+	} else {
+		fs.nextPrefetch.Store(
+			time.Now().Add(fs.featurePrefetchCooldown).UnixNano())
 	}
 }
 

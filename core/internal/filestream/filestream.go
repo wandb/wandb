@@ -184,6 +184,16 @@ type fileStream struct {
 
 	// prefetching is whether prefetchFeatures is running.
 	prefetching atomic.Bool
+
+	// nextPrefetch is the earliest time, in Unix nanoseconds, at which
+	// prefetchFeatures may start again after it failed.
+	nextPrefetch atomic.Int64
+
+	// featurePrefetchCooldown is how long to wait after a failed
+	// prefetchFeatures before starting another.
+	//
+	// It is defaultFeaturePrefetchCooldown; tests change it.
+	featurePrefetchCooldown time.Duration
 }
 
 // FileStreamProviders binds FileStreamFactory.
@@ -235,6 +245,7 @@ func (f *FileStreamFactory) New(
 
 		unmarked404RetryDeadline: DefaultUnmarked404RetryDeadline,
 		featurePrefetchTimeout:   defaultFeaturePrefetchTimeout,
+		featurePrefetchCooldown:  defaultFeaturePrefetchCooldown,
 	}
 
 	fs.heartbeatPeriod = heartbeatPeriod
