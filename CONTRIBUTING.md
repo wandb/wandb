@@ -4,8 +4,11 @@
 
 # Contributing to `wandb`
 
-We at Weights & Biases ❤️ open source and welcome contributions from the community!
-This guide discusses the development workflow of the `wandb` library.
+We welcome bug reports and feature requests.
+Please file them as [GitHub Issues](https://github.com/wandb/wandb/issues/new/choose).
+
+Pull requests can be opened only by maintainers with write access to this repository.
+The rest of this guide describes the development workflow of the `wandb` library for them.
 
 ### Table of Contents
 
@@ -41,78 +44,25 @@ Please make sure to update the ToC when you update this page!
 
 ## Development workflow
 
-1.  Browse the existing [Issues](https://github.com/wandb/wandb/issues) on GitHub to see
-    if the feature/bug you are willing to add/fix has already been requested/reported.
+This section is for maintainers. If you are not one, please
+[open an issue](https://github.com/wandb/wandb/issues/new/choose) instead.
 
-    - If not, please create a [new issue](https://github.com/wandb/wandb/issues/new/choose).
-      This will help the project keep track of feature requests and bug reports and make sure
-      effort is not duplicated.
+1.  Clone the repository:
 
-2.  If you are a first-time contributor, please go to
-    [`https://github.com/wandb/wandb`](https://github.com/wandb/wandb)
-    and click the "Fork" button in the top-right corner of the page.
-    This will create your personal copy of the repository that you will use for development.
-
-    - Set up [SSH authentication with GitHub](https://docs.github.com/en/authentication/connecting-to-github-with-ssh).
-    - Clone the forked project to your machine and add the upstream repository
-      that will point to the main `wandb` project:
-
-      ```shell
-      git clone https://github.com/<your-username>/wandb.git
-      cd wandb
-      git remote add upstream https://github.com/wandb/wandb.git
-      ```
-
-3.  Develop your contribution.
-    - Make sure your fork is in sync with the main repository:
     ```shell
-    git checkout main
-    git pull upstream main
+    git clone https://github.com/wandb/wandb.git
+    cd wandb
     ```
-    - Create a `git` branch where you will develop your contribution.
-      Use a sensible name for the branch, for example:
-    ```shell
-    git checkout -b <username>/<short-dash-seperated-feature-description>
-    ```
-    - Hack! As you make progress, commit your changes locally, e.g.:
-    ```shell
-    git add changed-file.py tests/test-changed-file.py
-    git commit -m "feat(integrations): Add integration with the `awesomepyml` library"
-    ```
-    - Be sure to read through the best practices and style guidelines in [docs/](./docs).
-    - [Test](#testing) and [lint](#linting-the-code) your code! Please see below for a detailed discussion.
-    - Ensure compliance with [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/),
-      see [below](#conventional-commits). This is enforced by the CI and will prevent your PR from
-      being merged if not followed.
 
-4.  Proposed changes are contributed through
-    [GitHub Pull Requests](https://help.github.com/en/github/collaborating-with-issues-and-pull-requests/about-pull-requests).
+2.  Create a branch off an up-to-date `main` and make your changes.
 
-    - When your contribution is ready and the tests all pass, push your branch to GitHub:
+    - Read through the best practices and style guidelines in [docs/](./docs).
+    - [Test](#testing) and [lint](#linting-the-code) your code.
 
-      ```shell
-      git push origin <username>/<short-dash-seperated-feature-description>
-      ```
+3.  Push the branch and open a pull request.
 
-    - Once the branch is uploaded, `GitHub` will print a URL for submitting your contribution as a pull request.
-      Open that URL in your browser, write an informative title and a detailed description for your pull request,
-      and submit it.
-    - Please link the relevant issue (either the existing one or the one you created) to your PR.
-      See the right column on the PR page.
-      Alternatively, in the PR description, mention that it "Fixes _link-to-the-issue_" -
-      GitHub will do the linking automatically.
-    - The team will review your contribution and provide feedback.
-      To incorporate changes recommended by the reviewers, commit edits to your branch,
-      and push to the branch again (there is no need to re-create the pull request,
-      it will automatically track modifications to your branch), e.g.:
-
-      ```shell
-      git add tests/test-changed-file.py
-      git commit -m "test(sdk): Add a test case to address reviewer feedback"
-      git push origin <username>/<short-dash-seperated-feature-description>
-      ```
-
-    - Once your pull request is approved by the reviewers, it will be merged into the main branch in the repository.
+    - The title must follow [conventional commits](#conventional-commits). CI enforces this.
+    - Link the relevant issue or ticket in the description, e.g. "Fixes #NNNN".
 
 ### Conventional Commits
 

@@ -1,3 +1,5 @@
+import os
+import pathlib
 import random
 
 import pytest
@@ -5,12 +7,16 @@ from wandb.docker import DockerError
 from wandb.sdk.launch.errors import LaunchError
 from wandb.sdk.launch.runner.local_container import get_docker_command
 from wandb.sdk.launch.utils import (
+    apply_patch,
+    convert_jupyter_notebook_to_script,
     diff_pip_requirements,
+    ensure_path_within,
     get_python_build_version,
     load_wandb_config,
     macro_sub,
     make_k8s_label_safe,
     parse_wandb_uri,
+    prepare_file_destination,
     pull_docker_image,
     recursive_macro_sub,
     sanitize_identifiers_for_k8s,
@@ -734,3 +740,89 @@ def test_get_python_build_version_truncates(version, expected):
 def test_get_python_build_version_rejects(version):
     with pytest.raises(LaunchError, match="Invalid Python version"):
         get_python_build_version(version)
+
+
+@pytest.mark.parametrize(
+    "relpath, symlink_to, inside",
+    [
+        ("sub/file", None, True),
+        ("link", "sub/file", True),
+        ("../outside", None, False),
+        ("{outside}", None, False),
+        ("link", "{outside}", False),
+        ("link", "{outside}-missing", False),
+    ],
+)
+def test_ensure_path_within(tmp_path, relpath, symlink_to, inside):
+    root, outside = tmp_path / "root", tmp_path / "outside"
+    (root / "sub").mkdir(parents=True)
+    (root / "sub" / "file").touch()
+    outside.touch()
+    if symlink_to:
+        (root / "link").symlink_to(symlink_to.format(outside=outside))
+    path = str(root / relpath.format(outside=outside))
+
+    if inside:
+        assert ensure_path_within(str(root), path) == pathlib.Path(path)
+    else:
+        with pytest.raises(LaunchError, match="resolves outside of"):
+            ensure_path_within(str(root), path)
+
+
+@pytest.mark.parametrize(
+    "name, setup, error",
+    [
+        ("file", "link_to_outside_file", None),
+        ("file", "directory", "found a directory"),
+        ("sub/file", "parent_link_to_outside_dir", "resolves outside of"),
+    ],
+)
+def test_prepare_file_destination(tmp_path, name, setup, error):
+    root, outside = tmp_path / "root", tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    (outside / "file").write_text("original")
+    if setup == "link_to_outside_file":
+        (root / "file").symlink_to(outside / "file")
+    elif setup == "directory":
+        (root / "file").mkdir()
+    else:
+        (root / "sub").symlink_to(outside)
+
+    if error:
+        with pytest.raises(LaunchError, match=error):
+            prepare_file_destination(str(root), name)
+    else:
+        path = prepare_file_destination(str(root), name)
+        assert path == root / name and not os.path.lexists(path)
+    assert (outside / "file").read_text() == "original"
+
+
+def test_apply_patch_does_not_write_through_symlink(mocker, tmp_path):
+    mocker.patch("wandb.sdk.launch.utils.subprocess.check_call")
+    outside = tmp_path / "outside"
+    outside.write_text("original")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "diff.patch").symlink_to(outside)
+
+    apply_patch("patch contents", str(project))
+
+    assert outside.read_text() == "original"
+    assert (project / "diff.patch").read_text() == "patch contents"
+
+
+def test_convert_notebook_does_not_write_through_symlink(tmp_path):
+    import nbformat
+
+    outside = tmp_path / "outside"
+    outside.write_text("original")
+    project = tmp_path / "project"
+    project.mkdir()
+    notebook = nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell("x = 1")])
+    (project / "nb.ipynb").write_text(nbformat.writes(notebook))
+    (project / "nb.py").symlink_to(outside)
+
+    assert convert_jupyter_notebook_to_script("nb.ipynb", str(project)) == "nb.py"
+    assert outside.read_text() == "original"
+    assert "x = 1" in (project / "nb.py").read_text()
