@@ -3,10 +3,9 @@ from __future__ import annotations
 import abc
 import gzip
 import logging
-import math
-import re
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from datetime import datetime
 from pathlib import Path
 from secrets import token_hex
 from typing import TYPE_CHECKING, Any
@@ -41,26 +40,6 @@ from . import summary_record as sr
 from .history_value import set_history_value
 
 MANIFEST_FILE_SIZE_THRESHOLD = 100_000
-
-_RESERVED_EVENT_ATTRIBUTES = frozenset(
-    {
-        "step",
-        "severity",
-        "severity_rank",
-        "severity_original",
-        "event_type",
-        "source_sdk",
-        "step_metric",
-        "step_metric_value",
-        "tenant",
-        "project",
-        "timestamp",
-        "accepted",
-        "run",
-        "source",
-        "id",
-    }
-)
 
 # Telemetry for the client half of the filestream upload pipeline.
 #
@@ -968,55 +947,42 @@ class InterfaceBase(abc.ABC):
         self,
         *,
         event_id: str,
-        type: str,
-        title: str,
-        step: int | None,
-        step_metric: str | None,
-        step_metric_value: float | None,
-        severity: str,
-        timestamp_ms: int,
-        attributes: dict[str, str | int | float | bool] | None,
+        logged_at_ns: int,
+        name: str,
+        message: str | None,
+        level: str,
+        attributes: Mapping[str, str | int | float | bool] | None,
+        at: datetime | Mapping[str, int | float] | None,
     ) -> None:
-        if step_metric is not None and (
-            not isinstance(step_metric, str) or len(step_metric.encode("utf-8")) > 4096
-        ):
-            raise ValueError("step_metric must be a string of at most 4096 bytes")
-        if attributes is None:
-            attributes = {}
-        if not isinstance(attributes, dict) or len(attributes) > 32:
-            raise ValueError("attributes must be a dictionary of at most 32 entries")
-
         event = pb.EventRecord(
             event_id=event_id,
-            type=type,
-            title=title,
-            severity=severity,
-            step=step,
-            step_metric=step_metric,
-            step_metric_value=step_metric_value,
-            timestamp_ms=timestamp_ms,
+            name=name,
+            message=message,
+            level=pb.EventLevel.Value(level),
         )
-        for key, value in attributes.items():
-            if not isinstance(key, str) or not re.fullmatch(
-                r"[A-Za-z0-9_.]{1,128}", key
-            ):
-                raise ValueError(f"invalid event attribute name: {key!r}")
-            if key.startswith("_") or key in _RESERVED_EVENT_ATTRIBUTES:
-                raise ValueError(f"reserved event attribute name: {key!r}")
-
+        event.logged_at.FromNanoseconds(logged_at_ns)
+        if isinstance(at, datetime):
+            event.time.FromDatetime(
+                at if at.utcoffset() is not None else at.astimezone()
+            )
+        elif at is not None:
+            metric, value = next(iter(at.items()))
+            if metric == "_step":
+                event.step = int(value)
+            else:
+                event.metric.name = metric
+                event.metric.value = value
+        for key, value in (attributes or {}).items():
             attribute = event.attributes[key]
             match value:
                 case bool():
                     attribute.bool_value = value
                 case int():
                     attribute.int_value = value
-                case float() if math.isfinite(value):
+                case float():
                     attribute.double_value = value
-                case str() if len(value.encode("utf-8")) <= 4096:
+                case str():
                     attribute.string_value = value
-                case _:
-                    raise ValueError(f"invalid value for event attribute {key!r}")
-
         self._publish_event(event)
 
     @abc.abstractmethod

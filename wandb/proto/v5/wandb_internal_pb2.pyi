@@ -11,6 +11,15 @@ from typing import ClassVar as _ClassVar, Iterable as _Iterable, Mapping as _Map
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
+class EventLevel(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    EVENT_LEVEL_UNSPECIFIED: _ClassVar[EventLevel]
+    DEBUG: _ClassVar[EventLevel]
+    INFO: _ClassVar[EventLevel]
+    WARN: _ClassVar[EventLevel]
+    ERROR: _ClassVar[EventLevel]
+    FATAL: _ClassVar[EventLevel]
+
 class ServerFeature(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     SERVER_FEATURE_UNSPECIFIED: _ClassVar[ServerFeature]
@@ -53,6 +62,13 @@ class ServerFeature(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     EVAL_TABLES_CES: _ClassVar[ServerFeature]
     ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD: _ClassVar[ServerFeature]
     AUTOMATION_EVENT_SANDBOX_STATE: _ClassVar[ServerFeature]
+    RUN_EVENTS: _ClassVar[ServerFeature]
+EVENT_LEVEL_UNSPECIFIED: EventLevel
+DEBUG: EventLevel
+INFO: EventLevel
+WARN: EventLevel
+ERROR: EventLevel
+FATAL: EventLevel
 SERVER_FEATURE_UNSPECIFIED: ServerFeature
 LARGE_FILENAMES: ServerFeature
 ARTIFACT_TAGS: ServerFeature
@@ -93,6 +109,7 @@ AUTOMATION_ACTION_ARIA: ServerFeature
 EVAL_TABLES_CES: ServerFeature
 ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD: ServerFeature
 AUTOMATION_EVENT_SANDBOX_STATE: ServerFeature
+RUN_EVENTS: ServerFeature
 
 class Record(_message.Message):
     __slots__ = ("num", "history", "summary", "output", "config", "files", "stats", "artifact", "tbrecord", "alert", "telemetry", "metric", "output_raw", "run", "exit", "final", "header", "footer", "preempting", "noop_link_artifact", "use_artifact", "environment", "output_logger", "event", "request", "control", "uuid", "_info")
@@ -824,8 +841,16 @@ class AlertResult(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
+class EventMetricAnchor(_message.Message):
+    __slots__ = ("name", "value")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    value: float
+    def __init__(self, name: _Optional[str] = ..., value: _Optional[float] = ...) -> None: ...
+
 class EventRecord(_message.Message):
-    __slots__ = ("event_id", "type", "title", "severity", "step", "step_metric", "step_metric_value", "timestamp_ms", "attributes")
+    __slots__ = ("event_id", "logged_at", "name", "message", "level", "step", "metric", "time", "attributes")
     class AttributesEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -834,24 +859,24 @@ class EventRecord(_message.Message):
         value: EventAttributeValue
         def __init__(self, key: _Optional[str] = ..., value: _Optional[_Union[EventAttributeValue, _Mapping]] = ...) -> None: ...
     EVENT_ID_FIELD_NUMBER: _ClassVar[int]
-    TYPE_FIELD_NUMBER: _ClassVar[int]
-    TITLE_FIELD_NUMBER: _ClassVar[int]
-    SEVERITY_FIELD_NUMBER: _ClassVar[int]
+    LOGGED_AT_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    LEVEL_FIELD_NUMBER: _ClassVar[int]
     STEP_FIELD_NUMBER: _ClassVar[int]
-    STEP_METRIC_FIELD_NUMBER: _ClassVar[int]
-    STEP_METRIC_VALUE_FIELD_NUMBER: _ClassVar[int]
-    TIMESTAMP_MS_FIELD_NUMBER: _ClassVar[int]
+    METRIC_FIELD_NUMBER: _ClassVar[int]
+    TIME_FIELD_NUMBER: _ClassVar[int]
     ATTRIBUTES_FIELD_NUMBER: _ClassVar[int]
     event_id: str
-    type: str
-    title: str
-    severity: str
+    logged_at: _timestamp_pb2.Timestamp
+    name: str
+    message: str
+    level: EventLevel
     step: int
-    step_metric: str
-    step_metric_value: float
-    timestamp_ms: int
+    metric: EventMetricAnchor
+    time: _timestamp_pb2.Timestamp
     attributes: _containers.MessageMap[str, EventAttributeValue]
-    def __init__(self, event_id: _Optional[str] = ..., type: _Optional[str] = ..., title: _Optional[str] = ..., severity: _Optional[str] = ..., step: _Optional[int] = ..., step_metric: _Optional[str] = ..., step_metric_value: _Optional[float] = ..., timestamp_ms: _Optional[int] = ..., attributes: _Optional[_Mapping[str, EventAttributeValue]] = ...) -> None: ...
+    def __init__(self, event_id: _Optional[str] = ..., logged_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., name: _Optional[str] = ..., message: _Optional[str] = ..., level: _Optional[_Union[EventLevel, str]] = ..., step: _Optional[int] = ..., metric: _Optional[_Union[EventMetricAnchor, _Mapping]] = ..., time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., attributes: _Optional[_Mapping[str, EventAttributeValue]] = ...) -> None: ...
 
 class EventAttributeValue(_message.Message):
     __slots__ = ("string_value", "int_value", "double_value", "bool_value")

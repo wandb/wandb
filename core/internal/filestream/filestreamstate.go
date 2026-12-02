@@ -1,10 +1,10 @@
 package filestream
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/wandb/wandb/core/internal/nullify"
@@ -97,7 +97,7 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 	}
 
 	for _, event := range request.RunEvents {
-		approxSize += len(event)
+		approxSize += len(strconv.Quote(event))
 		if approxSize >= s.MaxRequestSizeBytes {
 			return true
 		}
@@ -200,7 +200,7 @@ func (s *FileStreamState) popRunEvents(
 ) {
 	poppedEvents := 0
 	for _, event := range request.RunEvents {
-		if !builder.TryAddSize(len(event)) {
+		if !builder.TryAddSize(len(strconv.Quote(event))) {
 			builder.HasMore = true
 			break
 		}
@@ -335,7 +335,7 @@ type requestJSONBuilder struct {
 	SummaryChunk      OffsetAndContent
 	ConsoleLinesChunk OffsetAndContent
 
-	RunEvents  []json.RawMessage
+	RunEvents  []string
 	Uploaded   []string
 	Preempting bool
 

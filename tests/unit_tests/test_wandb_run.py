@@ -1,12 +1,17 @@
 import copy
 import platform
 import time
+from datetime import datetime, timezone
+from decimal import Decimal
+from fractions import Fraction
+from types import MappingProxyType
 from uuid import UUID
 
 import numpy as np
 import pytest
 import wandb
 from wandb.apis import public
+from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk import wandb_run
 
 REFERENCE_ATTRIBUTES = set(
@@ -29,7 +34,7 @@ REFERENCE_ATTRIBUTES = set(
         "log",
         "log_artifact",
         "log_code",
-        "log_events",
+        "log_event",
         "log_model",
         "mark_preempting",
         "name",
@@ -158,118 +163,145 @@ def test_run_publish_history(mock_run, parse_records, record_q):
 
 
 @pytest.mark.parametrize(
-    "kwargs, field",
+    "kwargs, reason",
     [
-        ({"type": ""}, "type"),
-        ({"type": "é" * 2048 + "x"}, "type"),
-        ({"title": ""}, "title"),
-        ({"step": -1}, "step"),
-        ({"step": 1.0}, "step"),
-        ({"step": True}, "step"),
-        ({"step_metric": "tokens"}, "step_metric_value"),
-        ({"step_metric_value": 42.0}, "step_metric"),
-        ({"step_metric": b"tokens", "step_metric_value": 0}, "step_metric"),
-        ({"step_metric": "é" * 2048 + "x", "step_metric_value": 0}, "step_metric"),
-        ({"step_metric": "tokens", "step_metric_value": "42"}, "step_metric_value"),
-        ({"step_metric": "tokens", "step_metric_value": 10**400}, "step_metric_value"),
-        (
-            {"step_metric": "tokens", "step_metric_value": float("inf")},
-            "step_metric_value",
-        ),
-        ({"severity": "CRITICAL"}, "severity"),
+        ({"name": ""}, "name"),
+        ({"name": 1}, "name"),
+        ({"message": 1}, "message"),
+        ({"level": "critical"}, "level"),
+        ({"level": None}, "level"),
         ({"attributes": []}, "attributes"),
-        ({"attributes": ()}, "attributes"),
-        ({"attributes": ["name"]}, "attributes"),
-        ({"attributes": {"": True}}, "attribute"),
-        ({"attributes": {"has-dash": True}}, "attribute"),
-        ({"attributes": {"accent.é": True}}, "attribute"),
-        ({"attributes": {"x" * 129: True}}, "attribute"),
-        ({"attributes": {"x\n": True}}, "attribute"),
-        ({"attributes": {"_custom": True}}, "attribute"),
-        ({"attributes": {f"key{i}": i for i in range(33)}}, "attribute"),
-        ({"title": "é" * 2049}, "title"),
-        ({"attributes": {"text": "é" * 2049}}, "attribute"),
-        ({"attributes": {"obj": []}}, "attribute"),
-        ({"attributes": {"rate": float("nan")}}, "attribute"),
+        ({"attributes": {"a": Decimal("1.5")}}, "attributes"),
+        ({"attributes": {"a": Fraction(3, 2)}}, "attributes"),
+        ({"attributes": {1: "value"}}, "attributes"),
+        ({"attributes": {"a": []}}, "attributes"),
+        ({"attributes": {"a": float("nan")}}, "attributes"),
+        ({"attributes": {"a": float("inf")}}, "attributes"),
+        ({"at": "now"}, "at"),
+        ({"at": {"a": Decimal("1.5")}}, "at"),
+        ({"at": {"a": Fraction(3, 2)}}, "at"),
+        ({"at": {}}, "at"),
+        ({"at": {"a": 1, "b": 2}}, "at"),
+        ({"at": {"": 1}}, "at"),
+        ({"at": {1: 1}}, "at"),
+        ({"at": {"a": True}}, "at"),
+        ({"at": {"a": "1"}}, "at"),
+        ({"at": {"a": float("inf")}}, "at"),
+        ({"at": {"a": float("nan")}}, "at"),
+        ({"at": {"a": 10**400}}, "represent"),
+        ({"at": {"_step": -1}}, "_step"),
+        ({"at": {"_step": 1.0}}, "_step"),
+        ({"at": {"_step": True}}, "at"),
+        ({"at": {"_step": 2**63}}, "represent"),
+        ({"attributes": {"a": 2**63}}, "represent"),
+        ({"name": "\ud800"}, "name"),
     ],
 )
-def test_log_events_rejects_invalid_arguments(mock_run, record_q, kwargs, field):
+def test_log_event_warns_and_drops_invalid_input(
+    mock_run, record_q, monkeypatch, kwargs, reason
+):
     run = mock_run()
-
-    with pytest.raises(ValueError, match=field):
-        run.log_events(**({"type": "checkpoint", "title": "Saved"} | kwargs))
-
+    warnings = []
+    monkeypatch.setattr(wandb, "termwarn", lambda message: warnings.append(message))
+    for _ in range(2):
+        assert run.log_event(**({"name": "checkpoint"} | kwargs)) is None
     assert record_q.empty()
+    assert len(warnings) == 1
+    assert reason in warnings[0]
 
 
-def test_log_events_accepts_maximum_type_and_metric_bytes(mock_run, record_q):
-    run = mock_run()
-    name = "é" * 2048
+def test_log_event_warning_reasons_are_per_run(mock_run, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(wandb, "termwarn", lambda message: warnings.append(message))
+    for _ in range(2):
+        run = mock_run()
+        for _ in range(2):
+            run.log_event("")
+            run.log_event("checkpoint", level="bad")
+    assert len(warnings) == 4
 
-    run.log_events(type=name, title="Saved", step_metric=name, step_metric_value=42)
 
-    event = record_q.get_nowait().event
-    assert event.type == name
-    assert event.step_metric == name
-    assert event.step_metric_value == 42.0
+@pytest.mark.parametrize("level", ["debug", "iNfO", "WARN", "error", "FaTaL"])
+def test_log_event_level(mock_run, record_q, level):
+    mock_run().log_event("checkpoint", level=level)
+    assert record_q.get_nowait().event.level == pb.EventLevel.Value(level.upper())
 
 
 @pytest.mark.parametrize(
-    "key",
+    "at, anchor, value",
     [
-        "step",
-        "severity",
-        "severity_rank",
-        "severity_original",
-        "event_type",
-        "source_sdk",
-        "step_metric",
-        "step_metric_value",
-        "tenant",
-        "project",
-        "timestamp",
-        "accepted",
-        "run",
-        "source",
-        "id",
+        (None, None, None),
+        ({"_step": 0}, "step", 0),
+        ({"_step": 12000}, "step", 12000),
+        ({"tokens_seen": 4.2e9}, "metric", ("tokens_seen", 4.2e9)),
+        (MappingProxyType({"tokens_seen": 0}), "metric", ("tokens_seen", 0)),
+        (datetime(2020, 1, 1, tzinfo=timezone.utc), "time", 1577836800),
+        (datetime(2020, 1, 1), "time", datetime(2020, 1, 1).timestamp()),
     ],
 )
-def test_log_events_rejects_reserved_attributes(mock_run, key):
+def test_log_event_anchor(mock_run, record_q, at, anchor, value):
+    mock_run().log_event("checkpoint", at=at)
+    event = record_q.get_nowait().event
+    assert event.WhichOneof("anchor") == anchor
+    if anchor == "step":
+        assert event.step == value
+    elif anchor == "metric":
+        assert (event.metric.name, event.metric.value) == value
+    elif anchor == "time":
+        assert event.time.seconds + event.time.nanos / 1e9 == value
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="requires time.tzset")
+def test_log_event_preserves_datetime_precision(mock_run, record_q, monkeypatch):
+    occurred = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc)
+    try:
+        with monkeypatch.context() as context:
+            context.setenv("TZ", "Etc/GMT-1")
+            time.tzset()
+            mock_run().log_event("checkpoint", at=occurred)
+            event = record_q.get_nowait().event
+            assert event.time.ToDatetime(tzinfo=timezone.utc) == occurred
+    finally:
+        time.tzset()
+
+
+def test_log_event_deduplicates_encoding_warning(mock_run, record_q, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(wandb, "termwarn", lambda message: warnings.append(message))
     run = mock_run()
+    for value in [2**63, 2**64]:
+        run.log_event("checkpoint", attributes={"count": value})
+    assert record_q.empty()
+    assert len(warnings) == 1
 
-    with pytest.raises(ValueError, match=key):
-        run.log_events(type="checkpoint", title="Saved", attributes={key: True})
 
-
-def test_log_events_publishes_typed_record(mock_run, record_q, monkeypatch):
+def test_log_event_publishes_typed_record(mock_run, record_q, monkeypatch):
     run = mock_run()
     monkeypatch.setattr(time, "time_ns", lambda: 1_700_000_000_123_456_789)
-
-    run.log_events(
-        type="checkpoint",
-        title="Saved",
-        step=0,
-        step_metric="tokens_seen",
-        step_metric_value=0.0,
-        severity="wArN",
-        attributes={"text": "é" * 2048, "count": 0, "rate": 0.5, "ok": False},
+    run.log_event(
+        "checkpoint",
+        "Saved",
+        level="wArN",
+        at={"tokens_seen": 0.0},
+        attributes=MappingProxyType(
+            {"text": "é" * 4097, "count": 0, "rate": 0.5, "ok": False}
+        ),
     )
-
     record = record_q.get_nowait()
     record = type(record).FromString(record.SerializeToString())
     assert record.WhichOneof("record_type") == "event"
     assert not record.control.local
     event = record.event
     assert UUID(event.event_id).version == 4
-    assert event.type == "checkpoint"
-    assert event.title == "Saved"
-    assert event.severity == "WARN"
-    assert event.HasField("step") and event.step == 0
-    assert event.step_metric == "tokens_seen"
-    assert event.HasField("step_metric_value") and event.step_metric_value == 0.0
-    assert event.timestamp_ms == 1_700_000_000_123
+    assert event.name == "checkpoint"
+    assert event.message == "Saved" and event.HasField("message")
+    assert event.level == pb.WARN
+    assert event.WhichOneof("anchor") == "metric"
+    assert event.metric.name == "tokens_seen" and event.metric.value == 0.0
+    assert event.logged_at.seconds == 1_700_000_000
+    assert event.logged_at.nanos == 123_456_789
     assert set(event.attributes) == {"text", "count", "rate", "ok"}
-    assert event.attributes["text"].string_value == "é" * 2048
+    assert event.attributes["text"].string_value == "é" * 4097
     assert event.attributes["count"].WhichOneof("value") == "int_value"
     assert event.attributes["count"].int_value == 0
     assert event.attributes["rate"].double_value == 0.5
@@ -277,58 +309,57 @@ def test_log_events_publishes_typed_record(mock_run, record_q, monkeypatch):
     assert not event.attributes["ok"].bool_value
 
 
-def test_log_events_publishes_distinct_ids_and_leaves_implicit_step_unset(
-    mock_run, record_q
-):
+def test_log_event_leaves_server_policy_to_server(mock_run, record_q):
+    attributes = {
+        key: True
+        for key in ["", "_step", "logged_at_ms", "step", "severity", "has-dash", "é"]
+    }
+    attributes.update({str(i): i for i in range(40)})
+    mock_run().log_event("é" * 4097, "", attributes=attributes)
+    event = record_q.get_nowait().event
+    assert event.name == "é" * 4097
+    assert event.HasField("message") and event.message == ""
+    assert set(event.attributes) == set(attributes)
+
+
+def test_log_event_distinct_ids_and_default_anchor(mock_run, record_q):
     run = mock_run()
-
     for _ in range(2):
-        run.log_events(type="checkpoint", title="Saved")
-
+        run.log_event("checkpoint")
     first = record_q.get_nowait().event
     second = record_q.get_nowait().event
     assert first.event_id != second.event_id
-    assert first.severity == "INFO"
-    assert not first.HasField("step")
-    assert not first.HasField("step_metric_value")
+    assert first.level == pb.INFO
+    assert not first.HasField("message")
+    assert first.WhichOneof("anchor") is None
 
 
-@pytest.mark.parametrize(
-    "metric", [{}, {"step_metric": "tokens_seen", "step_metric_value": 42.0}]
-)
-def test_log_events_requires_step_in_shared_mode(mock_run, record_q, metric):
+@pytest.mark.parametrize("at", [None, {"tokens_seen": 42}, datetime.now(timezone.utc)])
+def test_log_event_shared_mode_accepts_nonstep_anchors(mock_run, record_q, at):
+    mock_run(settings={"mode": "shared"}).log_event("checkpoint", at=at)
+    assert record_q.get_nowait().event.WhichOneof("anchor") != "step"
+
+
+def test_log_event_rejects_step_in_shared_mode(mock_run, record_q, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(wandb, "termwarn", lambda message: warnings.append(message))
     run = mock_run(settings={"mode": "shared"})
-
-    with pytest.raises(
-        ValueError, match="^step is required when the run uses shared mode$"
-    ):
-        run.log_events(type="checkpoint", title="Saved", **metric)
-
+    for step in [0, 12000]:
+        run.log_event("checkpoint", at={"_step": step})
     assert record_q.empty()
+    assert len(warnings) == 1 and "shared" in warnings[0]
 
 
-@pytest.mark.parametrize("step", [0, 12000])
-def test_log_events_accepts_explicit_step_in_shared_mode(mock_run, record_q, step):
-    run = mock_run(settings={"mode": "shared"})
-
-    run.log_events(type="checkpoint", title="Saved", step=step)
-
-    event = record_q.get_nowait().event
-    assert event.HasField("step")
-    assert event.step == step
-
-
-def test_log_events_rejects_finished_run(mock_run):
+def test_log_event_rejects_finished_run(mock_run):
     run = mock_run()
     run._is_finished = True
+    with pytest.raises(wandb.errors.UsageError, match="log_event"):
+        run.log_event("checkpoint")
 
-    with pytest.raises(wandb.errors.UsageError, match="log_events"):
-        run.log_events(type="checkpoint", title="Saved")
 
-
-def test_log_events_is_noop_on_disabled_run():
+def test_log_event_is_noop_on_disabled_run():
     with wandb.init(mode="disabled") as run:
-        assert run.log_events(type="", title="") is None
+        assert run.log_event("") is None
 
 
 @pytest.mark.skipif(

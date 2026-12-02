@@ -95,6 +95,9 @@ type Sender struct {
 	// settings is the settings for the sender
 	settings *settings.Settings
 
+	// acceptsRunEvents checks server support and warns once if unavailable.
+	acceptsRunEvents func() bool
+
 	// graphqlClient makes GraphQL requests to the backend.
 	//
 	// It is nil in offline mode.
@@ -202,22 +205,31 @@ func (f *SenderFactory) NewWithFileStream(
 	//
 	// SenderFactory.New runs synchronously in that loop (via handleInformInit),
 	// so querying features here would block the loop on a network round-trip.
-	beforeEndCtx := runWork.BeforeEndCtx()
+	featureCtx := runWork.BeforeEndCtx()
+	acceptsRunEvents := sync.OnceValue(func() bool {
+		enabled := f.FeatureProvider.Enabled(featureCtx, spb.ServerFeature_RUN_EVENTS)
+		if !enabled {
+			f.Printer.Warnf(
+				"wandb: this W&B server does not accept run events; run.log_event() events will not be uploaded",
+			)
+		}
+		return enabled
+	})
 	structuredConsoleLogs := sync.OnceValue(func() bool {
 		return f.FeatureProvider.Enabled(
-			beforeEndCtx,
+			featureCtx,
 			spb.ServerFeature_STRUCTURED_CONSOLE_LOGS,
 		)
 	})
 	useArtifactProjectEntityInfo := sync.OnceValue(func() bool {
 		return f.FeatureProvider.Enabled(
-			beforeEndCtx,
+			featureCtx,
 			spb.ServerFeature_USE_ARTIFACT_WITH_ENTITY_AND_PROJECT_INFORMATION,
 		)
 	})
 	serverProvidesArtifactDigestAlgorithm := sync.OnceValue(func() bool {
 		return f.FeatureProvider.Enabled(
-			beforeEndCtx,
+			featureCtx,
 			spb.ServerFeature_ARTIFACT_DIGEST_ALGORITHM,
 		)
 	})
@@ -256,6 +268,7 @@ func (f *SenderFactory) NewWithFileStream(
 		),
 		networkPeeker:     f.Peeker,
 		printer:           f.Printer,
+		acceptsRunEvents:  acceptsRunEvents,
 		graphqlClient:     f.GraphqlClient,
 		mailbox:           f.Mailbox,
 		runHandle:         f.RunHandle,
@@ -382,11 +395,7 @@ func (s *Sender) sendRecord(record *spb.Record, request *runwork.Request) {
 		if s.receivedExit() {
 			return
 		}
-		if x.Event != nil && x.Event.Step == nil && s.settings.IsSharedMode() {
-			s.logger.Debug("sender: dropping run event without step in shared mode")
-			return
-		}
-		if s.fileStream != nil {
+		if s.fileStream != nil && s.acceptsRunEvents() {
 			s.fileStream.StreamUpdate(&fs.RunEventUpdate{Record: x.Event})
 		}
 	case *spb.Record_Metric:

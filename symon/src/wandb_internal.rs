@@ -1774,28 +1774,45 @@ pub struct AlertRecord {
 pub struct AlertResult {}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EventMetricAnchor {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(double, tag = "2")]
+    pub value: f64,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EventRecord {
     #[prost(string, tag = "1")]
     pub event_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub r#type: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub logged_at: ::core::option::Option<::prost_types::Timestamp>,
     #[prost(string, tag = "3")]
-    pub title: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub severity: ::prost::alloc::string::String,
-    #[prost(int64, optional, tag = "5")]
-    pub step: ::core::option::Option<i64>,
-    #[prost(string, tag = "6")]
-    pub step_metric: ::prost::alloc::string::String,
-    #[prost(double, optional, tag = "7")]
-    pub step_metric_value: ::core::option::Option<f64>,
-    #[prost(int64, tag = "8")]
-    pub timestamp_ms: i64,
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "4")]
+    pub message: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(enumeration = "EventLevel", tag = "5")]
+    pub level: i32,
     #[prost(map = "string, message", tag = "9")]
     pub attributes: ::std::collections::HashMap<
         ::prost::alloc::string::String,
         EventAttributeValue,
     >,
+    #[prost(oneof = "event_record::Anchor", tags = "6, 7, 8")]
+    pub anchor: ::core::option::Option<event_record::Anchor>,
+}
+/// Nested message and enum types in `EventRecord`.
+pub mod event_record {
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Anchor {
+        #[prost(int64, tag = "6")]
+        Step(i64),
+        #[prost(message, tag = "7")]
+        Metric(super::EventMetricAnchor),
+        #[prost(message, tag = "8")]
+        Time(::prost_types::Timestamp),
+    }
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -3197,6 +3214,45 @@ pub struct JobInputRequest {
     #[prost(string, tag = "4")]
     pub input_schema: ::prost::alloc::string::String,
 }
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum EventLevel {
+    Unspecified = 0,
+    Debug = 1,
+    Info = 2,
+    Warn = 3,
+    Error = 4,
+    Fatal = 5,
+}
+impl EventLevel {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "EVENT_LEVEL_UNSPECIFIED",
+            Self::Debug => "DEBUG",
+            Self::Info => "INFO",
+            Self::Warn => "WARN",
+            Self::Error => "ERROR",
+            Self::Fatal => "FATAL",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "EVENT_LEVEL_UNSPECIFIED" => Some(Self::Unspecified),
+            "DEBUG" => Some(Self::Debug),
+            "INFO" => Some(Self::Info),
+            "WARN" => Some(Self::Warn),
+            "ERROR" => Some(Self::Error),
+            "FATAL" => Some(Self::Fatal),
+            _ => None,
+        }
+    }
+}
 /// A feature supported by the W&B backend.
 ///
 /// Each enum's name matches the name used in the backend server.
@@ -3289,6 +3345,8 @@ pub enum ServerFeature {
     ArtifactMembershipOnArtifactPayload = 39,
     /// Indicates that the server supports automation event SANDBOX_STATE.
     AutomationEventSandboxState = 40,
+    /// Indicates that the server accepts run events over filestream.
+    RunEvents = 41,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -3363,6 +3421,7 @@ impl ServerFeature {
                 "ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD"
             }
             Self::AutomationEventSandboxState => "AUTOMATION_EVENT_SANDBOX_STATE",
+            Self::RunEvents => "RUN_EVENTS",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3442,6 +3501,7 @@ impl ServerFeature {
                 Some(Self::ArtifactMembershipOnArtifactPayload)
             }
             "AUTOMATION_EVENT_SANDBOX_STATE" => Some(Self::AutomationEventSandboxState),
+            "RUN_EVENTS" => Some(Self::RunEvents),
             _ => None,
         }
     }

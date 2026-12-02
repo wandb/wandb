@@ -13,7 +13,6 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/google/wire"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/filetransfer"
@@ -266,11 +265,13 @@ func (h *Handler) handleRecord(record *spb.Record, request *runwork.Request) {
 	// The above are no-ops in the handler.
 
 	case *spb.Record_Event:
-		if x.Event != nil && x.Event.Step == nil && !h.settings.IsSharedMode() {
+		if x.Event != nil && x.Event.Anchor == nil && !h.settings.IsSharedMode() {
 			if h.partialHistory == nil {
 				h.initializePartialHistory()
 			}
-			x.Event.Step = proto.Int64(h.partialHistoryStep)
+			if h.partialHistoryStep > 0 {
+				x.Event.Anchor = &spb.EventRecord_Step{Step: h.partialHistoryStep - 1}
+			}
 		}
 	case *spb.Record_Exit:
 		h.handleExit(record, x.Exit, request)
@@ -1096,6 +1097,13 @@ func (h *Handler) handlePartialHistorySync(request *spb.PartialHistoryRequest) {
 
 func (h *Handler) initializePartialHistory() {
 	h.partialHistory = runhistory.New()
+
+	// TODO: Remove this when we don't need steps in the transaction log.
+	//
+	// This sets up the initial step for resumed/forked/rewound runs.
+	// It assumes that no records are sent until the initial RunRecord
+	// gets a response. This is true for now, but will be false when
+	// `wandb.init()` becomes async.
 	upserter, err := h.runHandle.Upserter()
 	if err != nil {
 		h.logger.CaptureError("stream", errors.New("handler: got history before run initialized"))

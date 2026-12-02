@@ -694,15 +694,31 @@ message AlertRecord {
 
 message AlertResult {}
 
+enum EventLevel {
+  EVENT_LEVEL_UNSPECIFIED = 0;
+  DEBUG = 1;
+  INFO = 2;
+  WARN = 3;
+  ERROR = 4;
+  FATAL = 5;
+}
+
+message EventMetricAnchor {
+  string name = 1;
+  double value = 2;
+}
+
 message EventRecord {
   string event_id = 1;
-  string type = 2;
-  string title = 3;
-  string severity = 4;
-  optional int64 step = 5;
-  string step_metric = 6;
-  optional double step_metric_value = 7;
-  int64 timestamp_ms = 8;
+  google.protobuf.Timestamp logged_at = 2;
+  string name = 3;
+  optional string message = 4;
+  EventLevel level = 5;
+  oneof anchor {
+    int64 step = 6;
+    EventMetricAnchor metric = 7;
+    google.protobuf.Timestamp time = 8;
+  }
   map<string, EventAttributeValue> attributes = 9;
 }
 
@@ -1754,4 +1770,7 @@ enum ServerFeature {
 
   // Indicates that the server supports automation event SANDBOX_STATE.
   AUTOMATION_EVENT_SANDBOX_STATE = 40;
+
+  // Indicates that the server accepts run events over filestream.
+  RUN_EVENTS = 41;
 }

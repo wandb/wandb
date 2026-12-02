@@ -5,7 +5,6 @@ import functools
 import glob
 import json
 import logging
-import math
 import numbers
 import os
 import pathlib
@@ -20,8 +19,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from enum import IntEnum
 from types import TracebackType
-from typing import TYPE_CHECKING, Concatenate, Literal, TextIO, TypeVar
+from typing import TYPE_CHECKING, Annotated, Concatenate, Literal, TextIO, TypeVar
 
+from pydantic import BaseModel, ConfigDict, Field, InstanceOf, ValidationError
 from typing_extensions import Any, NamedTuple, ParamSpec
 
 import wandb
@@ -140,6 +140,26 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("wandb")
 RE_LABEL = re.compile(r"[a-zA-Z0-9_-]+$")
+
+
+_EventFloat = Annotated[InstanceOf[float], Field(allow_inf_nan=False)]
+
+
+class _EventInput(BaseModel):
+    model_config = ConfigDict(strict=True, allow_inf_nan=False)
+
+    name: Annotated[str, Field(min_length=1)]
+    message: str | None
+    level: Literal["debug", "info", "warn", "error", "fatal"]
+    attributes: Mapping[str, str | int | _EventFloat | bool] | None
+    at: (
+        datetime
+        | Annotated[
+            Mapping[Annotated[str, Field(min_length=1)], int | _EventFloat],
+            Field(min_length=1, max_length=1),
+        ]
+        | None
+    )
 
 
 class TeardownStage(IntEnum):
@@ -545,6 +565,8 @@ class Run:
         # It is incorrect in shared mode or for "attached" runs (run objects
         # shared through multiprocessing).
         self._local_step = 0
+
+        self._event_warnings: set[str] = set()
 
         self._starting_step = 0
         self._start_runtime = 0
@@ -3677,78 +3699,68 @@ class Run:
     @_log_to_run
     @_raise_if_finished
     @_attach
-    def log_events(
+    def log_event(
         self,
-        type: str,
-        title: str,
+        name: str,
+        message: str | None = None,
         *,
-        step: int | None = None,
-        step_metric: str | None = None,
-        step_metric_value: float | None = None,
-        severity: str = "INFO",
-        attributes: dict[str, str | int | float | bool] | None = None,
+        level: Literal["debug", "info", "warn", "error", "fatal"] = "info",
+        attributes: Mapping[str, str | int | float | bool] | None = None,
+        at: datetime | Mapping[str, float] | None = None,
     ) -> None:
         """Record a structured event for this run (experimental).
 
-        Events can be displayed as overlays on W&B charts.
+        Events can be displayed as overlays on W&B charts. Invalid arguments
+        produce a warning and the event is dropped.
 
         Args:
-            type: A nonempty event type, such as `checkpoint`, up to 4096 UTF-8 bytes.
-            title: The event title, up to 4096 UTF-8 bytes.
-            step: The W&B step for the event. Defaults to the current step.
-            step_metric: The name of a custom step metric, up to 4096 UTF-8 bytes.
-            step_metric_value: The finite value of the custom step metric. Pass it
-                together with `step_metric`.
-            severity: One of `DEBUG`, `INFO`, `WARN`, `ERROR`, or `FATAL`.
+            name: A nonempty event name, such as `checkpoint`.
+            message: An optional description of the event.
+            level: One of `debug`, `info`, `warn`, `error`, or `fatal`.
                 Case insensitive.
-            attributes: Up to 32 string, integer, float, or boolean attributes.
-                Names may contain ASCII letters, digits, underscores, and dots.
-                Names cannot start with an underscore or use reserved keys.
-                String values can be up to 4096 UTF-8 bytes.
-
-        Raises:
-            ValueError: If an event argument is invalid.
+            attributes: A mapping of string keys to string, integer, finite
+                float, or boolean values.
+            at: When the event occurred: a datetime or a mapping containing
+                one metric name and finite numeric value. Use `{"_step": N}`
+                for a nonnegative integer W&B step outside shared mode.
+                By default, uses the last committed step outside shared mode,
+                or the logging time when no committed step is available.
         """
-        timestamp_ms = time.time_ns() // 1_000_000
-        if not isinstance(type, str) or not 1 <= len(type.encode("utf-8")) <= 4096:
-            raise ValueError("type must be a nonempty string of at most 4096 bytes")
-        if not isinstance(title, str) or not 1 <= len(title.encode("utf-8")) <= 4096:
-            raise ValueError("title must be a nonempty string of at most 4096 bytes")
-        match step:
-            case None if self._settings._shared:
-                raise ValueError("step is required when the run uses shared mode")
-        if step is not None and (
-            isinstance(step, bool) or not isinstance(step, int) or step < 0
-        ):
-            raise ValueError("step must be a nonnegative integer")
-        if (step_metric is None) != (step_metric_value is None):
-            raise ValueError(
-                "step_metric and step_metric_value must be provided together"
-            )
+        logged_at_ns = time.time_ns()
+        reason = ""
         try:
-            valid_metric_value = step_metric_value is None or math.isfinite(
-                step_metric_value
-            )
-        except (TypeError, OverflowError):
-            valid_metric_value = False
-        if not valid_metric_value:
-            raise ValueError("step_metric_value must be a finite number")
-        severity = severity.upper() if isinstance(severity, str) else ""
-        if severity not in {"DEBUG", "INFO", "WARN", "ERROR", "FATAL"}:
-            raise ValueError("severity must be DEBUG, INFO, WARN, ERROR, or FATAL")
-
-        if self._interface:
-            self._interface.publish_event(
-                event_id=str(uuid.uuid4()),
-                type=type,
-                title=title,
-                step=step,
-                step_metric=step_metric,
-                step_metric_value=step_metric_value,
-                severity=severity,
-                timestamp_ms=timestamp_ms,
+            event = _EventInput(
+                name=name,
+                message=message,
+                level=level.lower() if isinstance(level, str) else level,
                 attributes=attributes,
+                at=at,
             )
+            if isinstance(event.at, Mapping) and "_step" in event.at:
+                step = event.at["_step"]
+                if not isinstance(step, int) or step < 0:
+                    reason = "at _step must be a nonnegative integer"
+                elif self._settings._shared:
+                    reason = "at _step is unavailable in shared mode"
+
+            if not reason and self._interface:
+                self._interface.publish_event(
+                    event_id=str(uuid.uuid4()),
+                    logged_at_ns=logged_at_ns,
+                    name=event.name,
+                    message=event.message,
+                    level=event.level.upper(),
+                    attributes=event.attributes,
+                    at=event.at,
+                )
+        except ValidationError as exc:
+            error = exc.errors(include_url=False)[0]
+            reason = f"invalid {error['loc'][0]} ({error['type']})"
+        except (ValueError, TypeError, OverflowError, UnicodeError):
+            reason = reason or "event cannot be represented by the run event protocol"
+        if reason and reason not in self._event_warnings:
+            self._event_warnings.add(reason)
+            wandb.termwarn(f"run.log_event() dropped an event: {reason}")
 
     def __enter__(self) -> Run:
         return self

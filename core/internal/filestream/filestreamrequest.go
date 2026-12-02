@@ -1,7 +1,6 @@
 package filestream
 
 import (
-	"encoding/json"
 	"maps"
 
 	"github.com/wandb/wandb/core/internal/runsummary"
@@ -14,7 +13,7 @@ import (
 // compressed into a single request. This is realized via [Merge].
 type FileStreamRequest struct {
 	// RunEvents contains serialized structured run events in recording order.
-	RunEvents []json.RawMessage
+	RunEvents []string
 
 	// HistoryLines is a list of lines to append to the run history.
 	//
@@ -104,7 +103,7 @@ func (r *FileStreamRequest) Merge(next *FileStreamRequest) {
 // [FileStreamRequest] can be thought of as the "idealized" request;
 // it is what we wish the API looked like.
 type FileStreamRequestJSON struct {
-	RunEvents  []json.RawMessage           `json:"events,omitempty"`
+	RunEvents  []string                    `json:"run_events,omitempty"`
 	Files      map[string]OffsetAndContent `json:"files,omitempty"`
 	Uploaded   []string                    `json:"uploaded,omitempty"`
 	Preempting *bool                       `json:"preempting,omitempty"`

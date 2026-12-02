@@ -3,6 +3,7 @@ package stream_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -11,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/wandb/wandb/core/internal/featurechecker"
@@ -138,55 +138,53 @@ func makeSenderWithFileStream(
 	}
 }
 
-func TestSendEventBeforeRunInitialization(t *testing.T) {
-	fileStream := filestreamtest.NewFakeFileStream()
-	x := makeSenderWithFileStream(t, gqlmock.NewMockClient(), fileStream,
-		func(factory *stream.SenderFactory) { factory.RunHandle = runhandle.New() })
-	event := &spb.EventRecord{EventId: "event"}
-	x.Sender.SendRecord(&spb.Record{
-		RecordType: &spb.Record_Event{Event: event},
-	}, nil)
-
-	updates := fileStream.GetUpdates()
-	require.Len(t, updates, 1)
-	update, ok := updates[0].(*filestream.RunEventUpdate)
-	require.True(t, ok)
-	assert.Same(t, event, update.Record)
-}
-
-func TestSendEventSharedMode(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		step *int64
-	}{
-		{"missing step", nil},
-		{"explicit zero", proto.Int64(0)},
-		{"explicit step", proto.Int64(12000)},
+func TestSendEventFeature(t *testing.T) {
+	for _, tc := range []struct{ enabled, shared bool }{
+		{false, false}, {false, true}, {true, false}, {true, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(fmt.Sprintf("enabled=%v/shared=%v", tc.enabled, tc.shared), func(t *testing.T) {
 			fileStream := filestreamtest.NewFakeFileStream()
-			logger, logs := observabilitytest.NewDebugRecordingTestLogger(t)
-			x := makeSenderWithFileStream(t, gqlmock.NewMockClient(), fileStream,
+			printer := observability.NewPrinter(10)
+			defer printer.Close()
+			x := makeSenderWithFileStream(
+				t,
+				gqlmock.NewMockClient(),
+				fileStream,
 				func(factory *stream.SenderFactory) {
-					factory.Settings.Proto.XShared = wrapperspb.Bool(true)
-					factory.Logger = logger
-				})
-			x.Sender.SendRecord(&spb.Record{
-				RecordType: &spb.Record_Event{Event: &spb.EventRecord{
-					EventId: "shared-event", Step: tc.step,
-				}},
-			}, nil)
-
+					factory.RunHandle = runhandle.New()
+					factory.Settings.Proto.XShared = wrapperspb.Bool(tc.shared)
+					factory.Printer = printer
+					factory.FeatureProvider = featurechecker.NewPreloaded(
+						map[spb.ServerFeature]bool{spb.ServerFeature_RUN_EVENTS: tc.enabled},
+					)
+				},
+			)
+			event := &spb.EventRecord{EventId: "event"}
+			for range 2 {
+				x.Sender.SendRecord(
+					&spb.Record{RecordType: &spb.Record_Event{Event: event}},
+					nil,
+				)
+			}
 			updates := fileStream.GetUpdates()
-			if tc.step == nil {
-				assert.Empty(t, updates)
-				assert.Contains(t, logs.String(), "dropping run event without step in shared mode")
-				assert.Contains(t, logs.String(), `"level":"DEBUG"`)
+			if tc.enabled {
+				require.Len(t, updates, 2)
+				for _, update := range updates {
+					assert.Same(t, event, update.(*filestream.RunEventUpdate).Record)
+				}
+				assert.Empty(t, printer.Read())
 			} else {
-				require.Len(t, updates, 1)
-				update, ok := updates[0].(*filestream.RunEventUpdate)
-				require.True(t, ok)
-				assert.Equal(t, tc.step, update.Record.Step)
+				assert.Empty(t, updates)
+				assert.Equal(
+					t,
+					[]observability.PrinterMessage{
+						{
+							Severity: observability.Warning,
+							Content:  "wandb: this W&B server does not accept run events; run.log_event() events will not be uploaded",
+						},
+					},
+					printer.Read(),
+				)
 			}
 		})
 	}
@@ -195,7 +193,12 @@ func TestSendEventSharedMode(t *testing.T) {
 func TestSendEventAfterExit(t *testing.T) {
 	fileStream := filestreamtest.NewFakeFileStream()
 	x := makeSenderWithFileStream(t, gqlmock.NewMockClient(), fileStream,
-		func(factory *stream.SenderFactory) { factory.RunHandle = runhandle.New() })
+		func(factory *stream.SenderFactory) {
+			factory.RunHandle = runhandle.New()
+			factory.FeatureProvider = featurechecker.NewPreloaded(
+				map[spb.ServerFeature]bool{spb.ServerFeature_RUN_EVENTS: true},
+			)
+		})
 	request, responses := runworktest.SimpleRequest(t, "exit")
 	x.Sender.SendRecord(&spb.Record{
 		RecordType: &spb.Record_Exit{Exit: &spb.RunExitRecord{}},

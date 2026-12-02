@@ -180,7 +180,7 @@ SYMBOLS_RUN = {
     "config_static",
     "log",
     "log_artifact",
-    "log_events",
+    "log_event",
     "link_artifact",
     "log_model",
     "use_model",

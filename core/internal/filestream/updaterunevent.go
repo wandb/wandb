@@ -36,29 +36,36 @@ func (u *RunEventUpdate) Apply(ctx UpdateContext) error {
 			attributes[name] = eventAttribute{"bool", strconv.FormatBool(v.BoolValue)}
 		}
 	}
-	var stepMetric *string
-	if event.StepMetricValue != nil {
-		stepMetric = &event.StepMetric
-	}
-	body, err := json.Marshal(struct {
-		EventID         string                    `json:"event_id"`
-		TimestampMs     int64                     `json:"timestamp_ms"`
-		Type            string                    `json:"type"`
-		Title           string                    `json:"title"`
-		Severity        string                    `json:"severity"`
-		Step            int64                     `json:"step"`
-		StepMetric      *string                   `json:"step_metric,omitempty"`
-		StepMetricValue *float64                  `json:"step_metric_value,omitempty"`
-		Attributes      map[string]eventAttribute `json:"attributes"`
+	body := struct {
+		EventID       string                    `json:"event_id"`
+		LoggedAtMs    int64                     `json:"logged_at_ms"`
+		Name          string                    `json:"name"`
+		Level         string                    `json:"level"`
+		Message       *string                   `json:"message,omitempty"`
+		Step          *int64                    `json:"step,omitempty"`
+		AtMetric      *string                   `json:"at_metric,omitempty"`
+		AtMetricValue json.Number               `json:"at_metric_value,omitempty"`
+		AtTimeMs      *int64                    `json:"at_time_ms,omitempty"`
+		Attributes    map[string]eventAttribute `json:"attributes"`
 	}{
-		EventID: event.GetEventId(), TimestampMs: event.GetTimestampMs(),
-		Type: event.GetType(), Title: event.GetTitle(), Severity: event.GetSeverity(),
-		Step: event.GetStep(), StepMetric: stepMetric,
-		StepMetricValue: event.StepMetricValue, Attributes: attributes,
-	})
+		EventID: event.GetEventId(), LoggedAtMs: event.GetLoggedAt().AsTime().UnixMilli(),
+		Name: event.GetName(), Message: event.Message, Level: event.GetLevel().String(),
+		Attributes: attributes,
+	}
+	switch anchor := event.GetAnchor().(type) {
+	case *spb.EventRecord_Step:
+		body.Step = &anchor.Step
+	case *spb.EventRecord_Metric:
+		body.AtMetric = &anchor.Metric.Name
+		body.AtMetricValue = json.Number(strconv.FormatFloat(anchor.Metric.Value, 'g', -1, 64))
+	case *spb.EventRecord_Time:
+		atTimeMs := anchor.Time.AsTime().UnixMilli()
+		body.AtTimeMs = &atTimeMs
+	}
+	encoded, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("filestream: failed to serialize event: %v", err)
 	}
-	ctx.MakeRequest(&FileStreamRequest{RunEvents: []json.RawMessage{body}})
+	ctx.MakeRequest(&FileStreamRequest{RunEvents: []string{string(encoded)}})
 	return nil
 }
