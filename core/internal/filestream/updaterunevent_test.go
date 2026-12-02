@@ -44,7 +44,7 @@ func TestRunEventUpdate_JSON(t *testing.T) {
 			event.EventId = "stable-id"
 			event.LoggedAt = timestamppb.New(time.UnixMilli(1234))
 			event.Name = "checkpoint"
-			event.Level = spb.EventLevel_WARN
+			event.Level = spb.EventLevel_EVENT_LEVEL_WARN
 			var request *FileStreamRequest
 			require.NoError(t, (&RunEventUpdate{Record: event}).Apply(UpdateContext{
 				MakeRequest: func(r *FileStreamRequest) { request = r },
@@ -70,7 +70,7 @@ func TestRunEventUpdate_JSON(t *testing.T) {
 func TestRunEventUpdate_Attributes(t *testing.T) {
 	var request *FileStreamRequest
 	require.NoError(t, (&RunEventUpdate{Record: &spb.EventRecord{
-		EventId: "id", Name: "checkpoint", Message: proto.String("Saved"), Level: spb.EventLevel_INFO,
+		EventId: "id", Name: "checkpoint", Message: proto.String("Saved"), Level: spb.EventLevel_EVENT_LEVEL_INFO,
 		LoggedAt: timestamppb.New(time.UnixMilli(1234)),
 		Attributes: map[string]*spb.EventAttributeValue{
 			"text":          {Value: &spb.EventAttributeValue_StringValue{StringValue: "model"}},

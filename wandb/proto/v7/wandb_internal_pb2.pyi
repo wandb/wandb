@@ -17,11 +17,11 @@ DESCRIPTOR: _descriptor.FileDescriptor
 class EventLevel(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     EVENT_LEVEL_UNSPECIFIED: _ClassVar[EventLevel]
-    DEBUG: _ClassVar[EventLevel]
-    INFO: _ClassVar[EventLevel]
-    WARN: _ClassVar[EventLevel]
-    ERROR: _ClassVar[EventLevel]
-    FATAL: _ClassVar[EventLevel]
+    EVENT_LEVEL_DEBUG: _ClassVar[EventLevel]
+    EVENT_LEVEL_INFO: _ClassVar[EventLevel]
+    EVENT_LEVEL_WARN: _ClassVar[EventLevel]
+    EVENT_LEVEL_ERROR: _ClassVar[EventLevel]
+    EVENT_LEVEL_FATAL: _ClassVar[EventLevel]
 
 class ServerFeature(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -67,11 +67,11 @@ class ServerFeature(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     AUTOMATION_EVENT_SANDBOX_STATE: _ClassVar[ServerFeature]
     RUN_EVENTS: _ClassVar[ServerFeature]
 EVENT_LEVEL_UNSPECIFIED: EventLevel
-DEBUG: EventLevel
-INFO: EventLevel
-WARN: EventLevel
-ERROR: EventLevel
-FATAL: EventLevel
+EVENT_LEVEL_DEBUG: EventLevel
+EVENT_LEVEL_INFO: EventLevel
+EVENT_LEVEL_WARN: EventLevel
+EVENT_LEVEL_ERROR: EventLevel
+EVENT_LEVEL_FATAL: EventLevel
 SERVER_FEATURE_UNSPECIFIED: ServerFeature
 LARGE_FILENAMES: ServerFeature
 ARTIFACT_TAGS: ServerFeature

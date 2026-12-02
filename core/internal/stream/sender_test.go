@@ -180,7 +180,7 @@ func TestSendEventFeature(t *testing.T) {
 					[]observability.PrinterMessage{
 						{
 							Severity: observability.Warning,
-							Content:  "wandb: this W&B server does not accept run events; run.log_event() events will not be uploaded",
+							Content:  "this W&B server does not accept run events; run.log_event() events will not be uploaded",
 						},
 					},
 					printer.Read(),

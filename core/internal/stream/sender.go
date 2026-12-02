@@ -210,7 +210,7 @@ func (f *SenderFactory) NewWithFileStream(
 		enabled := f.FeatureProvider.Enabled(featureCtx, spb.ServerFeature_RUN_EVENTS)
 		if !enabled {
 			f.Printer.Warnf(
-				"wandb: this W&B server does not accept run events; run.log_event() events will not be uploaded",
+				"this W&B server does not accept run events; run.log_event() events will not be uploaded",
 			)
 		}
 		return enabled

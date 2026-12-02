@@ -21,7 +21,14 @@ from enum import IntEnum
 from types import TracebackType
 from typing import TYPE_CHECKING, Annotated, Concatenate, Literal, TextIO, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, InstanceOf, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    InstanceOf,
+    ValidationError,
+    field_validator,
+)
 from typing_extensions import Any, NamedTuple, ParamSpec
 
 import wandb
@@ -160,6 +167,21 @@ class _EventInput(BaseModel):
         ]
         | None
     )
+
+    @field_validator("attributes", "at", mode="before")
+    @classmethod
+    def normalize_numeric_values(cls, value: Any) -> Any:
+        if not isinstance(value, Mapping):
+            return value
+        values = dict(value)
+        for key, item in values.items():
+            if isinstance(item, bool):
+                continue
+            if isinstance(item, numbers.Integral):
+                values[key] = int(item)
+            elif isinstance(item, numbers.Real):
+                values[key] = float(item)
+        return values
 
 
 class TeardownStage(IntEnum):

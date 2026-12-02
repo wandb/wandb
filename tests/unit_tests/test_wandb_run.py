@@ -172,28 +172,37 @@ def test_run_publish_history(mock_run, parse_records, record_q):
         ({"level": None}, "level"),
         ({"attributes": []}, "attributes"),
         ({"attributes": {"a": Decimal("1.5")}}, "attributes"),
-        ({"attributes": {"a": Fraction(3, 2)}}, "attributes"),
+        ({"attributes": {"a": np.bool_(True)}}, "attributes"),
         ({"attributes": {1: "value"}}, "attributes"),
         ({"attributes": {"a": []}}, "attributes"),
         ({"attributes": {"a": float("nan")}}, "attributes"),
         ({"attributes": {"a": float("inf")}}, "attributes"),
+        ({"attributes": {"a": np.float32("nan")}}, "attributes"),
+        ({"attributes": {"a": np.float64("inf")}}, "attributes"),
         ({"at": "now"}, "at"),
         ({"at": {"a": Decimal("1.5")}}, "at"),
-        ({"at": {"a": Fraction(3, 2)}}, "at"),
+        ({"at": {"a": np.bool_(True)}}, "at"),
         ({"at": {}}, "at"),
         ({"at": {"a": 1, "b": 2}}, "at"),
         ({"at": {"": 1}}, "at"),
         ({"at": {1: 1}}, "at"),
         ({"at": {"a": True}}, "at"),
         ({"at": {"a": "1"}}, "at"),
+        ({"at": {"a": np.str_("1")}}, "at"),
         ({"at": {"a": float("inf")}}, "at"),
         ({"at": {"a": float("nan")}}, "at"),
+        ({"at": {"a": np.float32("nan")}}, "at"),
+        ({"at": {"a": np.float64("inf")}}, "at"),
         ({"at": {"a": 10**400}}, "represent"),
         ({"at": {"_step": -1}}, "_step"),
+        ({"at": {"_step": np.int64(-1)}}, "_step"),
         ({"at": {"_step": 1.0}}, "_step"),
+        ({"at": {"_step": np.float32(3)}}, "_step"),
         ({"at": {"_step": True}}, "at"),
+        ({"at": {"_step": np.bool_(True)}}, "at"),
         ({"at": {"_step": 2**63}}, "represent"),
         ({"attributes": {"a": 2**63}}, "represent"),
+        ({"attributes": {"a": np.uint64(2**63)}}, "represent"),
         ({"name": "\ud800"}, "name"),
     ],
 )
@@ -224,7 +233,9 @@ def test_log_event_warning_reasons_are_per_run(mock_run, monkeypatch):
 @pytest.mark.parametrize("level", ["debug", "iNfO", "WARN", "error", "FaTaL"])
 def test_log_event_level(mock_run, record_q, level):
     mock_run().log_event("checkpoint", level=level)
-    assert record_q.get_nowait().event.level == pb.EventLevel.Value(level.upper())
+    assert record_q.get_nowait().event.level == pb.EventLevel.Value(
+        "EVENT_LEVEL_" + level.upper()
+    )
 
 
 @pytest.mark.parametrize(
@@ -233,6 +244,11 @@ def test_log_event_level(mock_run, record_q, level):
         (None, None, None),
         ({"_step": 0}, "step", 0),
         ({"_step": 12000}, "step", 12000),
+        ({"_step": np.int64(3)}, "step", 3),
+        ({"_step": np.uint64(2**63 - 1)}, "step", 2**63 - 1),
+        ({"global_step": np.int64(5)}, "metric", ("global_step", 5.0)),
+        ({"tokens_seen": np.float32(0.5)}, "metric", ("tokens_seen", 0.5)),
+        ({"tokens_seen": Fraction(3, 2)}, "metric", ("tokens_seen", 1.5)),
         ({"tokens_seen": 4.2e9}, "metric", ("tokens_seen", 4.2e9)),
         (MappingProxyType({"tokens_seen": 0}), "metric", ("tokens_seen", 0)),
         (datetime(2020, 1, 1, tzinfo=timezone.utc), "time", 1577836800),
@@ -249,6 +265,26 @@ def test_log_event_anchor(mock_run, record_q, at, anchor, value):
         assert (event.metric.name, event.metric.value) == value
     elif anchor == "time":
         assert event.time.seconds + event.time.nanos / 1e9 == value
+
+
+@pytest.mark.parametrize(
+    "value, field, expected",
+    [
+        (np.int64(5), "int_value", 5),
+        (np.int64(-(2**63)), "int_value", -(2**63)),
+        (np.uint64(2**63 - 1), "int_value", 2**63 - 1),
+        (np.float32(0.5), "double_value", 0.5),
+        (np.float64(1.5), "double_value", 1.5),
+        (Fraction(3, 2), "double_value", 1.5),
+        (True, "bool_value", True),
+        ("1", "string_value", "1"),
+    ],
+)
+def test_log_event_numeric_attributes(mock_run, record_q, value, field, expected):
+    mock_run().log_event("checkpoint", attributes={"value": value})
+    attribute = record_q.get_nowait().event.attributes["value"]
+    assert attribute.WhichOneof("value") == field
+    assert getattr(attribute, field) == expected
 
 
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="requires time.tzset")
@@ -295,7 +331,7 @@ def test_log_event_publishes_typed_record(mock_run, record_q, monkeypatch):
     assert UUID(event.event_id).version == 4
     assert event.name == "checkpoint"
     assert event.message == "Saved" and event.HasField("message")
-    assert event.level == pb.WARN
+    assert event.level == pb.EVENT_LEVEL_WARN
     assert event.WhichOneof("anchor") == "metric"
     assert event.metric.name == "tokens_seen" and event.metric.value == 0.0
     assert event.logged_at.seconds == 1_700_000_000
@@ -329,7 +365,7 @@ def test_log_event_distinct_ids_and_default_anchor(mock_run, record_q):
     first = record_q.get_nowait().event
     second = record_q.get_nowait().event
     assert first.event_id != second.event_id
-    assert first.level == pb.INFO
+    assert first.level == pb.EVENT_LEVEL_INFO
     assert not first.HasField("message")
     assert first.WhichOneof("anchor") is None
 

@@ -696,11 +696,11 @@ message AlertResult {}
 
 enum EventLevel {
   EVENT_LEVEL_UNSPECIFIED = 0;
-  DEBUG = 1;
-  INFO = 2;
-  WARN = 3;
-  ERROR = 4;
-  FATAL = 5;
+  EVENT_LEVEL_DEBUG = 1;
+  EVENT_LEVEL_INFO = 2;
+  EVENT_LEVEL_WARN = 3;
+  EVENT_LEVEL_ERROR = 4;
+  EVENT_LEVEL_FATAL = 5;
 }
 
 message EventMetricAnchor {

@@ -28,30 +28,30 @@ type EventLevel int32
 
 const (
 	EventLevel_EVENT_LEVEL_UNSPECIFIED EventLevel = 0
-	EventLevel_DEBUG                   EventLevel = 1
-	EventLevel_INFO                    EventLevel = 2
-	EventLevel_WARN                    EventLevel = 3
-	EventLevel_ERROR                   EventLevel = 4
-	EventLevel_FATAL                   EventLevel = 5
+	EventLevel_EVENT_LEVEL_DEBUG       EventLevel = 1
+	EventLevel_EVENT_LEVEL_INFO        EventLevel = 2
+	EventLevel_EVENT_LEVEL_WARN        EventLevel = 3
+	EventLevel_EVENT_LEVEL_ERROR       EventLevel = 4
+	EventLevel_EVENT_LEVEL_FATAL       EventLevel = 5
 )
 
 // Enum value maps for EventLevel.
 var (
 	EventLevel_name = map[int32]string{
 		0: "EVENT_LEVEL_UNSPECIFIED",
-		1: "DEBUG",
-		2: "INFO",
-		3: "WARN",
-		4: "ERROR",
-		5: "FATAL",
+		1: "EVENT_LEVEL_DEBUG",
+		2: "EVENT_LEVEL_INFO",
+		3: "EVENT_LEVEL_WARN",
+		4: "EVENT_LEVEL_ERROR",
+		5: "EVENT_LEVEL_FATAL",
 	}
 	EventLevel_value = map[string]int32{
 		"EVENT_LEVEL_UNSPECIFIED": 0,
-		"DEBUG":                   1,
-		"INFO":                    2,
-		"WARN":                    3,
-		"ERROR":                   4,
-		"FATAL":                   5,
+		"EVENT_LEVEL_DEBUG":       1,
+		"EVENT_LEVEL_INFO":        2,
+		"EVENT_LEVEL_WARN":        3,
+		"EVENT_LEVEL_ERROR":       4,
+		"EVENT_LEVEL_FATAL":       5,
 	}
 )
 
@@ -13230,15 +13230,15 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\finput_source\x18\x01 \x01(\v2\x1e.wandb_internal.JobInputSourceR\vinputSource\x12A\n" +
 	"\rinclude_paths\x18\x02 \x03(\v2\x1c.wandb_internal.JobInputPathR\fincludePaths\x12A\n" +
 	"\rexclude_paths\x18\x03 \x03(\v2\x1c.wandb_internal.JobInputPathR\fexcludePaths\x12!\n" +
-	"\finput_schema\x18\x04 \x01(\tR\vinputSchema*^\n" +
+	"\finput_schema\x18\x04 \x01(\tR\vinputSchema*\x9a\x01\n" +
 	"\n" +
 	"EventLevel\x12\x1b\n" +
-	"\x17EVENT_LEVEL_UNSPECIFIED\x10\x00\x12\t\n" +
-	"\x05DEBUG\x10\x01\x12\b\n" +
-	"\x04INFO\x10\x02\x12\b\n" +
-	"\x04WARN\x10\x03\x12\t\n" +
-	"\x05ERROR\x10\x04\x12\t\n" +
-	"\x05FATAL\x10\x05*\xb0\v\n" +
+	"\x17EVENT_LEVEL_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11EVENT_LEVEL_DEBUG\x10\x01\x12\x14\n" +
+	"\x10EVENT_LEVEL_INFO\x10\x02\x12\x14\n" +
+	"\x10EVENT_LEVEL_WARN\x10\x03\x12\x15\n" +
+	"\x11EVENT_LEVEL_ERROR\x10\x04\x12\x15\n" +
+	"\x11EVENT_LEVEL_FATAL\x10\x05*\xb0\v\n" +
 	"\rServerFeature\x12\x1e\n" +
 	"\x1aSERVER_FEATURE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fLARGE_FILENAMES\x10\x11\x12\x11\n" +

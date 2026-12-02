@@ -958,7 +958,7 @@ class InterfaceBase(abc.ABC):
             event_id=event_id,
             name=name,
             message=message,
-            level=pb.EventLevel.Value(level),
+            level=pb.EventLevel.Value("EVENT_LEVEL_" + level),
         )
         event.logged_at.FromNanoseconds(logged_at_ns)
         if isinstance(at, datetime):

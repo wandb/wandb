@@ -3233,22 +3233,22 @@ impl EventLevel {
     pub fn as_str_name(&self) -> &'static str {
         match self {
             Self::Unspecified => "EVENT_LEVEL_UNSPECIFIED",
-            Self::Debug => "DEBUG",
-            Self::Info => "INFO",
-            Self::Warn => "WARN",
-            Self::Error => "ERROR",
-            Self::Fatal => "FATAL",
+            Self::Debug => "EVENT_LEVEL_DEBUG",
+            Self::Info => "EVENT_LEVEL_INFO",
+            Self::Warn => "EVENT_LEVEL_WARN",
+            Self::Error => "EVENT_LEVEL_ERROR",
+            Self::Fatal => "EVENT_LEVEL_FATAL",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
     pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
         match value {
             "EVENT_LEVEL_UNSPECIFIED" => Some(Self::Unspecified),
-            "DEBUG" => Some(Self::Debug),
-            "INFO" => Some(Self::Info),
-            "WARN" => Some(Self::Warn),
-            "ERROR" => Some(Self::Error),
-            "FATAL" => Some(Self::Fatal),
+            "EVENT_LEVEL_DEBUG" => Some(Self::Debug),
+            "EVENT_LEVEL_INFO" => Some(Self::Info),
+            "EVENT_LEVEL_WARN" => Some(Self::Warn),
+            "EVENT_LEVEL_ERROR" => Some(Self::Error),
+            "EVENT_LEVEL_FATAL" => Some(Self::Fatal),
             _ => None,
         }
     }

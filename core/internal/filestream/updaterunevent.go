@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -49,7 +50,8 @@ func (u *RunEventUpdate) Apply(ctx UpdateContext) error {
 		Attributes    map[string]eventAttribute `json:"attributes"`
 	}{
 		EventID: event.GetEventId(), LoggedAtMs: event.GetLoggedAt().AsTime().UnixMilli(),
-		Name: event.GetName(), Message: event.Message, Level: event.GetLevel().String(),
+		Name: event.GetName(), Message: event.Message,
+		Level:      strings.TrimPrefix(event.GetLevel().String(), "EVENT_LEVEL_"),
 		Attributes: attributes,
 	}
 	switch anchor := event.GetAnchor().(type) {
