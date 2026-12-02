@@ -3,8 +3,9 @@
 __all__ = (
     "spy_proxy",
     "WandbBackendProxy",
+    "WandbBackendSnapshot",
     "WandbBackendSpy",
 )
 
 from .proxy import WandbBackendProxy, spy_proxy
-from .spy import WandbBackendSpy
+from .spy import WandbBackendSnapshot, WandbBackendSpy
