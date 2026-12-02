@@ -353,7 +353,7 @@ func (x *RunMoment) GetMetric() string {
 //
 // Some fields such as `run_id` only make sense at the run level.
 //
-// Next ID: 213
+// Next ID: 214
 type Settings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The W&B API key.
@@ -685,7 +685,7 @@ type Settings struct {
 	// The relative path on the CoreWeave metadata server to which to make requests.
 	XStatsCoreweaveMetadataEndpoint *wrapperspb.StringValue `protobuf:"bytes,193,opt,name=x_stats_coreweave_metadata_endpoint,json=xStatsCoreweaveMetadataEndpoint,proto3" json:"x_stats_coreweave_metadata_endpoint,omitempty"`
 	// The URL for the CoreWeave Evaluation Service (CES).
-	XCesBaseUrl                     *wrapperspb.StringValue  `protobuf:"bytes,212,opt,name=_ces_base_url,json=CesBaseUrl,proto3" json:"_ces_base_url,omitempty"`
+	XCesBaseUrl                     *wrapperspb.StringValue  `protobuf:"bytes,213,opt,name=_ces_base_url,json=CesBaseUrl,proto3" json:"_ces_base_url,omitempty"`
 	XAwsLambda                      *wrapperspb.BoolValue    `protobuf:"bytes,2,opt,name=_aws_lambda,json=AwsLambda,proto3" json:"_aws_lambda,omitempty"`
 	XCliOnlyMode                    *wrapperspb.BoolValue    `protobuf:"bytes,4,opt,name=x_cli_only_mode,json=xCliOnlyMode,proto3" json:"x_cli_only_mode,omitempty"`
 	XColab                          *wrapperspb.BoolValue    `protobuf:"bytes,5,opt,name=_colab,json=Colab,proto3" json:"_colab,omitempty"`
@@ -2151,11 +2151,7 @@ const file_wandb_proto_wandb_settings_proto_rawDesc = "" +
 	"\tRunMoment\x12\x10\n" +
 	"\x03run\x18\x01 \x01(\tR\x03run\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x01R\x05value\x12\x16\n" +
-<<<<<<< HEAD
-	"\x06metric\x18\x03 \x01(\tR\x06metric\"\xdfh\n" +
-=======
-	"\x06metric\x18\x03 \x01(\tR\x06metric\"\x8ah\n" +
->>>>>>> main
+	"\x06metric\x18\x03 \x01(\tR\x06metric\"\xcch\n" +
 	"\bSettings\x125\n" +
 	"\aapi_key\x187 \x01(\v2\x1c.google.protobuf.StringValueR\x06apiKey\x12M\n" +
 	"\x13identity_token_file\x18\xaa\x01 \x01(\v2\x1c.google.protobuf.StringValueR\x11identityTokenFile\x12H\n" +
@@ -2263,7 +2259,7 @@ const file_wandb_proto_wandb_settings_proto_rawDesc = "" +
 	" x_transaction_log_flush_interval\x18\xd1\x01 \x01(\v2\x1c.google.protobuf.DoubleValueR\x1cxTransactionLogFlushInterval\x12j\n" +
 	"#x_stats_coreweave_metadata_base_url\x18\xc0\x01 \x01(\v2\x1c.google.protobuf.StringValueR\x1exStatsCoreweaveMetadataBaseUrl\x12k\n" +
 	"#x_stats_coreweave_metadata_endpoint\x18\xc1\x01 \x01(\v2\x1c.google.protobuf.StringValueR\x1fxStatsCoreweaveMetadataEndpoint\x12@\n" +
-	"\r_ces_base_url\x18\xd4\x01 \x01(\v2\x1c.google.protobuf.StringValueR\n" +
+	"\r_ces_base_url\x18\xd5\x01 \x01(\v2\x1c.google.protobuf.StringValueR\n" +
 	"CesBaseUrl\x12:\n" +
 	"\v_aws_lambda\x18\x02 \x01(\v2\x1a.google.protobuf.BoolValueR\tAwsLambda\x12A\n" +
 	"\x0fx_cli_only_mode\x18\x04 \x01(\v2\x1a.google.protobuf.BoolValueR\fxCliOnlyMode\x121\n" +
