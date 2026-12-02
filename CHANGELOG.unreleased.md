@@ -44,4 +44,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 - Fixed system metrics collection hanging and leaving an unkillable process behind when a mounted file system other than the monitored ones stops responding (@dmitryduev in https://github.com/wandb/wandb/pull/13496)
 - Fixed `wandb.setup()` hanging instead of raising an error when the W&B service fails to start (@dmitryduev in https://github.com/wandb/wandb/pull/13502)
 - Launch reports a clear error when a job's Python version is malformed, before it generates the job's Dockerfile (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13488)
-- `wandb.data_types.Bokeh` can log a `bokeh.document.Document` directly (@domphan-wandb in https://github.com/wandb/wandb/pull/13444)
+- Passing a `bokeh.document.Document` to `wandb.data_types.Bokeh` now creates the media file needed for logging (@domphan-wandb in https://github.com/wandb/wandb/pull/13444)

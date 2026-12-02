@@ -198,7 +198,8 @@ def prepare_media(
         if isinstance(media, Image)
         else _media_for_run(media, run)
     )
-    _check_renderable_format(working_media)
+    if (path := working_media._path) is not None:
+        _check_renderable_format(working_media, path)
     if _committed_artifact_ref_url(working_media) is None:
         run_files.append(
             _ensure_eval_table_run_file(working_media, run, field.eval_table_key)
@@ -215,17 +216,8 @@ def prepare_media(
     )
 
 
-def _check_renderable_format(media: Media) -> None:
-    """Check the file suffix because each W&B type also accepts non-renderable formats."""
-    if not isinstance(media, (Object3D, Molecule)):
-        return
-
-    path = media._path
-    if path is None:
-        raise UsageError(
-            f"Cannot log {type(media).__name__} in an EvalTable without a file."
-        )
-
+def _check_renderable_format(media: Media, path: str) -> None:
+    """Check the suffix because these media types accept other file formats."""
     if isinstance(media, Object3D) and not path.endswith(".pts.json"):
         supported = "point clouds (.pts.json)"
     elif isinstance(media, Molecule) and not path.endswith((".pdb", ".cif")):

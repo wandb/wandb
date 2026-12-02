@@ -983,6 +983,7 @@ def test_ces_eval_table_sends_rich_media(
 ) -> None:
     media = make_media(tmp_path)
     table = wandb.EvalTable(columns=["media"], data=[[media]], backend="ces")
+
     run.log({"media_eval": table})
 
     [request] = _sent(deliver_upload_eval_table)
@@ -1009,6 +1010,22 @@ def test_ces_eval_table_rejects_media_scores(deliver_upload_eval_table, run, mod
         data=[["answer", wandb.Html("<p>Feedback</p>")]],
         backend="ces",
         unsupported_media_mode=mode,
+    )
+
+    with pytest.raises(UsageError, match="score column 'feedback'.*only primitive"):
+        run.log({"eval": table})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
+def test_ces_eval_table_rejects_histogram_score_in_default_mode(
+    deliver_upload_eval_table: MagicMock, run
+) -> None:
+    table = wandb.EvalTable(
+        output_columns=["answer"],
+        score_columns=["feedback"],
+        data=[["answer", wandb.Histogram([1, 2, 3])]],
+        backend="ces",
     )
 
     with pytest.raises(UsageError, match="score column 'feedback'.*only primitive"):
