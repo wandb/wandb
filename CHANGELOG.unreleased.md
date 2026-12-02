@@ -14,6 +14,10 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ## Unreleased
 
+### Added
+
+- `wandb.beta.LocalApi` reads runs from a local wandb directory without a W&B server, API key or network: list the runs with their state, and read a run's config, summary, history rows and console logs, including while the run is still writing. It is experimental and may change in any release (@dmitryduev in https://github.com/wandb/wandb/pull/12745)
+
 ### Changed
 
 - Hardened how the launch agent prepares a job's files: the job's Dockerfile, build context, dependency files and notebook entrypoint must stay inside the job's source directory, and jobs that point them elsewhere fail with a clear error. Files the agent generates are always written as regular files (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13486)
