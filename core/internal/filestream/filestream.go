@@ -171,6 +171,12 @@ type fileStream struct {
 	// deferredTelemetry is telemetry about those 404s to record once all
 	// uploads finish, in FinishWithoutExit.
 	deferredTelemetry deferredTelemetry
+
+	// featurePrefetchTimeout bounds the server feature load that the first
+	// marked success starts. See prefetchFeatures.
+	//
+	// It is defaultFeaturePrefetchTimeout; tests shorten it.
+	featurePrefetchTimeout time.Duration
 }
 
 // FileStreamProviders binds FileStreamFactory.
@@ -221,6 +227,7 @@ func (f *FileStreamFactory) New(
 		stats:           f.Stats,
 
 		unmarked404RetryDeadline: DefaultUnmarked404RetryDeadline,
+		featurePrefetchTimeout:   defaultFeaturePrefetchTimeout,
 	}
 
 	fs.heartbeatPeriod = heartbeatPeriod

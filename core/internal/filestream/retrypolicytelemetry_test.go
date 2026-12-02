@@ -81,7 +81,12 @@ func policyWithTelemetry(
 	logger, proxy := newTelemetryLogger(t)
 	deferred := &deferredTelemetry{}
 	ctx = withUnmarked404Retry(
-		t.Context(), deadline, func() bool { return true }, logger, deferred)
+		t.Context(),
+		deadline,
+		func(context.Context) bool { return true },
+		logger,
+		deferred,
+	)
 	return ctx, proxy, func() { deferred.flush(logger) }
 }
 
@@ -106,10 +111,11 @@ func TestTelemetry_RetryThenSuccess_RecordsRecovery(t *testing.T) {
 // telemetry sent then would be dropped, so nothing is recorded yet, not even
 // when the deadline runs out.
 func TestTelemetry_DuringOutage_RecordsNothing(t *testing.T) {
-	ctx, proxy, _ := policyWithTelemetry(t, time.Nanosecond)
+	// Long enough for the check, which must finish within the deadline.
+	ctx, proxy, _ := policyWithTelemetry(t, 50*time.Millisecond)
 
 	first, _ := RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	time.Sleep(time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
 	second, _ := RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
 
 	counts, _ := recordedEvents(t, proxy)
@@ -124,7 +130,12 @@ func TestTelemetry_NotAllowed_RecordsNothing(t *testing.T) {
 	logger, proxy := newTelemetryLogger(t)
 	deferred := &deferredTelemetry{}
 	ctx := withUnmarked404Retry(
-		t.Context(), time.Hour, func() bool { return false }, logger, deferred)
+		t.Context(),
+		time.Hour,
+		func(context.Context) bool { return false },
+		logger,
+		deferred,
+	)
 
 	retry, _ := RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
 	deferred.flush(logger)
@@ -135,10 +146,11 @@ func TestTelemetry_NotAllowed_RecordsNothing(t *testing.T) {
 }
 
 func TestTelemetry_PastDeadline_RecordsDeadlineExceededAtFinish(t *testing.T) {
-	ctx, proxy, finish := policyWithTelemetry(t, time.Nanosecond)
+	// Long enough for the check, which must finish within the deadline.
+	ctx, proxy, finish := policyWithTelemetry(t, 50*time.Millisecond)
 
 	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	time.Sleep(time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
 	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
 	finish()
 
@@ -160,7 +172,7 @@ func TestLogs_RestartedStreak_LogsWarningAgain(t *testing.T) {
 	ctx := withUnmarked404Retry(
 		t.Context(),
 		time.Hour,
-		func() bool { return true },
+		func(context.Context) bool { return true },
 		logger,
 		&deferredTelemetry{},
 	)

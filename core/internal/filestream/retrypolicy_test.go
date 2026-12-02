@@ -51,7 +51,7 @@ func withRule(t *testing.T, deadline time.Duration) context.Context {
 	return withUnmarked404Retry(
 		t.Context(),
 		deadline,
-		func() bool { return true },
+		func(context.Context) bool { return true },
 		observabilitytest.NewTestLogger(t),
 		&deferredTelemetry{},
 	)
@@ -121,7 +121,7 @@ func TestRetryPolicy_ChecksAllowedOnlyAtUnmarkedNotFound(t *testing.T) {
 	ctx := withUnmarked404Retry(
 		t.Context(),
 		time.Hour,
-		func() bool { checks++; return true },
+		func(context.Context) bool { checks++; return true },
 		observabilitytest.NewTestLogger(t),
 		&deferredTelemetry{},
 	)
@@ -148,7 +148,7 @@ func TestRetryPolicy_NotAllowed_SameAsRetryMostFailures(t *testing.T) {
 	ctx := withUnmarked404Retry(
 		t.Context(),
 		time.Hour,
-		func() bool { return false },
+		func(context.Context) bool { return false },
 		observabilitytest.NewTestLogger(t),
 		&deferredTelemetry{},
 	)
@@ -168,7 +168,10 @@ func TestRetryPolicy_DeadlineIncludesCheck(t *testing.T) {
 		ctx := withUnmarked404Retry(
 			t.Context(),
 			time.Hour,
-			func() bool { time.Sleep(30 * time.Minute); return true },
+			func(context.Context) bool {
+				time.Sleep(30 * time.Minute)
+				return true
+			},
 			observabilitytest.NewTestLogger(t),
 			&deferredTelemetry{},
 		)
@@ -179,6 +182,26 @@ func TestRetryPolicy_DeadlineIncludesCheck(t *testing.T) {
 
 		assert.True(t, first)
 		assert.False(t, atDeadline)
+	})
+}
+
+// The check ends by the deadline, so a features query that doesn't finish
+// can't keep the request past it.
+func TestRetryPolicy_CheckEndsAtDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := withUnmarked404Retry(
+			t.Context(),
+			time.Hour,
+			func(ctx context.Context) bool { <-ctx.Done(); return true },
+			observabilitytest.NewTestLogger(t),
+			&deferredTelemetry{},
+		)
+
+		start := time.Now()
+		got, _ := RetryPolicy(ctx, response(404, false), nil)
+
+		assert.Equal(t, time.Hour, time.Since(start))
+		assert.False(t, got, "a streak that reached its deadline stops")
 	})
 }
 
@@ -380,11 +403,14 @@ func (s *originTestServer) acceptedSteps() []int64 {
 }
 
 // featuresTestServer is a GraphQL endpoint that serves the server features
-// with the response-origin header, or, during an outage, a 404 without it
-// like a load balancer would.
+// with the response-origin header, or fails without it, like a load balancer
+// would during an outage.
 type featuresTestServer struct {
-	mu       sync.Mutex
-	outage   bool
+	mu sync.Mutex
+
+	// failStatus, if nonzero, is the status it fails with.
+	failStatus int
+
 	requests int
 
 	server *httptest.Server
@@ -402,11 +428,11 @@ func newFeaturesTestServer(t *testing.T) *featuresTestServer {
 func (s *featuresTestServer) handle(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	s.requests++
-	outage := s.outage
+	failStatus := s.failStatus
 	s.mu.Unlock()
 
-	if outage {
-		w.WriteHeader(http.StatusNotFound)
+	if failStatus != 0 {
+		w.WriteHeader(failStatus)
 		return
 	}
 
@@ -416,10 +442,12 @@ func (s *featuresTestServer) handle(w http.ResponseWriter, _ *http.Request) {
 		`{"name": "RESPONSE_ORIGIN_HEADER", "isEnabled": true}]}}}`))
 }
 
-func (s *featuresTestServer) setOutage(outage bool) {
+// setFailStatus makes later requests fail with the status, or succeed if it
+// is zero.
+func (s *featuresTestServer) setFailStatus(status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.outage = outage
+	s.failStatus = status
 }
 
 func (s *featuresTestServer) requestCount() int {
@@ -433,10 +461,33 @@ func (s *featuresTestServer) provider(
 	t *testing.T,
 ) *featurechecker.FeatureProvider {
 	t.Helper()
-
-	httpClient := api.NewClient(api.ClientOptions{
+	return s.providerWithClient(t, api.ClientOptions{
 		RetryPolicy: clients.RetryMostFailures,
 	})
+}
+
+// providerRetryingHourly is like provider, but its GraphQL client waits an
+// hour before retrying a failure. A load that fails once then holds the
+// provider's lock until its context ends.
+func (s *featuresTestServer) providerRetryingHourly(
+	t *testing.T,
+) *featurechecker.FeatureProvider {
+	t.Helper()
+	return s.providerWithClient(t, api.ClientOptions{
+		RetryPolicy:  clients.RetryMostFailures,
+		RetryMax:     10,
+		RetryWaitMin: time.Hour,
+		RetryWaitMax: time.Hour,
+	})
+}
+
+func (s *featuresTestServer) providerWithClient(
+	t *testing.T,
+	opts api.ClientOptions,
+) *featurechecker.FeatureProvider {
+	t.Helper()
+
+	httpClient := api.NewClient(opts)
 	gqlClient := graphql.NewClient(
 		s.server.URL+"/graphql",
 		api.AsStandardClient(httpClient),
@@ -452,6 +503,9 @@ type originTestOptions struct {
 
 	// featureProvider replaces the preloaded feature provider if set.
 	featureProvider *featurechecker.FeatureProvider
+
+	// featurePrefetchTimeout replaces the feature prefetch timeout if set.
+	featurePrefetchTimeout time.Duration
 
 	// deadline is the unmarked-404 deadline.
 	deadline time.Duration
@@ -527,6 +581,9 @@ func startOriginTestFileStream(
 		rate.NewLimiter(rate.Inf, 1),
 	).(*fileStream)
 	fs.unmarked404RetryDeadline = opts.deadline
+	if opts.featurePrefetchTimeout > 0 {
+		fs.featurePrefetchTimeout = opts.featurePrefetchTimeout
+	}
 	fs.Start("entity", "project", "run", "", nil)
 
 	return fs, printer
@@ -754,7 +811,7 @@ func TestResponseOrigin_FeaturesLoadedBeforeOutage(t *testing.T) {
 		func() bool { return features.requestCount() == 1 },
 		5*time.Second, time.Millisecond)
 
-	features.setOutage(true)
+	features.setFailStatus(http.StatusNotFound)
 	s.then(unmarkedNotFound, unmarkedNotFound, unmarkedNotFound)
 	for step := int64(1); step < 10; step++ {
 		logStep(fs, step)
@@ -767,6 +824,34 @@ func TestResponseOrigin_FeaturesLoadedBeforeOutage(t *testing.T) {
 	assert.ElementsMatch(t,
 		[]int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
 		s.acceptedSteps())
+}
+
+// The feature prefetch gives up after its timeout. Loading holds the feature
+// provider's lock through GraphQL retry waits, so a prefetch that never gave
+// up would keep other lookups, like the console log format check, waiting
+// until its next attempt, even after GraphQL recovered.
+func TestResponseOrigin_FeaturePrefetchGivesUp(t *testing.T) {
+	s := newOriginTestServer(t, markedOK)
+	features := newFeaturesTestServer(t)
+	features.setFailStatus(http.StatusServiceUnavailable)
+	provider := features.providerRetryingHourly(t)
+	opts := defaultOriginOptions()
+	opts.featureProvider = provider
+	opts.featurePrefetchTimeout = 100 * time.Millisecond
+	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
+	require.Eventually(t,
+		func() bool { return features.requestCount() == 1 },
+		5*time.Second, time.Millisecond)
+
+	// GraphQL recovers while the prefetch waits to retry.
+	features.setFailStatus(0)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	enabled := provider.Enabled(ctx, spb.ServerFeature_RESPONSE_ORIGIN_HEADER)
+	fs.FinishWithoutExit()
+
+	assert.True(t, enabled, "loaded once the prefetch gave up")
+	assert.Equal(t, 2, features.requestCount())
 }
 
 // A run whose first request gets a header-less 404 has never seen the header,

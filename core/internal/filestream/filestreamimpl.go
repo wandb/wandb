@@ -206,7 +206,7 @@ func (fs *fileStream) send(
 // response-origin header if shouldRetryUnmarked404s allows it when the first
 // one arrives. Deciding then keeps the server feature lookup, which may query
 // GraphQL, off the path of requests that never get such a 404.
-// recordSuccessOrigin loads the features ahead of time.
+// prefetchFeatures loads the features ahead of time.
 func (fs *fileStream) requestContext(
 	op *wboperation.WandbOperation,
 ) context.Context {
@@ -230,10 +230,13 @@ func (fs *fileStream) requestContext(
 //     and which the server can turn off
 //
 // Otherwise, a 404 stops uploads as before.
-func (fs *fileStream) shouldRetryUnmarked404s() bool {
+//
+// The feature lookup uses ctx, which RetryPolicy ends at the unmarked-404
+// deadline, so a slow lookup can't keep the request past it.
+func (fs *fileStream) shouldRetryUnmarked404s(ctx context.Context) bool {
 	return fs.sawMarkedSuccess.Load() &&
 		fs.featureProvider.Enabled(
-			fs.beforeRunEndCtx,
+			ctx,
 			spb.ServerFeature_RESPONSE_ORIGIN_HEADER,
 		)
 }
@@ -241,9 +244,7 @@ func (fs *fileStream) shouldRetryUnmarked404s() bool {
 // recordSuccessOrigin records whether a successful response carried the
 // server's response-origin header.
 //
-// On the first such response, it loads the server features in the
-// background. Server features are cached, so shouldRetryUnmarked404s can then
-// decide without GraphQL, which a load balancer outage would also break.
+// On the first such response, it starts prefetchFeatures.
 func (fs *fileStream) recordSuccessOrigin(resp *http.Response) {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return
@@ -254,11 +255,33 @@ func (fs *fileStream) recordSuccessOrigin(resp *http.Response) {
 			"filestream: server marks its responses with the" +
 				" response-origin header")
 
-		go fs.featureProvider.Enabled(
-			fs.beforeRunEndCtx,
-			spb.ServerFeature_RESPONSE_ORIGIN_HEADER,
-		)
+		go fs.prefetchFeatures()
 	}
+}
+
+// defaultFeaturePrefetchTimeout is how long prefetchFeatures tries.
+//
+// The value is a judgment call: a few GraphQL attempts at the default
+// backoff, while keeping other feature lookups from waiting long on it.
+const defaultFeaturePrefetchTimeout = 30 * time.Second
+
+// prefetchFeatures loads the server features while the server is reachable.
+//
+// Server features are cached, so shouldRetryUnmarked404s can then decide
+// without GraphQL, which a load balancer outage would also break.
+//
+// It gives up after featurePrefetchTimeout. Loading holds the feature
+// provider's lock, including through GraphQL retry waits, and other lookups,
+// like the console log format check, wait on that lock. If it gives up,
+// nothing is cached and the next lookup loads the features itself.
+func (fs *fileStream) prefetchFeatures() {
+	ctx, cancel := context.WithTimeout(
+		fs.beforeRunEndCtx,
+		fs.featurePrefetchTimeout,
+	)
+	defer cancel()
+
+	fs.featureProvider.Enabled(ctx, spb.ServerFeature_RESPONSE_ORIGIN_HEADER)
 }
 
 // prepareRequest creates the FileStream request.
