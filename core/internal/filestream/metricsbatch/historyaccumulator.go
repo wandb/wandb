@@ -8,9 +8,10 @@ package metricsbatch
 const historyFramingOverhead = 4 + 2*10 + 2*maxLengthPrefixBytes
 
 type sealedHistoryBatch struct {
-	rows        []*Row
-	budgetBytes int
+	rows      []*Row
+	sizeBytes int
 }
+
 // HistoryAccumulator batches prepared history rows in arrival order.
 type HistoryAccumulator struct {
 	maxBatchBytes int
@@ -42,10 +43,10 @@ func (a *HistoryAccumulator) Append(row *Row) {
 }
 
 func (a *HistoryAccumulator) seal() {
-	bytes := a.open.size + historyFramingOverhead
+	sizeBytes := a.open.size + historyFramingOverhead
 	a.sealed = append(a.sealed, sealedHistoryBatch{
-		rows:        a.open.finish(),
-		budgetBytes: bytes,
+		rows:      a.open.finish(),
+		sizeBytes: sizeBytes,
 	})
 }
 
@@ -56,7 +57,7 @@ func (a *HistoryAccumulator) HasMore() bool {
 
 // SizeHint is the typed counterpart of IsAtSizeLimit: a waiting sealed batch
 // means full. Otherwise it reports the open batch's conservative framed size.
-func (a *HistoryAccumulator) SizeHint() (budgetBytes int, ready bool) {
+func (a *HistoryAccumulator) SizeHint() (sizeBytes int, ready bool) {
 	if a == nil {
 		return 0, false
 	}
@@ -72,19 +73,19 @@ func (a *HistoryAccumulator) SizeHint() (budgetBytes int, ready bool) {
 // Pop returns the oldest sealed batch's rows, or the open batch's rows if none
 // is sealed, together with its conservative framed size.
 // It returns nil when there are no rows.
-func (a *HistoryAccumulator) Pop() ([]*Row, int) {
+func (a *HistoryAccumulator) Pop() (rows []*Row, sizeBytes int) {
 	if len(a.sealed) == 0 {
 		if a.open.rows() == 0 {
 			return nil, 0
 		}
-		bytes := a.open.size + historyFramingOverhead
-		return a.open.finish(), bytes
+		sizeBytes = a.open.size + historyFramingOverhead
+		return a.open.finish(), sizeBytes
 	}
-	batch := a.sealed[0]
+	sealed := a.sealed[0]
 	a.sealed[0] = sealedHistoryBatch{}
 	a.sealed = a.sealed[1:]
 	if len(a.sealed) == 0 {
 		a.sealed = nil
 	}
-	return batch.rows, batch.budgetBytes
+	return sealed.rows, sealed.sizeBytes
 }

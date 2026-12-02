@@ -159,7 +159,7 @@ func (s *FileStreamState) popTypedHistory(
 	request *FileStreamRequest,
 ) {
 	history := request.typedHistory
-	batch, budgetBytes := history.Pop()
+	batch, sizeBytes := history.Pop()
 	rowCount := len(batch.RowEnds)
 	builder.TypedHistory = &filestreamv1.MetricsBatchChunk{
 		Offset:   int64(s.HistoryLineNum),
@@ -167,7 +167,7 @@ func (s *FileStreamState) popTypedHistory(
 		Batch:    batch,
 	}
 	// History goes first, so an oversized singleton still makes progress.
-	builder.ApproxSizeBytes = budgetBytes
+	builder.ApproxSizeBytes = sizeBytes
 	builder.HasMore = history.HasMore() || len(request.HistoryLines) > 0
 	s.HistoryLineNum += rowCount
 }
