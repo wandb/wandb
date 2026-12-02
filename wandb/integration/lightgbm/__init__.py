@@ -64,6 +64,17 @@ def _define_metric(data: str, metric_name: str) -> None:
         wandb.define_metric(f"{data}_{metric_name}", summary="max")
 
 
+def _metric_names(item: "_EvalResultTuple") -> tuple[str, str]:
+    data_name, metric_name = item[:2]
+    if len(item) == 5 and data_name == "cv_agg":
+        # Older LightGBM versions used a placeholder and a combined name for CV.
+        if metric_name.startswith(("train ", "valid ")):
+            data_name, metric_name = metric_name.split(maxsplit=1)
+        else:
+            data_name = "valid"
+    return data_name, metric_name
+
+
 def _checkpoint_artifact(
     model: "Booster", iteration: int, aliases: "list[str]"
 ) -> None:
@@ -120,11 +131,10 @@ class _WandbCallback:
         # use `define_metric` to set the wandb summary to the best metric value.
         for item in env.evaluation_result_list:
             if self.define_metric_bool:
+                data_name, eval_name = _metric_names(item)
                 if len(item) == 4:
-                    data_name, eval_name = item[:2]
                     _define_metric(data_name, eval_name)
                 else:
-                    data_name, eval_name = item[1].split()
                     _define_metric(data_name, f"{eval_name}-mean")
                     _define_metric(data_name, f"{eval_name}-stdv")
 
@@ -133,14 +143,13 @@ class _WandbCallback:
             self._init(env)
 
         for item in env.evaluation_result_list:
+            data_name, eval_name = _metric_names(item)
             if len(item) == 4:
-                data_name, eval_name, result = item[:3]
                 wandb.log(
-                    {data_name + "_" + eval_name: result},
+                    {data_name + "_" + eval_name: item[2]},
                     commit=False,
                 )
             else:
-                data_name, eval_name = item[1].split()
                 res_mean = item[2]
                 res_stdv = item[4]
                 wandb.log(
