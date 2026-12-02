@@ -17,6 +17,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Changed
 
 - `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
+- `wandb.init()` collects the list of installed packages about 3 times faster, saving about 80 ms per run in an environment with 340 packages (@dmitryduev in https://github.com/wandb/wandb/pull/13509)
 - Launch now accepts only positive integer values for `docker.user_id` when building job images, and rejects other values before the build starts (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13487)
 
 ### Removed
