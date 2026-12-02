@@ -381,6 +381,10 @@ message Settings {
   // `wandb.cpu` and `wandb.memory.rssMB`.
   google.protobuf.BoolValue x_stats_self_usage = 210;
 
+  // Whether to store the typed form of each system metrics sample in the
+  // transaction log, next to the legacy items.
+  google.protobuf.BoolValue x_stats_typed = 214;
+
   // Label to assign to system metrics and console logs collected for the run
   // to group by on the frontend. Can be used to distinguish data from different
   // processes in a distributed training job.
