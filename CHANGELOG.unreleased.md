@@ -20,6 +20,10 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
 - Launch now accepts only positive integer values for `docker.user_id` when building job images, and rejects other values before the build starts (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13487)
 
+### Fixed
+
+- The launch agent removes a job's temporary build context once the image is built or the build fails, instead of leaving it on disk (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13490)
+
 ### Removed
 
 - Removed the private `x_server_side_derived_summary` setting (@timoffex in https://github.com/wandb/wandb/pull/13466)
