@@ -33,45 +33,40 @@ def spy_proxy(
     """
 
     http_client = httpx.AsyncClient()
-    port = _get_free_port()
-    proxy = WandbBackendProxy(
-        client=http_client,
-        target_host=target_host,
-        target_port=target_port,
-        local_port=port,
-    )
-    server = uvicorn.Server(uvicorn.Config(proxy._to_fast_api(), port=port))
 
-    proxy_thread = threading.Thread(
-        target=asyncio.run,
-        args=[_serve_then_close(server, http_client)],
-    )
-    proxy_thread.start()
-    _wait_for_server(server)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port: int = sock.getsockname()[1]
 
-    try:
-        yield proxy
-    finally:
+        proxy = WandbBackendProxy(
+            client=http_client,
+            target_host=target_host,
+            target_port=target_port,
+            local_port=port,
+        )
+        server = uvicorn.Server(uvicorn.Config(proxy._to_fast_api()))
+
+        proxy_thread = threading.Thread(
+            target=asyncio.run,
+            args=[_serve_then_close(sock, server, http_client)],
+        )
+        proxy_thread.start()
+        _wait_for_server(server)
+
         try:
+            yield proxy
+        finally:
             server.should_exit = True
             proxy_thread.join(timeout=30)
-        except TimeoutError as e:
-            raise AssertionError("Backend proxy server failed to shut down.") from e
-
-
-def _get_free_port() -> int:
-    """Returns a free port on the system."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 async def _serve_then_close(
+    sock: socket.socket,
     server: uvicorn.Server,
     http_client: httpx.AsyncClient,
 ) -> None:
     """Start the server, wait for it to shut down, then clean up."""
-    await server.serve()
+    await server.serve([sock])
     await http_client.aclose()
 
 
@@ -205,6 +200,7 @@ class WandbBackendProxy:
         if spy:
             spy.post_graphql(
                 await request.body(),
+                request.headers,
                 response.body,
                 response_code=response.status_code,
             )
@@ -235,11 +231,11 @@ class WandbBackendProxy:
         if spy and 200 <= response.status_code < 300:
             spy.post_file_stream(
                 await request.body(),
+                request.headers,
                 response.body,
                 entity=entity,
                 project=project,
                 run_id=run_id,
-                content_encoding=request.headers.get("content-encoding"),
             )
 
         return response
