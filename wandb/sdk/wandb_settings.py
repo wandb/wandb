@@ -54,6 +54,7 @@ CLIENT_ONLY_SETTINGS = (
     "stop_fn",
     "use_dot_wandb",
     "x_files_dir",
+    "x_sigterm_grace_period",
     "x_sync_dir_suffix",
 )
 """Python-only keys that are not fields on the settings proto."""
@@ -887,6 +888,13 @@ class Settings(BaseModel, validate_assignment=True):
 
     x_service_wait: float = 30.0
     """Time in seconds to wait for the wandb-core internal service to start."""
+
+    x_sigterm_grace_period: float = Field(default=30.0, ge=0)
+    """Time in seconds wandb-core keeps finishing active runs after SIGTERM.
+
+    Raise it on clusters that wait longer than 30 seconds between SIGTERM and
+    SIGKILL. Read once, when the wandb-core process starts.
+    """
 
     x_skip_transaction_log: bool = False
     """Whether to skip saving the run events to the transaction log.
