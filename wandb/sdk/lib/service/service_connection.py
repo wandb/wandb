@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import atexit
+import os
 import pathlib
+import signal
+import sys
+import threading
 from collections.abc import Callable
 
 from wandb.proto import (
@@ -74,6 +78,7 @@ def _start_and_connect_service(
 
     hooks = ExitHooks()
     hooks.hook()
+    _exit_on_sigterm()
 
     def teardown_atexit():
         conn.teardown(hooks.exit_code)
@@ -88,6 +93,31 @@ def _start_and_connect_service(
     atexit.register(teardown_atexit)
 
     return conn
+
+
+def _exit_on_sigterm() -> None:
+    """Make an unhandled SIGTERM exit the interpreter instead of killing it.
+
+    The atexit hooks then run, so runs finish uploading. A second SIGTERM
+    kills the process. Does nothing if the program already handles SIGTERM
+    or if this is not the main thread.
+    """
+    if (
+        threading.current_thread() is not threading.main_thread()
+        or signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL
+    ):
+        return
+
+    pid = os.getpid()
+
+    def on_sigterm(signum: int, _frame: object) -> None:
+        signal.signal(signum, signal.SIG_DFL)
+        if os.getpid() != pid:
+            os.kill(os.getpid(), signum)
+        else:
+            sys.exit(128 + signum)
+
+    signal.signal(signal.SIGTERM, on_sigterm)
 
 
 class ServiceConnection:
