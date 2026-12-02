@@ -13,6 +13,8 @@ from wandb.sdk.launch.builder.templates.dockerfile import PIP_TEMPLATE
 from wandb.sdk.launch.create_job import _configure_job_builder_for_partial
 from wandb.sdk.launch.errors import LaunchError
 
+PYPROJECT = "[project]\ndependencies = ['pandas==0.0.0']\n"
+
 
 def _read_wandb_job_json_from_artifact(artifact: Artifact) -> dict:
     """Helper function to read wandb-job.json content from an artifact."""
@@ -253,6 +255,45 @@ def test_get_requirements_section_frozen_requirements(
     assert not any(
         ["wandb is not present in requirements.frozen.txt." in msg for msg in warn_msgs]
     )
+
+
+@pytest.mark.parametrize(
+    "files, link_name, rejected",
+    [
+        # The selected file links outside the source: rejected.
+        ({}, "pyproject.toml", True),
+        # An unused file links outside the source: ignored.
+        ({"requirements.txt": "wandb"}, "pyproject.toml", False),
+        # A dangling link where requirements.txt is generated: replaced.
+        ({"pyproject.toml": PYPROJECT}, "requirements.txt", False),
+    ],
+)
+def test_get_requirements_section_checks_selected_file(
+    mock_launch_project,
+    tmp_path,
+    tmp_path_factory,
+    no_buildx,
+    files,
+    link_name,
+    rejected,
+):
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    (elsewhere / "pyproject.toml").write_text(PYPROJECT)
+    src = tmp_path / "src"
+    src.mkdir()
+    for name, contents in files.items():
+        (src / name).write_text(contents)
+    (src / link_name).symlink_to(
+        elsewhere / ("missing" if link_name == "requirements.txt" else link_name)
+    )
+    mock_launch_project.project_dir = tmp_path
+
+    if rejected:
+        with pytest.raises(LaunchError, match="resolves outside of"):
+            get_requirements_section(mock_launch_project, tmp_path, "docker")
+    else:
+        get_requirements_section(mock_launch_project, tmp_path, "docker")
+    assert not (elsewhere / "missing").exists()
 
 
 def test_get_requirements_section_pyproject(
