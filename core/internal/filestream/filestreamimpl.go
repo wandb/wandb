@@ -203,29 +203,26 @@ func (fs *fileStream) send(
 // requestContext returns the context for a filestream request tracked by op.
 //
 // The context lets RetryPolicy retry 404s that lack the server's
-// response-origin header if shouldRetryUnmarked404s allows it.
+// response-origin header if shouldRetryUnmarked404s allows it when the first
+// one arrives. Deciding then keeps the server feature lookup, which may query
+// GraphQL, off the path of requests that never get such a 404.
 func (fs *fileStream) requestContext(
 	op *wboperation.WandbOperation,
 ) context.Context {
-	ctx := op.Context(fs.beforeRunEndCtx)
-	if !fs.shouldRetryUnmarked404s() {
-		return ctx
-	}
-
 	return withUnmarked404Retry(
-		ctx,
+		op.Context(fs.beforeRunEndCtx),
 		fs.unmarked404RetryDeadline,
+		fs.shouldRetryUnmarked404s,
 		fs.logger,
 		&fs.deferredTelemetry,
 	)
 }
 
-// shouldRetryUnmarked404s reports whether the next request should retry 404s
-// that lack the server's response-origin header.
+// shouldRetryUnmarked404s reports whether a request that got a 404 without
+// the server's response-origin header should retry it.
 //
-// That requires all of:
+// That requires both of:
 //
-//   - a positive deadline
 //   - a successful request in this run that carried the header, which shows
 //     the header reaches this client
 //   - the RESPONSE_ORIGIN_HEADER server feature, which old servers don't list
@@ -233,8 +230,7 @@ func (fs *fileStream) requestContext(
 //
 // Otherwise, a 404 stops uploads as before.
 func (fs *fileStream) shouldRetryUnmarked404s() bool {
-	return fs.unmarked404RetryDeadline > 0 &&
-		fs.sawMarkedSuccess.Load() &&
+	return fs.sawMarkedSuccess.Load() &&
 		fs.featureProvider.Enabled(
 			fs.beforeRunEndCtx,
 			spb.ServerFeature_RESPONSE_ORIGIN_HEADER,

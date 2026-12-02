@@ -80,7 +80,8 @@ func policyWithTelemetry(
 	t.Helper()
 	logger, proxy := newTelemetryLogger(t)
 	deferred := &deferredTelemetry{}
-	ctx = withUnmarked404Retry(t.Context(), deadline, logger, deferred)
+	ctx = withUnmarked404Retry(
+		t.Context(), deadline, func() bool { return true }, logger, deferred)
 	return ctx, proxy, func() { deferred.flush(logger) }
 }
 
@@ -117,6 +118,22 @@ func TestTelemetry_DuringOutage_RecordsNothing(t *testing.T) {
 	assert.Empty(t, counts)
 }
 
+// A 404 that the rule's check doesn't allow is not retried or counted, so
+// nothing is recorded for it, even when the filestream finishes.
+func TestTelemetry_NotAllowed_RecordsNothing(t *testing.T) {
+	logger, proxy := newTelemetryLogger(t)
+	deferred := &deferredTelemetry{}
+	ctx := withUnmarked404Retry(
+		t.Context(), time.Hour, func() bool { return false }, logger, deferred)
+
+	retry, _ := RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
+	deferred.flush(logger)
+
+	counts, _ := recordedEvents(t, proxy)
+	assert.False(t, retry)
+	assert.Empty(t, counts)
+}
+
 func TestTelemetry_PastDeadline_RecordsDeadlineExceededAtFinish(t *testing.T) {
 	ctx, proxy, finish := policyWithTelemetry(t, time.Nanosecond)
 
@@ -140,7 +157,13 @@ func TestLogs_RestartedStreak_LogsWarningAgain(t *testing.T) {
 		slog.New(slog.NewJSONHandler(&logs, nil)),
 		analytics.NewTelemetryRecorder(nil, analytics.NewTelemetryContext()),
 	)
-	ctx := withUnmarked404Retry(t.Context(), time.Hour, logger, &deferredTelemetry{})
+	ctx := withUnmarked404Retry(
+		t.Context(),
+		time.Hour,
+		func() bool { return true },
+		logger,
+		&deferredTelemetry{},
+	)
 
 	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
 	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)

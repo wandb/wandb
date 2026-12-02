@@ -28,4 +28,5 @@ Section headings should be at level 3 (e.g. `### Added`).
 - The Launch agent frees a job's slot even when reporting the job's failure to W&B errors, so it keeps picking up new jobs (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13331)
 - Fixed system metrics collection hanging and leaving an unkillable process behind when a mounted file system other than the monitored ones stops responding (@dmitryduev in https://github.com/wandb/wandb/pull/13496)
 - Fixed `wandb.setup()` hanging instead of raising an error when the W&B service fails to start (@dmitryduev in https://github.com/wandb/wandb/pull/13502)
-- A live run keeps uploading through a temporary outage in front of the W&B server, like a missing load balancer: a run data upload that gets a 404 without the server's `X-Wandb-Server` header is now retried for up to 2 hours instead of stopping uploads. This needs a server that advertises the `RESPONSE_ORIGIN_HEADER` feature (@guanw in https://github.com/wandb/wandb/pull/13461)
+- Launch reports a clear error when a job's Python version is malformed, before it generates the job's Dockerfile (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13488)
+- A live run keeps attempting to upload run data during temporary W&B server outages. This feature requires server version >=0.87.0 (@guanw in https://github.com/wandb/wandb/pull/13461)

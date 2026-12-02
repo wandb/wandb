@@ -49,6 +49,7 @@ func withRule(t *testing.T, deadline time.Duration) context.Context {
 	return withUnmarked404Retry(
 		t.Context(),
 		deadline,
+		func() bool { return true },
 		observabilitytest.NewTestLogger(t),
 		&deferredTelemetry{},
 	)
@@ -109,6 +110,54 @@ func TestRetryPolicy_UnmarkedNotFound_RetriesUntilDeadline(t *testing.T) {
 		assert.True(t, beforeDeadline)
 		assert.False(t, atDeadline)
 	})
+}
+
+// The rule's check, which may query the server's features, runs only when an
+// unmarked 404 starts a streak, not on other responses or later 404s in it.
+func TestRetryPolicy_ChecksAllowedOnlyAtUnmarkedNotFound(t *testing.T) {
+	checks := 0
+	ctx := withUnmarked404Retry(
+		t.Context(),
+		time.Hour,
+		func() bool { checks++; return true },
+		observabilitytest.NewTestLogger(t),
+		&deferredTelemetry{},
+	)
+
+	for _, resp := range []*http.Response{
+		response(200, true),
+		response(503, false),
+		response(404, true),
+	} {
+		_, _ = RetryPolicy(ctx, resp, nil)
+	}
+	require.Zero(t, checks, "no unmarked 404 yet")
+
+	first, _ := RetryPolicy(ctx, response(404, false), nil)
+	second, _ := RetryPolicy(ctx, response(404, false), nil)
+
+	assert.True(t, first)
+	assert.True(t, second)
+	assert.Equal(t, 1, checks, "checked once for the streak")
+}
+
+// If the check says no, an unmarked 404 is handled as before and stops.
+func TestRetryPolicy_NotAllowed_SameAsRetryMostFailures(t *testing.T) {
+	ctx := withUnmarked404Retry(
+		t.Context(),
+		time.Hour,
+		func() bool { return false },
+		observabilitytest.NewTestLogger(t),
+		&deferredTelemetry{},
+	)
+	resp := response(404, false)
+
+	got, gotErr := RetryPolicy(ctx, resp, nil)
+	want, wantErr := clients.RetryMostFailures(t.Context(), resp, nil)
+
+	assert.False(t, got)
+	assert.Equal(t, want, got)
+	assert.Equal(t, wantErr, gotErr)
 }
 
 func TestRetryPolicy_MarkedNotFoundStopsStreak(t *testing.T) {

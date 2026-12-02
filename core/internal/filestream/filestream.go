@@ -165,7 +165,7 @@ type fileStream struct {
 	// unmarked404RetryDeadline is how long a request retries 404s that lack
 	// the response-origin header. See RetryPolicy.
 	//
-	// Retrying them is off if this is not positive.
+	// It is DefaultUnmarked404RetryDeadline; tests shorten it.
 	unmarked404RetryDeadline time.Duration
 
 	// deferredTelemetry is telemetry about those 404s to record once all

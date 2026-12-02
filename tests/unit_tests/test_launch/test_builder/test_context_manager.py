@@ -6,6 +6,8 @@ from unittest.mock import MagicMock
 import pytest
 from wandb.sdk.launch._project_spec import EntryPoint
 from wandb.sdk.launch.builder.context_manager import BuildContextManager
+from wandb.sdk.launch.errors import LaunchError
+from wandb.sdk.launch.utils import get_current_python_version
 
 
 @pytest.fixture
@@ -197,3 +199,81 @@ def test_create_build_context_buildx_enabled(mocker, mock_git_project):
     assert (
         image_tag == "f17a9120"
     )  # This is the hash of the Dockerfile + image_source_string.
+
+
+@pytest.mark.parametrize(
+    "python_version",
+    [
+        "3.10\nRUN touch /tmp/runtime_injected\n#",
+        "3\nRUN touch /tmp/runtime_injected\n#.12",
+        # Truncates to a clean 3.10 but would put a newline in runtime.txt.
+        "3.10.1\nRUN touch /tmp/runtime_injected",
+        "CPython 3.11.11",
+        "python-3.10",
+        3.1,
+    ],
+)
+def test_create_build_context_rejects_invalid_python_version(
+    mock_git_project, python_version
+):
+    (mock_git_project.project_dir / "entrypoint.py").write_text("import wandb")
+    mock_git_project.python_version = python_version
+
+    build_context_manager = BuildContextManager(mock_git_project)
+    with pytest.raises(LaunchError, match="Invalid Python version"):
+        build_context_manager.create_build_context("docker")
+
+    # Nothing is written to the build context before the version is checked.
+    assert not any(pathlib.Path(build_context_manager._directory).iterdir())
+
+
+@pytest.mark.parametrize(
+    "python_version, expected",
+    [("3.12.4", "3.12"), ("3.13.0rc2", "3.13"), ("3.12.0+", "3.12")],
+)
+def test_create_build_context_truncates_python_version(
+    mock_git_project, python_version, expected
+):
+    (mock_git_project.project_dir / "entrypoint.py").write_text("import wandb")
+    mock_git_project.python_version = python_version
+
+    build_context_manager = BuildContextManager(mock_git_project)
+    path, _ = build_context_manager.create_build_context("docker")
+
+    path = pathlib.Path(path)
+    dockerfile = (path / "Dockerfile.wandb").read_text()
+    assert f"FROM python:{expected} as build" in dockerfile
+    assert f"FROM python:{expected}-bookworm as base" in dockerfile
+    assert (path / "src" / "runtime.txt").read_text() == f"python-{python_version}"
+
+
+def test_create_build_context_job_dockerfile_ignores_python_version(
+    mock_git_project,
+):
+    """A job that brings its own Dockerfile never uses the Python version."""
+    (mock_git_project.project_dir / "Dockerfile").write_text("FROM custom:3.8")
+    mock_git_project.job_dockerfile = "Dockerfile"
+    mock_git_project.python_version = "CPython 3.11.11"
+
+    build_context_manager = BuildContextManager(mock_git_project)
+    path, _ = build_context_manager.create_build_context("docker")
+
+    dockerfile = (pathlib.Path(path) / "Dockerfile.wandb").read_text()
+    assert dockerfile.strip() == "FROM custom:3.8"
+
+
+@pytest.mark.parametrize("python_version", [None, ""])
+def test_create_build_context_empty_python_version_uses_current(
+    mock_git_project, python_version
+):
+    (mock_git_project.project_dir / "entrypoint.py").write_text("import wandb")
+    mock_git_project.python_version = python_version
+
+    build_context_manager = BuildContextManager(mock_git_project)
+    path, _ = build_context_manager.create_build_context("docker")
+
+    path = pathlib.Path(path)
+    py_version, _ = get_current_python_version()
+    dockerfile = (path / "Dockerfile.wandb").read_text()
+    assert f"FROM python:{py_version} as build" in dockerfile
+    assert not (path / "src" / "runtime.txt").exists()

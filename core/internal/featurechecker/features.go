@@ -81,7 +81,7 @@ func (fp *FeatureProvider) lockedLoadFeatures(ctx context.Context) {
 	}
 
 	// Record whether the server marked this response with its origin header.
-	// See lockedVerifyResponseOriginHeader.
+	// See verifyResponseOriginHeader.
 	featuresResponseMarked := false
 	ctx = api.WithResponseObserver(ctx, func(resp *http.Response) {
 		featuresResponseMarked = api.HasServerHeader(resp)
@@ -102,10 +102,6 @@ func (fp *FeatureProvider) lockedLoadFeatures(ctx context.Context) {
 
 	fp.boolFeatures = make(map[spb.ServerFeature]bool)
 
-	// Verify even if a bad entry below stops the loop, since the features
-	// before it are kept.
-	defer fp.lockedVerifyResponseOriginHeader(featuresResponseMarked)
-
 	for _, f := range resp.ServerInfo.Features {
 		if f == nil {
 			fp.logger.Error("featurechecker: nil feature in response")
@@ -114,13 +110,20 @@ func (fp *FeatureProvider) lockedLoadFeatures(ctx context.Context) {
 
 		// Unrecognized names map to SERVER_FEATURE_UNSPECIFIED.
 		feature := spb.ServerFeature(spb.ServerFeature_value[f.Name])
-		if feature != spb.ServerFeature_SERVER_FEATURE_UNSPECIFIED {
-			fp.boolFeatures[feature] = f.IsEnabled
+		if feature == spb.ServerFeature_SERVER_FEATURE_UNSPECIFIED {
+			continue
 		}
+
+		enabled := f.IsEnabled
+		if feature == spb.ServerFeature_RESPONSE_ORIGIN_HEADER {
+			enabled = fp.verifyResponseOriginHeader(
+				enabled, featuresResponseMarked)
+		}
+		fp.boolFeatures[feature] = enabled
 	}
 }
 
-// lockedVerifyResponseOriginHeader turns off RESPONSE_ORIGIN_HEADER if the
+// verifyResponseOriginHeader returns false for RESPONSE_ORIGIN_HEADER if the
 // server says it marks every response, but the features response itself
 // arrived without the mark.
 //
@@ -128,12 +131,11 @@ func (fp *FeatureProvider) lockedLoadFeatures(ctx context.Context) {
 // proxy, strips the header. Trusting the feature then would make every
 // server response look like it came from in front of the server, so that
 // a 404 for a deleted run would be retried as if the server were unreachable.
-func (fp *FeatureProvider) lockedVerifyResponseOriginHeader(
-	featuresResponseMarked bool,
-) {
-	feature := spb.ServerFeature_RESPONSE_ORIGIN_HEADER
-	if !fp.boolFeatures[feature] || featuresResponseMarked {
-		return
+func (fp *FeatureProvider) verifyResponseOriginHeader(
+	enabled, featuresResponseMarked bool,
+) bool {
+	if !enabled || featuresResponseMarked {
+		return enabled
 	}
 
 	fp.logger.Warn(
@@ -146,7 +148,7 @@ func (fp *FeatureProvider) lockedVerifyResponseOriginHeader(
 		eventResponseOriginHeaderUnverified,
 		map[string]string{"header": api.ServerHeader},
 	)
-	fp.boolFeatures[feature] = false
+	return false
 }
 
 // eventResponseOriginHeaderUnverified is a telemetry event for a server that
