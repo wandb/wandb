@@ -165,7 +165,7 @@ func TestRunEvents_BeforeStartAndRetry(t *testing.T) {
 	}), ctx, time.Hour, rate.NewLimiter(rate.Inf, 1))
 	fs.StreamUpdate(&RunEventUpdate{Record: &spb.EventRecord{EventId: "first"}})
 	fs.StreamUpdate(&RunEventUpdate{Record: &spb.EventRecord{EventId: "second"}})
-	fs.Start("entity", "project", "run", nil)
+	fs.Start("entity", "project", "run", "", nil)
 	fs.FinishWithoutExit()
 
 	require.GreaterOrEqual(t, len(bodies), 2)

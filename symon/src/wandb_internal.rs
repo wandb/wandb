@@ -259,7 +259,7 @@ pub struct Imports {
     #[prost(bool, tag = "107")]
     pub dspy: bool,
 }
-/// Next ID: 81
+/// Next ID: 83
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Feature {
@@ -495,6 +495,12 @@ pub struct Feature {
     /// Consuming GPU metrics from a DCGM exporter
     #[prost(bool, tag = "80")]
     pub dcgm_exporter: bool,
+    /// User logged a Weave-backed EvalTable via run.log()
+    #[prost(bool, tag = "81")]
+    pub eval_table_weave: bool,
+    /// User logged a CES-backed EvalTable via run.log()
+    #[prost(bool, tag = "82")]
+    pub eval_table_ces: bool,
 }
 /// Next ID: 19
 #[allow(clippy::all)]
@@ -809,6 +815,13 @@ pub struct BranchPoint {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunRecord {
+    /// A unique ID for this run segment.
+    ///
+    /// This is essentially a unique ID for a transaction log. If a run consists
+    /// of multiple resumed segments, each segment has a different ID. This is
+    /// empty in older transaction logs.
+    #[prost(string, tag = "25")]
+    pub segment_id: ::prost::alloc::string::String,
     #[prost(string, tag = "1")]
     pub run_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
@@ -966,8 +979,23 @@ pub struct RunExitRecord {
     /// for a run sets its completion state.
     #[prost(bool, tag = "3")]
     pub not_complete: bool,
+    /// The total duration of the run in seconds.
+    ///
+    /// This is deprecated because it cannot be computed for offline resumed runs.
+    /// The relative_time_ms should be used instead.
+    ///
+    /// This field is set only by older SDKs, and read only by newer SDKs.
+    /// It is thus kept only for compatibility and can be removed when
+    /// transaction log version 0 is unsupported.
     #[prost(int32, tag = "2")]
     pub runtime: i32,
+    /// The duration of the run segment in milliseconds.
+    ///
+    /// In other words, this is relative to the start of the .wandb file (if one
+    /// exists). In a resumed run, this is different from the "runtime", which is
+    /// the time from the start of the run.
+    #[prost(int64, optional, tag = "4")]
+    pub relative_time_ms: ::core::option::Option<i64>,
     #[prost(message, optional, tag = "200")]
     pub info: ::core::option::Option<RecordInfo>,
 }
@@ -1844,13 +1872,13 @@ pub mod event_attribute_value {
 /// step with a PartialHistoryRequest, which produces artificial Records
 /// when a step is committed).
 ///
-/// Next ID: 85
+/// Next ID: 86
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Request {
     #[prost(
         oneof = "request::RequestType",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 84, 12, 13, 14, 17, 20, 21, 23, 24, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 77, 78, 81, 82, 83, 1000"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 84, 12, 13, 14, 17, 20, 21, 23, 24, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 77, 78, 81, 85, 82, 83, 1000"
     )]
     pub request_type: ::core::option::Option<request::RequestType>,
 }
@@ -1925,6 +1953,8 @@ pub mod request {
         LinkArtifact(super::LinkArtifactRequest),
         #[prost(message, tag = "81")]
         SyncFinish(super::SyncFinishRequest),
+        #[prost(message, tag = "85")]
+        WaitForRunExitFlush(super::WaitForRunExitFlushRequest),
         /// Requests information about tasks the service is performing.
         #[prost(message, tag = "82")]
         Operations(super::OperationStatsRequest),
@@ -1937,13 +1967,13 @@ pub mod request {
 }
 /// Response: all non persistent responses to Requests
 ///
-/// Next ID: 75
+/// Next ID: 77
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Response {
     #[prost(
         oneof = "response::ResponseType",
-        tags = "18, 19, 20, 24, 25, 26, 27, 75, 29, 30, 31, 35, 36, 37, 64, 65, 66, 67, 68, 69, 71, 70, 74, 1000"
+        tags = "18, 19, 20, 24, 25, 26, 27, 75, 29, 30, 31, 35, 36, 37, 64, 65, 66, 67, 68, 69, 71, 70, 76, 74, 1000"
     )]
     pub response_type: ::core::option::Option<response::ResponseType>,
 }
@@ -1996,6 +2026,8 @@ pub mod response {
         LinkArtifactResponse(super::LinkArtifactResponse),
         #[prost(message, tag = "70")]
         SyncResponse(super::SyncResponse),
+        #[prost(message, tag = "76")]
+        WaitForRunExitFlushResponse(super::WaitForRunExitFlushResponse),
         #[prost(message, tag = "74")]
         OperationsResponse(super::OperationStatsResponse),
         #[prost(message, tag = "1000")]
@@ -2674,6 +2706,18 @@ pub struct RunStatusResponse {
     #[prost(message, optional, tag = "3")]
     pub sync_time: ::core::option::Option<::prost_types::Timestamp>,
 }
+/// Waits until the transaction log has been flushed after the run's exit record.
+///
+/// After this message is record has been received by a client
+/// it signals that the transaction log file's contents are finalized and can be read by other programs,
+/// for example to create a backup.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WaitForRunExitFlushRequest {}
+/// Indicates the transaction log was successfully flushed.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WaitForRunExitFlushResponse {}
 /// CheckVersion:
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -3127,6 +3171,9 @@ pub struct EnvironmentRecord {
     ///
     /// This ID distinguishes this writer's metadata from that of other writers
     /// that may be contributing to the same run.
+    ///
+    /// Deprecated in favor of RunRecord.segment_id. For compatibility with past
+    /// SDK versions, both fields are set to the same value.
     #[prost(string, tag = "199")]
     pub writer_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "200")]
@@ -3345,8 +3392,11 @@ pub enum ServerFeature {
     ArtifactMembershipOnArtifactPayload = 39,
     /// Indicates that the server supports automation event SANDBOX_STATE.
     AutomationEventSandboxState = 40,
+    /// Indicates that the server supports paginating
+    /// ArtifactCollectionMembership's aliases via `aliasesConnection`.
+    ArtifactMembershipAliasesPagination = 41,
     /// Indicates that the server accepts run events over filestream.
-    RunEvents = 41,
+    RunEvents = 42,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -3421,6 +3471,9 @@ impl ServerFeature {
                 "ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD"
             }
             Self::AutomationEventSandboxState => "AUTOMATION_EVENT_SANDBOX_STATE",
+            Self::ArtifactMembershipAliasesPagination => {
+                "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION"
+            }
             Self::RunEvents => "RUN_EVENTS",
         }
     }
@@ -3501,6 +3554,9 @@ impl ServerFeature {
                 Some(Self::ArtifactMembershipOnArtifactPayload)
             }
             "AUTOMATION_EVENT_SANDBOX_STATE" => Some(Self::AutomationEventSandboxState),
+            "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION" => {
+                Some(Self::ArtifactMembershipAliasesPagination)
+            }
             "RUN_EVENTS" => Some(Self::RunEvents),
             _ => None,
         }
