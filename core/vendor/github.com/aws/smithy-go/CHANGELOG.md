@@ -1,3 +1,32 @@
+# Release (2026-12-01.2)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.28.13
+  * **Bug Fix**: Return a generic API error instead of a deserialization error when a query or restXml error response has an empty body.
+
+# Release (2026-12-01)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.28.12
+  * **Bug Fix**: Fix a panic in rpcv2 when a response for an operation with no output has a non-empty body.
+  * **Bug Fix**: Fix rpcv2Cbor deserialization of indefinite-length byte strings.
+  * **Bug Fix**: Fix testing.CompareCBOR rejecting floats and epoch timestamps that use a different but equivalent numeric encoding.
+
+# Release (2026-11-27)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.28.11
+  * **Bug Fix**: Fix JSON blob test error comparison on Go 1.27.
+
 # Release (2026-11-24)
 
 ## General Highlights
