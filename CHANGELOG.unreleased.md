@@ -20,6 +20,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `wandb.setup()` and the first `wandb.init()` in a process return about 180 ms sooner (@dmitryduev in https://github.com/wandb/wandb/pull/13508)
 - `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
 - Launch now accepts only positive integer values for `docker.user_id` when building job images, and rejects other values before the build starts (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13487)
+- `Artifact.add_file()` and `Artifact.add_dir()` hash files faster on macOS, where adding 5,000 small files now takes about 1 second instead of 24 (@dmitryduev in https://github.com/wandb/wandb/pull/13512)
 
 ### Fixed
 
