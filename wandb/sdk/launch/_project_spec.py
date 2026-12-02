@@ -21,7 +21,7 @@ from wandb.sdk.launch.utils import get_entrypoint_file
 from wandb.sdk.lib.runid import generate_id
 
 from .errors import LaunchError
-from .utils import CODE_MOUNT_DIR, LOG_PREFIX, recursive_macro_sub
+from .utils import CODE_MOUNT_DIR, LOG_PREFIX, ensure_path_within, recursive_macro_sub
 
 if TYPE_CHECKING:
     from wandb.sdk.artifacts.artifact import Artifact
@@ -576,7 +576,7 @@ class LaunchProject:
         base_requirements = os.path.join(self.project_dir, "requirements.txt")
         if os.path.exists(base_requirements):
             include_only = set()
-            with open(base_requirements) as f2:
+            with open(ensure_path_within(self.project_dir, base_requirements)) as f2:
                 for line in f2:
                     if line.strip() == "":
                         continue
