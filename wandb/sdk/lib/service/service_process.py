@@ -139,6 +139,9 @@ def _launch_server(
 
         service_args.extend(["--port-filename", str(port_file)])
         service_args.extend(["--pid", pid])
+        service_args.extend(
+            ["--sigterm-grace-period", f"{settings.x_sigterm_grace_period}s"]
+        )
 
         if detached:
             service_args.extend(["--detached", "--idle-timeout", idle_timeout or "0"])

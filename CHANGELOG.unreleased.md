@@ -14,6 +14,10 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ## Unreleased
 
+### Added
+
+- The `x_sigterm_grace_period` setting (`WANDB_X_SIGTERM_GRACE_PERIOD`) sets how many seconds `wandb-core` keeps finishing active runs after SIGTERM, for clusters that wait longer than the default 30 seconds before SIGKILL (@dmitryduev in https://github.com/wandb/wandb/pull/13506)
+
 ### Changed
 
 - Hardened how the launch agent prepares a job's files: the job's Dockerfile, build context, dependency files and notebook entrypoint must stay inside the job's source directory, and jobs that point them elsewhere fail with a clear error. Files the agent generates are always written as regular files (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13486)

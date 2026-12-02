@@ -49,7 +49,7 @@ const (
 	defaultDetachedIdleTimeout = 10 * time.Minute
 
 	// Allow streams time to flush and close before exiting after SIGTERM.
-	signalShutdownGracePeriod = 30 * time.Second
+	defaultSigtermGracePeriod = 30 * time.Second
 
 	// exitCodeSignal is used when the program shuts down due to a signal.
 	//
@@ -90,6 +90,11 @@ func serviceMain() int {
 		"If --detached is set, shut down the service after this much idle time"+
 			" with no connected clients. 0 disables the idle shutdown.",
 	)
+	sigtermGracePeriod := flag.Duration(
+		"sigterm-grace-period",
+		defaultSigtermGracePeriod,
+		"How long to keep finishing active runs after SIGTERM before exiting.",
+	)
 	logLevel := flag.Int("log-level", 0,
 		"Specifies the log level to use for logging. -4: debug, 0: info, 4: warn, 8: error.")
 	disableAnalytics := flag.Bool("no-observability", false,
@@ -125,6 +130,10 @@ func serviceMain() int {
 
 	if *idleTimeout < 0 {
 		fmt.Fprintln(os.Stderr, "Error: --idle-timeout must be >= 0")
+		return exitCodeErrorArgs
+	}
+	if *sigtermGracePeriod < 0 {
+		fmt.Fprintln(os.Stderr, "Error: --sigterm-grace-period must be >= 0")
 		return exitCodeErrorArgs
 	}
 
@@ -200,18 +209,23 @@ func serviceMain() int {
 				return exitCodeSuccess
 			}
 		case sig := <-signalCh:
-			shutdownOnSignal(srv, srvCh, sig)
+			shutdownOnSignal(srv, srvCh, sig, *sigtermGracePeriod)
 			return exitCodeSignal
 		}
 	}
 }
 
-func shutdownOnSignal(srv *server.Server, srvCh <-chan error, sig os.Signal) {
+func shutdownOnSignal(
+	srv *server.Server,
+	srvCh <-chan error,
+	sig os.Signal,
+	sigtermGracePeriod time.Duration,
+) {
 	slog.Info("main: received shutdown signal", "signal", sig)
 	var timeout <-chan time.Time
 	if sig == syscall.SIGTERM {
 		srv.Shutdown(1)
-		timer := time.NewTimer(signalShutdownGracePeriod)
+		timer := time.NewTimer(sigtermGracePeriod)
 		defer timer.Stop()
 		timeout = timer.C
 	} else {
@@ -224,7 +238,7 @@ func shutdownOnSignal(srv *server.Server, srvCh <-chan error, sig os.Signal) {
 			slog.Error("main: Serve() returned error", "error", err)
 		}
 	case <-timeout:
-		slog.Warn("main: shutdown grace period expired", "timeout", signalShutdownGracePeriod)
+		slog.Warn("main: shutdown grace period expired", "timeout", sigtermGracePeriod)
 		srv.ForceStop()
 	}
 }
