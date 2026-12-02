@@ -391,6 +391,13 @@ def _raise_if_finished(
     return wrapper_fn
 
 
+def _copy_nested_dicts(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Copy a dict and the dicts nested in it, sharing all other values."""
+    return {
+        k: _copy_nested_dicts(v) if isinstance(v, dict) else v for k, v in data.items()
+    }
+
+
 @dataclass
 class RunStatus:
     sync_items_total: int = field(default=0)
@@ -1468,7 +1475,7 @@ class Run:
         if not self._interface:
             return
 
-        data = data.copy()  # avoid modifying the original data
+        data = _copy_nested_dicts(data)  # avoid modifying the original data
 
         # Serialize custom charts before publishing
         data = self._serialize_custom_charts(data)
