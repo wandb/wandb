@@ -301,6 +301,10 @@ class _WandbInit:
         # Apply settings from wandb.init() call.
         settings.update_from_settings(init_settings)
 
+        # For telemetry. Can be overridden by `wandb.init()` caller.
+        if not settings.x_application:
+            settings.x_application = "wandb-init"
+
         # Infer the run ID from SageMaker.
         if (
             (not settings.sagemaker_disable)
@@ -1521,9 +1525,6 @@ def init(  # noqa: C901
             if run_settings.sync_tensorboard:
                 _monkeypatch_tensorboard()
                 init_telemetry.feature.tensorboard_sync = True
-
-            if run_settings.x_server_side_derived_summary:
-                init_telemetry.feature.server_side_derived_summary = True
 
             run = wi.init(run_settings, run_config, run_printer)
 
