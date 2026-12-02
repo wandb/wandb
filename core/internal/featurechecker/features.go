@@ -155,6 +155,27 @@ func (fp *FeatureProvider) verifyResponseOriginHeader(
 // lists RESPONSE_ORIGIN_HEADER whose features response lacked the header.
 const eventResponseOriginHeaderUnverified = "featurechecker_response_origin_header_unverified"
 
+// Load loads the features unless they are cached, and reports whether they
+// are cached afterward.
+//
+// It lets a caller load the features ahead of time, so that later lookups
+// don't need GraphQL.
+func (fp *FeatureProvider) Load(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+
+	case fp.mu <- struct{}{}:
+		defer func() { <-fp.mu }()
+	}
+
+	if fp.boolFeatures == nil {
+		fp.lockedLoadFeatures(ctx)
+	}
+
+	return fp.boolFeatures != nil
+}
+
 // Enabled returns whether a named feature is enabled.
 //
 // Returns false if the feature is not a boolean feature or if there is

@@ -177,6 +177,13 @@ type fileStream struct {
 	//
 	// It is defaultFeaturePrefetchTimeout; tests shorten it.
 	featurePrefetchTimeout time.Duration
+
+	// featuresCached is whether prefetchFeatures has loaded the server
+	// features. After that, it doesn't run again.
+	featuresCached atomic.Bool
+
+	// prefetching is whether prefetchFeatures is running.
+	prefetching atomic.Bool
 }
 
 // FileStreamProviders binds FileStreamFactory.

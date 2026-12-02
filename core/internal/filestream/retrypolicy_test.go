@@ -854,6 +854,75 @@ func TestResponseOrigin_FeaturePrefetchGivesUp(t *testing.T) {
 	assert.Equal(t, 2, features.requestCount())
 }
 
+// A prefetch that gives up is started again by the next marked upload, so a
+// GraphQL failure at the first one doesn't leave the features uncached. A
+// later outage that also returns header-less 404s for GraphQL is then still
+// retried.
+func TestResponseOrigin_FailedPrefetchRetriedOnNextSuccess(t *testing.T) {
+	s := newOriginTestServer(t, markedOK)
+	features := newFeaturesTestServer(t)
+	features.setFailStatus(http.StatusServiceUnavailable)
+	opts := defaultOriginOptions()
+	opts.featureProvider = features.providerRetryingHourly(t)
+	opts.featurePrefetchTimeout = 100 * time.Millisecond
+	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
+	require.Eventually(t,
+		func() bool {
+			return features.requestCount() == 1 && !fs.prefetching.Load()
+		},
+		5*time.Second, time.Millisecond)
+
+	features.setFailStatus(0)
+	logStep(fs, 1)
+	require.Eventually(t,
+		fs.featuresCached.Load,
+		5*time.Second, time.Millisecond)
+
+	features.setFailStatus(http.StatusNotFound)
+	s.then(unmarkedNotFound, unmarkedNotFound, unmarkedNotFound)
+	for step := int64(2); step < 10; step++ {
+		logStep(fs, step)
+	}
+	fs.FinishWithoutExit()
+
+	assert.False(t, fs.isDead())
+	assert.Equal(t, 2, features.requestCount())
+	assert.Equal(t, 3, s.count(http.StatusNotFound))
+	assert.ElementsMatch(t,
+		[]int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
+		s.acceptedSteps())
+}
+
+// The feature lookup on a header-less 404 ends at the deadline, even in a
+// GraphQL retry wait, and uploads then stop instead of waiting for it.
+func TestResponseOrigin_FeatureLookupEndsAtDeadline(t *testing.T) {
+	s := newOriginTestServer(t, markedOK)
+	features := newFeaturesTestServer(t)
+	features.setFailStatus(http.StatusServiceUnavailable)
+	opts := defaultOriginOptions()
+	opts.featureProvider = features.providerRetryingHourly(t)
+	opts.featurePrefetchTimeout = 100 * time.Millisecond
+	opts.deadline = 200 * time.Millisecond
+	fs, printer := startWithMarkedSuccess(t, t.Context(), s, opts)
+	require.Eventually(t,
+		func() bool {
+			return features.requestCount() == 1 && !fs.prefetching.Load()
+		},
+		5*time.Second, time.Millisecond)
+
+	s.then(unmarkedNotFound)
+	start := time.Now()
+	logStep(fs, 1)
+	requireDead(t, fs)
+	fs.FinishWithoutExit()
+
+	assert.GreaterOrEqual(t, time.Since(start), opts.deadline)
+	assert.Equal(t, 2, features.requestCount(), "the lookup queried GraphQL")
+	assert.Equal(t, 1, s.count(http.StatusNotFound))
+	assert.Equal(t, []int64{0}, s.acceptedSteps())
+	assertFatalErrorPrinted(t, printer)
+}
+
 // A run whose first request gets a header-less 404 has never seen the header,
 // so it stops as before.
 func TestResponseOrigin_NoSuccessYet_StopsOnNotFound(t *testing.T) {

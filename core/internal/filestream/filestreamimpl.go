@@ -244,22 +244,29 @@ func (fs *fileStream) shouldRetryUnmarked404s(ctx context.Context) bool {
 // recordSuccessOrigin records whether a successful response carried the
 // server's response-origin header.
 //
-// On the first such response, it starts prefetchFeatures.
+// Until the server features are cached, each such response starts
+// prefetchFeatures, unless it is already running.
 func (fs *fileStream) recordSuccessOrigin(resp *http.Response) {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return
 	}
 
-	if api.HasServerHeader(resp) && !fs.sawMarkedSuccess.Swap(true) {
+	if !api.HasServerHeader(resp) {
+		return
+	}
+
+	if !fs.sawMarkedSuccess.Swap(true) {
 		fs.logger.Info(
 			"filestream: server marks its responses with the" +
 				" response-origin header")
+	}
 
+	if !fs.featuresCached.Load() && fs.prefetching.CompareAndSwap(false, true) {
 		go fs.prefetchFeatures()
 	}
 }
 
-// defaultFeaturePrefetchTimeout is how long prefetchFeatures tries.
+// defaultFeaturePrefetchTimeout is how long prefetchFeatures tries each time.
 //
 // The value is a judgment call: a few GraphQL attempts at the default
 // backoff, while keeping other feature lookups from waiting long on it.
@@ -273,15 +280,19 @@ const defaultFeaturePrefetchTimeout = 30 * time.Second
 // It gives up after featurePrefetchTimeout. Loading holds the feature
 // provider's lock, including through GraphQL retry waits, and other lookups,
 // like the console log format check, wait on that lock. If it gives up,
-// nothing is cached and the next lookup loads the features itself.
+// nothing is cached, and the next marked success starts it again.
 func (fs *fileStream) prefetchFeatures() {
+	defer fs.prefetching.Store(false)
+
 	ctx, cancel := context.WithTimeout(
 		fs.beforeRunEndCtx,
 		fs.featurePrefetchTimeout,
 	)
 	defer cancel()
 
-	fs.featureProvider.Enabled(ctx, spb.ServerFeature_RESPONSE_ORIGIN_HEADER)
+	if fs.featureProvider.Load(ctx) {
+		fs.featuresCached.Store(true)
+	}
 }
 
 // prepareRequest creates the FileStream request.

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -80,14 +81,26 @@ func policyWithTelemetry(
 	t.Helper()
 	logger, proxy := newTelemetryLogger(t)
 	deferred := &deferredTelemetry{}
-	ctx = withUnmarked404Retry(
+	ctx = withAllowedUnmarked404Retry(t, deadline, logger, deferred)
+	return ctx, proxy, func() { deferred.flush(logger) }
+}
+
+// withAllowedUnmarked404Retry returns a request context with the header-less
+// 404 rule, whose check always allows it.
+func withAllowedUnmarked404Retry(
+	t *testing.T,
+	deadline time.Duration,
+	logger *observability.CoreLogger,
+	deferred *deferredTelemetry,
+) context.Context {
+	t.Helper()
+	return withUnmarked404Retry(
 		t.Context(),
 		deadline,
 		func(context.Context) bool { return true },
 		logger,
 		deferred,
 	)
-	return ctx, proxy, func() { deferred.flush(logger) }
 }
 
 func TestTelemetry_RetryThenSuccess_RecordsRecovery(t *testing.T) {
@@ -111,12 +124,19 @@ func TestTelemetry_RetryThenSuccess_RecordsRecovery(t *testing.T) {
 // telemetry sent then would be dropped, so nothing is recorded yet, not even
 // when the deadline runs out.
 func TestTelemetry_DuringOutage_RecordsNothing(t *testing.T) {
-	// Long enough for the check, which must finish within the deadline.
-	ctx, proxy, _ := policyWithTelemetry(t, 50*time.Millisecond)
+	logger, proxy := newTelemetryLogger(t)
+	var first, second bool
 
-	first, _ := RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	time.Sleep(100 * time.Millisecond)
-	second, _ := RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
+	// The telemetry collector stays outside the bubble, since it uses the
+	// network; only the policy runs on the bubble's clock.
+	synctest.Test(t, func(t *testing.T) {
+		ctx := withAllowedUnmarked404Retry(t, time.Hour, logger,
+			&deferredTelemetry{})
+
+		first, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
+		time.Sleep(time.Hour)
+		second, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
+	})
 
 	counts, _ := recordedEvents(t, proxy)
 	assert.True(t, first)
@@ -146,13 +166,18 @@ func TestTelemetry_NotAllowed_RecordsNothing(t *testing.T) {
 }
 
 func TestTelemetry_PastDeadline_RecordsDeadlineExceededAtFinish(t *testing.T) {
-	// Long enough for the check, which must finish within the deadline.
-	ctx, proxy, finish := policyWithTelemetry(t, 50*time.Millisecond)
+	logger, proxy := newTelemetryLogger(t)
+	deferred := &deferredTelemetry{}
 
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	time.Sleep(100 * time.Millisecond)
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	finish()
+	// As above, only the policy runs on the bubble's clock.
+	synctest.Test(t, func(t *testing.T) {
+		ctx := withAllowedUnmarked404Retry(t, time.Hour, logger, deferred)
+
+		_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
+		time.Sleep(time.Hour)
+		_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
+	})
+	deferred.flush(logger)
 
 	counts, logs := recordedEvents(t, proxy)
 	assert.Equal(t, map[string]int64{
