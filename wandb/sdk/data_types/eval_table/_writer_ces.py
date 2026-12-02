@@ -79,11 +79,15 @@ class _CESFieldType:
 _IMAGE_LIST_FIELD_TYPE = _CESFieldType("json", _media_ces.IMAGE_LIST_TYPE)
 
 
-def _dataset_primitive_type(
+def _field_type_for_primitive(
     cell: pb.EvalTableValue,
     observed: PrimitiveValueType | None,
     existing: _CESFieldType | None,
 ) -> _CESFieldType | None:
+    """Infer the CES field type for a primitive cell.
+
+    NaN leaves the image-list field type in place.
+    """
     if observed is None:
         return None
     if (
@@ -91,7 +95,6 @@ def _dataset_primitive_type(
         and observed == "number"
         and cell.WhichOneof("value") is None
     ):
-        # Table treats NaN as missing in nullable image-list columns.
         return None
     return _CESFieldType(observed)
 
@@ -109,6 +112,27 @@ def _is_image_list_dtype(dtype: _dtypes.Type) -> bool:
     return isinstance(dtype, _dtypes.ListType) and (
         dtype.params["element_type"].name == "image-file"
     )
+
+
+def _infer_image_list_fields(
+    rows: Sequence[WriteRow],
+    column_types: Mapping[ColumnKey, _dtypes.Type],
+) -> dict[tuple[_CESFieldSource, str], _CESFieldType]:
+    """Resolve image-list fields before encoding any empty or missing cells."""
+    declared = {
+        column for column, dtype in column_types.items() if _is_image_list_dtype(dtype)
+    }
+    cells: Iterator[tuple[_CESFieldSource, ColumnKey, Any]] = (
+        (source, column, value)
+        for row in rows
+        for source, values in (("input", row.inputs), ("output", row.output or {}))
+        for column, value in values.items()
+    )
+    return {
+        (source, str(column)): _IMAGE_LIST_FIELD_TYPE
+        for source, column, value in cells
+        if column in declared or (isinstance(value, list) and value)
+    }
 
 
 @dataclass(frozen=True)
@@ -264,11 +288,6 @@ class CESWriter:
     def validate_cell_value(self, value: Any, column: ColumnKey) -> None:
         """Validate W&B values before the table is bound or written."""
         if isinstance(value, list):
-            if len(value) > _media_ces.MAX_IMAGE_LIST_ITEMS:
-                raise UsageError(
-                    f"CES EvalTable column {column!r} supports at most "
-                    f"{_media_ces.MAX_IMAGE_LIST_ITEMS} images per cell."
-                )
             if any(not isinstance(item, Image) for item in value):
                 raise UsageError(
                     f"CES EvalTable column {column!r} supports lists containing "
@@ -363,7 +382,7 @@ class CESWriter:
             )
 
         bound_run = self._require_bound()
-        dataset_field_types = self._infer_image_list_fields(rows, column_types)
+        dataset_field_types = _infer_image_list_fields(rows, column_types)
         dataset_field_order: dict[tuple[_CESFieldSource, str], None] = {}
         scorer_types: dict[str, PrimitiveValueType] = {}
         scorer_order: dict[str, None] = {}
@@ -460,33 +479,6 @@ class CESWriter:
             media_cells_examined=media_cells_examined,
         )
 
-    def _infer_image_list_fields(
-        self,
-        rows: Sequence[WriteRow],
-        column_types: Mapping[ColumnKey, _dtypes.Type],
-    ) -> dict[tuple[_CESFieldSource, str], _CESFieldType]:
-        # Empty cells can precede the first populated list, even with a permissive dtype.
-        declared = {
-            column
-            for column, dtype in column_types.items()
-            if _is_image_list_dtype(dtype)
-        }
-        cells: Iterator[tuple[_CESFieldSource, ColumnKey, Any]] = (
-            (source, column, value)
-            for row in rows
-            for source, values in (("input", row.inputs), ("output", row.output or {}))
-            for column, value in values.items()
-        )
-        fields: dict[tuple[_CESFieldSource, str], _CESFieldType] = {}
-        for source, column, value in cells:
-            is_list = isinstance(value, list)
-            if is_list:
-                # Table retains the list beyond add_data().
-                self.validate_cell_value(value, column)
-            if column in declared or (is_list and value):
-                fields[(source, str(column))] = _IMAGE_LIST_FIELD_TYPE
-        return fields
-
     def _normalize_row_input_or_output_values(
         self,
         values: Mapping[ColumnKey, Any],
@@ -528,13 +520,13 @@ class CESWriter:
                     value,
                     bound_run,
                     source=source,
-                    column_name=name,
+                    column=column,
                     upload_media_paths=upload_media_paths,
                     class_label_accumulator=class_label_accumulator,
                 )
             else:
                 normalized, primitive_type = self._normalize_primitive(value, column)
-                value_type = _dataset_primitive_type(
+                value_type = _field_type_for_primitive(
                     normalized, primitive_type, types.get(key)
                 )
             if value_type is not None:
@@ -577,7 +569,7 @@ class CESWriter:
         bound_run: _BoundRun,
         *,
         source: _CESFieldSource,
-        column_name: str,
+        column: ColumnKey,
         upload_media_paths: dict[str, None],
         class_label_accumulator: _media_ces.ClassLabelAccumulator,
     ) -> tuple[pb.EvalTableValue, _CESFieldType]:
@@ -585,6 +577,10 @@ class CESWriter:
 
         Adds the run files that the media references to `upload_media_paths`.
         """
+        if isinstance(value, list):
+            # Table retains the caller's list after add_data().
+            self.validate_cell_value(value, column)
+
         try:
             media_cell = _media_ces.prepare_media(
                 value,
@@ -592,7 +588,7 @@ class CESWriter:
                 _media_ces.EvalTableMediaField(
                     eval_table_key=bound_run.eval_table_key,
                     source="inputs" if source == "input" else "outputs",
-                    column_name=column_name,
+                    column_name=str(column),
                 ),
                 class_label_accumulator=class_label_accumulator,
             )

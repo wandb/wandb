@@ -46,7 +46,8 @@ class EvalTable(Table):
     CES input and output columns accept lists of up to 128 `wandb.Image`
     values and preserve their order and duplicates. All-empty or all-null
     image-list columns need an explicit dtype, such as `dtype=[[wandb.Image]]`
-    for a table with one column.
+    for a table with one column. A NaN in an image-list column logs as null.
+    Use `None` for missing values in columns containing single images.
 
     Note: EvalTable is currently in PREVIEW and still a work-in-progress.
     """

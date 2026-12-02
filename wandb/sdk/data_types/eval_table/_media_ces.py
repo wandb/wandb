@@ -56,7 +56,6 @@ _MediaT = TypeVar("_MediaT", bound=Media)
 
 MediaCellType = MediaType | Literal["image-list"]
 IMAGE_LIST_TYPE: Literal["image-list"] = "image-list"
-MAX_IMAGE_LIST_ITEMS = 128
 
 
 @dataclass(frozen=True)
@@ -198,7 +197,7 @@ def prepare_media(
 ) -> PreparedMediaCell:
     """Prepare supported media for one EvalTable cell in the active run."""
     if isinstance(media, list):
-        # An unsupported reference drops the whole cell, including its overlay labels.
+        # An unsupported reference drops the entire cell and its overlay labels.
         for image in media:
             _validate_image_references(image, run)
         items = []

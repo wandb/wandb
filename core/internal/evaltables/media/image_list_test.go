@@ -35,8 +35,10 @@ func TestConvert_ImageList(t *testing.T) {
 	}
 }
 
+const imageListTestItem = `{"_type":"image-file","path":"cat.png","format":"png",` +
+	`"sha256":"cat","size":1}`
+
 func TestConvert_ImageListValidatesItems(t *testing.T) {
-	const image = `{"_type":"image-file","path":"cat.png","format":"png","sha256":"cat","size":1}`
 	tests := []struct {
 		name      string
 		input     string
@@ -44,14 +46,26 @@ func TestConvert_ImageListValidatesItems(t *testing.T) {
 	}{
 		{"missing items", `{"_type":"image-list"}`, "must contain an items array"},
 		{"null items", `{"_type":"image-list","items":null}`, "must contain an items array"},
-		{"null child", imageList(image + ",null"), "image list item 2: expected image-file"},
 		{
-			"mixed media",
-			imageList(image + `,{"_type":"video-file","path":"clip.mp4"}`),
+			"null child",
+			imageList(imageListTestItem + ",null"),
 			"image list item 2: expected image-file",
 		},
-		{"nested list", imageList(imageList(image)), "image list item 1: expected image-file"},
-		{"129 images", imageList(strings.Repeat(image+",", 128) + image), "must have at most 128"},
+		{
+			"mixed media",
+			imageList(imageListTestItem + `,{"_type":"video-file","path":"clip.mp4"}`),
+			"image list item 2: expected image-file",
+		},
+		{
+			"nested list",
+			imageList(imageList(imageListTestItem)),
+			"image list item 1: expected image-file",
+		},
+		{
+			"129 images",
+			imageList(strings.Repeat(imageListTestItem+",", 128) + imageListTestItem),
+			"must have at most 128",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -59,20 +73,27 @@ func TestConvert_ImageListValidatesItems(t *testing.T) {
 			require.ErrorContains(t, err, test.wantError)
 		})
 	}
-	maxItems, err := convert(t, imageList(strings.Repeat(image+",", 127)+image), "image-list")
+}
+
+func TestConvert_ImageListAcceptsMaxItems(t *testing.T) {
+	const itemCount = 128
+	items := strings.Repeat(imageListTestItem+",", itemCount-1) + imageListTestItem
+
+	converted, err := convert(t, imageList(items), "image-list")
+
 	require.NoError(t, err)
-	assert.Equal(t, 128, strings.Count(maxItems, `"wb_media_type":"image-file"`))
+	assert.Equal(t, itemCount, strings.Count(converted, `"wb_media_type":"image-file"`))
 }
 
 func TestConvert_ImageListEnforcesWholeCellSizeLimit(t *testing.T) {
-	image := `{"_type":"image-file","path":"cat.png","format":"png","sha256":"cat","size":1,"caption":"` +
-		strings.Repeat(
-			"猫",
-			600_000,
-		) + `"}`
+	const captionBytes = 1_800_000
+	image := `{"_type":"image-file","path":"cat.png","format":"png","sha256":"cat",` +
+		`"size":1,"caption":"` + strings.Repeat("a", captionBytes) + `"}`
 	_, err := convert(t, image, "image-file")
 	require.NoError(t, err)
+
 	_, err = convert(t, imageList(image+","+image), "image-list")
+
 	require.ErrorContains(t, err, "must be under 3500000")
 }
 

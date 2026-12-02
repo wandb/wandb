@@ -461,9 +461,9 @@ def test_external_reference_media_is_null_by_default(
         )
     ]
     warning.assert_called_once()
-    assert not prepared.upload_media_paths
-    run._add_singleton.assert_not_called()
-    assert not (Path(run.dir) / "media" / "eval_tables").exists()
+    assert prepared.upload_media_paths == []
+    assert run._add_singleton.call_args_list == []
+    assert list((Path(run.dir) / "media").glob("eval_tables")) == []
 
 
 @pytest.mark.parametrize(
@@ -491,8 +491,8 @@ def test_external_reference_media_raises_in_raise_mode(
             column_types={},
         )
 
-    run._add_singleton.assert_not_called()
-    assert not (Path(run.dir) / "media" / "eval_tables").exists()
+    assert run._add_singleton.call_args_list == []
+    assert list((Path(run.dir) / "media").glob("eval_tables")) == []
 
 
 @pytest.mark.parametrize(

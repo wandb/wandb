@@ -586,12 +586,13 @@ def test_ces_eval_table_sends_image_lists_in_order(deliver_upload_eval_table, ru
         columns=["images", "generated"],
         data=[
             [[], []],
-            [[first, second, first], [second] * 128],
+            [[first, second, first], [second]],
             [float("nan"), None],
         ],
         input_columns=["images"],
         backend="ces",
     )
+
     run.log({"image_lists": table})
 
     [request] = _sent(deliver_upload_eval_table)
@@ -608,7 +609,7 @@ def test_ces_eval_table_sends_image_lists_in_order(deliver_upload_eval_table, ru
     items = populated["input"]["images"]["items"]
     assert [item["caption"] for item in items] == ["first", "second", "first"]
     assert items[0] == items[2]
-    assert populated["output"]["generated"]["items"] == [items[1]] * 128
+    assert populated["output"]["generated"]["items"] == [items[1]]
     assert list(request.upload_media_paths) == [items[0]["path"], items[1]["path"]]
     assert null["input"]["images"] is None
     assert null["output"]["generated"] is None
@@ -658,12 +659,6 @@ def test_ces_eval_table_rejects_empty_list_mixed_with_scalar(
         run.log({"invalid_lists": table})
 
     deliver_upload_eval_table.assert_not_called()
-
-
-def test_ces_eval_table_rejects_image_lists_over_the_limit():
-    image = wandb.Image(np.zeros((2, 2, 3), dtype=np.uint8))
-    with pytest.raises(UsageError, match="at most 128"):
-        wandb.EvalTable(columns=["images"], data=[[[image] * 129]], backend="ces")
 
 
 @pytest.mark.parametrize("invalid_items", [[None], ["text"]], ids=["null", "string"])
