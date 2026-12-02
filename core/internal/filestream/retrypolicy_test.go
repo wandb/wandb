@@ -13,9 +13,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Khan/genqlient/graphql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/time/rate"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/clients"
@@ -158,6 +160,26 @@ func TestRetryPolicy_NotAllowed_SameAsRetryMostFailures(t *testing.T) {
 	assert.False(t, got)
 	assert.Equal(t, want, got)
 	assert.Equal(t, wantErr, gotErr)
+}
+
+// The deadline includes the time the check takes, like a features query.
+func TestRetryPolicy_DeadlineIncludesCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := withUnmarked404Retry(
+			t.Context(),
+			time.Hour,
+			func() bool { time.Sleep(30 * time.Minute); return true },
+			observabilitytest.NewTestLogger(t),
+			&deferredTelemetry{},
+		)
+
+		first, _ := RetryPolicy(ctx, response(404, false), nil)
+		time.Sleep(30 * time.Minute)
+		atDeadline, _ := RetryPolicy(ctx, response(404, false), nil)
+
+		assert.True(t, first)
+		assert.False(t, atDeadline)
+	})
 }
 
 func TestRetryPolicy_MarkedNotFoundStopsStreak(t *testing.T) {
@@ -357,9 +379,79 @@ func (s *originTestServer) acceptedSteps() []int64 {
 	return append([]int64(nil), s.steps...)
 }
 
+// featuresTestServer is a GraphQL endpoint that serves the server features
+// with the response-origin header, or, during an outage, a 404 without it
+// like a load balancer would.
+type featuresTestServer struct {
+	mu       sync.Mutex
+	outage   bool
+	requests int
+
+	server *httptest.Server
+}
+
+func newFeaturesTestServer(t *testing.T) *featuresTestServer {
+	t.Helper()
+
+	s := &featuresTestServer{}
+	s.server = httptest.NewServer(http.HandlerFunc(s.handle))
+	t.Cleanup(s.server.Close)
+	return s
+}
+
+func (s *featuresTestServer) handle(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	s.requests++
+	outage := s.outage
+	s.mu.Unlock()
+
+	if outage {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set(api.ServerHeader, api.ServerHeaderValue)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"data": {"serverInfo": {"features": [` +
+		`{"name": "RESPONSE_ORIGIN_HEADER", "isEnabled": true}]}}}`))
+}
+
+func (s *featuresTestServer) setOutage(outage bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.outage = outage
+}
+
+func (s *featuresTestServer) requestCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.requests
+}
+
+// provider returns a feature provider for this server with nothing cached.
+func (s *featuresTestServer) provider(
+	t *testing.T,
+) *featurechecker.FeatureProvider {
+	t.Helper()
+
+	httpClient := api.NewClient(api.ClientOptions{
+		RetryPolicy: clients.RetryMostFailures,
+	})
+	gqlClient := graphql.NewClient(
+		s.server.URL+"/graphql",
+		api.AsStandardClient(httpClient),
+	)
+	return featurechecker.New(gqlClient, observabilitytest.NewTestLogger(t))
+}
+
 type originTestOptions struct {
 	// featureOn is whether the server lists RESPONSE_ORIGIN_HEADER as on.
+	//
+	// It is ignored if featureProvider is set.
 	featureOn bool
+
+	// featureProvider replaces the preloaded feature provider if set.
+	featureProvider *featurechecker.FeatureProvider
 
 	// deadline is the unmarked-404 deadline.
 	deadline time.Duration
@@ -401,9 +493,13 @@ func startOriginTestFileStream(
 		NonRetryTimeout: 10 * time.Second,
 	})
 
-	features := map[spb.ServerFeature]bool{}
-	if opts.featureOn {
-		features[spb.ServerFeature_RESPONSE_ORIGIN_HEADER] = true
+	featureProvider := opts.featureProvider
+	if featureProvider == nil {
+		features := map[spb.ServerFeature]bool{}
+		if opts.featureOn {
+			features[spb.ServerFeature_RESPONSE_ORIGIN_HEADER] = true
+		}
+		featureProvider = featurechecker.NewPreloaded(features)
 	}
 
 	logger := opts.logger
@@ -414,10 +510,14 @@ func startOriginTestFileStream(
 	printer := observability.NewPrinter(10)
 	factory := &FileStreamFactory{
 		BaseURL:         baseURL,
-		FeatureProvider: featurechecker.NewPreloaded(features),
+		FeatureProvider: featureProvider,
 		Logger:          logger,
 		Printer:         printer,
-		Settings:        settings.From(&spb.Settings{}),
+		// Gzip is off by default in the Python SDK. Keeping it off here
+		// also keeps the gzip feature check from loading features.
+		Settings: settings.From(&spb.Settings{
+			XFileStreamNoGzip: wrapperspb.Bool(true),
+		}),
 	}
 
 	fs := factory.New(
@@ -639,6 +739,34 @@ func TestResponseOrigin_FeatureOff_StopsOnNotFound(t *testing.T) {
 	fs.FinishWithoutExit()
 
 	assert.Equal(t, 1, s.count(http.StatusNotFound))
+}
+
+// With nothing cached, the first marked upload loads the server features.
+// A later outage that also returns header-less 404s for GraphQL is then
+// still retried, because the retry rule doesn't need GraphQL to decide.
+func TestResponseOrigin_FeaturesLoadedBeforeOutage(t *testing.T) {
+	s := newOriginTestServer(t, markedOK)
+	features := newFeaturesTestServer(t)
+	opts := defaultOriginOptions()
+	opts.featureProvider = features.provider(t)
+	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
+	require.Eventually(t,
+		func() bool { return features.requestCount() == 1 },
+		5*time.Second, time.Millisecond)
+
+	features.setOutage(true)
+	s.then(unmarkedNotFound, unmarkedNotFound, unmarkedNotFound)
+	for step := int64(1); step < 10; step++ {
+		logStep(fs, step)
+	}
+	fs.FinishWithoutExit()
+
+	assert.False(t, fs.isDead())
+	assert.Equal(t, 1, features.requestCount(), "features loaded once")
+	assert.Equal(t, 3, s.count(http.StatusNotFound))
+	assert.ElementsMatch(t,
+		[]int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
+		s.acceptedSteps())
 }
 
 // A run whose first request gets a header-less 404 has never seen the header,

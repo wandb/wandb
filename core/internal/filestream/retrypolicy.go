@@ -191,14 +191,20 @@ func (s *unmarked404Retry) shouldRetry(
 	}
 
 	// Checked before counting, so that a 404 that isn't retried isn't counted.
-	if s.streakStart.IsZero() && !s.allowed() {
-		return false
+	// The deadline starts before the check, which may take time if it
+	// queries the server's features.
+	var start time.Time
+	if s.streakStart.IsZero() {
+		start = time.Now()
+		if !s.allowed() {
+			return false
+		}
 	}
 
 	s.streakLength++
 	s.retriedCount++
 	if s.streakStart.IsZero() {
-		s.startStreak()
+		s.startStreak(start)
 		return true
 	}
 
@@ -210,9 +216,10 @@ func (s *unmarked404Retry) shouldRetry(
 	return true
 }
 
-// startStreak starts a run of unmarked 404s, which starts the deadline.
-func (s *unmarked404Retry) startStreak() {
-	s.streakStart = time.Now()
+// startStreak starts a run of unmarked 404s at start, which starts the
+// deadline.
+func (s *unmarked404Retry) startStreak(start time.Time) {
+	s.streakStart = start
 
 	if s.firstRetryAt.IsZero() {
 		s.firstRetryAt = s.streakStart
