@@ -613,7 +613,7 @@ func (g *getter) get(ctx context.Context) (out *GetObjectOutput, err error) {
 		func(o *s3.Options) {
 			o.APIOptions = append(o.APIOptions,
 				middleware.AddSDKAgentKeyValue(middleware.FeatureMetadata, userAgentKey, goModuleVersion),
-				addFeatureUserAgent,
+				addFeatureUserAgent(customPartSizeFeatures(g.options)...),
 			)
 		}}
 

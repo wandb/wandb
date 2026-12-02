@@ -748,10 +748,7 @@ func (h *Handler) handleExit(
 
 	relativeTimeMs := h.runHandle.RelativeTime().Milliseconds()
 	exit.RelativeTimeMs = &relativeTimeMs
-
-	if !h.settings.IsEnableServerSideDerivedSummary() {
-		h.updateRunTiming()
-	}
+	h.updateRunTiming()
 
 	// Stop generating system statistics events.
 	h.systemMonitor.Finish()
@@ -905,6 +902,9 @@ func (h *Handler) handleSummary(summary *spb.SummaryRecord) {
 // tracks the total duration of the run.
 //
 // This emits a summary record that is written to the transaction log.
+//
+// This is used by SDK versions <= 0.31.2 when syncing.
+// TODO: Remove after bumping the transaction log version sufficiently.
 func (h *Handler) updateRunTiming() {
 	runtime := int(h.runHandle.Runtime().Seconds())
 	record := &spb.Record{
@@ -1125,6 +1125,8 @@ func (h *Handler) flushPartialHistory(useStep bool, nextStep int64) {
 		return
 	}
 
+	// This is used by SDK versions <= 0.31.2 when syncing.
+	// TODO: Remove after bumping the transaction log version sufficiently.
 	h.partialHistory.SetFloat(
 		pathtree.PathOf("_runtime"),
 		h.runHandle.Runtime().Seconds(),
@@ -1147,11 +1149,9 @@ func (h *Handler) flushPartialHistory(useStep bool, nextStep int64) {
 
 	h.metricHandler.InsertStepMetrics(h.partialHistory)
 
-	// Update the summary if server-side derived summaries are disabled.
-	if !h.settings.IsEnableServerSideDerivedSummary() {
-		h.updateRunTiming()
-		h.updateSummary()
-	}
+	// Update the run summary.
+	h.updateRunTiming()
+	h.updateSummary()
 
 	emitStart := time.Now()
 	items, err := h.partialHistory.ToRecords(
