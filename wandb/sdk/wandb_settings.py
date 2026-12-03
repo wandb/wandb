@@ -77,7 +77,8 @@ _DEEP_COPY_SETTINGS = (
 """Settings that must be deep-copied when cloning a Settings instance.
 
 All of these must be safe to deep-copy, meaning they should essentially be
-collections of primitive types.
+collections of primitive types. Settings of primitive types like 'str' should
+not be in this list because they're immutable and thus safe to shallow-copy.
 """
 
 _SHALLOW_COPY_SETTINGS = (
