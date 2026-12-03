@@ -17,6 +17,7 @@ import json
 import os
 import pathlib
 import secrets
+import socketserver
 import sys
 import tempfile
 import time
@@ -474,6 +475,15 @@ class _CallbackServer(http.server.HTTPServer):
 
         # When the login gives up; set by _wait_for_login.
         self.deadline = float("inf")
+
+    @override
+    def server_bind(self) -> None:
+        # HTTPServer.server_bind() calls socket.getfqdn(), whose reverse DNS
+        # lookup can block for over 30 seconds, as on some macOS machines.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
 
     def remaining(self) -> float:
         """Returns the seconds left before the deadline."""
