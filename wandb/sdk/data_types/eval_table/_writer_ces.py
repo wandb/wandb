@@ -475,7 +475,7 @@ class CESWriter:
                     max_length=_MAX_SCORER_NAME_LENGTH,
                 )
                 order[name] = None
-            if _media_ces.is_supported_wandb_media(value):
+            if isinstance(value, WBValue):
                 raise UsageError(
                     f"EvalTable score column {column!r} contains unsupported value "
                     f"type {type(value).__name__!r}; only primitive values are supported."

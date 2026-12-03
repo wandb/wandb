@@ -72,10 +72,10 @@ class EvalTable(Table):
 
         Supports arguments of parent Table class except where noted below.
 
-        Warning: Media suport is only partially implemented. We may not save all
-        metadata, and media types not yet supported will be replaced with stubs for now.
-        Use unsupported_media_mode=raise if you want to fail fast on unsupported media
-        instead.
+        CES input and output columns support `wandb.Html`, `wandb.data_types.Bokeh`,
+        `wandb.Object3D` point clouds (.pts.json), and `wandb.Molecule` files
+        in PDB or CIF format, alongside images, audio, and video. CES score columns
+        accept only primitive values.
 
         Args:
             columns: Names of the columns in the table.
@@ -109,7 +109,8 @@ class EvalTable(Table):
                 from the private preview phase, which will be removed soon.
             unsupported_media_mode: How to handle unsupported wandb media/value types.
                 - "stub" (default): log unsupported values as short placeholder strings
-                  like "[wandb.Html not yet supported]". (This is a temporary flag
+                  like "[wandb.Histogram not yet supported]". Object3D and Molecule
+                  files in unsupported formats log as null. (This is a temporary flag
                   for use during development.)
                 - "raise": fail fast when unsupported wandb value types are added.
 

@@ -8,17 +8,11 @@ import (
 
 const audioType = "audio-file"
 
-// wandbAudio is the W&B media JSON of a wandb.Audio.
-type wandbAudio struct {
-	wandbFile
-	Caption *string `json:"caption"`
-}
-
 func (c *Converter) audioValue(
 	mediaJSON json.RawMessage,
 	uri string,
 ) (any, error) {
-	var audio wandbAudio
+	var audio captionedWandbFile
 	if err := json.Unmarshal(mediaJSON, &audio); err != nil {
 		return nil, invalidMediaError(err)
 	}
