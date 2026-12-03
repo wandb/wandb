@@ -1,3 +1,4 @@
+import glob
 import io
 import os
 import platform
@@ -742,11 +743,17 @@ def test_video_numpy_multi(mock_run):
     assert vid.to_json(run)["path"].endswith(".gif")
 
 
-def _video_input(kind):
+def _logged_video_path(video, run, key):
+    video.bind_to_run(run, key, 0)
+    [path] = glob.glob(os.path.join(run.dir, "media", "videos", f"{key}_*"))
+    return path
+
+
+def _video_input(kind, run):
     frames = np.random.randint(255, size=(4, 3, 28, 28), dtype=np.uint8)
     if kind == "numpy":
         return frames
-    path = wandb.Video(frames, format="mp4")._path
+    path = _logged_video_path(wandb.Video(frames, format="mp4"), run, "source")
     if kind == "path":
         return path
     with open(path, "rb") as f:
@@ -768,16 +775,17 @@ def _audio_input(kind):
 
 @pytest.mark.parametrize("video_kind", ["numpy", "path", "bytesio"])
 @pytest.mark.parametrize("audio_kind", ["numpy", "path", "bytesio"])
-def test_video_with_audio(video_kind, audio_kind):
+def test_video_with_audio(video_kind, audio_kind, mock_run):
     from moviepy.video.io.VideoFileClip import VideoFileClip
 
+    run = mock_run()
     video = wandb.Video(
-        _video_input(video_kind),
+        _video_input(video_kind, run),
         format=None if video_kind == "path" else "mp4",
         audio=_audio_input(audio_kind),
     )
 
-    clip = VideoFileClip(video._path)
+    clip = VideoFileClip(_logged_video_path(video, run, "video"))
     try:
         assert clip.audio is not None
         # The one second of audio is cut off at the end of the video.
@@ -786,20 +794,25 @@ def test_video_with_audio(video_kind, audio_kind):
         clip.close()
 
 
-def test_video_webm_with_shorter_audio():
+def test_video_webm_with_shorter_audio(mock_run):
     from moviepy.video.io.VideoFileClip import VideoFileClip
 
+    run = mock_run()
     video = wandb.Video(
-        _video_input("numpy"),
+        _video_input("numpy", run),
         format="webm",
         audio=wandb.Audio(np.random.uniform(-1, 1, 22050), sample_rate=44100),
     )
 
-    clip = VideoFileClip(video._path)
+    clip = VideoFileClip(_logged_video_path(video, run, "video"))
     try:
         assert clip.audio is not None
         # The half second of audio does not shorten the one second video.
         assert clip.duration == pytest.approx(1.0, abs=0.1)
+        # The audio is followed by silence.
+        samples = clip.audio.to_soundarray(fps=44100)
+        assert np.abs(samples[:17640]).max() > 0.1
+        assert np.abs(samples[26460:]).max() < 0.01
     finally:
         clip.close()
 
