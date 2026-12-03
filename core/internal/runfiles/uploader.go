@@ -120,7 +120,7 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 	}
 	defer u.stateMu.Unlock()
 
-	nowFiles := make([]paths.RelativePath, 0)
+	nowFiles := make(uploadBatch)
 
 	for _, file := range record.GetFiles() {
 		maybeRunPath, err := paths.Relative(file.GetPath())
@@ -140,19 +140,30 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 			strings.HasPrefix(file.GetPath(), "media") {
 			category = filetransfer.RunFileKindMedia
 		}
-		u.knownFile(runPath).SetCategory(category)
+		savedFile := u.knownFile(runPath)
+		savedFile.SetCategory(category)
+
+		eligibleForCleanup := file.GetCleanupEligible()
+		if !eligibleForCleanup {
+			savedFile.keepLocal()
+		}
 
 		switch file.GetPolicy() {
 		case spb.FilesItem_NOW:
-			nowFiles = append(nowFiles, runPath)
+			var version uint64
+			if eligibleForCleanup && u.settings.IsDeleteMediaAfterUpload() {
+				version = savedFile.reserveUpload()
+			}
+			nowFiles[runPath] = version
 
 		case spb.FilesItem_LIVE:
 			// Upload live files both immediately and at the end.
-			nowFiles = append(nowFiles, runPath)
+			nowFiles[runPath] = 0
 			u.uploadAtEnd[runPath] = struct{}{}
+			savedFile.keepLocal()
 
 			if err := u.watcher.Watch(u.toRealPath(string(runPath)), func() {
-				u.uploadBatcher.Add([]paths.RelativePath{runPath})
+				u.uploadBatcher.Add(uploadBatch{runPath: 0})
 			}); err != nil {
 				u.logger.CaptureError(
 					"runfiles",
@@ -166,10 +177,24 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 
 		case spb.FilesItem_END:
 			u.uploadAtEnd[runPath] = struct{}{}
+			savedFile.keepLocal()
 		}
 	}
 
 	u.uploadBatcher.Add(nowFiles)
+}
+
+func (u *uploader) KeepLocal(path paths.RelativePath) {
+	if !u.settings.IsDeleteMediaAfterUpload() {
+		return
+	}
+	if err := u.lockForOperation("KeepLocal"); err != nil {
+		u.logger.CaptureError("runfiles", err, "path", string(path))
+		return
+	}
+	defer u.stateMu.Unlock()
+
+	u.knownFile(path).keepLocal()
 }
 
 // toRealPath takes a path relative to the run's files directory and returns
@@ -193,8 +218,11 @@ func (u *uploader) UploadNow(
 	}
 	defer u.stateMu.Unlock()
 
-	u.knownFile(path).SetCategory(category)
-	u.uploadBatcher.Add([]paths.RelativePath{path})
+	savedFile := u.knownFile(path)
+	savedFile.SetCategory(category)
+	savedFile.keepLocal()
+
+	u.uploadBatcher.Add(uploadBatch{path: 0})
 }
 
 func (u *uploader) UploadAtEnd(
@@ -207,7 +235,10 @@ func (u *uploader) UploadAtEnd(
 	}
 	defer u.stateMu.Unlock()
 
-	u.knownFile(path).SetCategory(category)
+	savedFile := u.knownFile(path)
+	savedFile.SetCategory(category)
+	savedFile.keepLocal()
+
 	u.uploadAtEnd[path] = struct{}{}
 }
 
@@ -218,9 +249,9 @@ func (u *uploader) UploadRemaining() {
 	}
 	defer u.stateMu.Unlock()
 
-	runPaths := make([]paths.RelativePath, 0, len(u.uploadAtEnd))
+	runPaths := make(uploadBatch, len(u.uploadAtEnd))
 	for k := range u.uploadAtEnd {
-		runPaths = append(runPaths, k)
+		runPaths[k] = 0
 	}
 
 	u.uploadBatcher.Add(runPaths)
@@ -266,7 +297,7 @@ func (u *uploader) knownFile(runPath paths.RelativePath) *savedFile {
 			u.ftm,
 			u.logger,
 			u.operations,
-			u.toRealPath(string(runPath)),
+			u.settings.GetFilesDir(),
 			runPath,
 		)
 	}
@@ -295,7 +326,7 @@ func (u *uploader) lockForOperation(method string) error {
 //
 // This increments `uploadWG` and returns immediately. The wait group is
 // signalled as file uploads finish.
-func (u *uploader) upload(runPaths []paths.RelativePath) {
+func (u *uploader) upload(runPaths []paths.RelativePath, versions uploadBatch) {
 	if u.settings.IsOffline() {
 		return
 	}
@@ -349,6 +380,15 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 			return
 		}
 
+		if len(runPaths) != len(versions) {
+			// Only accept versions for paths actually sent to CreateRunFiles.
+			requested := make(uploadBatch, len(runPaths))
+			for _, runPath := range runPaths {
+				requested[runPath] = versions[runPath]
+			}
+			versions = requested
+		}
+
 		for _, f := range createRunFilesResponse.CreateRunFiles.Files {
 			if f.UploadUrl == nil {
 				u.logger.CaptureWarn(
@@ -372,9 +412,17 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 				continue
 			}
 			runPath := *maybeRunPath
+			version, requested := versions[runPath]
+			if !requested {
+				u.logger.Warn("runfiles: CreateRunFiles returned unrequested file", "path", f.Name)
+				u.uploadWG.Done()
+				continue
+			}
+			delete(versions, runPath)
 
 			u.scheduleUploadTask(
 				runPath,
+				version,
 				*f.UploadUrl,
 				createRunFilesResponse.CreateRunFiles.UploadHeaders,
 			)
@@ -386,7 +434,7 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 func (u *uploader) filterNonExistingAndWarn(
 	runPaths []paths.RelativePath,
 ) []paths.RelativePath {
-	existingPaths := make([]paths.RelativePath, 0)
+	existingPaths := runPaths[:0]
 
 	for _, runPath := range runPaths {
 		realPath := u.toRealPath(string(runPath))
@@ -426,6 +474,7 @@ outerLoop:
 // Decrements `uploadWG` when the task is complete or fails.
 func (u *uploader) scheduleUploadTask(
 	runPath paths.RelativePath,
+	version uint64,
 	uploadURL string,
 	headers []string,
 ) {
@@ -436,6 +485,6 @@ func (u *uploader) scheduleUploadTask(
 	if err != nil {
 		u.logger.Warn("runfiles: upload: error parsing headers", "error", err)
 	}
-	u.knownFile(runPath).Upload(uploadURL, parsedHeaders)
+	u.knownFile(runPath).Upload(uploadURL, parsedHeaders, version)
 	u.uploadWG.Done()
 }

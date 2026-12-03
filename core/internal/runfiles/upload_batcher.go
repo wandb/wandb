@@ -7,6 +7,10 @@ import (
 	"github.com/wandb/wandb/core/internal/paths"
 )
 
+// uploadBatch maps each path to the cleanup version reserved for that upload.
+// Zero means no version was reserved; savedFile tracks whether to keep the file.
+type uploadBatch map[paths.RelativePath]uint64
+
 // uploadBatcher helps batch many simultaneous upload operations.
 type uploadBatcher struct {
 	mu sync.Mutex
@@ -21,7 +25,7 @@ type uploadBatcher struct {
 	addWG *sync.WaitGroup
 
 	// Files collected so far.
-	runPaths map[paths.RelativePath]struct{}
+	runPaths uploadBatch
 
 	// Whether an upload is queued to happen soon.
 	isQueued bool
@@ -29,18 +33,18 @@ type uploadBatcher struct {
 	// How long to wait to collect a batch before sending it.
 	delay time.Duration
 
-	// Callback to upload a list of files.
-	upload func([]paths.RelativePath)
+	// Callback to upload a list of files with their publication versions.
+	upload func([]paths.RelativePath, uploadBatch)
 }
 
 func newUploadBatcher(
 	delay time.Duration,
-	upload func([]paths.RelativePath),
+	upload func([]paths.RelativePath, uploadBatch),
 ) *uploadBatcher {
 	return &uploadBatcher{
 		done:     make(chan struct{}),
 		addWG:    &sync.WaitGroup{},
-		runPaths: make(map[paths.RelativePath]struct{}),
+		runPaths: make(uploadBatch),
 
 		delay:  delay,
 		upload: upload,
@@ -48,20 +52,20 @@ func newUploadBatcher(
 }
 
 // Add adds files to the next upload batch, scheduling one if necessary.
-func (b *uploadBatcher) Add(runPaths []paths.RelativePath) {
+func (b *uploadBatcher) Add(runPaths uploadBatch) {
 	if len(runPaths) == 0 {
 		return
 	}
 	if b.delay == 0 {
-		b.upload(runPaths)
+		b.send(runPaths)
 		return
 	}
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	for _, runPath := range runPaths {
-		b.runPaths[runPath] = struct{}{}
+	for path, version := range runPaths {
+		b.runPaths[path] = version
 	}
 
 	if !b.isQueued {
@@ -101,14 +105,17 @@ func (b *uploadBatcher) uploadBatch() {
 	// Cut the batch.
 	b.mu.Lock()
 	b.isQueued = false
-	runPathsSet := b.runPaths
-	b.runPaths = make(map[paths.RelativePath]struct{})
+	batch := b.runPaths
+	b.runPaths = make(uploadBatch)
 	b.mu.Unlock()
 
-	runPaths := make([]paths.RelativePath, 0, len(runPathsSet))
-	for runPath := range runPathsSet {
+	b.send(batch)
+}
+
+func (b *uploadBatcher) send(batch uploadBatch) {
+	runPaths := make([]paths.RelativePath, 0, len(batch))
+	for runPath := range batch {
 		runPaths = append(runPaths, runPath)
 	}
-
-	b.upload(runPaths)
+	b.upload(runPaths, batch)
 }
