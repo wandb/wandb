@@ -128,7 +128,15 @@ class Media(WBValue):
         assert isinstance(self._sha256, str)
 
         assert run is not None, 'Argument "run" must not be None.'
-        self._run = run
+        if (
+            self._run is run
+            and not self._is_tmp
+            and run._settings.delete_media_after_upload
+            and not run.offline
+        ):
+            # Reuse the published path: Core can delete the local entry while
+            # we are copying or linking it, even if it is still present now.
+            return
 
         if self._extension is None:
             _, extension = os.path.splitext(os.path.basename(self._path))
@@ -140,7 +148,7 @@ class Media(WBValue):
 
         file_path = _wb_filename(key, step, id_, extension)
         media_path = os.path.join(self.get_media_subdir(), file_path)
-        new_path = os.path.join(self._run.dir, media_path)
+        new_path = os.path.join(run.dir, media_path)
         filesystem.mkdir_exists_ok(os.path.dirname(new_path))
 
         if self._is_tmp:
@@ -161,6 +169,7 @@ class Media(WBValue):
                 if not ignore_copy_err:
                     raise
             self._path = new_path
+        self._run = run
         run._publish_file(media_path)
 
     def to_json(self, run: wandb.Run | Artifact) -> dict:

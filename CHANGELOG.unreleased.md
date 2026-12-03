@@ -17,6 +17,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Added
 
 - The `Settings.clone()` method for safely deep-copying `wandb.Settings`. It can also be cloned with `copy.deepcopy()` (@timoffex in https://github.com/wandb/wandb/pull/13520)
+- The `delete_media_after_upload` setting removes `run.log` media and `run.save` files uploaded with the `"now"` policy from the local run directory after the server confirms upload, including files you wrote directly into that directory. If `run.save` has to copy a file and downgrades `"live"` to `"now"`, cleanup can remove the copy but not the original. Files that stay on `"live"` or `"end"` and files that wandb writes itself are kept. Cleanup is off by default and has no effect in offline mode
 
 ### Changed
 
