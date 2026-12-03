@@ -13,11 +13,3 @@ sections:
 Section headings should be at level 3 (e.g. `### Added`).
 
 ## Unreleased
-
-### Changed
-
-- `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
-
-### Removed
-
-- Removed the private `x_server_side_derived_summary` setting (@timoffex in https://github.com/wandb/wandb/pull/13466)
