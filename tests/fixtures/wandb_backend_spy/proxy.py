@@ -188,6 +188,7 @@ class WandbBackendProxy:
         if spy:
             spy.post_graphql(
                 await request.body(),
+                request.headers,
                 response.body,
                 response_code=response.status_code,
             )
@@ -218,11 +219,11 @@ class WandbBackendProxy:
         if spy and 200 <= response.status_code < 300:
             spy.post_file_stream(
                 await request.body(),
+                request.headers,
                 response.body,
                 entity=entity,
                 project=project,
                 run_id=run_id,
-                content_encoding=request.headers.get("content-encoding"),
             )
 
         return response
