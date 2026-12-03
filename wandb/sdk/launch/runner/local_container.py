@@ -173,7 +173,9 @@ class LocalContainerRunner(AbstractRunner):
                         f"Failed to pull docker image {image_uri} with error: {e}"
                     )
 
-        entrypoint = launch_project.get_job_entry_point()
+        entrypoint = (
+            launch_project.override_entrypoint or launch_project.get_job_entry_point()
+        )
         entry_cmd = None if entrypoint is None else entrypoint.command
         command_str = " ".join(
             get_docker_command(
