@@ -1365,7 +1365,7 @@ class Run:
             self._interface._publish_metric(metric_record)
 
     @_log_to_run
-    def _publish_file(self, fname: str) -> None:
+    def _publish_file(self, fname: str, *, delete_after_upload: bool) -> None:
         """Mark a run file to be uploaded with the run.
 
         This is a W&B-internal function: it can be used by other internal
@@ -1374,11 +1374,12 @@ class Run:
         Args:
             fname: The path to the file in the run's files directory, relative
                 to the run's files directory.
+            delete_after_upload: Whether Core may delete the local copy after upload.
         """
         if not self._interface:
             return
         files: FilesDict = dict(files=[(GlobStr(fname), "now")])
-        self._interface.publish_files(files)
+        self._interface.publish_files(files, delete_after_upload=delete_after_upload)
 
     def _pop_all_charts(
         self,
