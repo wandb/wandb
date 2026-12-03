@@ -780,6 +780,26 @@ def test_video_with_audio(video_kind, mock_run):
         clip.close()
 
 
+def test_video_with_audio_from_path(mock_run, tmp_path):
+    from moviepy.video.io.VideoFileClip import VideoFileClip
+
+    run = mock_run()
+    audio_path = tmp_path / "audio.wav"
+    soundfile.write(audio_path, np.random.uniform(-1, 1, 44100), 44100)
+    video = wandb.Video(
+        _video_input("numpy", run),
+        format="mp4",
+        audio=wandb.Audio(str(audio_path)),
+    )
+
+    clip = VideoFileClip(_logged_video_path(video, run, "video"))
+    try:
+        assert clip.audio is not None
+        assert clip.duration == pytest.approx(1.0, abs=0.1)
+    finally:
+        clip.close()
+
+
 def test_video_webm_with_shorter_audio(mock_run):
     from moviepy.video.io.VideoFileClip import VideoFileClip
 
