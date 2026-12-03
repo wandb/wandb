@@ -174,6 +174,10 @@ func (fs *fileStream) startProcessingFeedback(
 	}()
 }
 
+// send makes a filestream API request.
+//
+// Uploaded files are acknowledged only after a successful POST to the
+// intended endpoint, even if the response does not contain usable feedback.
 func (fs *fileStream) send(
 	data *FileStreamRequestJSON,
 	feedbackChan chan<- map[string]any,
@@ -211,7 +215,7 @@ func (fs *fileStream) send(
 		fs.stats.RecordRequest(ctx, report)
 	}
 
-	if resp.StatusCode < 200 || resp.StatusCode > 300 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// If we reach here, that means all retries were exhausted. This could
 		// mean, for instance, that the user's internet connection broke.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
@@ -222,6 +226,23 @@ func (fs *fileStream) send(
 			req.URL,
 			string(body),
 		)
+	}
+
+	// Redirects that change the method to GET drop the request body.
+	final := resp.Request
+	if final == nil || final.Method != http.MethodPost {
+		return fmt.Errorf(
+			"filestream: successful response did not acknowledge the POST to %v",
+			req.URL,
+		)
+	}
+	// A redirected POST can succeed, but only the original endpoint can
+	// authorize deleting the local copies of uploaded files.
+	if len(data.uploadedCallbacks) > 0 &&
+		(final.URL == req.URL || final.URL.String() == req.URL.String()) {
+		for _, acknowledge := range data.uploadedCallbacks {
+			acknowledge()
+		}
 	}
 
 	if shouldLogStartAndEnd {

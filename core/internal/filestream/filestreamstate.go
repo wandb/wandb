@@ -311,7 +311,9 @@ func (s *FileStreamState) popUploadedFiles(
 	request *FileStreamRequest,
 ) {
 	builder.Uploaded = slices.Collect(maps.Keys(request.UploadedFiles))
+	builder.UploadedCallbacks = request.UploadedFilesCallbacks
 	request.UploadedFiles = nil
+	request.UploadedFilesCallbacks = nil
 }
 
 func (s *FileStreamState) popPreempting(
@@ -332,9 +334,10 @@ type requestJSONBuilder struct {
 	SummaryChunk      OffsetAndContent
 	ConsoleLinesChunk OffsetAndContent
 
-	Uploaded     []string
-	Preempting   bool
-	SummaryDelta bool
+	Uploaded          []string
+	UploadedCallbacks []func()
+	Preempting        bool
+	SummaryDelta      bool
 
 	Complete bool
 	ExitCode int32 // only sent if Complete
@@ -372,6 +375,7 @@ func (x *requestJSONBuilder) Build() *FileStreamRequestJSON {
 	}
 
 	json.Uploaded = x.Uploaded
+	json.uploadedCallbacks = x.UploadedCallbacks
 	json.Preempting = nullify.NilIfZero(x.Preempting)
 	json.SummaryDelta = x.SummaryDelta
 
