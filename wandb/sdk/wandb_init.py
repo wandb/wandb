@@ -1063,6 +1063,7 @@ def _attach(
                 if attach_settings.HasField("x_history_value_encoding_typed")
                 else False
             ),
+            "delete_media_after_upload": attach_settings.delete_media_after_upload.value,
         }
     )
 

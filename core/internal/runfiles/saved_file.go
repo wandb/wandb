@@ -239,15 +239,11 @@ func (f *savedFile) maybeReupload() {
 }
 
 // onFinishUpload marks an upload completed and triggers another if scheduled.
-//
-// On success, it removes eligible files and reports the upload to filestream.
 func (f *savedFile) onFinishUpload(
 	task *filetransfer.DefaultUploadTask,
-	preflightB64MD5 string,
+	uploadedB64MD5 string,
 	source cleanupSource,
 ) {
-	defer f.wg.Done()
-
 	if task.Err == nil {
 		f.fs.StreamUpdate(&filestream.FilesUploadedUpdate{
 			// Convert backslashes to forward slashes in the file path.
@@ -258,13 +254,15 @@ func (f *savedFile) onFinishUpload(
 
 	f.Lock()
 	if task.Err == nil {
-		f.lastUploadedB64MD5 = preflightB64MD5
+		f.lastUploadedB64MD5 = uploadedB64MD5
 		if f.cleanupPolicy == cleanupAfterUpload && !f.reuploadScheduled {
 			f.removeLocalFile(source)
 		}
 	}
 	f.maybeReupload()
 	f.Unlock()
+
+	f.wg.Done()
 }
 
 type cleanupSource struct {

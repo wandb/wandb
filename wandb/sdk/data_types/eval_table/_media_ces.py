@@ -263,6 +263,7 @@ def _image_for_run(image: Image, run: Run) -> Image:
 def _unbound_copy(media: _MediaT) -> _MediaT:
     cloned = copy.copy(media)
     cloned._run = None
+    cloned._run_path = None
     # The original retains ownership of temporary files, so preparation copies them.
     cloned._is_tmp = False
     return cloned
@@ -327,9 +328,9 @@ def _ensure_eval_table_run_file(
     media: Media,
     run: Run,
     eval_table_key: str,
-) -> str:
+) -> None:
     if media._run is run:
-        return _run_file_uri(run, _logical_run_file_path(media, run))
+        return
 
     if media._run is not None:
         raise UsageError(
@@ -372,7 +373,6 @@ def _ensure_eval_table_run_file(
         f"{media._sha256[:_DIGEST_PATH_LENGTH]}{extension}",
     )
     _place_media_file_in_run(media, run, logical_path)
-    return _run_file_uri(run, logical_path)
 
 
 # Mirrors the file placement in `Media.bind_to_run`, which only supports its own
@@ -380,11 +380,19 @@ def _ensure_eval_table_run_file(
 def _place_media_file_in_run(media: Media, run: Run, logical_path: str) -> None:
     assert media._path is not None
     new_path = os.path.join(run.dir, logical_path)
+    keep_source = (
+        media._delete_after_upload
+        and not media._is_tmp
+        and run._settings.delete_media_after_upload
+        and not run.offline
+    )
+    local_path = os.path.abspath(media._path) if keep_source else new_path
     # Media repeated across rows shares one content-addressed file, so copy and
-    # publish it once.
+    # publish it once while the local copy exists.
     if not media._is_tmp and os.path.exists(new_path):
-        media._path = new_path
+        media._path = local_path
         media._run = run
+        media._run_path = logical_path
         return
 
     filesystem.mkdir_exists_ok(os.path.dirname(new_path))
@@ -401,15 +409,10 @@ def _place_media_file_in_run(media: Media, run: Run, logical_path: str) -> None:
     else:
         filesystem.copy_media_file(media._path, new_path)
 
-    media._path = new_path
+    media._path = local_path
     media._run = run
-    run._publish_file(logical_path)
-
-
-def _logical_run_file_path(media: Media, run: Run) -> LogicalPath:
-    if media._path is None:
-        raise UsageError(f"Bound {type(media).__name__} has no run file path.")
-    return LogicalPath(os.path.relpath(media._path, run.dir))
+    media._run_path = logical_path
+    run._publish_file(logical_path, delete_after_upload=media._delete_after_upload)
 
 
 def _run_file_uri(run: Run, logical_path: str) -> str:

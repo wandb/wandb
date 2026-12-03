@@ -78,6 +78,7 @@ class Video(BatchableMedia):
     """A class for logging videos to W&B."""
 
     _log_type = "video-file"
+    _delete_after_upload = True
     EXTS = ("gif", "mp4", "webm", "ogg")
     _width: int | None
     _height: int | None
