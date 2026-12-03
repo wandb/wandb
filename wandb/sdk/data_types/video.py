@@ -4,6 +4,7 @@ import functools
 import logging
 import os
 import pathlib
+import subprocess
 from collections.abc import Sequence
 from io import BytesIO
 from typing import TYPE_CHECKING, Any, Literal
@@ -15,6 +16,7 @@ from wandb.sdk.lib import filesystem, printer, printer_asyncio, runid
 
 from . import _dtypes
 from ._private import MEDIA_TMP
+from .audio import Audio
 from .base_types.media import BatchableMedia
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -106,6 +108,7 @@ class Video(BatchableMedia):
         caption: str | None = None,
         fps: int | None = None,
         format: Literal["gif", "mp4", "webm", "ogg"] | None = None,
+        audio: Audio | None = None,
     ):
         """Initialize a W&B Video object.
 
@@ -126,6 +129,9 @@ class Video(BatchableMedia):
                 or io object. This parameter will be used to determine the format
                 to use when encoding the video data. Accepted values are "gif",
                 "mp4", "webm", or "ogg".
+            audio: A `wandb.Audio` to use as the video's audio track. It replaces
+                any audio already in the video, and is cut off at the end of the
+                video if it is longer. Not supported for the "gif" format.
 
         Examples:
         Log a numpy array as a video
@@ -195,6 +201,53 @@ class Video(BatchableMedia):
                 )
             else:
                 self.encode(fps=fps)
+
+        if audio is not None:
+            self._add_audio(audio)
+
+    def _add_audio(self, audio: Audio) -> None:
+        if self._format == "gif":
+            raise ValueError("wandb.Video does not support audio for the gif format.")
+        if Audio.path_is_reference(audio._path):
+            raise ValueError(
+                "wandb.Video cannot use a wandb.Audio that references external storage."
+            )
+        imageio_ffmpeg = util.get_module(
+            "imageio_ffmpeg",
+            required='wandb.Video requires imageio-ffmpeg to add audio. Install with "pip install wandb[media]"',
+        )
+
+        filename = os.path.join(
+            MEDIA_TMP.name, runid.generate_id() + "." + self._format
+        )
+        # Copy the video stream as is and encode only the audio.
+        cmd = [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            self._path,
+            "-i",
+            audio._path,
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac" if self._format == "mp4" else "libvorbis",
+            "-shortest",
+            filename,
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise ValueError(f"wandb.Video failed to add audio: {result.stderr}")
+
+        if self._is_tmp:
+            os.remove(self._path)
+        self._set_file(filename, is_tmp=True)
 
     def encode(self, fps: int = 4) -> None:
         """Encode the video data to a file.

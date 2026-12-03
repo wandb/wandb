@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 import pathlib
+from io import BytesIO
 from typing import TYPE_CHECKING
 
 from wandb import util
@@ -23,14 +24,15 @@ class Audio(BatchableMedia):
 
     def __init__(
         self,
-        data_or_path: str | pathlib.Path | list | np.ndarray,
+        data_or_path: str | pathlib.Path | BytesIO | list | np.ndarray,
         sample_rate: int | None = None,
         caption: str | None = None,
     ):
-        """Accept a path to an audio file or a numpy array of audio data.
+        """Accept a path to an audio file, encoded audio bytes, or a numpy array.
 
         Args:
-            data_or_path: A path to an audio file or a NumPy array of audio data.
+            data_or_path: A path to an audio file, a `BytesIO` holding an encoded
+                audio file, or a NumPy array of audio data.
             sample_rate: Sample rate, required when passing in raw NumPy array of audio data.
             caption: Caption to display with audio.
         """
@@ -47,6 +49,17 @@ class Audio(BatchableMedia):
                 self._is_tmp = False
             else:
                 self._set_file(data_or_path, is_tmp=False)
+        elif isinstance(data_or_path, BytesIO):
+            soundfile = util.get_module(
+                "soundfile",
+                required='wandb.Audio requires the soundfile package to read bytes. To get it, run "pip install soundfile"',
+            )
+            data = data_or_path.read()
+            ext = soundfile.info(BytesIO(data)).format.lower()
+            tmp_path = os.path.join(MEDIA_TMP.name, f"{runid.generate_id()}.{ext}")
+            with open(tmp_path, "wb") as f:
+                f.write(data)
+            self._set_file(tmp_path, is_tmp=True)
         else:
             if sample_rate is None:
                 raise ValueError(

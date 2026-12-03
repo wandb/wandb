@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 import rdkit.Chem
 import responses
+import soundfile
 import torch
 import wandb
 from bokeh.plotting import figure
@@ -539,6 +540,18 @@ def test_audio_sample_rates():
         wandb.Audio(audio1)
 
 
+def test_audio_from_bytes(mock_run):
+    run = mock_run()
+    buffer = io.BytesIO()
+    soundfile.write(buffer, np.random.uniform(-1, 1, 44100), 44100, format="FLAC")
+    buffer.seek(0)
+
+    audio = wandb.Audio(buffer)
+    audio.bind_to_run(run, "audio", 0)
+
+    assert audio.to_json(run)["path"].endswith(".flac")
+
+
 def test_audio_durations():
     audio1 = np.random.uniform(-1, 1, 44100)
     audio2 = np.random.uniform(-1, 1, 88200)
@@ -727,6 +740,57 @@ def test_video_numpy_multi(mock_run):
     vid = wandb.Video(video, format="gif")
     vid.bind_to_run(run, "videos", 0)
     assert vid.to_json(run)["path"].endswith(".gif")
+
+
+def _video_input(kind):
+    frames = np.random.randint(255, size=(4, 3, 28, 28), dtype=np.uint8)
+    if kind == "numpy":
+        return frames
+    path = wandb.Video(frames, format="mp4")._path
+    if kind == "path":
+        return path
+    with open(path, "rb") as f:
+        return io.BytesIO(f.read())
+
+
+def _audio_input(kind):
+    samples = np.random.uniform(-1, 1, 44100)
+    if kind == "numpy":
+        return wandb.Audio(samples, sample_rate=44100)
+    if kind == "path":
+        soundfile.write("audio.wav", samples, 44100)
+        return wandb.Audio("audio.wav")
+    buffer = io.BytesIO()
+    soundfile.write(buffer, samples, 44100, format="WAV")
+    buffer.seek(0)
+    return wandb.Audio(buffer)
+
+
+@pytest.mark.parametrize("video_kind", ["numpy", "path", "bytesio"])
+@pytest.mark.parametrize("audio_kind", ["numpy", "path", "bytesio"])
+def test_video_with_audio(video_kind, audio_kind):
+    from moviepy.video.io.VideoFileClip import VideoFileClip
+
+    video = wandb.Video(
+        _video_input(video_kind),
+        format=None if video_kind == "path" else "mp4",
+        audio=_audio_input(audio_kind),
+    )
+
+    clip = VideoFileClip(video._path)
+    try:
+        assert clip.audio is not None
+        # The one second of audio is cut off at the end of the video.
+        assert clip.duration == pytest.approx(1.0, abs=0.1)
+    finally:
+        clip.close()
+
+
+def test_video_gif_with_audio_invalid():
+    video = np.random.randint(255, size=(4, 3, 28, 28), dtype=np.uint8)
+    audio = wandb.Audio(np.random.uniform(-1, 1, 44100), sample_rate=44100)
+    with pytest.raises(ValueError, match="gif"):
+        wandb.Video(video, format="gif", audio=audio)
 
 
 def test_video_numpy_invalid():
