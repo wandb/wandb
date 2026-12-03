@@ -16,6 +16,25 @@ if TYPE_CHECKING:
     import numpy as np
 
 
+def _write_temp_wav(data: np.ndarray | list, sample_rate: int) -> str:
+    """Write raw audio data to a temporary WAV file and return its path."""
+    soundfile = util.get_module(
+        "soundfile",
+        required=(
+            "Encoding raw audio requires the soundfile package. "
+            'Install with "pip install wandb[media]" or "pip install soundfile".'
+        ),
+    )
+    tmp_path = os.path.join(MEDIA_TMP.name, runid.generate_id() + ".wav")
+    try:
+        soundfile.write(tmp_path, data, sample_rate)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
+    return tmp_path
+
+
 class Audio(BatchableMedia):
     """W&B class for audio clips."""
 
@@ -53,14 +72,7 @@ class Audio(BatchableMedia):
                     'Argument "sample_rate" is required when instantiating wandb.Audio with raw data.'
                 )
 
-            soundfile = util.get_module(
-                "soundfile",
-                required='Raw audio requires the soundfile package. To get it, run "pip install soundfile"',
-            )
-
-            tmp_path = os.path.join(MEDIA_TMP.name, runid.generate_id() + ".wav")
-
-            soundfile.write(tmp_path, data_or_path, sample_rate)
+            tmp_path = _write_temp_wav(data_or_path, sample_rate)
             self._duration = len(data_or_path) / float(sample_rate)
 
             self._set_file(tmp_path, is_tmp=True)

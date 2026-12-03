@@ -15,6 +15,7 @@ from wandb.sdk.lib import filesystem, printer, printer_asyncio, runid
 
 from . import _dtypes
 from ._private import MEDIA_TMP
+from .audio import _write_temp_wav
 from .base_types.media import BatchableMedia
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -301,24 +302,6 @@ class Video(BatchableMedia):
             raw_audio = raw_audio.astype("float32")
         return raw_audio
 
-    @staticmethod
-    def _write_temp_wav(audio_spec: _AudioSpec) -> str:
-        soundfile = util.get_module(
-            "soundfile",
-            required=(
-                "Encoding video with raw audio requires the soundfile package. "
-                'Install with "pip install wandb[media]" or "pip install soundfile".'
-            ),
-        )
-        tmp_wav_path = os.path.join(MEDIA_TMP.name, runid.generate_id() + ".wav")
-        try:
-            soundfile.write(tmp_wav_path, audio_spec.data, audio_spec.sample_rate)
-        except Exception:
-            if os.path.exists(tmp_wav_path):
-                os.remove(tmp_wav_path)
-            raise
-        return tmp_wav_path
-
     def _encode_with_audio(
         self, clip: Any, filename: str, audio_spec: _AudioSpec
     ) -> None:
@@ -326,7 +309,7 @@ class Video(BatchableMedia):
             "moviepy.audio.io.AudioFileClip",
             required='wandb.Video requires moviepy when passing raw data. Install with "pip install wandb[media]"',
         )
-        tmp_wav_path = self._write_temp_wav(audio_spec)
+        tmp_wav_path = _write_temp_wav(audio_spec.data, audio_spec.sample_rate)
         audio_codec, temp_audio_ext = (
             ("libvorbis", "ogg") if self._format in ("webm", "ogg") else ("aac", "m4a")
         )

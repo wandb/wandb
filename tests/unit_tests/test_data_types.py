@@ -952,7 +952,7 @@ def test_video_batched_with_audio(mock_run, frames_shape, expected_size):
         frames,
         fps=4,
         format="mp4",
-        audio=audio,
+        audio_data=audio,
         audio_sample_rate=16000,
     )
     _assert_encoded_video_has_audio(
@@ -1008,16 +1008,6 @@ def test_video_batched_with_audio(mock_run, frames_shape, expected_size):
                 audio_sample_rate=16000,
             ),
             id="empty_audio",
-        ),
-        pytest.param(
-            lambda f, a: wandb.Video(
-                np.zeros((2, 4, 3, 32, 32), dtype=np.uint8),
-                fps=4,
-                format="mp4",
-                audio_data=a,
-                audio_sample_rate=16000,
-            ),
-            id="batched_video",
         ),
         pytest.param(
             lambda f, a: wandb.Video(
