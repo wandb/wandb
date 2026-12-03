@@ -263,13 +263,20 @@ func (fs *fileStream) recordSuccessOrigin(resp *http.Response) {
 	}
 
 	if fs.featuresCached.Load() ||
-		time.Now().UnixNano() < fs.nextPrefetch.Load() {
+		!fs.prefetching.CompareAndSwap(false, true) {
 		return
 	}
 
-	if fs.prefetching.CompareAndSwap(false, true) {
-		go fs.prefetchFeatures()
+	// Checked again after taking prefetching: a prefetch records its result
+	// before it releases prefetching, so one that just failed has already
+	// set the cooldown.
+	if fs.featuresCached.Load() ||
+		time.Now().UnixNano() < fs.nextPrefetch.Load() {
+		fs.prefetching.Store(false)
+		return
 	}
+
+	go fs.prefetchFeatures()
 }
 
 // defaultFeaturePrefetchTimeout is how long prefetchFeatures tries each time.
