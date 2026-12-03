@@ -10,9 +10,16 @@ import (
 )
 
 // A fake implementation of FileStream.
+//
+// By default, it acknowledges every [filestream.FilesUploadedUpdate] as
+// successfully sent as soon as it is streamed. Call [HoldUploadedAcks] to
+// control that.
 type FakeFileStream struct {
 	mu      sync.Mutex
 	updates []filestream.Update
+
+	holdUploadedAcks bool
+	heldAcks         []func(error)
 }
 
 func NewFakeFileStream() *FakeFileStream {
@@ -66,9 +73,49 @@ func (fs *FakeFileStream) FinishWithoutExit()   {}
 
 func (fs *FakeFileStream) StreamUpdate(update filestream.Update) {
 	fs.mu.Lock()
-	defer fs.mu.Unlock()
-
 	fs.updates = append(fs.updates, update)
+
+	var ack func(error)
+	if uploaded, ok := update.(*filestream.FilesUploadedUpdate); ok &&
+		uploaded.OnComplete != nil {
+		if fs.holdUploadedAcks {
+			fs.heldAcks = append(fs.heldAcks, uploaded.OnComplete)
+		} else {
+			ack = uploaded.OnComplete
+		}
+	}
+	fs.mu.Unlock()
+
+	// Like the real filestream, call back without holding any lock.
+	if ack != nil {
+		ack(nil)
+	}
+}
+
+// HoldUploadedAcks sets whether to hold back the completion callbacks of
+// [filestream.FilesUploadedUpdate] instead of calling them when the update is
+// streamed.
+//
+// Held callbacks are called by [FakeFileStream.CompleteUploadedAcks].
+func (fs *FakeFileStream) HoldUploadedAcks(hold bool) {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	fs.holdUploadedAcks = hold
+}
+
+// CompleteUploadedAcks calls all held completion callbacks with the error,
+// simulating the filestream request that carried them finishing.
+//
+// A nil error simulates a successful request.
+func (fs *FakeFileStream) CompleteUploadedAcks(err error) {
+	fs.mu.Lock()
+	acks := fs.heldAcks
+	fs.heldAcks = nil
+	fs.mu.Unlock()
+
+	for _, ack := range acks {
+		ack(err)
+	}
 }
 
 func (fs *FakeFileStream) IsStopped() bool {

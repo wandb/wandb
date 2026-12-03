@@ -536,6 +536,14 @@ func (s *Settings) IsDisableGitForkPoint() bool {
 	return s.Proto.DisableGitForkPoint.GetValue()
 }
 
+// Whether to delete files that the SDK published with the "now" policy once
+// the server confirms their upload.
+//
+// Always false in offline mode, where the files are needed for `wandb sync`.
+func (s *Settings) IsDeleteMediaAfterUpload() bool {
+	return !s.IsOffline() && s.Proto.DeleteMediaAfterUpload.GetValue()
+}
+
 // Whether to disable machine info collection, such as hostname and hardware
 // spec.
 func (s *Settings) IsDisableMachineInfo() bool {

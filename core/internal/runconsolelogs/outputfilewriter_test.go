@@ -41,11 +41,7 @@ func waitToDebounce(t *testing.T) {
 	synctest.Wait()
 }
 
-// FakeUploader implements the Uploader interface.
-//
-// The outputFileWriter only calls the UploadNow method of its uploader
-// on output file rotation and on finish, so we only need to verify that
-// the UploadNow method was called.
+// FakeUploader records scheduled console file uploads.
 type FakeUploader struct {
 	uploadedPaths []paths.RelativePath
 }
@@ -62,6 +58,8 @@ func (f *FakeUploader) UploadNow(path paths.RelativePath, category filetransfer.
 	f.uploadedPaths = append(f.uploadedPaths, path)
 }
 func (f *FakeUploader) UploadAtEnd(path paths.RelativePath, category filetransfer.RunFileKind) {}
+
+func (f *FakeUploader) KeepLocal(path paths.RelativePath) {}
 
 func (f *FakeUploader) UploadRemaining() {}
 
