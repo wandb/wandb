@@ -34,7 +34,7 @@ def _is_immutable_type(t: type) -> bool:
 
     # Interestingly, api_key is types.UnionType and job_source is typing.Union.
     # Some Pydantic quirk!
-    if typing.get_origin(t) in (typing.Union, types.UnionType, tuple):
+    if typing.get_origin(t) in (typing.Union, types.UnionType, tuple, frozenset):
         # Ellipsis is used in the 'tuple[str, ...]' syntax.
         return all(
             x is Ellipsis or _is_immutable_type(x)  #
@@ -52,12 +52,14 @@ def _is_deepcopy_safe(t: type) -> bool:
     # Someone could create a weird subclass of one of these,
     # but that's on them!
     if typing.get_origin(t) in (
+        set,
         dict,
         list,
         Sequence,
         typing.Union,
         types.UnionType,
         tuple,
+        frozenset,
     ):
         return all(_is_deepcopy_safe(x) for x in typing.get_args(t))
 
