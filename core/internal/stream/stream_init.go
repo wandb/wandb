@@ -118,6 +118,9 @@ func NewFileStream(
 		fileStreamHeaders.Set("X-WANDB-USE-ASYNC-FILESTREAM", "true")
 		fileStreamHeaders.Set("X-WANDB-ASYNC-CLIENT-ID", string(clientID))
 	}
+	if application := s.GetApplication(); application != "" {
+		fileStreamHeaders.Set(api.WandbApplicationHeader, application)
+	}
 
 	opts := api.ClientOptions{
 		RetryPolicy:        clients.RetryMostFailures,
