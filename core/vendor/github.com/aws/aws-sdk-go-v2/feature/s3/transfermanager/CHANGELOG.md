@@ -1,3 +1,40 @@
+# v0.6.2 (2026-12-02)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v0.6.1 (2026-12-01.2)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v0.6.0 (2026-12-01)
+
+* **Feature**: Add DownloadFile API. DownloadFile accepts a filepath and owns the underlying file descriptor, allowing the transfermanager to perform platform-specific optimizations around writing to disk.
+* **Feature**: Add NewFromConfig constructor, which constructs a transfermanager-owned S3 client and underlying HTTP transport by default. Use of this new constructor is preferred for high-throughput operations, though additional tuning may still be required.
+* **Feature**: Improve CPU usage of DownloadObject calls by buffering disk writes.
+* **Bug Fix**: Revert the change that let `GetObject` and `DownloadObject` accept a short response for any chunk of a ranged download, which could return a successful download with missing bytes.
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v0.5.15 (2026-11-29)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v0.5.14 (2026-11-27)
+
+* **Dependency Update**: Update smithy-go to v1.28.11
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v0.5.13 (2026-11-25)
+
+* **Dependency Update**: Update to smithy-go v1.28.10.
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v0.5.12 (2026-11-24)
+
+* **Bug Fix**: Fix GetObject and DownloadObject failing or reporting an incorrect length when the requested byte range extends past the end of an S3 object.
+* **Bug Fix**: Preserve the abort error alongside the original upload error when an S3 multipart upload and its cleanup both fail.
+* **Bug Fix**: Quick exit GetObject body read for empty buffer so it does not cause deadlock
+* **Bug Fix**: Retry part body read failures in `GetObject` up to `PartBodyMaxRetries`, matching `DownloadObject`.
+
 # v0.5.11 (2026-11-19)
 
 * **Dependency Update**: Updated to the latest SDK module versions
