@@ -23,10 +23,10 @@ type wandbImage struct {
 func (c *Converter) imageValue(
 	mediaJSON json.RawMessage,
 	uri string,
-) (any, error) {
+) (ces.WandbImageV1Param, error) {
 	var image wandbImage
 	if err := json.Unmarshal(mediaJSON, &image); err != nil {
-		return nil, invalidMediaError(err)
+		return ces.WandbImageV1Param{}, invalidMediaError(err)
 	}
 
 	value := ces.WandbImageV1Param{
@@ -59,7 +59,7 @@ func (c *Converter) imageValue(
 				}
 			})
 		if err != nil {
-			return nil, err
+			return ces.WandbImageV1Param{}, err
 		}
 		value.Boxes = ces.F(boxes)
 	}
@@ -75,7 +75,7 @@ func (c *Converter) imageValue(
 				}
 			})
 		if err != nil {
-			return nil, err
+			return ces.WandbImageV1Param{}, err
 		}
 		value.Masks = ces.F(masks)
 	}

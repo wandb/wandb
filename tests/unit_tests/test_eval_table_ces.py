@@ -579,6 +579,121 @@ def test_ces_eval_table_writes_supported_media(
     recorder.log.assert_not_called()
 
 
+def test_ces_eval_table_sends_image_lists_in_order(deliver_upload_eval_table, run):
+    first = wandb.Image(np.full((2, 2, 3), 10, dtype=np.uint8), caption="first")
+    second = wandb.Image(np.full((2, 2, 3), 20, dtype=np.uint8), caption="second")
+    table = wandb.EvalTable(
+        columns=["images", "generated"],
+        data=[
+            [[], []],
+            [[first, second, first], [second]],
+            [float("nan"), None],
+        ],
+        input_columns=["images"],
+        backend="ces",
+    )
+
+    run.log({"image_lists": table})
+
+    [request] = _sent(deliver_upload_eval_table)
+    assert [
+        (field.source, field.name, field.value_type, field.wandb_media_type)
+        for field in request.dataset_fields
+    ] == [
+        ("input", "images", "json", "image-list"),
+        ("output", "generated", "json", "image-list"),
+    ]
+    empty, populated, null = _rows(request)
+    assert empty["input"]["images"] == {"_type": "image-list", "items": []}
+    assert empty["output"]["generated"]["items"] == []
+    items = populated["input"]["images"]["items"]
+    assert [item["caption"] for item in items] == ["first", "second", "first"]
+    assert items[0] == items[2]
+    assert populated["output"]["generated"]["items"] == [items[1]]
+    assert list(request.upload_media_paths) == [items[0]["path"], items[1]["path"]]
+    assert null["input"]["images"] is None
+    assert null["output"]["generated"] is None
+
+
+@pytest.mark.parametrize(
+    ("cell", "expected"),
+    [
+        ([], {"_type": "image-list", "items": []}),
+        (None, None),
+        (float("nan"), None),
+    ],
+)
+def test_ces_eval_table_uses_image_list_dtype_for_empty_column(
+    deliver_upload_eval_table, run, cell, expected
+):
+    table = wandb.EvalTable(
+        columns=["images"], data=[[cell]], dtype=[[wandb.Image]], backend="ces"
+    )
+    run.log({"image_lists": table})
+
+    [request] = _sent(deliver_upload_eval_table)
+    assert request.dataset_fields[0].wandb_media_type == "image-list"
+    assert _rows(request)[0]["output"]["images"] == expected
+
+
+def test_ces_eval_table_requires_image_list_dtype_without_any_images(
+    deliver_upload_eval_table, run
+):
+    table = wandb.EvalTable(columns=["images"], data=[[[]]], backend="ces")
+
+    with pytest.raises(UsageError, match="set an explicit image-list dtype"):
+        run.log({"image_lists": table})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "data", [[[[]], [1]], [[1], [[]]]], ids=["list-first", "scalar-first"]
+)
+def test_ces_eval_table_rejects_empty_list_mixed_with_scalar(
+    deliver_upload_eval_table, run, data
+):
+    table = wandb.EvalTable(columns=["value"], data=data, dtype=[AnyType()])
+
+    with pytest.raises(UsageError, match="empty list.*requires an image-list column"):
+        run.log({"invalid_lists": table})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
+@pytest.mark.parametrize("invalid_items", [[None], ["text"]], ids=["null", "string"])
+def test_ces_eval_table_rejects_invalid_image_lists(invalid_items):
+    image = wandb.Image(np.zeros((2, 2, 3), dtype=np.uint8))
+    with pytest.raises(UsageError, match="only wandb.Image"):
+        wandb.EvalTable(
+            columns=["images"], data=[[[image, *invalid_items]]], backend="ces"
+        )
+
+
+def test_ces_eval_table_revalidates_mutated_image_list(deliver_upload_eval_table, run):
+    images = [wandb.Image(np.zeros((2, 2, 3), dtype=np.uint8))]
+    table = wandb.EvalTable(columns=["images"], data=[[images]])
+    images.append(None)
+
+    with pytest.raises(UsageError, match="only wandb.Image"):
+        run.log({"invalid_lists": table})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["stub", "raise"])
+def test_ces_eval_table_rejects_image_list_scores(deliver_upload_eval_table, run, mode):
+    images = [wandb.Image(np.zeros((2, 2, 3), dtype=np.uint8))]
+    table = wandb.EvalTable(
+        score_columns=["images"], data=[[images]], unsupported_media_mode=mode
+    )
+
+    with pytest.raises(UsageError, match="score column.*only primitive values"):
+        run.log({"invalid_scores": table})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
 def test_ces_writer_validates_cells_during_construction():
     nested_table = wandb.Table(columns=["value"], data=[[1]])
 

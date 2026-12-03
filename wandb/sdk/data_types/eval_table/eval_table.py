@@ -43,6 +43,12 @@ class EvalTable(Table):
     When logged via run.log(), an EvalTable writes to its selected evaluation
     backend instead of being uploaded as a regular wandb Table artifact.
 
+    CES input and output columns accept lists of up to 128 `wandb.Image`
+    values and preserve their order and duplicates. All-empty or all-null
+    image-list columns need an explicit dtype, such as `dtype=[[wandb.Image]]`
+    for a table with one column. A NaN in an image-list column logs as null.
+    Use `None` for missing values in columns containing single images.
+
     Note: EvalTable is currently in PREVIEW and still a work-in-progress.
     """
 
@@ -95,7 +101,8 @@ class EvalTable(Table):
             output_columns: Names of the output columns.
                 These represents the values to be compared. Any columns not designated
                 as input, output, or score will default to being output columns.
-            score_columns: Names of the score columns.
+            score_columns: Names of the score columns. CES score columns must
+                contain primitive values.
                 These represent derived scores for the outputs. By default, we will
                 auto-summarize any numeric and boolean scores.
             key_column: Name of a column that identifies each row's example.
@@ -395,6 +402,7 @@ class EvalTable(Table):
         return self._writer.write(
             name=self._run_log_key,
             rows=rows,
+            column_types=self._column_types.params["type_map"],
             ncols=len(self.columns),
             log_mode=self.log_mode,
         )

@@ -975,3 +975,25 @@ func TestEncode_RejectsInvalidMedia(t *testing.T) {
 		})
 	}
 }
+
+func TestEncode_DeclaresImageListAndDistinguishesEmptyFromNull(t *testing.T) {
+	table, err := encode(t, &spb.EvalTableData{
+		DatasetFields: []*spb.EvalTableField{
+			{Source: "output", Name: "images", ValueType: "json", WandbMediaType: "image-list"},
+		},
+		Rows: []*spb.EvalTableRow{
+			{Output: values(mediaValue(`{"_type":"image-list","items":[]}`))},
+			{Output: values(nullValue())},
+		},
+	})
+
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"dataset_fields":[{
+        "source":"output","name":"images","value_type":"json",
+        "extension_type":"wandb-image-list","extension_schema_version":1
+    }],"scorers":[]}`, table.ColumnsJSON(t))
+	assert.JSONEq(t, `[
+        {"input":null,"output":{"images":{"extension_type":"wandb-image-list","schema_version":1,"items":[]}},"scores":{}},
+        {"input":null,"output":{"images":null},"scores":{}}
+    ]`, table.CESRowsJSON(t))
+}
