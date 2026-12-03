@@ -158,8 +158,9 @@ class Video(BatchableMedia):
             audio_data: Optional audio track to incorporate when encoding raw video
                 frames. Accepts a 1D array of shape `(length,)` or a 2D array/tensor
                 of shape `(length, channels)` where `channels` is 1 (mono) or 2
-                (stereo). Not supported for `"gif"` format, file paths, `BytesIO`
-                inputs, or batched videos with batch size > 1.
+                (stereo). Not supported for `"gif"` format, file paths, or `BytesIO`
+                inputs. For batched arrays, a single audio track spans
+                the duration of the tiled grid video.
             audio_sample_rate: Sample rate in Hz for `audio_data`. Required when
                 `audio_data` is provided.
 
@@ -266,10 +267,6 @@ class Video(BatchableMedia):
         if self._format == "gif":
             raise ValueError(
                 "GIF format does not support audio; use 'mp4', 'webm', or 'ogg'."
-            )
-        if self.data.ndim == 5 and self.data.shape[0] > 1:
-            raise ValueError(
-                "`audio_data` is not supported for batched video arrays with batch size > 1."
             )
         if audio_sample_rate is None:
             raise ValueError(

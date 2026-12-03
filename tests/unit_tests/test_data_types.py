@@ -854,7 +854,11 @@ def test_video_encodes_with_spinner__controlled_by_env_vars(
 
 
 def _assert_encoded_video_has_audio(
-    run, vid: wandb.Video, expected_ext: str, expected_duration: float
+    run,
+    vid: wandb.Video,
+    expected_ext: str,
+    expected_duration: float,
+    expected_size: tuple[int, int] | None = None,
 ) -> None:
     from moviepy.video.io.VideoFileClip import VideoFileClip
 
@@ -866,6 +870,8 @@ def _assert_encoded_video_has_audio(
     try:
         assert clip.audio is not None
         assert clip.duration == pytest.approx(expected_duration, abs=0.15)
+        if expected_size is not None:
+            assert tuple(clip.size) == expected_size
     finally:
         clip.close()
 
@@ -929,6 +935,28 @@ def test_video_audio_variants(
     )
     _assert_encoded_video_has_audio(
         mock_run(), vid, "mp4", expected_duration=expected_duration
+    )
+
+
+@pytest.mark.parametrize(
+    ("frames_shape", "expected_size"),
+    [
+        pytest.param((2, 4, 3, 32, 32), (64, 32), id="batch_two_1x2_grid"),
+        pytest.param((3, 4, 3, 32, 32), (128, 32), id="batch_three_1x4_grid"),
+    ],
+)
+def test_video_batched_with_audio(mock_run, frames_shape, expected_size):
+    frames = np.random.randint(0, 256, size=frames_shape, dtype=np.uint8)
+    audio = np.zeros((16000, 1), dtype=np.float32)
+    vid = wandb.Video(
+        frames,
+        fps=4,
+        format="mp4",
+        audio=audio,
+        audio_sample_rate=16000,
+    )
+    _assert_encoded_video_has_audio(
+        mock_run(), vid, "mp4", expected_duration=1.0, expected_size=expected_size
     )
 
 
