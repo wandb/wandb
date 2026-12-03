@@ -226,7 +226,7 @@ def test_log_video_with_audio_arrays(user, wandb_backend_spy):
             frames,
             fps=fps,
             format="mp4",
-            audio=audio,
+            audio_data=audio,
             audio_sample_rate=sample_rate,
         )
         run.log({"video_with_audio": video})

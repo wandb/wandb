@@ -15,7 +15,6 @@ from wandb.sdk.lib import filesystem, printer, printer_asyncio, runid
 
 from . import _dtypes
 from ._private import MEDIA_TMP
-from .audio import Audio
 from .base_types.media import BatchableMedia
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -37,8 +36,8 @@ def _should_print_spinner() -> bool:
 
 
 class _AudioSpec(NamedTuple):
-    data_or_path: np.ndarray | str
-    sample_rate: int | None
+    data: np.ndarray
+    sample_rate: int
 
 
 def _to_numpy_if_tensor(data: Any) -> Any:
@@ -134,7 +133,7 @@ class Video(BatchableMedia):
         caption: str | None = None,
         fps: int | None = None,
         format: Literal["gif", "mp4", "webm", "ogg"] | None = None,
-        audio: np.ndarray | Audio | None = None,
+        audio_data: np.ndarray | None = None,
         audio_sample_rate: int | None = None,
     ):
         """Initialize a W&B Video object.
@@ -156,14 +155,13 @@ class Video(BatchableMedia):
                 or io object. This parameter will be used to determine the format
                 to use when encoding the video data. Accepted values are "gif",
                 "mp4", "webm", or "ogg".
-            audio: Optional audio track to incorporate when encoding raw video frames.
-                Accepts a 1D array of shape `(length,)`, a 2D array/tensor of shape
-                `(length, channels)` where `channels` is 1 (mono) or 2 (stereo), or a
-                `wandb.Audio` instance. Not supported for `"gif"` format, file paths,
-                `BytesIO` inputs, or batched videos with batch size > 1.
-            audio_sample_rate: Sample rate in Hz for `audio`. Required when `audio`
-                is passed as a raw array/tensor; optional when `audio` is a
-                `wandb.Audio` instance.
+            audio_data: Optional audio track to incorporate when encoding raw video
+                frames. Accepts a 1D array of shape `(length,)` or a 2D array/tensor
+                of shape `(length, channels)` where `channels` is 1 (mono) or 2
+                (stereo). Not supported for `"gif"` format, file paths, `BytesIO`
+                inputs, or batched videos with batch size > 1.
+            audio_sample_rate: Sample rate in Hz for `audio_data`. Required when
+                `audio_data` is provided.
 
         Examples:
         Log a numpy array as a video
@@ -194,14 +192,17 @@ class Video(BatchableMedia):
             )
             wandb.termwarn(msg)
 
-        if audio is None and audio_sample_rate is not None:
+        if audio_data is None and audio_sample_rate is not None:
             wandb.termwarn(
-                "`audio_sample_rate` has no effect when `audio` is not provided."
+                "`audio_sample_rate` has no effect when `audio_data` is not provided."
             )
 
-        if isinstance(data_or_path, (BytesIO, str, pathlib.Path)) and audio is not None:
+        if (
+            isinstance(data_or_path, (BytesIO, str, pathlib.Path))
+            and audio_data is not None
+        ):
             raise ValueError(
-                "`audio` is only supported when encoding raw video data, "
+                "`audio_data` is only supported when encoding raw video data, "
                 "not a file path or BytesIO object."
             )
 
@@ -224,14 +225,16 @@ class Video(BatchableMedia):
             self._format = ext
             self._set_file(data_or_path, is_tmp=False)
         else:
-            self._init_from_array(data_or_path, fps, format, audio, audio_sample_rate)
+            self._init_from_array(
+                data_or_path, fps, format, audio_data, audio_sample_rate
+            )
 
     def _init_from_array(
         self,
         data_or_path: Any,
         fps: int | None,
         format: str | None,
-        audio: np.ndarray | Audio | None,
+        audio_data: np.ndarray | None,
         audio_sample_rate: int | None,
     ) -> None:
         self._format = self._require_format(format, "a numpy array")
@@ -242,8 +245,8 @@ class Video(BatchableMedia):
             )
         self.data = raw_data
 
-        if audio is not None:
-            self._audio_spec = self._validate_audio(audio, audio_sample_rate)
+        if audio_data is not None:
+            self._audio_spec = self._validate_audio(audio_data, audio_sample_rate)
 
         fps = fps or 4
         if _should_print_spinner():
@@ -257,7 +260,7 @@ class Video(BatchableMedia):
 
     def _validate_audio(
         self,
-        audio: np.ndarray | Audio,
+        audio_data: np.ndarray,
         audio_sample_rate: int | None,
     ) -> _AudioSpec:
         if self._format == "gif":
@@ -266,36 +269,22 @@ class Video(BatchableMedia):
             )
         if self.data.ndim == 5 and self.data.shape[0] > 1:
             raise ValueError(
-                "`audio` is not supported for batched video arrays with batch size > 1."
-            )
-        if audio_sample_rate is not None and audio_sample_rate <= 0:
-            raise ValueError("`audio_sample_rate` must be a positive integer.")
-
-        if isinstance(audio, Audio):
-            if audio._path is None or audio.path_is_reference(audio._path):
-                raise ValueError(
-                    "wandb.Video cannot embed a remote or unset wandb.Audio reference."
-                )
-            return _AudioSpec(audio._path, audio_sample_rate or audio._sample_rate)
-
-        return _AudioSpec(
-            self._validate_raw_audio(audio, audio_sample_rate), audio_sample_rate
-        )
-
-    @staticmethod
-    def _validate_raw_audio(
-        audio: Any,
-        audio_sample_rate: int | None,
-    ) -> np.ndarray:
-        raw_audio = _to_numpy_if_tensor(audio)
-        if not util.is_numpy_array(raw_audio):
-            raise ValueError(
-                "`audio` must be a numpy array, tensor, or wandb.Audio object."
+                "`audio_data` is not supported for batched video arrays with batch size > 1."
             )
         if audio_sample_rate is None:
             raise ValueError(
-                "`audio_sample_rate` is required when passing raw audio data."
+                "`audio_sample_rate` is required when passing `audio_data`."
             )
+        if audio_sample_rate <= 0:
+            raise ValueError("`audio_sample_rate` must be a positive integer.")
+
+        return _AudioSpec(self._validate_raw_audio(audio_data), audio_sample_rate)
+
+    @staticmethod
+    def _validate_raw_audio(audio_data: Any) -> np.ndarray:
+        raw_audio = _to_numpy_if_tensor(audio_data)
+        if not util.is_numpy_array(raw_audio):
+            raise ValueError("`audio_data` must be a numpy array or tensor.")
         if raw_audio.ndim not in (1, 2):
             raise ValueError(
                 "Audio array must be 1D (length,) or 2D (length, channels) "
@@ -316,10 +305,7 @@ class Video(BatchableMedia):
         return raw_audio
 
     @staticmethod
-    def _prepare_audio_source(audio_spec: _AudioSpec) -> tuple[str, str | None]:
-        if isinstance(audio_spec.data_or_path, str):
-            return audio_spec.data_or_path, None
-
+    def _write_temp_wav(audio_spec: _AudioSpec) -> str:
         soundfile = util.get_module(
             "soundfile",
             required=(
@@ -329,14 +315,12 @@ class Video(BatchableMedia):
         )
         tmp_wav_path = os.path.join(MEDIA_TMP.name, runid.generate_id() + ".wav")
         try:
-            soundfile.write(
-                tmp_wav_path, audio_spec.data_or_path, audio_spec.sample_rate
-            )
+            soundfile.write(tmp_wav_path, audio_spec.data, audio_spec.sample_rate)
         except Exception:
             if os.path.exists(tmp_wav_path):
                 os.remove(tmp_wav_path)
             raise
-        return tmp_wav_path, tmp_wav_path
+        return tmp_wav_path
 
     def _encode_with_audio(
         self, clip: Any, filename: str, audio_spec: _AudioSpec
@@ -345,7 +329,7 @@ class Video(BatchableMedia):
             "moviepy.audio.io.AudioFileClip",
             required='wandb.Video requires moviepy when passing raw data. Install with "pip install wandb[media]"',
         )
-        audio_source_path, tmp_wav_path = self._prepare_audio_source(audio_spec)
+        tmp_wav_path = self._write_temp_wav(audio_spec)
         audio_codec, temp_audio_ext = (
             ("libvorbis", "ogg") if self._format in ("webm", "ogg") else ("aac", "m4a")
         )
@@ -354,28 +338,25 @@ class Video(BatchableMedia):
         )
         audio_clip = None
         try:
-            audio_clip = (
-                mpy_audio.AudioFileClip(audio_source_path, fps=audio_spec.sample_rate)
-                if audio_spec.sample_rate is not None
-                else mpy_audio.AudioFileClip(audio_source_path)
+            audio_clip = mpy_audio.AudioFileClip(
+                tmp_wav_path, fps=audio_spec.sample_rate
             )
             clip_with_audio = _attach_audio_to_clip(clip, audio_clip)
             write_kwargs: dict[str, Any] = {
                 "logger": None,
                 "audio_codec": audio_codec,
+                "audio_fps": audio_spec.sample_rate,
                 "temp_audiofile": temp_audiofile,
             }
             if self._format == "ogg":
                 write_kwargs["codec"] = "libtheora"
-            if audio_spec.sample_rate is not None:
-                write_kwargs["audio_fps"] = audio_spec.sample_rate
             clip_with_audio.write_videofile(filename, **write_kwargs)
         finally:
             close_audio = getattr(audio_clip, "close", None)
             if callable(close_audio):
                 close_audio()
             for tmp_path in (tmp_wav_path, temp_audiofile):
-                if tmp_path is not None and os.path.exists(tmp_path):
+                if os.path.exists(tmp_path):
                     os.remove(tmp_path)
 
     def encode(self, fps: int = 4) -> None:
