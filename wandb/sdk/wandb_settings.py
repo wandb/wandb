@@ -2179,11 +2179,14 @@ class Settings(BaseModel, validate_assignment=True):
         shallow, or `model_copy(deep=True)`, which breaks when certain settings
         are set to values that cannot be deep-copied.
         """
+        return deepcopy(self)
+
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Self:
         # "test_deepcopy_settings" checks that every field is either immutable,
         # marked safe to shallow copy, or marked safe to deep copy.
         return self.model_copy(
             update={
-                key: deepcopy(getattr(self, key))
+                key: deepcopy(getattr(self, key), memo=memo)
                 for key in _DEEP_COPY_SETTINGS
                 if key in self.model_fields_set
             }
