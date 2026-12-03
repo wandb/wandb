@@ -768,13 +768,13 @@ def test_video_with_audio(video_kind, mock_run):
     video = wandb.Video(
         _video_input(video_kind, run),
         format=None if video_kind == "path" else "mp4",
-        audio=wandb.Audio(np.random.uniform(-1, 1, 44100), sample_rate=44100),
+        audio=wandb.Audio(np.random.uniform(-1, 1, 88200), sample_rate=44100),
     )
 
     clip = VideoFileClip(_logged_video_path(video, run, "video"))
     try:
         assert clip.audio is not None
-        # The one second of audio is cut off at the end of the video.
+        # The two seconds of audio are cut off at the end of the one second video.
         assert clip.duration == pytest.approx(1.0, abs=0.1)
     finally:
         clip.close()
