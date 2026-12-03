@@ -86,6 +86,7 @@ class Video(BatchableMedia):
     def _require_format(
         format: str | None,
         source_description: str,
+        audio: Audio | None,
     ) -> str:
         """Validate a `format` argument that is required for the given source.
 
@@ -100,6 +101,8 @@ class Video(BatchableMedia):
             raise ValueError(
                 "wandb.Video accepts {} formats".format(", ".join(Video.EXTS))
             )
+        if format == "gif" and audio is not None:
+            raise ValueError("wandb.Video does not support audio for the gif format.")
         return format
 
     def __init__(
@@ -162,7 +165,9 @@ class Video(BatchableMedia):
             wandb.termwarn(msg)
 
         if isinstance(data_or_path, BytesIO):
-            self._format = self._require_format(format, "raw bytes (an io object)")
+            self._format = self._require_format(
+                format, "raw bytes (an io object)", audio
+            )
             filename = os.path.join(
                 MEDIA_TMP.name, runid.generate_id() + "." + self._format
             )
@@ -173,11 +178,11 @@ class Video(BatchableMedia):
             data_or_path = str(data_or_path)
 
             _, ext = os.path.splitext(data_or_path)
-            self._format = self._require_format(ext[1:].lower(), "a file path")
+            self._format = self._require_format(ext[1:].lower(), "a file path", audio)
             self._set_file(data_or_path, is_tmp=False)
             # ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 data_or_path
         else:
-            self._format = self._require_format(format, "a numpy array")
+            self._format = self._require_format(format, "a numpy array", audio)
             if hasattr(data_or_path, "numpy"):  # TF data eager tensors
                 self.data = data_or_path.numpy()
             elif util.is_numpy_array(data_or_path):
@@ -201,8 +206,6 @@ class Video(BatchableMedia):
             self._add_audio(audio)
 
     def _add_audio(self, audio: Audio) -> None:
-        if self._format == "gif":
-            raise ValueError("wandb.Video does not support audio for the gif format.")
         if Audio.path_is_reference(audio._path):
             raise ValueError(
                 "wandb.Video cannot use a wandb.Audio that references external storage."
@@ -225,17 +228,21 @@ class Video(BatchableMedia):
             self._path,
             "-i",
             audio._path,
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc",
+            # Follow the audio with silence, then stop at the end of the video.
+            "-filter_complex",
+            "[1:a:0][2:a]concat=n=2:v=0:a=1[a]",
             "-map",
             "0:v:0",
             "-map",
-            "1:a:0",
+            "[a]",
             "-c:v",
             "copy",
             "-c:a",
             "aac" if self._format == "mp4" else "libvorbis",
-            # Pad the audio with silence, then stop at the end of the video.
-            "-af",
-            "apad",
             "-shortest",
             filename,
         ]
