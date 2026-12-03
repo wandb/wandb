@@ -18,7 +18,7 @@ from urllib.parse import quote, unquote
 
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int32Value, StringValue
 from pydantic import BaseModel, ConfigDict, Field
-from typing_extensions import Self
+from typing_extensions import Self, override
 
 import wandb
 from wandb import env, util
@@ -2181,6 +2181,7 @@ class Settings(BaseModel, validate_assignment=True):
         """
         return deepcopy(self)
 
+    @override
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Self:
         # "test_deepcopy_settings" checks that every field is either immutable,
         # marked safe to shallow copy, or marked safe to deep copy.
