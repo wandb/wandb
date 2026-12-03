@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
-import mmap
 import time
 from typing import Protocol, TypeAlias
 
@@ -15,7 +14,7 @@ from wandb.sdk.lib.paths import StrPath
 class Hasher(Protocol):
     """Protocol for hashlib-compatible hash objects."""
 
-    def update(self, data: bytes | bytearray | mmap.mmap, /) -> None: ...
+    def update(self, data: bytes | bytearray, /) -> None: ...
     def digest(self) -> bytes: ...
     def hexdigest(self) -> str: ...
 
@@ -122,24 +121,14 @@ def _xxh128_file_hasher(*paths: StrPath) -> Hasher:
 
 _KB: int = 1_024
 _CHUNKSIZE: int = 128 * _KB
-"""Chunk size (in bytes) for iteratively reading from file, if needed."""
+"""Chunk size (in bytes) for iteratively reading from file."""
 
 
 def _file_hasher(hasher: Hasher, *paths: StrPath) -> Hasher:
     # Note: We use str paths (instead of pathlib.Path objs) for minor perf improvements.
     for path in sorted(map(str, paths)):
         with open(path, "rb") as f:
-            try:
-                with mmap.mmap(f.fileno(), length=0, access=mmap.ACCESS_READ) as mview:
-                    hasher.update(mview)
-            except OSError:
-                # This occurs if the mmap-ed file is on a different/mounted filesystem,
-                # so we'll fall back on a less performant implementation.
-                while chunk := f.read(_CHUNKSIZE):
-                    hasher.update(chunk)
-            except ValueError:
-                # This occurs when mmap-ing an empty file, which can be skipped.
-                # See: https://github.com/python/cpython/blob/986a4e1b6fcae7fe7a1d0a26aea446107dd58dd2/Modules/mmapmodule.c#L1589
-                pass
+            while chunk := f.read(_CHUNKSIZE):
+                hasher.update(chunk)
 
     return hasher
