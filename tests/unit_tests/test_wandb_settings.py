@@ -72,10 +72,10 @@ def test_deepcopy_settings():
         t = info.annotation
         assert t, name  # Every field should be annotated.
 
-        if name in wandb_settings.SHALLOW_COPY_SETTINGS:
+        if name in wandb_settings._SHALLOW_COPY_SETTINGS:
             continue
 
-        elif name in wandb_settings.DEEP_COPY_SETTINGS:
+        elif name in wandb_settings._DEEP_COPY_SETTINGS:
             assert _is_deepcopy_safe(t), name
 
         else:
@@ -84,8 +84,8 @@ def test_deepcopy_settings():
 
 def test_clone__selectively_deep_copies():
     # Prereqs to make sure the test is testing stuff.
-    assert "x_extra_http_headers" in wandb_settings.DEEP_COPY_SETTINGS
-    assert "stop_fn" in wandb_settings.SHALLOW_COPY_SETTINGS
+    assert "x_extra_http_headers" in wandb_settings._DEEP_COPY_SETTINGS
+    assert "stop_fn" in wandb_settings._SHALLOW_COPY_SETTINGS
     with pytest.raises(TypeError):
         copy.deepcopy(threading.Event().set)
 

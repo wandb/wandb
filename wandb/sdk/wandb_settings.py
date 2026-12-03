@@ -59,7 +59,7 @@ CLIENT_ONLY_SETTINGS = (
 )
 """Python-only keys that are not fields on the settings proto."""
 
-DEEP_COPY_SETTINGS = (
+_DEEP_COPY_SETTINGS = (
     "azure_account_url_to_access_key",
     "config_paths",
     "capture_loggers",
@@ -80,7 +80,7 @@ All of these must be safe to deep-copy, meaning they should essentially be
 collections of primitive types.
 """
 
-SHALLOW_COPY_SETTINGS = (
+_SHALLOW_COPY_SETTINGS = (
     "anonymous",
     "stop_fn",
     "backup_sync_dir_fn",
@@ -2184,7 +2184,7 @@ class Settings(BaseModel, validate_assignment=True):
         return self.model_copy(
             update={
                 key: deepcopy(getattr(self, key))
-                for key in DEEP_COPY_SETTINGS
+                for key in _DEEP_COPY_SETTINGS
                 if key in self.model_fields_set
             }
         )
