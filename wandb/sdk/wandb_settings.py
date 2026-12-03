@@ -11,6 +11,7 @@ import socket
 import sys
 import traceback
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import quote, unquote
@@ -57,6 +58,39 @@ CLIENT_ONLY_SETTINGS = (
     "x_sync_dir_suffix",
 )
 """Python-only keys that are not fields on the settings proto."""
+
+DEEP_COPY_SETTINGS = (
+    "azure_account_url_to_access_key",
+    "config_paths",
+    "capture_loggers",
+    "fork_from",
+    "ignore_globs",
+    "resume_from",
+    "x_extra_http_headers",
+    "x_proxies",
+    "x_stats_open_metrics_endpoints",
+    "x_stats_open_metrics_filters",
+    "x_stats_open_metrics_http_headers",
+    "x_stats_disk_paths",
+    "x_stats_gpu_device_ids",
+)
+"""Settings that must be deep-copied when cloning a Settings instance.
+
+All of these must be safe to deep-copy, meaning they should essentially be
+collections of primitive types.
+"""
+
+SHALLOW_COPY_SETTINGS = (
+    "anonymous",
+    "stop_fn",
+    "backup_sync_dir_fn",
+)
+"""Settings that can be shallow-copied when cloning.
+
+This is used for types that can't be deep-copied safely and aren't obviously
+immutable. For example, `deepcopy(threading.Event().set)` raises an error,
+so a Callable can't be deep-copied.
+"""
 
 HISTORY_VALUE_ENCODING_JSON = "json"
 HISTORY_VALUE_ENCODING_TYPED = "typed"
@@ -2137,6 +2171,23 @@ class Settings(BaseModel, validate_assignment=True):
             self.update_from_dict(d)
 
     # Helper methods.
+
+    def clone(self) -> Settings:
+        """Returns a deep copy of self.
+
+        This should be used instead of Pydantic's `model_copy()`, which is
+        shallow, or `model_copy(deep=True)`, which breaks when certain settings
+        are set to values that cannot be deep-copied.
+        """
+        # "test_deepcopy_settings" checks that every field is either immutable,
+        # marked safe to shallow copy, or marked safe to deep copy.
+        return self.model_copy(
+            update={
+                key: deepcopy(getattr(self, key))
+                for key in DEEP_COPY_SETTINGS
+                if key in self.model_fields_set
+            }
+        )
 
     def to_proto(self) -> wandb_settings_pb2.Settings:
         """Generate a protobuf representation of the settings.
