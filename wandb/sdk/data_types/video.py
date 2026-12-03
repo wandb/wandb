@@ -173,12 +173,7 @@ class Video(BatchableMedia):
             data_or_path = str(data_or_path)
 
             _, ext = os.path.splitext(data_or_path)
-            ext = ext[1:].lower()
-            if ext not in Video.EXTS:
-                raise ValueError(
-                    "wandb.Video accepts {} formats".format(", ".join(Video.EXTS))
-                )
-            self._format = ext
+            self._format = self._require_format(ext[1:].lower(), "a file path")
             self._set_file(data_or_path, is_tmp=False)
             # ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 data_or_path
         else:
