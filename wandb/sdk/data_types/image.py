@@ -561,15 +561,10 @@ class Image(BatchableMedia):
                 )
 
         num_images_to_log = len(seq)
-        width, height = seq[0].image.size  # type: ignore
+        width, height = seq[0]._width, seq[0]._height
         format = jsons[0]["format"]
 
-        def size_equals_image(image: Image) -> bool:
-            img_width, img_height = image.image.size  # type: ignore
-            return img_width == width and img_height == height
-
-        sizes_match = all(size_equals_image(img) for img in seq)
-        if not sizes_match:
+        if any(img._width != width or img._height != height for img in seq):
             logging.warning(
                 "Images sizes do not match. This will causes images to be display incorrectly in the UI."
             )
