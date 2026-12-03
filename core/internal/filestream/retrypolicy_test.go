@@ -606,7 +606,7 @@ func startOriginTestFileStream(
 	if opts.featureLookupTimeout > 0 {
 		fs.featureLookupTimeout = opts.featureLookupTimeout
 	}
-	fs.Start("entity", "project", "run", "", nil)
+	fs.Start("entity", "project", "run", "", nil, nil)
 
 	return fs, printer
 }

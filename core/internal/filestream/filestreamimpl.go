@@ -224,6 +224,10 @@ func (fs *fileStream) send(
 	}
 	report.Result = filestreamstats.RequestResultOK
 
+	if len(data.uploadAcks) > 0 && fs.uploadAcknowledger != nil {
+		fs.uploadAcknowledger.AcknowledgeUploads(data.uploadAcks)
+	}
+
 	if !isHeartbeat {
 		// Log after sending to record that the backend responded and should
 		// have the data in the request.

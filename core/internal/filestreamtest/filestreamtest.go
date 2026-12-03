@@ -58,6 +58,7 @@ func (fs *FakeFileStream) Start(
 	runID string,
 	segmentID string,
 	offsetMap filestream.FileStreamOffsetMap,
+	_ filestream.UploadAcknowledger,
 ) {
 }
 
