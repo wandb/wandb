@@ -786,6 +786,24 @@ def test_video_with_audio(video_kind, audio_kind):
         clip.close()
 
 
+def test_video_webm_with_shorter_audio():
+    from moviepy.video.io.VideoFileClip import VideoFileClip
+
+    video = wandb.Video(
+        _video_input("numpy"),
+        format="webm",
+        audio=wandb.Audio(np.random.uniform(-1, 1, 22050), sample_rate=44100),
+    )
+
+    clip = VideoFileClip(video._path)
+    try:
+        assert clip.audio is not None
+        # The half second of audio does not shorten the one second video.
+        assert clip.duration == pytest.approx(1.0, abs=0.1)
+    finally:
+        clip.close()
+
+
 def test_video_gif_with_audio_invalid():
     video = np.random.randint(255, size=(4, 3, 28, 28), dtype=np.uint8)
     audio = wandb.Audio(np.random.uniform(-1, 1, 44100), sample_rate=44100)

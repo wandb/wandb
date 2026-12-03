@@ -130,8 +130,8 @@ class Video(BatchableMedia):
                 to use when encoding the video data. Accepted values are "gif",
                 "mp4", "webm", or "ogg".
             audio: A `wandb.Audio` to use as the video's audio track. It replaces
-                any audio already in the video, and is cut off at the end of the
-                video if it is longer. Not supported for the "gif" format.
+                any audio already in the video. It is cut off at the end of the
+                video if it is longer, and followed by silence if it is shorter. Not supported for the "gif" format.
 
         Examples:
         Log a numpy array as a video
@@ -233,6 +233,9 @@ class Video(BatchableMedia):
             "copy",
             "-c:a",
             "aac" if self._format == "mp4" else "libvorbis",
+            # Pad the audio with silence, then stop at the end of the video.
+            "-af",
+            "apad",
             "-shortest",
             filename,
         ]
