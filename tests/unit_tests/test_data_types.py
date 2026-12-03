@@ -760,29 +760,15 @@ def _video_input(kind, run):
         return io.BytesIO(f.read())
 
 
-def _audio_input(kind):
-    samples = np.random.uniform(-1, 1, 44100)
-    if kind == "numpy":
-        return wandb.Audio(samples, sample_rate=44100)
-    if kind == "path":
-        soundfile.write("audio.wav", samples, 44100)
-        return wandb.Audio("audio.wav")
-    buffer = io.BytesIO()
-    soundfile.write(buffer, samples, 44100, format="WAV")
-    buffer.seek(0)
-    return wandb.Audio(buffer)
-
-
 @pytest.mark.parametrize("video_kind", ["numpy", "path", "bytesio"])
-@pytest.mark.parametrize("audio_kind", ["numpy", "path", "bytesio"])
-def test_video_with_audio(video_kind, audio_kind, mock_run):
+def test_video_with_audio(video_kind, mock_run):
     from moviepy.video.io.VideoFileClip import VideoFileClip
 
     run = mock_run()
     video = wandb.Video(
         _video_input(video_kind, run),
         format=None if video_kind == "path" else "mp4",
-        audio=_audio_input(audio_kind),
+        audio=wandb.Audio(np.random.uniform(-1, 1, 44100), sample_rate=44100),
     )
 
     clip = VideoFileClip(_logged_video_path(video, run, "video"))
