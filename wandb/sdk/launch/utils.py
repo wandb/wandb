@@ -5,6 +5,7 @@ import copy
 import json
 import logging
 import os
+import pathlib
 import platform
 import re
 import subprocess
@@ -21,6 +22,7 @@ from wandb import util
 from wandb.sdk.launch.errors import LaunchError
 from wandb.sdk.launch.git_reference import GitReference
 from wandb.sdk.launch.wandb_reference import WandbReference
+from wandb.sdk.lib.paths import StrPath
 from wandb.sdk.wandb_config import Config
 
 from .builder.templates._wandb_bootstrap import (
@@ -737,10 +739,46 @@ def validate_wandb_python_deps(
     _logger.warning("Unable to validate local python dependencies")
 
 
+def ensure_path_within(root: StrPath, path: StrPath) -> pathlib.Path:
+    """Return `path` as a `pathlib.Path` if it resolves to a location inside `root`.
+
+    Symlinks are resolved on both sides, so this rejects absolute paths, `..`
+    segments and symlinks (including dangling ones) that point outside `root`.
+
+    Raises:
+        LaunchError: If `path` resolves outside of `root`.
+    """
+    root, path = pathlib.Path(root), pathlib.Path(path)
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise LaunchError(f"Path {str(path)!r} resolves outside of {str(root)!r}")
+    return path
+
+
+def prepare_file_destination(root: StrPath, name: StrPath) -> pathlib.Path:
+    """Return the path `root/name`, ready to be written as a regular file.
+
+    `root` must be a directory the agent created (a job checkout or build
+    context). A symlink already at that path is removed so the write cannot
+    follow it, and a directory there is an error.
+
+    Raises:
+        LaunchError: If the parent directory resolves outside of `root` or
+            the path is a directory.
+    """
+    path = pathlib.Path(root) / name
+    ensure_path_within(root, path.parent)
+    if path.is_symlink():
+        path.unlink()
+    elif path.is_dir():
+        raise LaunchError(f"Expected a file at {str(name)!r} but found a directory")
+    return path
+
+
 def apply_patch(patch_string: str, dst_dir: str) -> None:
     """Applies a patch file to a directory."""
     _logger.info("Applying diff.patch")
-    with open(os.path.join(dst_dir, "diff.patch"), "w") as fp:
+    patch_path = prepare_file_destination(dst_dir, "diff.patch")
+    with open(patch_path, "w") as fp:
         fp.write(patch_string)
     try:
         subprocess.check_call(
@@ -783,7 +821,9 @@ def convert_jupyter_notebook_to_script(fname: str, project_dir: str) -> str:
 
     _logger.info("Converting notebook to script")
     new_name = fname.replace(".ipynb", ".py")
-    with open(os.path.join(project_dir, fname)) as fh:
+    notebook_path = ensure_path_within(project_dir, os.path.join(project_dir, fname))
+    script_path = prepare_file_destination(project_dir, new_name)
+    with open(notebook_path) as fh:
         nb = nbformat.reads(fh.read(), nbformat.NO_CONVERT)
         for cell in nb.cells:
             if cell.cell_type == "code":
@@ -797,7 +837,7 @@ def convert_jupyter_notebook_to_script(fname: str, project_dir: str) -> str:
     exporter = nbconvert.PythonExporter()
     source, meta = exporter.from_notebook_node(nb)
 
-    with open(os.path.join(project_dir, new_name), "w+") as fh:
+    with open(script_path, "w+") as fh:
         fh.writelines(source)
     return new_name
 

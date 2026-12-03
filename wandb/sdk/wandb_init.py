@@ -301,6 +301,10 @@ class _WandbInit:
         # Apply settings from wandb.init() call.
         settings.update_from_settings(init_settings)
 
+        # For telemetry. Can be overridden by `wandb.init()` caller.
+        if not settings.x_application:
+            settings.x_application = "wandb-init"
+
         # Infer the run ID from SageMaker.
         if (
             (not settings.sagemaker_disable)

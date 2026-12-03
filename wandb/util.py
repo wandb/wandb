@@ -3,6 +3,7 @@ from __future__ import annotations
 import colorsys
 import contextlib
 import dataclasses
+import email
 import enum
 import importlib
 import importlib.util
@@ -1595,16 +1596,28 @@ class InstalledDistribution:
 
 
 def working_set() -> Iterable[InstalledDistribution]:
-    """Return the working set of installed distributions."""
+    """Return the working set of installed distributions.
+
+    Distributions with missing or malformed metadata are skipped, see
+    https://github.com/python/importlib_metadata/issues/371.
+
+    Only the header block of each metadata file is parsed.
+    `Distribution.metadata` parses the whole file, long description included,
+    and `Distribution.version` parses it a second time.
+    """
     from importlib.metadata import distributions
 
     for d in distributions():
-        with contextlib.suppress(KeyError, UnicodeDecodeError, TypeError):
-            # In some distributions, the "Name" attribute may not be present,
-            # or the metadata itself may be None or malformed, which can raise
-            # KeyError, UnicodeDecodeError, or TypeError.
-            # For additional context, see: https://github.com/python/importlib_metadata/issues/371.
-            yield InstalledDistribution(key=d.metadata["Name"], version=d.version)
+        with contextlib.suppress(UnicodeDecodeError):
+            text = (
+                d.read_text("METADATA")
+                or d.read_text("PKG-INFO")
+                or d.read_text("")
+                or ""
+            )
+            headers = email.message_from_string(text.partition("\n\n")[0])
+            if (name := headers["Name"]) and (version := headers["Version"]):
+                yield InstalledDistribution(key=name, version=version)
 
 
 def get_core_path() -> str:
