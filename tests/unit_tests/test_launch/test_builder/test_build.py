@@ -13,6 +13,8 @@ from wandb.sdk.launch.builder.templates.dockerfile import PIP_TEMPLATE
 from wandb.sdk.launch.create_job import _configure_job_builder_for_partial
 from wandb.sdk.launch.errors import LaunchError
 
+PYPROJECT = "[project]\ndependencies = ['pandas==0.0.0']\n"
+
 
 def _read_wandb_job_json_from_artifact(artifact: Artifact) -> dict:
     """Helper function to read wandb-job.json content from an artifact."""
@@ -255,6 +257,45 @@ def test_get_requirements_section_frozen_requirements(
     )
 
 
+@pytest.mark.parametrize(
+    "files, link_name, rejected",
+    [
+        # The selected file links outside the source: rejected.
+        ({}, "pyproject.toml", True),
+        # An unused file links outside the source: ignored.
+        ({"requirements.txt": "wandb"}, "pyproject.toml", False),
+        # A dangling link where requirements.txt is generated: replaced.
+        ({"pyproject.toml": PYPROJECT}, "requirements.txt", False),
+    ],
+)
+def test_get_requirements_section_checks_selected_file(
+    mock_launch_project,
+    tmp_path,
+    tmp_path_factory,
+    no_buildx,
+    files,
+    link_name,
+    rejected,
+):
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    (elsewhere / "pyproject.toml").write_text(PYPROJECT)
+    src = tmp_path / "src"
+    src.mkdir()
+    for name, contents in files.items():
+        (src / name).write_text(contents)
+    (src / link_name).symlink_to(
+        elsewhere / ("missing" if link_name == "requirements.txt" else link_name)
+    )
+    mock_launch_project.project_dir = tmp_path
+
+    if rejected:
+        with pytest.raises(LaunchError, match="resolves outside of"):
+            get_requirements_section(mock_launch_project, tmp_path, "docker")
+    else:
+        get_requirements_section(mock_launch_project, tmp_path, "docker")
+    assert not (elsewhere / "missing").exists()
+
+
 def test_get_requirements_section_pyproject(
     mocker, mock_launch_project, tmp_path, no_buildx
 ):
@@ -339,3 +380,42 @@ def test_job_builder_excludes_services_in_wandb_job_json(tmp_path):
     assert artifact is not None
     job_json = _read_wandb_job_json_from_artifact(artifact)
     assert "services" not in job_json
+
+
+def test_get_docker_user_rejects_invalid_user_id():
+    launch_project = MagicMock()
+    launch_project.docker_image = None
+    launch_project.docker_user_id = "0\nRUN touch /tmp/DOCKERFILE_INJECTED_005\n#"
+
+    with pytest.raises(LaunchError, match="Invalid docker.user_id"):
+        build.get_docker_user(launch_project, "local-container")
+
+
+def test_get_docker_user_returns_validated_user_id():
+    launch_project = MagicMock()
+    launch_project.docker_image = None
+    launch_project.docker_user_id = "1234"
+
+    _, userid = build.get_docker_user(launch_project, "local-container")
+
+    assert userid == 1234
+
+
+def test_get_docker_user_falls_back_to_agent_uid_for_none(monkeypatch):
+    launch_project = MagicMock()
+    launch_project.docker_image = None
+    launch_project.docker_user_id = None
+    monkeypatch.setattr(build.os, "geteuid", lambda: 4242)
+
+    _, userid = build.get_docker_user(launch_project, "local-container")
+
+    assert userid == 4242
+
+
+def test_get_docker_user_rejects_root_user_id():
+    launch_project = MagicMock()
+    launch_project.docker_image = None
+    launch_project.docker_user_id = 0
+
+    with pytest.raises(LaunchError, match="Invalid docker.user_id"):
+        build.get_docker_user(launch_project, "local-container")
