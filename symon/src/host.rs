@@ -291,6 +291,7 @@ impl Host {
         state
             .system
             .refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
+        #[cfg(not(unix))]
         state
             .disks
             .refresh_specifics(true, DiskRefreshKind::nothing().with_storage());
@@ -376,10 +377,14 @@ fn refresh(
             .with_memory()
             .without_tasks(),
     );
-    disks.refresh_specifics(
-        true,
-        DiskRefreshKind::nothing().with_storage().with_io_usage(),
-    );
+    let mut disk_kind = DiskRefreshKind::nothing().with_io_usage();
+    // Unix reads usage with statfs on the requested paths alone. Storage
+    // makes sysinfo stat every mount, and one that stopped responding
+    // blocks the thread for good.
+    if cfg!(not(unix)) {
+        disk_kind = disk_kind.with_storage();
+    }
+    disks.refresh_specifics(true, disk_kind);
     networks.refresh(true);
 }
 
@@ -1439,5 +1444,20 @@ mod tests {
             socket_times(stat, &package_of, 1.0),
             BTreeMap::from([(0, (210.0, 110.0)), (1, (200.0, 100.0))])
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_sweep_stats_only_the_requested_disk_paths() {
+        let host = Host::new();
+        let scope = Scope {
+            disk_paths: vec!["/".into()],
+            ..Default::default()
+        };
+        let sample = host.sweep(std::slice::from_ref(&scope));
+        let host_metrics = sample.scoped[&scope].record.host.as_ref().unwrap();
+        assert!(host_metrics.disk_usage[0].used_ratio.is_some());
+        let state = host.state.lock().unwrap();
+        assert!(state.disks.list().iter().all(|d| d.total_space() == 0));
     }
 }

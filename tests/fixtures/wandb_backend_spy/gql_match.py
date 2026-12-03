@@ -29,6 +29,14 @@ _GQL_OPNAME_RE = re.compile(
 )
 
 
+def get_operation_name(query: str) -> str:
+    """Returns the query's operation name or an empty string."""
+    query_match = _GQL_OPNAME_RE.search(query)
+    if not query_match:
+        return ""
+    return query_match.group(2)
+
+
 # NOTE: In Python 3.12+, this would be done with a `type` statement.
 GQLStub: TypeAlias = "tuple[Matcher, Responder]"
 
