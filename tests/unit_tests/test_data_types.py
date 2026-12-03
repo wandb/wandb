@@ -335,15 +335,23 @@ def test_image_mask_type_schema_carries_per_mask_class_maps(image):
     }
 
 
-def test_image_seq_to_json(
-    mock_run,
-    image,
-):
+def test_image_seq_to_json_after_local_file_removed(mock_run):
     run = mock_run()
-    wb_image = wandb.Image(image)
+    wb_image = wandb.Image(np.ones((2, 3)))
     wb_image.bind_to_run(run, "test", 0, 0)
-    _ = wandb.Image.seq_to_json([wb_image], run, "test", 0)
-    assert os.path.exists(os.path.join(run.dir, "media", "images", "test_0_0.png"))
+    path = "media/images/test_0_0.png"
+    (Path(run.dir) / path).unlink()
+
+    metadata = wandb.Image.seq_to_json([wb_image], run, "test", 0)
+
+    assert metadata == {
+        "_type": "images/separated",
+        "width": 3,
+        "height": 2,
+        "format": "png",
+        "count": 1,
+        "filenames": [path],
+    }
 
 
 def test_max_images(mock_run):
