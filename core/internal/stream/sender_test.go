@@ -3,6 +3,7 @@ package stream_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -15,7 +16,6 @@ import (
 
 	"github.com/wandb/wandb/core/internal/featurechecker"
 	"github.com/wandb/wandb/core/internal/filestream"
-	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/filestreamtest"
 	"github.com/wandb/wandb/core/internal/filetransfer"
 	"github.com/wandb/wandb/core/internal/gqlmock"
@@ -55,7 +55,7 @@ func makeSenderWithFileStream(
 	t *testing.T,
 	client graphql.Client,
 	fileStream filestream.FileStream,
-	stats ...*filestreamstats.Stats,
+	configure ...func(*stream.SenderFactory),
 ) testFixtures {
 	t.Helper()
 	runWork := runworktest.New()
@@ -121,8 +121,8 @@ func makeSenderWithFileStream(
 		FeatureProvider:         featurechecker.New(nil, logger),
 		RunHandle:               runHandle,
 	}
-	if len(stats) > 0 {
-		senderFactory.Stats = stats[0]
+	for _, apply := range configure {
+		apply(&senderFactory)
 	}
 	var sender *stream.Sender
 	if fileStream != nil {
@@ -137,6 +137,83 @@ func makeSenderWithFileStream(
 		Logger:    logger,
 		Logs:      logs,
 	}
+}
+
+func TestSendEventFeature(t *testing.T) {
+	for _, tc := range []struct{ enabled, shared bool }{
+		{false, false}, {false, true}, {true, false}, {true, true},
+	} {
+		t.Run(fmt.Sprintf("enabled=%v/shared=%v", tc.enabled, tc.shared), func(t *testing.T) {
+			fileStream := filestreamtest.NewFakeFileStream()
+			printer := observability.NewPrinter(10)
+			defer printer.Close()
+			x := makeSenderWithFileStream(
+				t,
+				gqlmock.NewMockClient(),
+				fileStream,
+				func(factory *stream.SenderFactory) {
+					factory.RunHandle = runhandle.New()
+					factory.Settings.Proto.XShared = wrapperspb.Bool(tc.shared)
+					factory.Printer = printer
+					factory.FeatureProvider = featurechecker.NewPreloaded(
+						map[spb.ServerFeature]bool{spb.ServerFeature_RUN_EVENTS: tc.enabled},
+					)
+				},
+			)
+			event := &spb.EventRecord{EventId: "event"}
+			for range 2 {
+				x.Sender.SendRecord(
+					&spb.Record{RecordType: &spb.Record_Event{Event: event}},
+					nil,
+				)
+			}
+			updates := fileStream.GetUpdates()
+			if tc.enabled {
+				require.Len(t, updates, 2)
+				for _, update := range updates {
+					assert.Same(t, event, update.(*filestream.RunEventUpdate).Record)
+				}
+				assert.Empty(t, printer.Read())
+			} else {
+				assert.Empty(t, updates)
+				assert.Equal(
+					t,
+					[]observability.PrinterMessage{
+						{
+							Severity: observability.Warning,
+							Content:  "this W&B server does not accept run events; run.log_event() events will not be uploaded",
+						},
+					},
+					printer.Read(),
+				)
+			}
+		})
+	}
+}
+
+func TestSendEventAfterExit(t *testing.T) {
+	fileStream := filestreamtest.NewFakeFileStream()
+	x := makeSenderWithFileStream(t, gqlmock.NewMockClient(), fileStream,
+		func(factory *stream.SenderFactory) {
+			factory.RunHandle = runhandle.New()
+			factory.FeatureProvider = featurechecker.NewPreloaded(
+				map[spb.ServerFeature]bool{spb.ServerFeature_RUN_EVENTS: true},
+			)
+		})
+	request, responses := runworktest.SimpleRequest(t, "exit")
+	x.Sender.SendRecord(&spb.Record{
+		RecordType: &spb.Record_Exit{Exit: &spb.RunExitRecord{}},
+	}, request)
+	select {
+	case <-responses:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not finish")
+	}
+	x.Sender.SendRecord(&spb.Record{
+		RecordType: &spb.Record_Event{Event: &spb.EventRecord{EventId: "late"}},
+	}, nil)
+
+	assert.Empty(t, fileStream.GetUpdates())
 }
 
 func TestSendExitBeforeRunInitialization(t *testing.T) {

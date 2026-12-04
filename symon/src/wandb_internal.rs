@@ -1378,7 +1378,7 @@ impl AcceleratorType {
 /// sync an older transaction log, it is important to follow proper protobuf
 /// versioning practices: <https://protobuf.dev/best-practices/>
 ///
-/// Next ID: 28
+/// Next ID: 29
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Record {
@@ -1392,7 +1392,7 @@ pub struct Record {
     pub info: ::core::option::Option<RecordInfo>,
     #[prost(
         oneof = "record::RecordType",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27, 100"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28, 100"
     )]
     pub record_type: ::core::option::Option<record::RecordType>,
 }
@@ -1448,6 +1448,8 @@ pub mod record {
         Environment(super::EnvironmentRecord),
         #[prost(message, tag = "27")]
         OutputLogger(super::OutputLoggerRecord),
+        #[prost(message, tag = "28")]
+        Event(super::EventRecord),
         /// request field does not belong here longterm
         #[prost(message, tag = "100")]
         Request(super::Request),
@@ -2566,6 +2568,69 @@ pub struct AlertRecord {
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AlertResult {}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EventMetricAnchor {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(double, tag = "2")]
+    pub value: f64,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EventRecord {
+    #[prost(string, tag = "1")]
+    pub event_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub logged_at: ::core::option::Option<::prost_types::Timestamp>,
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "4")]
+    pub message: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(enumeration = "EventLevel", tag = "5")]
+    pub level: i32,
+    #[prost(map = "string, message", tag = "9")]
+    pub attributes: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        EventAttributeValue,
+    >,
+    #[prost(oneof = "event_record::Anchor", tags = "6, 7, 8")]
+    pub anchor: ::core::option::Option<event_record::Anchor>,
+}
+/// Nested message and enum types in `EventRecord`.
+pub mod event_record {
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Anchor {
+        #[prost(int64, tag = "6")]
+        Step(i64),
+        #[prost(message, tag = "7")]
+        Metric(super::EventMetricAnchor),
+        #[prost(message, tag = "8")]
+        Time(::prost_types::Timestamp),
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EventAttributeValue {
+    #[prost(oneof = "event_attribute_value::Value", tags = "1, 2, 3, 4")]
+    pub value: ::core::option::Option<event_attribute_value::Value>,
+}
+/// Nested message and enum types in `EventAttributeValue`.
+pub mod event_attribute_value {
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Value {
+        #[prost(string, tag = "1")]
+        StringValue(::prost::alloc::string::String),
+        #[prost(int64, tag = "2")]
+        IntValue(i64),
+        #[prost(double, tag = "3")]
+        DoubleValue(f64),
+        #[prost(bool, tag = "4")]
+        BoolValue(bool),
+    }
+}
 /// Runtime communication that's not part of a run's transaction log.
 ///
 /// Unlike Records, Requests are not necessary to recreate a run and are not
@@ -3964,6 +4029,45 @@ pub struct JobInputRequest {
     #[prost(string, tag = "4")]
     pub input_schema: ::prost::alloc::string::String,
 }
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum EventLevel {
+    Unspecified = 0,
+    Debug = 1,
+    Info = 2,
+    Warn = 3,
+    Error = 4,
+    Fatal = 5,
+}
+impl EventLevel {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "EVENT_LEVEL_UNSPECIFIED",
+            Self::Debug => "EVENT_LEVEL_DEBUG",
+            Self::Info => "EVENT_LEVEL_INFO",
+            Self::Warn => "EVENT_LEVEL_WARN",
+            Self::Error => "EVENT_LEVEL_ERROR",
+            Self::Fatal => "EVENT_LEVEL_FATAL",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "EVENT_LEVEL_UNSPECIFIED" => Some(Self::Unspecified),
+            "EVENT_LEVEL_DEBUG" => Some(Self::Debug),
+            "EVENT_LEVEL_INFO" => Some(Self::Info),
+            "EVENT_LEVEL_WARN" => Some(Self::Warn),
+            "EVENT_LEVEL_ERROR" => Some(Self::Error),
+            "EVENT_LEVEL_FATAL" => Some(Self::Fatal),
+            _ => None,
+        }
+    }
+}
 /// A feature supported by the W&B backend.
 ///
 /// Each enum's name matches the name used in the backend server.
@@ -4061,6 +4165,8 @@ pub enum ServerFeature {
     ArtifactMembershipAliasesPagination = 41,
     /// Indicates that the server accepts typed system metrics
     TypedSystemMetrics = 42,
+    /// Indicates that the server accepts run events over filestream.
+    RunEvents = 43,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4139,6 +4245,7 @@ impl ServerFeature {
                 "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION"
             }
             Self::TypedSystemMetrics => "TYPED_SYSTEM_METRICS",
+            Self::RunEvents => "RUN_EVENTS",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4222,6 +4329,7 @@ impl ServerFeature {
                 Some(Self::ArtifactMembershipAliasesPagination)
             }
             "TYPED_SYSTEM_METRICS" => Some(Self::TypedSystemMetrics),
+            "RUN_EVENTS" => Some(Self::RunEvents),
             _ => None,
         }
     }

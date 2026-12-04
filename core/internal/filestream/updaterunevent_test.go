@@ -1,0 +1,188 @@
+package filestream_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/time/rate"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/wandb/wandb/core/internal/api"
+	"github.com/wandb/wandb/core/internal/featurechecker"
+	. "github.com/wandb/wandb/core/internal/filestream"
+	"github.com/wandb/wandb/core/internal/observability"
+	"github.com/wandb/wandb/core/internal/observabilitytest"
+	"github.com/wandb/wandb/core/internal/settings"
+	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
+)
+
+func TestRunEventUpdate_JSON(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		event  *spb.EventRecord
+		suffix string
+	}{
+		{"none", &spb.EventRecord{}, ""},
+		{"step zero", &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 0}}, `,"step":0`},
+		{"metric zero", &spb.EventRecord{Anchor: &spb.EventRecord_Metric{Metric: &spb.EventMetricAnchor{Name: "tokens", Value: 0}}}, `,"at_metric":"tokens","at_metric_value":0`},
+		{"metric exponent", &spb.EventRecord{Anchor: &spb.EventRecord_Metric{Metric: &spb.EventMetricAnchor{Name: "tokens", Value: 4.2e9}}}, `,"at_metric":"tokens","at_metric_value":4.2e+09`},
+		{"time zero", &spb.EventRecord{Anchor: &spb.EventRecord_Time{Time: timestamppb.New(time.UnixMilli(0))}}, `,"at_time_ms":0`},
+		{"message empty", &spb.EventRecord{Message: proto.String("")}, `,"message":""`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			event := tc.event
+			event.EventId = "stable-id"
+			event.LoggedAt = timestamppb.New(time.UnixMilli(1234))
+			event.Name = "checkpoint"
+			event.Level = spb.EventLevel_EVENT_LEVEL_WARN
+			var request *FileStreamRequest
+			require.NoError(t, (&RunEventUpdate{Record: event}).Apply(UpdateContext{
+				MakeRequest: func(r *FileStreamRequest) { request = r },
+			}))
+			require.Len(t, request.RunEvents, 1)
+			want := `{"event_id":"stable-id","logged_at_ms":1234,"name":"checkpoint","level":"WARN"` + tc.suffix + `,"attributes":{}}`
+			assert.Equal(t, want, request.RunEvents[0])
+			chunk, more := pop(t, &FileStreamState{MaxRequestSizeBytes: 10000}, request)
+			assert.False(t, more)
+			assert.False(t, chunk.IsHeartbeat())
+			encoded, err := json.Marshal(chunk)
+			require.NoError(t, err)
+			var wire map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(encoded, &wire))
+			assert.NotContains(t, wire, "events")
+			var lines []string
+			require.NoError(t, json.Unmarshal(wire["run_events"], &lines))
+			assert.Equal(t, []string{want}, lines)
+		})
+	}
+}
+
+func TestRunEventUpdate_Attributes(t *testing.T) {
+	var request *FileStreamRequest
+	require.NoError(t, (&RunEventUpdate{Record: &spb.EventRecord{
+		EventId: "id", Name: "checkpoint", Message: proto.String("Saved"), Level: spb.EventLevel_EVENT_LEVEL_INFO,
+		LoggedAt: timestamppb.New(time.UnixMilli(1234)),
+		Attributes: map[string]*spb.EventAttributeValue{
+			"text":          {Value: &spb.EventAttributeValue_StringValue{StringValue: "model"}},
+			"count":         {Value: &spb.EventAttributeValue_IntValue{IntValue: math.MinInt64}},
+			"score":         {Value: &spb.EventAttributeValue_DoubleValue{DoubleValue: 4.2e9}},
+			"negative_zero": {Value: &spb.EventAttributeValue_DoubleValue{DoubleValue: math.Copysign(0, -1)}},
+			"saved":         {Value: &spb.EventAttributeValue_BoolValue{BoolValue: false}},
+		},
+	}}).Apply(UpdateContext{MakeRequest: func(r *FileStreamRequest) { request = r }}))
+	assert.Equal(
+		t,
+		`{"event_id":"id","logged_at_ms":1234,"name":"checkpoint","level":"INFO","message":"Saved","attributes":{"count":{"type":"int64","value":"-9223372036854775808"},"negative_zero":{"type":"float64","value":"-0"},"saved":{"type":"bool","value":"false"},"score":{"type":"float64","value":"4.2e+09"},"text":{"type":"string","value":"model"}}}`,
+		request.RunEvents[0],
+	)
+}
+
+func TestRunEvents_MergeAndSplit(t *testing.T) {
+	first := `{"event_id":"first"}`
+	second := `{"event_id":"second"}`
+	request := &FileStreamRequest{
+		HistoryLines: []string{"history"},
+		EventsLines:  []string{"system"},
+		RunEvents:    []string{first},
+	}
+	request.Merge(&FileStreamRequest{RunEvents: []string{second}, Complete: true})
+	require.Equal(t, []string{first, second}, request.RunEvents)
+	state := &FileStreamState{MaxRequestSizeBytes: 1}
+	assert.True(t, state.IsAtSizeLimit(&FileStreamRequest{RunEvents: request.RunEvents}))
+	var chunks []*FileStreamRequestJSON
+	for more := true; more; {
+		var chunk *FileStreamRequestJSON
+		chunk, more = pop(t, state, request)
+		chunks = append(chunks, chunk)
+		require.LessOrEqual(t, len(chunks), 4)
+		if more {
+			assert.Nil(t, chunk.Complete)
+		}
+	}
+	require.Len(t, chunks, 4)
+	assert.Equal(t, []string{"history"}, chunks[0].Files[HistoryFileName].Content)
+	assert.Equal(t, []string{"system"}, chunks[1].Files[EventsFileName].Content)
+	assert.Equal(t, []string{first}, chunks[2].RunEvents)
+	assert.Equal(t, []string{second}, chunks[3].RunEvents)
+	require.NotNil(t, chunks[3].Complete)
+	assert.True(t, *chunks[3].Complete)
+	assert.Empty(t, request.RunEvents)
+	chunk, more := pop(t, state, request)
+	assert.False(t, more)
+	assert.Empty(t, chunk.RunEvents)
+}
+
+func TestRunEvents_QuotedSize(t *testing.T) {
+	event := `{"event_id":"\\\\\\\\\\\\\\\\"}`
+	request := &FileStreamRequest{RunEvents: []string{event, event}}
+	state := &FileStreamState{MaxRequestSizeBytes: len(event) * 2}
+	assert.True(t, state.IsAtSizeLimit(request))
+	first, more := pop(t, state, request)
+	assert.True(t, more)
+	assert.Equal(t, []string{event}, first.RunEvents)
+	second, more := pop(t, state, request)
+	assert.False(t, more)
+	assert.Equal(t, []string{event}, second.RunEvents)
+}
+
+func TestRunEvents_BeforeStartAndRetry(t *testing.T) {
+	var bodies [][]byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/files/entity/project/run/file_stream", r.URL.Path)
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		bodies = append(bodies, body)
+		if len(bodies) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		} else {
+			_, _ = w.Write([]byte("{}"))
+		}
+	}))
+	defer server.Close()
+	baseURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	logger := observabilitytest.NewTestLogger(t)
+	printer := observability.NewPrinter(0)
+	defer printer.Close()
+	factory := &FileStreamFactory{
+		BaseURL: baseURL, Settings: settings.From(&spb.Settings{}),
+		Logger: logger, Printer: printer, FeatureProvider: featurechecker.New(nil, logger),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	fs := factory.New(api.NewClient(api.ClientOptions{
+		RetryMax: 1, RetryWaitMin: time.Nanosecond, RetryWaitMax: time.Nanosecond,
+	}), ctx, time.Hour, rate.NewLimiter(rate.Inf, 1))
+	fs.StreamUpdate(&RunEventUpdate{Record: &spb.EventRecord{EventId: "first"}})
+	fs.StreamUpdate(&RunEventUpdate{Record: &spb.EventRecord{EventId: "second"}})
+	fs.Start("entity", "project", "run", "", nil)
+	fs.FinishWithoutExit()
+
+	require.GreaterOrEqual(t, len(bodies), 2)
+	assert.Equal(t, bodies[0], bodies[1])
+	var ids []string
+	for _, body := range bodies[1:] {
+		var request struct {
+			RunEvents []string `json:"run_events"`
+		}
+		require.NoError(t, json.Unmarshal(body, &request))
+		for _, event := range request.RunEvents {
+			var decoded struct {
+				ID string `json:"event_id"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(event), &decoded))
+			ids = append(ids, decoded.ID)
+		}
+	}
+	assert.Equal(t, []string{"first", "second"}, ids)
+}

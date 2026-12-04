@@ -32,7 +32,7 @@ option go_package = "core/pkg/service_go_proto";
 // sync an older transaction log, it is important to follow proper protobuf
 // versioning practices: https://protobuf.dev/best-practices/
 //
-// Next ID: 28
+// Next ID: 29
 message Record {
   int64 num = 1;
   oneof record_type {
@@ -61,6 +61,7 @@ message Record {
     UseArtifactRecord use_artifact = 25;
     EnvironmentRecord environment = 26;
     OutputLoggerRecord output_logger = 27;
+    EventRecord event = 28;
 
     // request field does not belong here longterm
     Request request = 100;
@@ -718,6 +719,43 @@ message AlertRecord {
 }
 
 message AlertResult {}
+
+enum EventLevel {
+  EVENT_LEVEL_UNSPECIFIED = 0;
+  EVENT_LEVEL_DEBUG = 1;
+  EVENT_LEVEL_INFO = 2;
+  EVENT_LEVEL_WARN = 3;
+  EVENT_LEVEL_ERROR = 4;
+  EVENT_LEVEL_FATAL = 5;
+}
+
+message EventMetricAnchor {
+  string name = 1;
+  double value = 2;
+}
+
+message EventRecord {
+  string event_id = 1;
+  google.protobuf.Timestamp logged_at = 2;
+  string name = 3;
+  optional string message = 4;
+  EventLevel level = 5;
+  oneof anchor {
+    int64 step = 6;
+    EventMetricAnchor metric = 7;
+    google.protobuf.Timestamp time = 8;
+  }
+  map<string, EventAttributeValue> attributes = 9;
+}
+
+message EventAttributeValue {
+  oneof value {
+    string string_value = 1;
+    int64 int_value = 2;
+    double double_value = 3;
+    bool bool_value = 4;
+  }
+}
 
 /************************
  * Requests and Responses
@@ -1780,4 +1818,7 @@ enum ServerFeature {
 
   // Indicates that the server accepts typed system metrics
   TYPED_SYSTEM_METRICS = 42;
+
+  // Indicates that the server accepts run events over filestream.
+  RUN_EVENTS = 43;
 }
