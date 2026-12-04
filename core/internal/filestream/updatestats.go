@@ -7,7 +7,6 @@ import (
 	"github.com/wandb/simplejsonext"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/wandb/wandb/core/internal/systemmetrics"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -35,7 +34,7 @@ func (u *StatsUpdate) Apply(ctx UpdateContext) error {
 	row["_timestamp"] = float64(timestamp.Seconds) + float64(timestamp.Nanos)/1e9
 	row["_runtime"] = timestamp.AsTime().Sub(u.StartTime).Seconds()
 
-	for _, item := range systemmetrics.LegacyStats(u.Record).GetItem() {
+	for _, item := range u.Record.Item {
 		val, err := simplejsonext.UnmarshalString(item.ValueJson)
 		if err != nil {
 			ctx.Logger.CaptureError(

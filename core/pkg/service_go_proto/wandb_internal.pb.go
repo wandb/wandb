@@ -3921,7 +3921,7 @@ type StatsRecord struct {
 	Timestamp *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
 	// The legacy string-keyed form of the sample.
 	Item []*StatsItem `protobuf:"bytes,3,rep,name=item,proto3" json:"item,omitempty"`
-	// The typed form of the same sample. A record has `item`, `sample` or both.
+	// The typed form of the same sample, stored when x_stats_typed is on.
 	Sample        *SystemMetricsSample `protobuf:"bytes,4,opt,name=sample,proto3" json:"sample,omitempty"`
 	XInfo         *XRecordInfo         `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
 	unknownFields protoimpl.UnknownFields

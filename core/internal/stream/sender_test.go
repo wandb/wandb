@@ -602,6 +602,7 @@ func TestSendTypedSystemMetricsWithoutFeatureUsesLegacyJSON(t *testing.T) {
 	x.Sender.SendRecord(&spb.Record{
 		RecordType: &spb.Record_Stats{Stats: &spb.StatsRecord{
 			Timestamp: &timestamppb.Timestamp{Seconds: 5, Nanos: 250_000_000},
+			Item:      []*spb.StatsItem{{Key: "cpu.avg_temp/l:worker", ValueJson: "50"}},
 			Sample: &spb.SystemMetricsSample{
 				Writer:   &spb.WriterInfo{Id: "original-writer", Label: "worker"},
 				Sequence: 19,
