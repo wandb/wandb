@@ -1,6 +1,5 @@
 from google.protobuf import descriptor_pb2 as _descriptor_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
-from wandb.proto import wandb_base_pb2 as _wandb_base_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -46,7 +45,7 @@ DISTRIBUTION_FIELD_NUMBER: _ClassVar[int]
 distribution: _descriptor.FieldDescriptor
 
 class SystemMetricsSample(_message.Message):
-    __slots__ = ("timestamp", "interval_ms", "dropped_samples", "writer", "host", "process", "sdk", "accelerators", "tpu_runtime", "trainium_host", "generic", "_info")
+    __slots__ = ("timestamp", "interval_ms", "dropped_samples", "writer", "host", "process", "sdk", "accelerators", "tpu_runtime", "trainium_host", "generic")
     TIMESTAMP_FIELD_NUMBER: _ClassVar[int]
     INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
     DROPPED_SAMPLES_FIELD_NUMBER: _ClassVar[int]
@@ -58,7 +57,6 @@ class SystemMetricsSample(_message.Message):
     TPU_RUNTIME_FIELD_NUMBER: _ClassVar[int]
     TRAINIUM_HOST_FIELD_NUMBER: _ClassVar[int]
     GENERIC_FIELD_NUMBER: _ClassVar[int]
-    _INFO_FIELD_NUMBER: _ClassVar[int]
     timestamp: _timestamp_pb2.Timestamp
     interval_ms: int
     dropped_samples: int
@@ -70,8 +68,7 @@ class SystemMetricsSample(_message.Message):
     tpu_runtime: TpuRuntimeMetrics
     trainium_host: TrainiumHostMetrics
     generic: _containers.RepeatedCompositeFieldContainer[GenericMetric]
-    _info: _wandb_base_pb2._RecordInfo
-    def __init__(self, timestamp: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., interval_ms: _Optional[int] = ..., dropped_samples: _Optional[int] = ..., writer: _Optional[_Union[WriterInfo, _Mapping]] = ..., host: _Optional[_Union[HostMetrics, _Mapping]] = ..., process: _Optional[_Union[ProcessMetrics, _Mapping]] = ..., sdk: _Optional[_Union[SdkMetrics, _Mapping]] = ..., accelerators: _Optional[_Iterable[_Union[AcceleratorMetrics, _Mapping]]] = ..., tpu_runtime: _Optional[_Union[TpuRuntimeMetrics, _Mapping]] = ..., trainium_host: _Optional[_Union[TrainiumHostMetrics, _Mapping]] = ..., generic: _Optional[_Iterable[_Union[GenericMetric, _Mapping]]] = ..., _info: _Optional[_Union[_wandb_base_pb2._RecordInfo, _Mapping]] = ...) -> None: ...
+    def __init__(self, timestamp: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., interval_ms: _Optional[int] = ..., dropped_samples: _Optional[int] = ..., writer: _Optional[_Union[WriterInfo, _Mapping]] = ..., host: _Optional[_Union[HostMetrics, _Mapping]] = ..., process: _Optional[_Union[ProcessMetrics, _Mapping]] = ..., sdk: _Optional[_Union[SdkMetrics, _Mapping]] = ..., accelerators: _Optional[_Iterable[_Union[AcceleratorMetrics, _Mapping]]] = ..., tpu_runtime: _Optional[_Union[TpuRuntimeMetrics, _Mapping]] = ..., trainium_host: _Optional[_Union[TrainiumHostMetrics, _Mapping]] = ..., generic: _Optional[_Iterable[_Union[GenericMetric, _Mapping]]] = ...) -> None: ...
 
 class WriterInfo(_message.Message):
     __slots__ = ("id", "label", "hostname", "rank", "local_rank", "node_rank", "world_size", "scheduler_job")

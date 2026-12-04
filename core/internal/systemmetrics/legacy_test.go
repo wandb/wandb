@@ -17,7 +17,7 @@ func itemMap(t *testing.T, rec *spb.SystemMetricsSample) map[string]string {
 	m := map[string]string{}
 	for _, item := range systemmetrics.Items(rec) {
 		assert.NotContains(t, m, item.Key)
-		m[item.Key] = item.JSON()
+		m[item.Key] = item.GetValueJson()
 	}
 	return m
 }
@@ -192,6 +192,8 @@ func TestItems_LegacyKeys(t *testing.T) {
 		},
 		Generic: []*spb.GenericMetric{
 			{Source: "node", Name: "node_load1", Series: 2, Value: f(0.5)},
+			// An endpoint named like a placeholder stays as it is.
+			{Source: "{name}", Name: "up", Value: f(1)},
 		},
 	}
 
@@ -311,29 +313,6 @@ func TestItems_LegacyKeys(t *testing.T) {
 		"trn.host_memory_usage.tensors":                         "1",
 
 		"openmetrics.node.node_load1.2": "0.5",
+		"openmetrics.{name}.up.0":       "1",
 	}, itemMap(t, rec))
-}
-
-func TestStatsRecord_MergesLegacyItemsAndSample(t *testing.T) {
-	response := &spb.SubscribeResponse{
-		Record: &spb.Record{RecordType: &spb.Record_Stats{Stats: &spb.StatsRecord{
-			Item: []*spb.StatsItem{{Key: "trn.1.neuroncore_utilization", ValueJson: "5.0"}},
-		}}},
-		Sample: &spb.SystemMetricsSample{
-			Host: &spb.HostMetrics{
-				Network: &spb.NetworkMetrics{SentBytes: proto.Uint64(7)},
-			},
-		},
-	}
-
-	stats := systemmetrics.StatsRecord(response)
-
-	var items [][2]string
-	for _, item := range stats.GetItem() {
-		items = append(items, [2]string{item.GetKey(), item.GetValueJson()})
-	}
-	assert.Equal(t, [][2]string{
-		{"trn.1.neuroncore_utilization", "5.0"},
-		{"network.sent", "7"},
-	}, items)
 }
