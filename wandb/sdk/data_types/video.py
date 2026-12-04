@@ -246,7 +246,12 @@ class Video(BatchableMedia):
             "-shortest",
             filename,
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+        )
         if result.returncode != 0:
             raise ValueError(f"wandb.Video failed to add audio: {result.stderr}")
 
