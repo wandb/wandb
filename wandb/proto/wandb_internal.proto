@@ -1374,7 +1374,7 @@ message EvalTableRowValues {
 }
 
 // A cell's value, which must match its column's declared type, except
-// that int_value is also allowed in "number" columns.
+// that int_value is also allowed in VALUE_TYPE_NUMBER columns.
 // An unset value is null.
 message EvalTableValue {
   oneof value {
@@ -1383,7 +1383,7 @@ message EvalTableValue {
     double number_value = 3;
     string string_value = 4;
 
-    // An encoded JSON value, for "json" columns.
+    // An encoded JSON value, for VALUE_TYPE_JSON columns.
     string json_value = 5;
 
     // W&B media JSON, as produced by the media's `to_json`, with a `path`
@@ -1395,14 +1395,30 @@ message EvalTableValue {
 }
 
 message EvalTableField {
-  // "input" or "output".
-  // One of: cwevals.EvalTableColumnNewParamsDatasetFieldsSource
-  string source = 1;
-  string name = 2;
+  // Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsSource in the CES
+  // SDK (github.com/wandb/cwevals-go). Keep it in sync when updating the
+  // CES SDK.
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_INPUT = 1;
+    SOURCE_OUTPUT = 2;
+  }
 
-  // A CES value type: "boolean", "integer", "number", "string", or "json".
-  // One of: cwevals.EvalTableColumnNewParamsDatasetFieldsValueType
-  string value_type = 3;
+  // Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsValueType in the
+  // CES SDK (github.com/wandb/cwevals-go). Keep it in sync when updating
+  // the CES SDK.
+  enum ValueType {
+    VALUE_TYPE_UNSPECIFIED = 0;
+    VALUE_TYPE_BOOLEAN = 1;
+    VALUE_TYPE_INTEGER = 2;
+    VALUE_TYPE_NUMBER = 3;
+    VALUE_TYPE_STRING = 4;
+    VALUE_TYPE_JSON = 5;
+  }
+
+  Source source = 1;
+  string name = 2;
+  ValueType value_type = 3;
 
   // The `_type` of a media column's W&B media, like "image-file", or unset
   // for other columns. wandb-core converts the column's values to CES
@@ -1411,11 +1427,19 @@ message EvalTableField {
 }
 
 message EvalTableScorer {
-  string name = 1;
+  // Mirrors cwevals.EvalTableColumnNewParamsScorersValueType in the CES
+  // SDK (github.com/wandb/cwevals-go). Keep it in sync when updating the
+  // CES SDK.
+  enum ValueType {
+    VALUE_TYPE_UNSPECIFIED = 0;
+    VALUE_TYPE_BOOLEAN = 1;
+    VALUE_TYPE_INTEGER = 2;
+    VALUE_TYPE_NUMBER = 3;
+    VALUE_TYPE_STRING = 4;
+  }
 
-  // A CES primitive value type: "boolean", "integer", "number", or "string".
-  // One of: cwevals.EvalTableColumnNewParamsScorersValueType
-  string value_type = 2;
+  string name = 1;
+  ValueType value_type = 2;
 }
 
 message UploadEvalTableResponse {
