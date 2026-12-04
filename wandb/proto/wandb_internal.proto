@@ -1780,4 +1780,8 @@ enum ServerFeature {
 
   // Indicates that the server accepts typed system metrics
   TYPED_SYSTEM_METRICS = 42;
+
+  // Indicates that the server supports signing new part URLs for a multipart
+  // artifact file upload that is in progress.
+  ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH = 43;
 }

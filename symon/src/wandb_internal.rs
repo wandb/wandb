@@ -4061,6 +4061,9 @@ pub enum ServerFeature {
     ArtifactMembershipAliasesPagination = 41,
     /// Indicates that the server accepts typed system metrics
     TypedSystemMetrics = 42,
+    /// Indicates that the server supports signing new part URLs for a multipart
+    /// artifact file upload that is in progress.
+    ArtifactMultipartUploadUrlRefresh = 43,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4139,6 +4142,9 @@ impl ServerFeature {
                 "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION"
             }
             Self::TypedSystemMetrics => "TYPED_SYSTEM_METRICS",
+            Self::ArtifactMultipartUploadUrlRefresh => {
+                "ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH"
+            }
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4222,6 +4228,9 @@ impl ServerFeature {
                 Some(Self::ArtifactMembershipAliasesPagination)
             }
             "TYPED_SYSTEM_METRICS" => Some(Self::TypedSystemMetrics),
+            "ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH" => {
+                Some(Self::ArtifactMultipartUploadUrlRefresh)
+            }
             _ => None,
         }
     }

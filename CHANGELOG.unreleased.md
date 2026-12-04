@@ -23,3 +23,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 - Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - Fixed `run.log()` modifying dicts nested in the logged dict: nested media and DataFrames were replaced with their serialized form, and nested custom charts were removed (@dmitryduev in https://github.com/wandb/wandb/pull/13517)
 - `Registry.save()` no longer saves other staged changes when a rename is rejected, such as when the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
+- Uploads of artifact files of 2 GiB or more no longer fail when the upload URLs of their parts expire before the upload finishes: the affected parts get new URLs and the parts already uploaded are kept. This needs a W&B server that supports it (@dwu-wb in https://github.com/wandb/wandb/pull/13532)
