@@ -738,11 +738,11 @@ impl DcgmLib {
     }
 }
 
-/// Alias for the result type of getting metrics.
 /// A DCGM profiling reading: the GPU's DCGM ID, the field and its value, as
-/// a percent for ratios and in bytes per second for throughput.
+/// a ratio from 0 to 1 for activity and in bytes per second for throughput.
 pub type DcgmReading = (u32, NvidiaRate, f64);
 
+/// Alias for the result type of getting metrics.
 type DcgmMetricsResult = Result<Vec<DcgmReading>, String>;
 
 /// Commands sent from the [`DcgmClient`] to the [`DcgmWorker`] thread.
