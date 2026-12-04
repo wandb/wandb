@@ -213,7 +213,7 @@ func outputRows(n, length int) []*spb.EvalTableRow {
 const batchRowBytes = evaltables.TargetRowBatchBytes / 8
 
 var outputFieldX = []*spb.EvalTableField{
-	{Source: "output", Name: "x", ValueType: "string"},
+	{Source: spb.EvalTableField_SOURCE_OUTPUT, Name: "x", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
 }
 
 func TestUpload(t *testing.T) {
@@ -223,10 +223,10 @@ func TestUpload(t *testing.T) {
 	response, err := upload(context.Background(), uploader, &spb.EvalTableData{
 		Name: "my-table",
 		DatasetFields: []*spb.EvalTableField{
-			{Source: "input", Name: "prompt", ValueType: "string"},
-			{Source: "output", Name: "answer", ValueType: "string"},
+			{Source: spb.EvalTableField_SOURCE_INPUT, Name: "prompt", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
+			{Source: spb.EvalTableField_SOURCE_OUTPUT, Name: "answer", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
 		},
-		Scorers: []*spb.EvalTableScorer{{Name: "accuracy", ValueType: "number"}},
+		Scorers: []*spb.EvalTableScorer{{Name: "accuracy", ValueType: spb.EvalTableScorer_VALUE_TYPE_NUMBER}},
 		Rows: []*spb.EvalTableRow{
 			{
 				Input:  values(stringValue("a")),
@@ -276,20 +276,20 @@ func TestEncode_AllValueTypes(t *testing.T) {
 	table, err := encode(t, &spb.EvalTableData{
 		Name: "my-table",
 		DatasetFields: []*spb.EvalTableField{
-			{Source: "input", Name: "flag", ValueType: "boolean"},
-			{Source: "input", Name: "count", ValueType: "integer"},
-			{Source: "input", Name: "temperature", ValueType: "number"},
-			{Source: "input", Name: "prompt", ValueType: "string"},
-			{Source: "input", Name: "config", ValueType: "json"},
-			{Source: "input", Name: "note", ValueType: "string"},
-			{Source: "output", Name: "answer", ValueType: "string"},
+			{Source: spb.EvalTableField_SOURCE_INPUT, Name: "flag", ValueType: spb.EvalTableField_VALUE_TYPE_BOOLEAN},
+			{Source: spb.EvalTableField_SOURCE_INPUT, Name: "count", ValueType: spb.EvalTableField_VALUE_TYPE_INTEGER},
+			{Source: spb.EvalTableField_SOURCE_INPUT, Name: "temperature", ValueType: spb.EvalTableField_VALUE_TYPE_NUMBER},
+			{Source: spb.EvalTableField_SOURCE_INPUT, Name: "prompt", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
+			{Source: spb.EvalTableField_SOURCE_INPUT, Name: "config", ValueType: spb.EvalTableField_VALUE_TYPE_JSON},
+			{Source: spb.EvalTableField_SOURCE_INPUT, Name: "note", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
+			{Source: spb.EvalTableField_SOURCE_OUTPUT, Name: "answer", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
 		},
 		Scorers: []*spb.EvalTableScorer{
-			{Name: "passed", ValueType: "boolean"},
-			{Name: "votes", ValueType: "integer"},
-			{Name: "accuracy", ValueType: "number"},
-			{Name: "rank", ValueType: "number"},
-			{Name: "grade", ValueType: "string"},
+			{Name: "passed", ValueType: spb.EvalTableScorer_VALUE_TYPE_BOOLEAN},
+			{Name: "votes", ValueType: spb.EvalTableScorer_VALUE_TYPE_INTEGER},
+			{Name: "accuracy", ValueType: spb.EvalTableScorer_VALUE_TYPE_NUMBER},
+			{Name: "rank", ValueType: spb.EvalTableScorer_VALUE_TYPE_NUMBER},
+			{Name: "grade", ValueType: spb.EvalTableScorer_VALUE_TYPE_STRING},
 		},
 		Rows: []*spb.EvalTableRow{
 			{
@@ -593,7 +593,7 @@ func TestUpload_CompactsJSONInWandbRowsFile(t *testing.T) {
 	_, err := upload(context.Background(), uploader, &spb.EvalTableData{
 		Name: "t",
 		DatasetFields: []*spb.EvalTableField{
-			{Source: "output", Name: "x", ValueType: "json"},
+			{Source: spb.EvalTableField_SOURCE_OUTPUT, Name: "x", ValueType: spb.EvalTableField_VALUE_TYPE_JSON},
 		},
 		WandbRowsFilePath: path,
 	})
@@ -790,7 +790,7 @@ func TestEncode_RejectsOversizedColumns(t *testing.T) {
 	name := strings.Repeat("<", evaltables.MaxRequestBodyBytes/6+1)
 	_, err := encode(t, &spb.EvalTableData{
 		DatasetFields: []*spb.EvalTableField{
-			{Source: "input", Name: name, ValueType: "string"},
+			{Source: spb.EvalTableField_SOURCE_INPUT, Name: name, ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
 		},
 	})
 
@@ -806,46 +806,46 @@ func TestEncode_RejectsRowsThatDontFitColumns(t *testing.T) {
 	}{
 		{
 			name:    "too few input values",
-			field:   &spb.EvalTableField{Source: "input", Name: "a", ValueType: "string"},
+			field:   &spb.EvalTableField{Source: spb.EvalTableField_SOURCE_INPUT, Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
 			row:     &spb.EvalTableRow{Input: values()},
 			wantErr: "row has 0 input values, expected 1 (row 1)",
 		},
 		{
 			name:    "too many output values",
-			field:   &spb.EvalTableField{Source: "output", Name: "a", ValueType: "string"},
+			field:   &spb.EvalTableField{Source: spb.EvalTableField_SOURCE_OUTPUT, Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
 			row:     &spb.EvalTableRow{Output: values(nullValue(), nullValue())},
 			wantErr: "row has 2 output values, expected 1 (row 1)",
 		},
 		{
 			name:    "score without scorer",
-			field:   &spb.EvalTableField{Source: "input", Name: "a", ValueType: "string"},
+			field:   &spb.EvalTableField{Source: spb.EvalTableField_SOURCE_INPUT, Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
 			row:     &spb.EvalTableRow{Scores: []*spb.EvalTableValue{intValue(1)}},
 			wantErr: "row has 1 score values, expected 0 (row 1)",
 		},
 		{
 			name:    "string in integer column",
-			field:   &spb.EvalTableField{Source: "input", Name: "a", ValueType: "integer"},
+			field:   &spb.EvalTableField{Source: spb.EvalTableField_SOURCE_INPUT, Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_INTEGER},
 			row:     &spb.EvalTableRow{Input: values(stringValue("1"))},
 			wantErr: `field "a": string value in "integer" column`,
 		},
 		{
 			name:    "number in integer column",
-			field:   &spb.EvalTableField{Source: "input", Name: "a", ValueType: "integer"},
+			field:   &spb.EvalTableField{Source: spb.EvalTableField_SOURCE_INPUT, Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_INTEGER},
 			row:     &spb.EvalTableRow{Input: values(numberValue(1))},
 			wantErr: `field "a": number value in "integer" column`,
 		},
 		{
 			name:    "W&B media in JSON column",
-			field:   &spb.EvalTableField{Source: "input", Name: "a", ValueType: "json"},
+			field:   &spb.EvalTableField{Source: spb.EvalTableField_SOURCE_INPUT, Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_JSON},
 			row:     &spb.EvalTableRow{Input: values(mediaValue(`{}`))},
 			wantErr: `field "a": W&B media value in "json" column`,
 		},
 		{
 			name: "JSON in media column",
 			field: &spb.EvalTableField{
-				Source:         "input",
+				Source:         spb.EvalTableField_SOURCE_INPUT,
 				Name:           "a",
-				ValueType:      "json",
+				ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
 				WandbMediaType: "image-file",
 			},
 			row:     &spb.EvalTableRow{Input: values(jsonValue(`{}`))},
@@ -853,13 +853,13 @@ func TestEncode_RejectsRowsThatDontFitColumns(t *testing.T) {
 		},
 		{
 			name:    "invalid JSON",
-			field:   &spb.EvalTableField{Source: "input", Name: "a", ValueType: "json"},
+			field:   &spb.EvalTableField{Source: spb.EvalTableField_SOURCE_INPUT, Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_JSON},
 			row:     &spb.EvalTableRow{Input: values(jsonValue(`{"a":`))},
 			wantErr: `field "a": invalid JSON`,
 		},
 		{
 			name:    "NaN",
-			field:   &spb.EvalTableField{Source: "input", Name: "a", ValueType: "number"},
+			field:   &spb.EvalTableField{Source: spb.EvalTableField_SOURCE_INPUT, Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_NUMBER},
 			row:     &spb.EvalTableRow{Input: values(numberValue(math.NaN()))},
 			wantErr: `field "a": json: unsupported value: NaN`,
 		},
@@ -897,7 +897,7 @@ func TestEncode_RejectsOversizedRow(t *testing.T) {
 func TestEncode_ConvertsMedia(t *testing.T) {
 	table, err := encode(t, &spb.EvalTableData{
 		DatasetFields: []*spb.EvalTableField{
-			{Source: "output", Name: "image", ValueType: "json", WandbMediaType: "image-file"},
+			{Source: spb.EvalTableField_SOURCE_OUTPUT, Name: "image", ValueType: spb.EvalTableField_VALUE_TYPE_JSON, WandbMediaType: "image-file"},
 		},
 		Rows: []*spb.EvalTableRow{{
 			Output: values(mediaValue(
@@ -934,8 +934,8 @@ func TestEncode_ConvertsMedia(t *testing.T) {
 func TestEncode_KeepsNullMedia(t *testing.T) {
 	table, err := encode(t, &spb.EvalTableData{
 		DatasetFields: []*spb.EvalTableField{
-			{Source: "input", Name: "image", ValueType: "json", WandbMediaType: "image-file"},
-			{Source: "output", Name: "image", ValueType: "json", WandbMediaType: "image-file"},
+			{Source: spb.EvalTableField_SOURCE_INPUT, Name: "image", ValueType: spb.EvalTableField_VALUE_TYPE_JSON, WandbMediaType: "image-file"},
+			{Source: spb.EvalTableField_SOURCE_OUTPUT, Name: "image", ValueType: spb.EvalTableField_VALUE_TYPE_JSON, WandbMediaType: "image-file"},
 		},
 		Rows: []*spb.EvalTableRow{
 			{Input: values(nullValue())},
@@ -977,9 +977,9 @@ func TestEncode_RejectsInvalidMedia(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := encode(t, &spb.EvalTableData{
 				DatasetFields: []*spb.EvalTableField{{
-					Source:         "output",
+					Source:         spb.EvalTableField_SOURCE_OUTPUT,
 					Name:           "media",
-					ValueType:      "json",
+					ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
 					WandbMediaType: tc.mediaType,
 				}},
 				Rows: []*spb.EvalTableRow{{Output: values(mediaValue(tc.media))}},

@@ -1598,23 +1598,57 @@ class EvalTableValue(_message.Message):
 
 class EvalTableField(_message.Message):
     __slots__ = ("source", "name", "value_type", "wandb_media_type")
+    class Source(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        SOURCE_UNSPECIFIED: _ClassVar[EvalTableField.Source]
+        SOURCE_INPUT: _ClassVar[EvalTableField.Source]
+        SOURCE_OUTPUT: _ClassVar[EvalTableField.Source]
+    SOURCE_UNSPECIFIED: EvalTableField.Source
+    SOURCE_INPUT: EvalTableField.Source
+    SOURCE_OUTPUT: EvalTableField.Source
+    class ValueType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        VALUE_TYPE_UNSPECIFIED: _ClassVar[EvalTableField.ValueType]
+        VALUE_TYPE_BOOLEAN: _ClassVar[EvalTableField.ValueType]
+        VALUE_TYPE_INTEGER: _ClassVar[EvalTableField.ValueType]
+        VALUE_TYPE_NUMBER: _ClassVar[EvalTableField.ValueType]
+        VALUE_TYPE_STRING: _ClassVar[EvalTableField.ValueType]
+        VALUE_TYPE_JSON: _ClassVar[EvalTableField.ValueType]
+    VALUE_TYPE_UNSPECIFIED: EvalTableField.ValueType
+    VALUE_TYPE_BOOLEAN: EvalTableField.ValueType
+    VALUE_TYPE_INTEGER: EvalTableField.ValueType
+    VALUE_TYPE_NUMBER: EvalTableField.ValueType
+    VALUE_TYPE_STRING: EvalTableField.ValueType
+    VALUE_TYPE_JSON: EvalTableField.ValueType
     SOURCE_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     VALUE_TYPE_FIELD_NUMBER: _ClassVar[int]
     WANDB_MEDIA_TYPE_FIELD_NUMBER: _ClassVar[int]
-    source: str
+    source: EvalTableField.Source
     name: str
-    value_type: str
+    value_type: EvalTableField.ValueType
     wandb_media_type: str
-    def __init__(self, source: _Optional[str] = ..., name: _Optional[str] = ..., value_type: _Optional[str] = ..., wandb_media_type: _Optional[str] = ...) -> None: ...
+    def __init__(self, source: _Optional[_Union[EvalTableField.Source, str]] = ..., name: _Optional[str] = ..., value_type: _Optional[_Union[EvalTableField.ValueType, str]] = ..., wandb_media_type: _Optional[str] = ...) -> None: ...
 
 class EvalTableScorer(_message.Message):
     __slots__ = ("name", "value_type")
+    class ValueType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = ()
+        VALUE_TYPE_UNSPECIFIED: _ClassVar[EvalTableScorer.ValueType]
+        VALUE_TYPE_BOOLEAN: _ClassVar[EvalTableScorer.ValueType]
+        VALUE_TYPE_INTEGER: _ClassVar[EvalTableScorer.ValueType]
+        VALUE_TYPE_NUMBER: _ClassVar[EvalTableScorer.ValueType]
+        VALUE_TYPE_STRING: _ClassVar[EvalTableScorer.ValueType]
+    VALUE_TYPE_UNSPECIFIED: EvalTableScorer.ValueType
+    VALUE_TYPE_BOOLEAN: EvalTableScorer.ValueType
+    VALUE_TYPE_INTEGER: EvalTableScorer.ValueType
+    VALUE_TYPE_NUMBER: EvalTableScorer.ValueType
+    VALUE_TYPE_STRING: EvalTableScorer.ValueType
     NAME_FIELD_NUMBER: _ClassVar[int]
     VALUE_TYPE_FIELD_NUMBER: _ClassVar[int]
     name: str
-    value_type: str
-    def __init__(self, name: _Optional[str] = ..., value_type: _Optional[str] = ...) -> None: ...
+    value_type: EvalTableScorer.ValueType
+    def __init__(self, name: _Optional[str] = ..., value_type: _Optional[_Union[EvalTableScorer.ValueType, str]] = ...) -> None: ...
 
 class UploadEvalTableResponse(_message.Message):
     __slots__ = ("evaluation_id", "evaluation_version_id", "dataset_id", "dataset_version_id", "error")
