@@ -2347,7 +2347,7 @@ pub struct StatsRecord {
     /// The legacy string-keyed form of the sample.
     #[prost(message, repeated, tag = "3")]
     pub item: ::prost::alloc::vec::Vec<StatsItem>,
-    /// The typed form of the same sample. A record has `item`, `sample` or both.
+    /// The typed form of the same sample, stored when x_stats_typed is on.
     #[prost(message, optional, tag = "4")]
     pub sample: ::core::option::Option<SystemMetricsSample>,
     #[prost(message, optional, tag = "200")]
