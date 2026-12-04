@@ -657,8 +657,6 @@ pub struct SystemMetricsSample {
     pub trainium_host: ::core::option::Option<TrainiumHostMetrics>,
     #[prost(message, repeated, tag = "11")]
     pub generic: ::prost::alloc::vec::Vec<GenericMetric>,
-    #[prost(message, optional, tag = "200")]
-    pub info: ::core::option::Option<RecordInfo>,
 }
 /// The process that wrote a sample, and where it ran.
 #[allow(clippy::all)]
