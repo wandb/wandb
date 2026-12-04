@@ -886,17 +886,6 @@ class Run:
     @property
     @_log_to_run
     @_attach
-    def start_time(self) -> float:
-        """Unix timestamp (in seconds) of when this run started.
-
-        For resumed runs, this is the start time in the current script, not
-        the run's actual start time.
-        """
-        return self._start_time
-
-    @property
-    @_log_to_run
-    @_attach
     def resumed(self) -> bool:
         """True if the run was resumed, False otherwise."""
         return self._settings.resumed
