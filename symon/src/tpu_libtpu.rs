@@ -832,7 +832,6 @@ impl TpuOut {
     /// libtpu reports microseconds and megabits per second; the record has
     /// seconds and bits per second.
     fn stat(&mut self, kind: DistributionKind, label: &str, stat: &str, value: f64) {
-        self.values += 1;
         let value = match kind {
             DistributionKind::GrpcTcpDeliveryRate => value * 1e6,
             _ => value / 1e6,
@@ -862,6 +861,7 @@ impl TpuOut {
             _ => return,
         };
         *field = Some(value);
+        self.values += 1;
     }
 
     fn queue(&mut self, label: String, value: f64) {
@@ -1516,6 +1516,18 @@ mod tests {
         let d = distribution(&out, DistributionKind::GrpcTcpDeliveryRate, "");
         assert_eq!(d.p50, Some(100e6));
         assert_eq!(d.p999, Some(400e6));
+    }
+
+    #[test]
+    fn test_flat_dist_unnamed_stats_are_not_read() {
+        let mut out = TpuOut::default();
+        emit_flat_dist(
+            &mut out,
+            DistributionKind::GrpcTcpMinRtt,
+            "",
+            &["10.0, 20.0, 30.0".into()],
+        );
+        assert_eq!(out.values, 0);
     }
 
     #[test]
