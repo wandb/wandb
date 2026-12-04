@@ -203,3 +203,28 @@ func TestSerialize(t *testing.T) {
 		}`,
 		string(encoded))
 }
+
+func TestToUpdates_SetsEveryValue(t *testing.T) {
+	rs := runsummary.New()
+	rs.Set(pathtree.PathOf("set"), "value")
+	rs.Set(pathtree.PathOf("nested", "key"), int64(1))
+	rs.ConfigureMetric(pathtree.PathOf("loss"), false, runsummary.Min)
+	rh := runhistory.New()
+	rh.SetFloat(pathtree.PathOf("loss"), 0.5)
+	rh.SetFloat(pathtree.PathOf("acc"), 0.8)
+	_, err := rs.UpdateSummaries(rh)
+	require.NoError(t, err)
+	withoutHistory := runsummary.New()
+
+	rs.ToUpdates().ApplyWithoutHistory(withoutHistory)
+
+	assert.Equal(t, rs.ToNestedMaps(), withoutHistory.ToNestedMaps())
+	assert.Equal(t,
+		map[string]any{
+			"set":    "value",
+			"nested": map[string]any{"key": int64(1)},
+			"loss":   map[string]any{"min": 0.5},
+			"acc":    0.8,
+		},
+		withoutHistory.ToNestedMaps())
+}

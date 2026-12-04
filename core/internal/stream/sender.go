@@ -679,6 +679,7 @@ func (s *Sender) finishRunSync(
 				exitRecord,
 			))
 		s.updateSummary(updates)
+		s.streamFullSummary()
 
 		s.uploadSummaryFile()
 		upserterOrNil.Finish()
@@ -988,6 +989,25 @@ func (s *Sender) updateSummary(updates *runsummary.Updates) {
 	if s.fileStream != nil {
 		s.fileStream.StreamUpdate(&fs.SummaryUpdate{Updates: updates})
 	}
+}
+
+// streamFullSummary streams every value in the run summary to the backend.
+//
+// With incremental summaries, the backend takes each key's latest history
+// value from the run's history, which can leave its summary out of date.
+// For example, a history row that is too large is not uploaded. Sending
+// every value when the run ends corrects this.
+//
+// This does nothing in shared mode, where another writer may have newer
+// values.
+func (s *Sender) streamFullSummary() {
+	if s.fileStream == nil || s.settings.IsSharedMode() {
+		return
+	}
+
+	s.fileStream.StreamUpdate(&fs.SummaryUpdate{
+		Updates: s.runSummary.ToUpdates(),
+	})
 }
 
 func (s *Sender) uploadSummaryFile() {
