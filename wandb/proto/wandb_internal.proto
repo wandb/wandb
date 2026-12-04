@@ -6,6 +6,7 @@ import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "wandb/proto/wandb_base.proto";
+import "wandb/proto/wandb_system_metrics.proto";
 import "wandb/proto/wandb_telemetry.proto";
 
 option go_package = "core/pkg/service_go_proto";
@@ -537,7 +538,10 @@ message StatsRecord {
   }
   StatsType stats_type = 1;
   google.protobuf.Timestamp timestamp = 2;
+  // The legacy string-keyed form of the sample.
   repeated StatsItem item = 3;
+  // The typed form of the same sample. A record has `item`, `sample` or both.
+  SystemMetricsSample sample = 4;
   _RecordInfo _info = 200;
 }
 
@@ -1812,6 +1816,9 @@ enum ServerFeature {
   // ArtifactCollectionMembership's aliases via `aliasesConnection`.
   ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION = 41;
 
+  // Indicates that the server accepts typed system metrics
+  TYPED_SYSTEM_METRICS = 42;
+
   // Indicates that the server accepts run events over filestream.
-  RUN_EVENTS = 42;
+  RUN_EVENTS = 43;
 }
