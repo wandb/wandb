@@ -231,7 +231,7 @@ func (c rowColumn) fits(value *spb.EvalTableValue) bool {
 	case *spb.EvalTableValue_BoolValue:
 		return c.valueType == "boolean"
 	case *spb.EvalTableValue_IntValue:
-		return c.valueType == "integer" || c.valueType == "number"
+		return c.valueType == "integer"
 	case *spb.EvalTableValue_NumberValue:
 		return c.valueType == "number"
 	case *spb.EvalTableValue_StringValue:
