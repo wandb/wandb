@@ -120,6 +120,9 @@ const (
 	ServerFeature_ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION ServerFeature = 41
 	// Indicates that the server accepts typed system metrics
 	ServerFeature_TYPED_SYSTEM_METRICS ServerFeature = 42
+	// Indicates that the server supports Project.acceptsSummaryDelta, which says
+	// whether a run's filestream may send its summary as deltas.
+	ServerFeature_FILESTREAM_SUMMARY_DELTA ServerFeature = 43
 )
 
 // Enum value maps for ServerFeature.
@@ -167,6 +170,7 @@ var (
 		40: "AUTOMATION_EVENT_SANDBOX_STATE",
 		41: "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION",
 		42: "TYPED_SYSTEM_METRICS",
+		43: "FILESTREAM_SUMMARY_DELTA",
 	}
 	ServerFeature_value = map[string]int32{
 		"SERVER_FEATURE_UNSPECIFIED":                           0,
@@ -211,6 +215,7 @@ var (
 		"AUTOMATION_EVENT_SANDBOX_STATE":                       40,
 		"ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION":               41,
 		"TYPED_SYSTEM_METRICS":                                 42,
+		"FILESTREAM_SUMMARY_DELTA":                             43,
 	}
 )
 
@@ -3666,12 +3671,17 @@ func (x *SummaryRecord) GetXInfo() *XRecordInfo {
 // key is supposedly more performant than nested_key, so nested_key should be
 // only used for nested keys.
 type SummaryItem struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	NestedKey     []string               `protobuf:"bytes,2,rep,name=nested_key,json=nestedKey,proto3" json:"nested_key,omitempty"`
-	ValueJson     string                 `protobuf:"bytes,16,opt,name=value_json,json=valueJson,proto3" json:"value_json,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Key       string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	NestedKey []string               `protobuf:"bytes,2,rep,name=nested_key,json=nestedKey,proto3" json:"nested_key,omitempty"`
+	ValueJson string                 `protobuf:"bytes,16,opt,name=value_json,json=valueJson,proto3" json:"value_json,omitempty"`
+	// Whether this is exactly the key's latest history value.
+	//
+	// This is false for `define_metric(..., summary="last")` because the value
+	// in this case is the JSON `{"last": X}` instead of `X` itself.
+	LatestFromHistory bool `protobuf:"varint,3,opt,name=latest_from_history,json=latestFromHistory,proto3" json:"latest_from_history,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SummaryItem) Reset() {
@@ -3723,6 +3733,13 @@ func (x *SummaryItem) GetValueJson() string {
 		return x.ValueJson
 	}
 	return ""
+}
+
+func (x *SummaryItem) GetLatestFromHistory() bool {
+	if x != nil {
+		return x.LatestFromHistory
+	}
+	return false
 }
 
 type SummaryResult struct {
@@ -12337,13 +12354,14 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\rSummaryRecord\x123\n" +
 	"\x06update\x18\x01 \x03(\v2\x1b.wandb_internal.SummaryItemR\x06update\x123\n" +
 	"\x06remove\x18\x02 \x03(\v2\x1b.wandb_internal.SummaryItemR\x06remove\x121\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"]\n" +
+	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"\x8d\x01\n" +
 	"\vSummaryItem\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1d\n" +
 	"\n" +
 	"nested_key\x18\x02 \x03(\tR\tnestedKey\x12\x1d\n" +
 	"\n" +
-	"value_json\x18\x10 \x01(\tR\tvalueJson\"\x0f\n" +
+	"value_json\x18\x10 \x01(\tR\tvalueJson\x12.\n" +
+	"\x13latest_from_history\x18\x03 \x01(\bR\x11latestFromHistory\"\x0f\n" +
 	"\rSummaryResult\"q\n" +
 	"\vFilesRecord\x12/\n" +
 	"\x05files\x18\x01 \x03(\v2\x19.wandb_internal.FilesItemR\x05files\x121\n" +
@@ -12986,7 +13004,7 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\finput_source\x18\x01 \x01(\v2\x1e.wandb_internal.JobInputSourceR\vinputSource\x12A\n" +
 	"\rinclude_paths\x18\x02 \x03(\v2\x1c.wandb_internal.JobInputPathR\fincludePaths\x12A\n" +
 	"\rexclude_paths\x18\x03 \x03(\v2\x1c.wandb_internal.JobInputPathR\fexcludePaths\x12!\n" +
-	"\finput_schema\x18\x04 \x01(\tR\vinputSchema*\xe6\v\n" +
+	"\finput_schema\x18\x04 \x01(\tR\vinputSchema*\x84\f\n" +
 	"\rServerFeature\x12\x1e\n" +
 	"\x1aSERVER_FEATURE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fLARGE_FILENAMES\x10\x11\x12\x11\n" +
@@ -13031,7 +13049,8 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"'ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD\x10'\x12\"\n" +
 	"\x1eAUTOMATION_EVENT_SANDBOX_STATE\x10(\x12*\n" +
 	"&ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION\x10)\x12\x18\n" +
-	"\x14TYPED_SYSTEM_METRICS\x10*\"\x04\b\b\x10\bB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
+	"\x14TYPED_SYSTEM_METRICS\x10*\x12\x1c\n" +
+	"\x18FILESTREAM_SUMMARY_DELTA\x10+\"\x04\b\b\x10\bB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
 
 var (
 	file_wandb_proto_wandb_internal_proto_rawDescOnce sync.Once
