@@ -42,24 +42,38 @@ func TestUpdates_Apply_NilMakesNoChanges(t *testing.T) {
 func TestUpdates_Merge(t *testing.T) {
 	u1 := runsummary.NoUpdates().
 		Set(pathtree.PathOf("update-then-remove"), "test").
-		Remove(pathtree.PathOf("remove-then-update"))
+		Remove(pathtree.PathOf("remove-then-update")).
+		Set(pathtree.PathOf("set-then-logged"), "set").
+		SetFromHistory(pathtree.PathOf("logged-then-set"), "logged")
 	u2 := runsummary.NoUpdates().
 		Set(pathtree.PathOf("remove-then-update"), int64(7)).
-		Remove(pathtree.PathOf("update-then-remove"))
+		Remove(pathtree.PathOf("update-then-remove")).
+		SetFromHistory(pathtree.PathOf("set-then-logged"), "logged").
+		Set(pathtree.PathOf("logged-then-set"), "set")
 	rs := runsummary.New()
 	rs.Set(pathtree.PathOf("not-changed-at-all"), "not changed")
 	rs.Set(pathtree.PathOf("update-then-remove"), "initial")
 	rs.Set(pathtree.PathOf("remove-then-update"), "initial")
+	withoutHistory := runsummary.New()
 
 	u1.Merge(u2)
 	u1.Apply(rs)
+	u1.ApplyWithoutHistory(withoutHistory)
 
 	assert.Equal(t,
 		map[string]any{
 			"not-changed-at-all": "not changed",
 			"remove-then-update": int64(7),
+			"set-then-logged":    "logged",
+			"logged-then-set":    "set",
 		},
 		rs.ToNestedMaps())
+	assert.Equal(t,
+		map[string]any{
+			"remove-then-update": int64(7),
+			"logged-then-set":    "set",
+		},
+		withoutHistory.ToNestedMaps())
 }
 
 func TestUpdates_Merge_NilMakesNoChanges(t *testing.T) {
@@ -78,12 +92,15 @@ func TestUpdates_FromProto(t *testing.T) {
 		Update: []*spb.SummaryItem{
 			{Key: "invalid", ValueJson: "Ã"},
 			{NestedKey: []string{"good", "key"}, ValueJson: "123"},
+			{Key: "logged", ValueJson: "4", LatestFromHistory: true},
 		},
 		Remove: []*spb.SummaryItem{
 			{Key: "to-be-removed"},
 		},
 	})
+	withoutHistory := runsummary.New()
 	updates.Apply(rs)
+	updates.ApplyWithoutHistory(withoutHistory)
 
 	assert.ErrorContains(t, err, "Ã") // error only includes 1 character
 	assert.Equal(t,
@@ -91,8 +108,16 @@ func TestUpdates_FromProto(t *testing.T) {
 			"good": map[string]any{
 				"key": int64(123),
 			},
+			"logged": int64(4),
 		},
 		rs.ToNestedMaps())
+	assert.Equal(t,
+		map[string]any{
+			"good": map[string]any{
+				"key": int64(123),
+			},
+		},
+		withoutHistory.ToNestedMaps())
 }
 
 func TestUpdates_Set(t *testing.T) {
@@ -193,4 +218,19 @@ func TestUpdates_IsEmpty(t *testing.T) {
 			assert.Equal(t, tc.isEmpty, tc.updates.IsEmpty())
 		})
 	}
+}
+
+func TestUpdates_ApplyWithoutHistory(t *testing.T) {
+	rs := runsummary.New()
+	rs.Set(pathtree.PathOf("set-then-logged"), 1)
+	rs.Set(pathtree.PathOf("removed"), 2)
+
+	runsummary.NoUpdates().
+		Set(pathtree.PathOf("set"), 3).
+		SetFromHistory(pathtree.PathOf("logged"), 4).
+		SetFromHistory(pathtree.PathOf("set-then-logged"), 5).
+		Remove(pathtree.PathOf("removed")).
+		ApplyWithoutHistory(rs)
+
+	assert.Equal(t, map[string]any{"set": 3}, rs.ToNestedMaps())
 }
