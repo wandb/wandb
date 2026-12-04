@@ -562,12 +562,14 @@ def test_audio_from_bytes(mock_run):
     ],
     ids=["float16", "big_endian", "requires_grad"],
 )
-def test_audio_from_unusual_arrays(convert):
+def test_audio_from_unusual_arrays(convert, mock_run):
+    run = mock_run()
     samples = np.linspace(-0.5, 0.5, 1000)
 
     audio = wandb.Audio(convert(samples), sample_rate=8000)
+    audio.bind_to_run(run, "audio", 0)
 
-    written, _ = soundfile.read(audio._path)
+    written, _ = soundfile.read(os.path.join(run.dir, audio.to_json(run)["path"]))
     np.testing.assert_allclose(written, samples, atol=1e-3)
 
 
