@@ -4061,6 +4061,12 @@ pub enum ServerFeature {
     ArtifactMembershipAliasesPagination = 41,
     /// Indicates that the server accepts typed system metrics
     TypedSystemMetrics = 42,
+    /// Indicates that the server marks every API response with the
+    /// `X-Wandb-Server: gorilla` header.
+    ///
+    /// A filestream 404 without that header then likely came from something in
+    /// front of the server, like a load balancer, rather than from the server.
+    ResponseOriginHeader = 43,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4139,6 +4145,7 @@ impl ServerFeature {
                 "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION"
             }
             Self::TypedSystemMetrics => "TYPED_SYSTEM_METRICS",
+            Self::ResponseOriginHeader => "RESPONSE_ORIGIN_HEADER",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4222,6 +4229,7 @@ impl ServerFeature {
                 Some(Self::ArtifactMembershipAliasesPagination)
             }
             "TYPED_SYSTEM_METRICS" => Some(Self::TypedSystemMetrics),
+            "RESPONSE_ORIGIN_HEADER" => Some(Self::ResponseOriginHeader),
             _ => None,
         }
     }

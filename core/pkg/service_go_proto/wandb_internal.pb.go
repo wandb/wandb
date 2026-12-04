@@ -120,6 +120,12 @@ const (
 	ServerFeature_ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION ServerFeature = 41
 	// Indicates that the server accepts typed system metrics
 	ServerFeature_TYPED_SYSTEM_METRICS ServerFeature = 42
+	// Indicates that the server marks every API response with the
+	// `X-Wandb-Server: gorilla` header.
+	//
+	// A filestream 404 without that header then likely came from something in
+	// front of the server, like a load balancer, rather than from the server.
+	ServerFeature_RESPONSE_ORIGIN_HEADER ServerFeature = 43
 )
 
 // Enum value maps for ServerFeature.
@@ -167,6 +173,7 @@ var (
 		40: "AUTOMATION_EVENT_SANDBOX_STATE",
 		41: "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION",
 		42: "TYPED_SYSTEM_METRICS",
+		43: "RESPONSE_ORIGIN_HEADER",
 	}
 	ServerFeature_value = map[string]int32{
 		"SERVER_FEATURE_UNSPECIFIED":                           0,
@@ -211,6 +218,7 @@ var (
 		"AUTOMATION_EVENT_SANDBOX_STATE":                       40,
 		"ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION":               41,
 		"TYPED_SYSTEM_METRICS":                                 42,
+		"RESPONSE_ORIGIN_HEADER":                               43,
 	}
 )
 
@@ -12986,7 +12994,7 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\finput_source\x18\x01 \x01(\v2\x1e.wandb_internal.JobInputSourceR\vinputSource\x12A\n" +
 	"\rinclude_paths\x18\x02 \x03(\v2\x1c.wandb_internal.JobInputPathR\fincludePaths\x12A\n" +
 	"\rexclude_paths\x18\x03 \x03(\v2\x1c.wandb_internal.JobInputPathR\fexcludePaths\x12!\n" +
-	"\finput_schema\x18\x04 \x01(\tR\vinputSchema*\xe6\v\n" +
+	"\finput_schema\x18\x04 \x01(\tR\vinputSchema*\x82\f\n" +
 	"\rServerFeature\x12\x1e\n" +
 	"\x1aSERVER_FEATURE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fLARGE_FILENAMES\x10\x11\x12\x11\n" +
@@ -13031,7 +13039,8 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"'ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD\x10'\x12\"\n" +
 	"\x1eAUTOMATION_EVENT_SANDBOX_STATE\x10(\x12*\n" +
 	"&ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION\x10)\x12\x18\n" +
-	"\x14TYPED_SYSTEM_METRICS\x10*\"\x04\b\b\x10\bB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
+	"\x14TYPED_SYSTEM_METRICS\x10*\x12\x1a\n" +
+	"\x16RESPONSE_ORIGIN_HEADER\x10+\"\x04\b\b\x10\bB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
 
 var (
 	file_wandb_proto_wandb_internal_proto_rawDescOnce sync.Once
