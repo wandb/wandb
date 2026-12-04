@@ -657,8 +657,6 @@ pub struct SystemMetricsSample {
     pub trainium_host: ::core::option::Option<TrainiumHostMetrics>,
     #[prost(message, repeated, tag = "11")]
     pub generic: ::prost::alloc::vec::Vec<GenericMetric>,
-    #[prost(message, optional, tag = "200")]
-    pub info: ::core::option::Option<RecordInfo>,
 }
 /// The process that wrote a sample, and where it ran.
 #[allow(clippy::all)]
@@ -4327,7 +4325,7 @@ pub struct OpenMetricsFilter {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SubscribeResponse {
-    /// System metrics that are not in `sample` yet, as a legacy StatsRecord.
+    /// Not set: every system metric is in `sample`.
     #[prost(message, optional, tag = "1")]
     pub record: ::core::option::Option<Record>,
     /// System metrics.
