@@ -15,6 +15,7 @@ import (
 	"github.com/hashicorp/go-retryablehttp"
 
 	"github.com/wandb/wandb/core/internal/filestreamstats"
+	"github.com/wandb/wandb/core/internal/gql"
 	"github.com/wandb/wandb/core/internal/wboperation"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -59,6 +60,71 @@ func (fs *fileStream) startProcessingUpdates(
 	return requests
 }
 
+// fetchInitialState returns the state for starting to transmit.
+//
+// It asks the backend whether to send incremental summaries.
+func (fs *fileStream) fetchInitialState(
+	entity string,
+	project string,
+	initialOffsets FileStreamOffsetMap,
+) *FileStreamState {
+	state := &FileStreamState{
+		MaxRequestSizeBytes: max(
+			int(fs.settings.GetFileStreamMaxBytes()),
+			defaultMaxRequestSizeBytes,
+		),
+		MaxFileLineSize: max(
+			int(fs.settings.GetFileStreamMaxLineBytes()),
+			defaultMaxFileLineBytes,
+		),
+		IncrementalSummaries: fs.acceptsSummaryDelta(entity, project),
+	}
+
+	if initialOffsets != nil {
+		state.HistoryLineNum = initialOffsets[HistoryChunk]
+		state.EventsLineNum = initialOffsets[EventsChunk]
+		state.SummaryLineNum = initialOffsets[SummaryChunk]
+		state.ConsoleLineOffset = initialOffsets[OutputChunk]
+	}
+
+	return state
+}
+
+// acceptsSummaryDelta returns whether the backend accepts incremental
+// summaries for the project.
+//
+// Returns false if this cannot be determined.
+func (fs *fileStream) acceptsSummaryDelta(entity, project string) bool {
+	// Uploads wait for the answer, so don't let retries hold them up.
+	ctx, cancel := context.WithTimeout(
+		fs.beforeRunEndCtx,
+		summaryDeltaQueryTimeout,
+	)
+	defer cancel()
+
+	if !fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_SUMMARY_DELTA) {
+		return false
+	}
+
+	response, err := gql.ProjectAcceptsSummaryDelta(
+		ctx,
+		fs.graphqlClient,
+		entity,
+		project,
+	)
+	if err != nil {
+		fs.logger.Warn(
+			"filestream: sending full summaries after failing to check"+
+				" for summary deltas",
+			"error", err,
+		)
+		return false
+	}
+
+	return response.GetProject() != nil &&
+		response.GetProject().GetAcceptsSummaryDelta()
+}
+
 // startTransmitting makes requests to the filestream API.
 //
 // It ingests a channel of requests and outputs a channel of API responses.
@@ -69,26 +135,8 @@ func (fs *fileStream) startProcessingUpdates(
 // by `heartbeatStopwatch`.
 func (fs *fileStream) startTransmitting(
 	requests <-chan *FileStreamRequest,
-	initialOffsets FileStreamOffsetMap,
+	state *FileStreamState,
 ) <-chan map[string]any {
-	state := &FileStreamState{
-		MaxRequestSizeBytes: max(
-			int(fs.settings.GetFileStreamMaxBytes()),
-			defaultMaxRequestSizeBytes,
-		),
-		MaxFileLineSize: max(
-			int(fs.settings.GetFileStreamMaxLineBytes()),
-			defaultMaxFileLineBytes,
-		),
-	}
-
-	if initialOffsets != nil {
-		state.HistoryLineNum = initialOffsets[HistoryChunk]
-		state.EventsLineNum = initialOffsets[EventsChunk]
-		state.SummaryLineNum = initialOffsets[SummaryChunk]
-		state.ConsoleLineOffset = initialOffsets[OutputChunk]
-	}
-
 	transmissions := CollectLoop{
 		Logger:            fs.logger,
 		Printer:           fs.printer,
