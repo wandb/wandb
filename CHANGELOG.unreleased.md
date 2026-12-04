@@ -23,3 +23,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Fixed
 
 - Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
+- `wandb.Audio` accepts `float16` arrays and PyTorch tensors that require gradients, and no longer writes corrupted audio for arrays with non-native byte order (@geoffhardy in https://github.com/wandb/wandb/pull/13522)

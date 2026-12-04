@@ -553,6 +553,24 @@ def test_audio_from_bytes(mock_run):
     assert audio.to_json(run)["path"].endswith(".flac")
 
 
+@pytest.mark.parametrize(
+    "convert",
+    [
+        lambda x: x.astype(np.float16),
+        lambda x: x.astype(">f4"),
+        lambda x: torch.tensor(x, requires_grad=True),
+    ],
+    ids=["float16", "big_endian", "requires_grad"],
+)
+def test_audio_from_unusual_arrays(convert):
+    samples = np.linspace(-0.5, 0.5, 1000)
+
+    audio = wandb.Audio(convert(samples), sample_rate=8000)
+
+    written, _ = soundfile.read(audio._path)
+    np.testing.assert_allclose(written, samples, atol=1e-3)
+
+
 def test_audio_durations():
     audio1 = np.random.uniform(-1, 1, 44100)
     audio2 = np.random.uniform(-1, 1, 88200)

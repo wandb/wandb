@@ -71,10 +71,21 @@ class Audio(BatchableMedia):
                 required='Raw audio requires the soundfile package. To get it, run "pip install soundfile"',
             )
 
+            import numpy as np
+
+            if hasattr(data_or_path, "detach"):
+                data_or_path = data_or_path.detach().cpu()
+            data = np.asarray(data_or_path)
+            # soundfile writes only native-endian float32, float64, int16 and int32.
+            dtype = data.dtype.newbyteorder("=")
+            if dtype.kind == "f" and dtype.itemsize not in (4, 8):
+                dtype = np.dtype("float32")
+            data = data.astype(dtype, copy=False)
+
             tmp_path = os.path.join(MEDIA_TMP.name, runid.generate_id() + ".wav")
 
-            soundfile.write(tmp_path, data_or_path, sample_rate)
-            self._duration = len(data_or_path) / float(sample_rate)
+            soundfile.write(tmp_path, data, sample_rate)
+            self._duration = len(data) / float(sample_rate)
 
             self._set_file(tmp_path, is_tmp=True)
 
