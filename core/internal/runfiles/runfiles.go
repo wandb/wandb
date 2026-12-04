@@ -51,10 +51,14 @@ type Uploader interface {
 	// uploaded at the end of the run.
 	UploadRemaining()
 
-	// Finish waits for all asynchronous operations to finish.
-	//
-	// After this, no other methods may be called.
+	// Finish waits for uploads to finish and queues their filestream updates.
+	// After this, only WaitForCleanup may be called.
 	Finish()
+
+	// WaitForCleanup waits for local cleanup of acknowledged uploads.
+	// Call it after Finish and after draining filestream: acknowledgments
+	// can arrive until filestream finishes.
+	WaitForCleanup()
 }
 
 // UploaderTesting has additional test-only Uploader methods.

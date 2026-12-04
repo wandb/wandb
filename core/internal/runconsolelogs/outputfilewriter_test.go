@@ -65,6 +65,8 @@ func (f *FakeUploader) UploadRemaining() {}
 
 func (f *FakeUploader) Finish() {}
 
+func (f *FakeUploader) WaitForCleanup() {}
+
 // TestOutputFileWriterRotationBySize verifies that chunks rotate based on size.
 func TestOutputFileWriterRotationBySize(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

@@ -721,6 +721,9 @@ func (s *Sender) finishRunSync(
 			s.fileStream.FinishWithExit(exitRecord.ExitCode)
 		}
 	}
+	if s.runfilesUploader != nil {
+		s.runfilesUploader.WaitForCleanup()
+	}
 	s.stats.RecordFinish(context.Background())
 
 	// Indicate that `run.finish()` is done.

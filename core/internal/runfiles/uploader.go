@@ -38,6 +38,7 @@ type uploader struct {
 	settings   *settings.Settings
 
 	uploadBatcher *uploadBatcher
+	cleanup       fileCleanup
 
 	// Files in the run's files directory that we know.
 	knownFiles map[paths.RelativePath]*savedFile
@@ -313,6 +314,10 @@ func (u *uploader) Finish() {
 	}
 }
 
+func (u *uploader) WaitForCleanup() {
+	u.cleanup.worker.Wait()
+}
+
 func (u *uploader) FlushSchedulingForTest() {
 	u.uploadBatcher.Wait()
 	u.uploadWG.Wait()
@@ -329,10 +334,44 @@ func (u *uploader) knownFile(runPath paths.RelativePath) *savedFile {
 			u.operations,
 			u.settings.GetFilesDir(),
 			runPath,
+			&u.cleanup,
 		)
 	}
 
 	return u.knownFiles[runPath]
+}
+
+// fileCleanup serializes hashing without making filestream wait for disk I/O.
+type fileCleanup struct {
+	mu      sync.Mutex
+	worker  sync.WaitGroup
+	pending []func()
+	running bool
+}
+
+func (q *fileCleanup) enqueue(clean func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.pending = append(q.pending, clean)
+	if !q.running {
+		q.running = true
+		q.worker.Go(q.run)
+	}
+}
+
+func (q *fileCleanup) run() {
+	q.mu.Lock()
+	for len(q.pending) > 0 {
+		batch := q.pending
+		q.pending = nil
+		q.mu.Unlock()
+		for _, clean := range batch {
+			clean()
+		}
+		q.mu.Lock()
+	}
+	q.running = false
+	q.mu.Unlock()
 }
 
 // Acquires the stateMu mutex if Finish() has not been called.

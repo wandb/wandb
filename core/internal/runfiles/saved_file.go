@@ -25,6 +25,7 @@ type savedFile struct {
 	ftm             filetransfer.FileTransferManager
 	logger          *observability.CoreLogger
 	operations      *wboperation.WandbOperations
+	cleanup         *fileCleanup
 
 	// The run's files directory, used to confine deletion.
 	filesDir string
@@ -78,6 +79,7 @@ func newSavedFile(
 	operations *wboperation.WandbOperations,
 	filesDir string,
 	runPath paths.RelativePath,
+	cleanup *fileCleanup,
 ) *savedFile {
 	return &savedFile{
 		beforeRunEndCtx: beforeRunEndCtx,
@@ -85,6 +87,7 @@ func newSavedFile(
 		ftm:             ftm,
 		logger:          logger,
 		operations:      operations,
+		cleanup:         cleanup,
 		filesDir:        filesDir,
 		realPath:        filepath.Join(filesDir, string(runPath)),
 		runPath:         runPath,
@@ -221,7 +224,7 @@ func (f *savedFile) onFinishUpload(
 ) {
 	defer f.wg.Done()
 
-	var onComplete func(error)
+	var onAcknowledged func()
 	f.Lock()
 	if task.Err == nil {
 		// Record what we believe the server now has.
@@ -230,7 +233,9 @@ func (f *savedFile) onFinishUpload(
 			f.uploadVersion++
 			f.uploadAcknowledged = false
 			version := f.uploadVersion
-			onComplete = func(err error) { f.onAcknowledged(version, err) }
+			onAcknowledged = func() {
+				f.cleanup.enqueue(func() { f.onAcknowledged(version) })
+			}
 		}
 	}
 	f.maybeReupload()
@@ -243,32 +248,15 @@ func (f *savedFile) onFinishUpload(
 		f.fs.StreamUpdate(&filestream.FilesUploadedUpdate{
 			// Convert backslashes to forward slashes in the file path.
 			// Since the backend API requires forward slashes.
-			RelativePath: filepath.ToSlash(string(f.runPath)),
-
-			OnComplete: onComplete,
+			RelativePath:   filepath.ToSlash(string(f.runPath)),
+			OnAcknowledged: onAcknowledged,
 		})
 	}
 }
 
-// onAcknowledged is called when the filestream request that tells the backend
-// about an upload completes.
-//
-// It is not necessarily called for every upload: it is skipped if the request
-// is dropped, such as when the filestream has died. In all failure cases the
-// local file is kept, so that `wandb sync` can upload it later.
-//
-// The callback may be called after Finish() and on any goroutine.
-func (f *savedFile) onAcknowledged(version uint64, err error) {
-	if err != nil {
-		f.logger.Debug(
-			"runfiles: not deleting file because the backend was not"+
-				" notified of its upload",
-			"path", f.realPath,
-			"error", err,
-		)
-		return
-	}
-
+// onAcknowledged checks and cleans up an upload on the uploader's worker.
+// It may run after Finish, since filestream can acknowledge uploads then.
+func (f *savedFile) onAcknowledged(version uint64) {
 	f.Lock()
 	defer f.Unlock()
 
