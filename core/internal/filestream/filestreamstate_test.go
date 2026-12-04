@@ -136,15 +136,21 @@ func TestState_Pop_FullHistory(t *testing.T) {
 }
 
 func TestState_Pop_PartialHistory(t *testing.T) {
-	state := &FileStreamState{HistoryLineNum: 7}
-	request := &FileStreamRequest{}
-	request.HistoryLines = []string{"one", "two", "three"}
+	// Full summaries can still use space beside a partial history.
+	state := &FileStreamState{
+		HistoryLineNum:      7,
+		MaxRequestSizeBytes: len("one") + len("{}"),
+		MaxFileLineSize:     99,
+		UnsentSummary:       "{}",
+	}
+	request := &FileStreamRequest{HistoryLines: []string{"one", "two", "three"}}
 
 	json, hasMore := pop(t, state, request)
 
 	assert.True(t, hasMore)
 	chunk := json.Files[HistoryFileName]
 	assert.Equal(t, []string{"one"}, chunk.Content)
+	assert.Equal(t, []string{"{}"}, json.Files[SummaryFileName].Content)
 	assert.Equal(t, 7, chunk.Offset)
 	assert.Equal(t, []string{"two", "three"}, request.HistoryLines)
 	assert.Equal(t, 8, state.HistoryLineNum)

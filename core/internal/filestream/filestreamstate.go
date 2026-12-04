@@ -231,6 +231,12 @@ func (s *FileStreamState) popSummary(
 	logger *observability.CoreLogger,
 	printer *observability.Printer,
 ) {
+	// A buffered row sent after a delta could overwrite an explicit
+	// summary value that later deltas won't repeat.
+	if s.IncrementalSummaries && (request.TypedHistory.HasMore() || len(request.HistoryLines) > 0) {
+		return
+	}
+
 	if !request.SummaryUpdates.IsEmpty() {
 		s.applySummaryUpdates(request.SummaryUpdates, logger)
 		request.SummaryUpdates = nil
