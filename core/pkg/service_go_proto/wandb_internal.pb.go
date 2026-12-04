@@ -711,6 +711,177 @@ func (FileTransferInfoRequest_TransferType) EnumDescriptor() ([]byte, []int) {
 	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{101, 0}
 }
 
+// Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsSource in the CES
+// SDK (github.com/wandb/cwevals-go). Keep it in sync when updating the
+// CES SDK.
+type EvalTableField_Source int32
+
+const (
+	EvalTableField_SOURCE_UNSPECIFIED EvalTableField_Source = 0
+	EvalTableField_SOURCE_INPUT       EvalTableField_Source = 1
+	EvalTableField_SOURCE_OUTPUT      EvalTableField_Source = 2
+)
+
+// Enum value maps for EvalTableField_Source.
+var (
+	EvalTableField_Source_name = map[int32]string{
+		0: "SOURCE_UNSPECIFIED",
+		1: "SOURCE_INPUT",
+		2: "SOURCE_OUTPUT",
+	}
+	EvalTableField_Source_value = map[string]int32{
+		"SOURCE_UNSPECIFIED": 0,
+		"SOURCE_INPUT":       1,
+		"SOURCE_OUTPUT":      2,
+	}
+)
+
+func (x EvalTableField_Source) Enum() *EvalTableField_Source {
+	p := new(EvalTableField_Source)
+	*p = x
+	return p
+}
+
+func (x EvalTableField_Source) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EvalTableField_Source) Descriptor() protoreflect.EnumDescriptor {
+	return file_wandb_proto_wandb_internal_proto_enumTypes[10].Descriptor()
+}
+
+func (EvalTableField_Source) Type() protoreflect.EnumType {
+	return &file_wandb_proto_wandb_internal_proto_enumTypes[10]
+}
+
+func (x EvalTableField_Source) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EvalTableField_Source.Descriptor instead.
+func (EvalTableField_Source) EnumDescriptor() ([]byte, []int) {
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{132, 0}
+}
+
+// Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsValueType in the
+// CES SDK (github.com/wandb/cwevals-go). Keep it in sync when updating
+// the CES SDK.
+type EvalTableField_ValueType int32
+
+const (
+	EvalTableField_VALUE_TYPE_UNSPECIFIED EvalTableField_ValueType = 0
+	EvalTableField_VALUE_TYPE_BOOLEAN     EvalTableField_ValueType = 1
+	EvalTableField_VALUE_TYPE_INTEGER     EvalTableField_ValueType = 2
+	EvalTableField_VALUE_TYPE_NUMBER      EvalTableField_ValueType = 3
+	EvalTableField_VALUE_TYPE_STRING      EvalTableField_ValueType = 4
+	EvalTableField_VALUE_TYPE_JSON        EvalTableField_ValueType = 5
+)
+
+// Enum value maps for EvalTableField_ValueType.
+var (
+	EvalTableField_ValueType_name = map[int32]string{
+		0: "VALUE_TYPE_UNSPECIFIED",
+		1: "VALUE_TYPE_BOOLEAN",
+		2: "VALUE_TYPE_INTEGER",
+		3: "VALUE_TYPE_NUMBER",
+		4: "VALUE_TYPE_STRING",
+		5: "VALUE_TYPE_JSON",
+	}
+	EvalTableField_ValueType_value = map[string]int32{
+		"VALUE_TYPE_UNSPECIFIED": 0,
+		"VALUE_TYPE_BOOLEAN":     1,
+		"VALUE_TYPE_INTEGER":     2,
+		"VALUE_TYPE_NUMBER":      3,
+		"VALUE_TYPE_STRING":      4,
+		"VALUE_TYPE_JSON":        5,
+	}
+)
+
+func (x EvalTableField_ValueType) Enum() *EvalTableField_ValueType {
+	p := new(EvalTableField_ValueType)
+	*p = x
+	return p
+}
+
+func (x EvalTableField_ValueType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EvalTableField_ValueType) Descriptor() protoreflect.EnumDescriptor {
+	return file_wandb_proto_wandb_internal_proto_enumTypes[11].Descriptor()
+}
+
+func (EvalTableField_ValueType) Type() protoreflect.EnumType {
+	return &file_wandb_proto_wandb_internal_proto_enumTypes[11]
+}
+
+func (x EvalTableField_ValueType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EvalTableField_ValueType.Descriptor instead.
+func (EvalTableField_ValueType) EnumDescriptor() ([]byte, []int) {
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{132, 1}
+}
+
+// Mirrors cwevals.EvalTableColumnNewParamsScorersValueType in the CES
+// SDK (github.com/wandb/cwevals-go). Keep it in sync when updating the
+// CES SDK.
+type EvalTableScorer_ValueType int32
+
+const (
+	EvalTableScorer_VALUE_TYPE_UNSPECIFIED EvalTableScorer_ValueType = 0
+	EvalTableScorer_VALUE_TYPE_BOOLEAN     EvalTableScorer_ValueType = 1
+	EvalTableScorer_VALUE_TYPE_INTEGER     EvalTableScorer_ValueType = 2
+	EvalTableScorer_VALUE_TYPE_NUMBER      EvalTableScorer_ValueType = 3
+	EvalTableScorer_VALUE_TYPE_STRING      EvalTableScorer_ValueType = 4
+)
+
+// Enum value maps for EvalTableScorer_ValueType.
+var (
+	EvalTableScorer_ValueType_name = map[int32]string{
+		0: "VALUE_TYPE_UNSPECIFIED",
+		1: "VALUE_TYPE_BOOLEAN",
+		2: "VALUE_TYPE_INTEGER",
+		3: "VALUE_TYPE_NUMBER",
+		4: "VALUE_TYPE_STRING",
+	}
+	EvalTableScorer_ValueType_value = map[string]int32{
+		"VALUE_TYPE_UNSPECIFIED": 0,
+		"VALUE_TYPE_BOOLEAN":     1,
+		"VALUE_TYPE_INTEGER":     2,
+		"VALUE_TYPE_NUMBER":      3,
+		"VALUE_TYPE_STRING":      4,
+	}
+)
+
+func (x EvalTableScorer_ValueType) Enum() *EvalTableScorer_ValueType {
+	p := new(EvalTableScorer_ValueType)
+	*p = x
+	return p
+}
+
+func (x EvalTableScorer_ValueType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EvalTableScorer_ValueType) Descriptor() protoreflect.EnumDescriptor {
+	return file_wandb_proto_wandb_internal_proto_enumTypes[12].Descriptor()
+}
+
+func (EvalTableScorer_ValueType) Type() protoreflect.EnumType {
+	return &file_wandb_proto_wandb_internal_proto_enumTypes[12]
+}
+
+func (x EvalTableScorer_ValueType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EvalTableScorer_ValueType.Descriptor instead.
+func (EvalTableScorer_ValueType) EnumDescriptor() ([]byte, []int) {
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{133, 0}
+}
+
 // A sequence of Records fully defines a run.
 //
 // Records make up a run's transaction log, which can be replayed to reupload
@@ -10035,7 +10206,7 @@ func (x *EvalTableRowValues) GetValues() []*EvalTableValue {
 }
 
 // A cell's value, which must match its column's declared type, except
-// that int_value is also allowed in "number" columns.
+// that int_value is also allowed in VALUE_TYPE_NUMBER columns.
 // An unset value is null.
 type EvalTableValue struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -10164,7 +10335,7 @@ type EvalTableValue_StringValue struct {
 }
 
 type EvalTableValue_JsonValue struct {
-	// An encoded JSON value, for "json" columns.
+	// An encoded JSON value, for VALUE_TYPE_JSON columns.
 	JsonValue string `protobuf:"bytes,5,opt,name=json_value,json=jsonValue,proto3,oneof"`
 }
 
@@ -10189,14 +10360,10 @@ func (*EvalTableValue_JsonValue) isEvalTableValue_Value() {}
 func (*EvalTableValue_WandbMediaJson) isEvalTableValue_Value() {}
 
 type EvalTableField struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// "input" or "output".
-	// One of: cwevals.EvalTableColumnNewParamsDatasetFieldsSource
-	Source string `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
-	Name   string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// A CES value type: "boolean", "integer", "number", "string", or "json".
-	// One of: cwevals.EvalTableColumnNewParamsDatasetFieldsValueType
-	ValueType string `protobuf:"bytes,3,opt,name=value_type,json=valueType,proto3" json:"value_type,omitempty"`
+	state     protoimpl.MessageState   `protogen:"open.v1"`
+	Source    EvalTableField_Source    `protobuf:"varint,1,opt,name=source,proto3,enum=wandb_internal.EvalTableField_Source" json:"source,omitempty"`
+	Name      string                   `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	ValueType EvalTableField_ValueType `protobuf:"varint,3,opt,name=value_type,json=valueType,proto3,enum=wandb_internal.EvalTableField_ValueType" json:"value_type,omitempty"`
 	// The `_type` of a media column's W&B media, like "image-file", or unset
 	// for other columns. wandb-core converts the column's values to CES
 	// extension values.
@@ -10235,11 +10402,11 @@ func (*EvalTableField) Descriptor() ([]byte, []int) {
 	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{132}
 }
 
-func (x *EvalTableField) GetSource() string {
+func (x *EvalTableField) GetSource() EvalTableField_Source {
 	if x != nil {
 		return x.Source
 	}
-	return ""
+	return EvalTableField_SOURCE_UNSPECIFIED
 }
 
 func (x *EvalTableField) GetName() string {
@@ -10249,11 +10416,11 @@ func (x *EvalTableField) GetName() string {
 	return ""
 }
 
-func (x *EvalTableField) GetValueType() string {
+func (x *EvalTableField) GetValueType() EvalTableField_ValueType {
 	if x != nil {
 		return x.ValueType
 	}
-	return ""
+	return EvalTableField_VALUE_TYPE_UNSPECIFIED
 }
 
 func (x *EvalTableField) GetWandbMediaType() string {
@@ -10264,11 +10431,9 @@ func (x *EvalTableField) GetWandbMediaType() string {
 }
 
 type EvalTableScorer struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// A CES primitive value type: "boolean", "integer", "number", or "string".
-	// One of: cwevals.EvalTableColumnNewParamsScorersValueType
-	ValueType     string `protobuf:"bytes,2,opt,name=value_type,json=valueType,proto3" json:"value_type,omitempty"`
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	Name          string                    `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	ValueType     EvalTableScorer_ValueType `protobuf:"varint,2,opt,name=value_type,json=valueType,proto3,enum=wandb_internal.EvalTableScorer_ValueType" json:"value_type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10310,11 +10475,11 @@ func (x *EvalTableScorer) GetName() string {
 	return ""
 }
 
-func (x *EvalTableScorer) GetValueType() string {
+func (x *EvalTableScorer) GetValueType() EvalTableScorer_ValueType {
 	if x != nil {
 		return x.ValueType
 	}
-	return ""
+	return EvalTableScorer_VALUE_TYPE_UNSPECIFIED
 }
 
 type UploadEvalTableResponse struct {
@@ -13446,17 +13611,34 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\n" +
 	"json_value\x18\x05 \x01(\tH\x00R\tjsonValue\x12*\n" +
 	"\x10wandb_media_json\x18\x06 \x01(\tH\x00R\x0ewandbMediaJsonB\a\n" +
-	"\x05value\"\x85\x01\n" +
-	"\x0eEvalTableField\x12\x16\n" +
-	"\x06source\x18\x01 \x01(\tR\x06source\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1d\n" +
+	"\x05value\"\xba\x03\n" +
+	"\x0eEvalTableField\x12=\n" +
+	"\x06source\x18\x01 \x01(\x0e2%.wandb_internal.EvalTableField.SourceR\x06source\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12G\n" +
 	"\n" +
-	"value_type\x18\x03 \x01(\tR\tvalueType\x12(\n" +
-	"\x10wandb_media_type\x18\x04 \x01(\tR\x0ewandbMediaType\"D\n" +
+	"value_type\x18\x03 \x01(\x0e2(.wandb_internal.EvalTableField.ValueTypeR\tvalueType\x12(\n" +
+	"\x10wandb_media_type\x18\x04 \x01(\tR\x0ewandbMediaType\"E\n" +
+	"\x06Source\x12\x16\n" +
+	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fSOURCE_INPUT\x10\x01\x12\x11\n" +
+	"\rSOURCE_OUTPUT\x10\x02\"\x9a\x01\n" +
+	"\tValueType\x12\x1a\n" +
+	"\x16VALUE_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12VALUE_TYPE_BOOLEAN\x10\x01\x12\x16\n" +
+	"\x12VALUE_TYPE_INTEGER\x10\x02\x12\x15\n" +
+	"\x11VALUE_TYPE_NUMBER\x10\x03\x12\x15\n" +
+	"\x11VALUE_TYPE_STRING\x10\x04\x12\x13\n" +
+	"\x0fVALUE_TYPE_JSON\x10\x05\"\xf7\x01\n" +
 	"\x0fEvalTableScorer\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12H\n" +
 	"\n" +
-	"value_type\x18\x02 \x01(\tR\tvalueType\"\xf0\x01\n" +
+	"value_type\x18\x02 \x01(\x0e2).wandb_internal.EvalTableScorer.ValueTypeR\tvalueType\"\x85\x01\n" +
+	"\tValueType\x12\x1a\n" +
+	"\x16VALUE_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12VALUE_TYPE_BOOLEAN\x10\x01\x12\x16\n" +
+	"\x12VALUE_TYPE_INTEGER\x10\x02\x12\x15\n" +
+	"\x11VALUE_TYPE_NUMBER\x10\x03\x12\x15\n" +
+	"\x11VALUE_TYPE_STRING\x10\x04\"\xf0\x01\n" +
 	"\x17UploadEvalTableResponse\x12#\n" +
 	"\revaluation_id\x18\x01 \x01(\tR\fevaluationId\x122\n" +
 	"\x15evaluation_version_id\x18\x02 \x01(\tR\x13evaluationVersionId\x12\x1d\n" +
@@ -13725,7 +13907,7 @@ func file_wandb_proto_wandb_internal_proto_rawDescGZIP() []byte {
 	return file_wandb_proto_wandb_internal_proto_rawDescData
 }
 
-var file_wandb_proto_wandb_internal_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
+var file_wandb_proto_wandb_internal_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
 var file_wandb_proto_wandb_internal_proto_msgTypes = make([]protoimpl.MessageInfo, 171)
 var file_wandb_proto_wandb_internal_proto_goTypes = []any{
 	(ServerFeature)(0),                          // 0: wandb_internal.ServerFeature
@@ -13738,440 +13920,446 @@ var file_wandb_proto_wandb_internal_proto_goTypes = []any{
 	(StatsRecord_StatsType)(0),                  // 7: wandb_internal.StatsRecord.StatsType
 	(DeferRequest_DeferState)(0),                // 8: wandb_internal.DeferRequest.DeferState
 	(FileTransferInfoRequest_TransferType)(0),   // 9: wandb_internal.FileTransferInfoRequest.TransferType
-	(*Record)(nil),                              // 10: wandb_internal.Record
-	(*Control)(nil),                             // 11: wandb_internal.Control
-	(*Result)(nil),                              // 12: wandb_internal.Result
-	(*FinalRecord)(nil),                         // 13: wandb_internal.FinalRecord
-	(*VersionInfo)(nil),                         // 14: wandb_internal.VersionInfo
-	(*HeaderRecord)(nil),                        // 15: wandb_internal.HeaderRecord
-	(*FooterRecord)(nil),                        // 16: wandb_internal.FooterRecord
-	(*BranchPoint)(nil),                         // 17: wandb_internal.BranchPoint
-	(*RunRecord)(nil),                           // 18: wandb_internal.RunRecord
-	(*GitRepoRecord)(nil),                       // 19: wandb_internal.GitRepoRecord
-	(*RunUpdateResult)(nil),                     // 20: wandb_internal.RunUpdateResult
-	(*ErrorInfo)(nil),                           // 21: wandb_internal.ErrorInfo
-	(*RunExitRecord)(nil),                       // 22: wandb_internal.RunExitRecord
-	(*RunExitResult)(nil),                       // 23: wandb_internal.RunExitResult
-	(*RunPreemptingRecord)(nil),                 // 24: wandb_internal.RunPreemptingRecord
-	(*RunPreemptingResult)(nil),                 // 25: wandb_internal.RunPreemptingResult
-	(*SettingsRecord)(nil),                      // 26: wandb_internal.SettingsRecord
-	(*SettingsItem)(nil),                        // 27: wandb_internal.SettingsItem
-	(*HistoryStep)(nil),                         // 28: wandb_internal.HistoryStep
-	(*HistoryRecord)(nil),                       // 29: wandb_internal.HistoryRecord
-	(*HistoryItem)(nil),                         // 30: wandb_internal.HistoryItem
-	(*HistoryResult)(nil),                       // 31: wandb_internal.HistoryResult
-	(*OutputRecord)(nil),                        // 32: wandb_internal.OutputRecord
-	(*OutputResult)(nil),                        // 33: wandb_internal.OutputResult
-	(*OutputRawRecord)(nil),                     // 34: wandb_internal.OutputRawRecord
-	(*OutputRawResult)(nil),                     // 35: wandb_internal.OutputRawResult
-	(*OutputLoggerRecord)(nil),                  // 36: wandb_internal.OutputLoggerRecord
-	(*MetricRecord)(nil),                        // 37: wandb_internal.MetricRecord
-	(*MetricResult)(nil),                        // 38: wandb_internal.MetricResult
-	(*MetricOptions)(nil),                       // 39: wandb_internal.MetricOptions
-	(*MetricControl)(nil),                       // 40: wandb_internal.MetricControl
-	(*MetricSummary)(nil),                       // 41: wandb_internal.MetricSummary
-	(*ConfigRecord)(nil),                        // 42: wandb_internal.ConfigRecord
-	(*ConfigItem)(nil),                          // 43: wandb_internal.ConfigItem
-	(*ConfigResult)(nil),                        // 44: wandb_internal.ConfigResult
-	(*SummaryRecord)(nil),                       // 45: wandb_internal.SummaryRecord
-	(*SummaryItem)(nil),                         // 46: wandb_internal.SummaryItem
-	(*SummaryResult)(nil),                       // 47: wandb_internal.SummaryResult
-	(*FilesRecord)(nil),                         // 48: wandb_internal.FilesRecord
-	(*FilesItem)(nil),                           // 49: wandb_internal.FilesItem
-	(*FilesResult)(nil),                         // 50: wandb_internal.FilesResult
-	(*StatsRecord)(nil),                         // 51: wandb_internal.StatsRecord
-	(*StatsItem)(nil),                           // 52: wandb_internal.StatsItem
-	(*ArtifactRecord)(nil),                      // 53: wandb_internal.ArtifactRecord
-	(*ArtifactManifest)(nil),                    // 54: wandb_internal.ArtifactManifest
-	(*ArtifactManifestEntry)(nil),               // 55: wandb_internal.ArtifactManifestEntry
-	(*ExtraItem)(nil),                           // 56: wandb_internal.ExtraItem
-	(*StoragePolicyConfigItem)(nil),             // 57: wandb_internal.StoragePolicyConfigItem
-	(*ArtifactResult)(nil),                      // 58: wandb_internal.ArtifactResult
-	(*LinkArtifactResult)(nil),                  // 59: wandb_internal.LinkArtifactResult
-	(*LinkArtifactRequest)(nil),                 // 60: wandb_internal.LinkArtifactRequest
-	(*LinkArtifactResponse)(nil),                // 61: wandb_internal.LinkArtifactResponse
-	(*TBRecord)(nil),                            // 62: wandb_internal.TBRecord
-	(*TBResult)(nil),                            // 63: wandb_internal.TBResult
-	(*AlertRecord)(nil),                         // 64: wandb_internal.AlertRecord
-	(*AlertResult)(nil),                         // 65: wandb_internal.AlertResult
-	(*Request)(nil),                             // 66: wandb_internal.Request
-	(*Response)(nil),                            // 67: wandb_internal.Response
-	(*DeferRequest)(nil),                        // 68: wandb_internal.DeferRequest
-	(*PauseRequest)(nil),                        // 69: wandb_internal.PauseRequest
-	(*PauseResponse)(nil),                       // 70: wandb_internal.PauseResponse
-	(*ResumeRequest)(nil),                       // 71: wandb_internal.ResumeRequest
-	(*ResumeResponse)(nil),                      // 72: wandb_internal.ResumeResponse
-	(*LoginRequest)(nil),                        // 73: wandb_internal.LoginRequest
-	(*LoginResponse)(nil),                       // 74: wandb_internal.LoginResponse
-	(*GetSummaryRequest)(nil),                   // 75: wandb_internal.GetSummaryRequest
-	(*GetSummaryResponse)(nil),                  // 76: wandb_internal.GetSummaryResponse
-	(*GetSystemMetricsRequest)(nil),             // 77: wandb_internal.GetSystemMetricsRequest
-	(*SystemMetricSample)(nil),                  // 78: wandb_internal.SystemMetricSample
-	(*SystemMetricsBuffer)(nil),                 // 79: wandb_internal.SystemMetricsBuffer
-	(*GetSystemMetricsResponse)(nil),            // 80: wandb_internal.GetSystemMetricsResponse
-	(*StatusRequest)(nil),                       // 81: wandb_internal.StatusRequest
-	(*StatusResponse)(nil),                      // 82: wandb_internal.StatusResponse
-	(*StopStatusRequest)(nil),                   // 83: wandb_internal.StopStatusRequest
-	(*StopStatusResponse)(nil),                  // 84: wandb_internal.StopStatusResponse
-	(*NetworkStatusRequest)(nil),                // 85: wandb_internal.NetworkStatusRequest
-	(*NetworkStatusResponse)(nil),               // 86: wandb_internal.NetworkStatusResponse
-	(*HttpResponse)(nil),                        // 87: wandb_internal.HttpResponse
-	(*InternalMessagesRequest)(nil),             // 88: wandb_internal.InternalMessagesRequest
-	(*InternalMessagesResponse)(nil),            // 89: wandb_internal.InternalMessagesResponse
-	(*InternalMessages)(nil),                    // 90: wandb_internal.InternalMessages
-	(*PollExitRequest)(nil),                     // 91: wandb_internal.PollExitRequest
-	(*PollExitResponse)(nil),                    // 92: wandb_internal.PollExitResponse
-	(*OperationStatsRequest)(nil),               // 93: wandb_internal.OperationStatsRequest
-	(*OperationStatsResponse)(nil),              // 94: wandb_internal.OperationStatsResponse
-	(*OperationStats)(nil),                      // 95: wandb_internal.OperationStats
-	(*Operation)(nil),                           // 96: wandb_internal.Operation
-	(*SenderMarkRequest)(nil),                   // 97: wandb_internal.SenderMarkRequest
-	(*SyncFinishRequest)(nil),                   // 98: wandb_internal.SyncFinishRequest
-	(*SyncResponse)(nil),                        // 99: wandb_internal.SyncResponse
-	(*SenderReadRequest)(nil),                   // 100: wandb_internal.SenderReadRequest
-	(*StatusReportRequest)(nil),                 // 101: wandb_internal.StatusReportRequest
-	(*SummaryRecordRequest)(nil),                // 102: wandb_internal.SummaryRecordRequest
-	(*TelemetryRecordRequest)(nil),              // 103: wandb_internal.TelemetryRecordRequest
-	(*ServerInfoRequest)(nil),                   // 104: wandb_internal.ServerInfoRequest
-	(*ServerInfoResponse)(nil),                  // 105: wandb_internal.ServerInfoResponse
-	(*ServerMessages)(nil),                      // 106: wandb_internal.ServerMessages
-	(*ServerMessage)(nil),                       // 107: wandb_internal.ServerMessage
-	(*FileCounts)(nil),                          // 108: wandb_internal.FileCounts
-	(*FilePusherStats)(nil),                     // 109: wandb_internal.FilePusherStats
-	(*FilesUploaded)(nil),                       // 110: wandb_internal.FilesUploaded
-	(*FileTransferInfoRequest)(nil),             // 111: wandb_internal.FileTransferInfoRequest
-	(*LocalInfo)(nil),                           // 112: wandb_internal.LocalInfo
-	(*ShutdownRequest)(nil),                     // 113: wandb_internal.ShutdownRequest
-	(*ShutdownResponse)(nil),                    // 114: wandb_internal.ShutdownResponse
-	(*AttachRequest)(nil),                       // 115: wandb_internal.AttachRequest
-	(*AttachResponse)(nil),                      // 116: wandb_internal.AttachResponse
-	(*TestInjectRequest)(nil),                   // 117: wandb_internal.TestInjectRequest
-	(*TestInjectResponse)(nil),                  // 118: wandb_internal.TestInjectResponse
-	(*HistoryAction)(nil),                       // 119: wandb_internal.HistoryAction
-	(*PartialHistoryRequest)(nil),               // 120: wandb_internal.PartialHistoryRequest
-	(*PartialHistoryResponse)(nil),              // 121: wandb_internal.PartialHistoryResponse
-	(*HistoryStepRequest)(nil),                  // 122: wandb_internal.HistoryStepRequest
-	(*HistoryStepResponse)(nil),                 // 123: wandb_internal.HistoryStepResponse
-	(*SampledHistoryRequest)(nil),               // 124: wandb_internal.SampledHistoryRequest
-	(*SampledHistoryItem)(nil),                  // 125: wandb_internal.SampledHistoryItem
-	(*SampledHistoryResponse)(nil),              // 126: wandb_internal.SampledHistoryResponse
-	(*RunStatusRequest)(nil),                    // 127: wandb_internal.RunStatusRequest
-	(*RunStatusResponse)(nil),                   // 128: wandb_internal.RunStatusResponse
-	(*WaitForRunExitFlushRequest)(nil),          // 129: wandb_internal.WaitForRunExitFlushRequest
-	(*WaitForRunExitFlushResponse)(nil),         // 130: wandb_internal.WaitForRunExitFlushResponse
-	(*CheckVersionRequest)(nil),                 // 131: wandb_internal.CheckVersionRequest
-	(*CheckVersionResponse)(nil),                // 132: wandb_internal.CheckVersionResponse
-	(*JobInfoRequest)(nil),                      // 133: wandb_internal.JobInfoRequest
-	(*JobInfoResponse)(nil),                     // 134: wandb_internal.JobInfoResponse
-	(*LogArtifactRequest)(nil),                  // 135: wandb_internal.LogArtifactRequest
-	(*LogArtifactResponse)(nil),                 // 136: wandb_internal.LogArtifactResponse
-	(*UploadEvalTableRequest)(nil),              // 137: wandb_internal.UploadEvalTableRequest
-	(*EvalTableData)(nil),                       // 138: wandb_internal.EvalTableData
-	(*EvalTableRow)(nil),                        // 139: wandb_internal.EvalTableRow
-	(*EvalTableRowValues)(nil),                  // 140: wandb_internal.EvalTableRowValues
-	(*EvalTableValue)(nil),                      // 141: wandb_internal.EvalTableValue
-	(*EvalTableField)(nil),                      // 142: wandb_internal.EvalTableField
-	(*EvalTableScorer)(nil),                     // 143: wandb_internal.EvalTableScorer
-	(*UploadEvalTableResponse)(nil),             // 144: wandb_internal.UploadEvalTableResponse
-	(*DownloadArtifactRequest)(nil),             // 145: wandb_internal.DownloadArtifactRequest
-	(*DownloadArtifactResponse)(nil),            // 146: wandb_internal.DownloadArtifactResponse
-	(*KeepaliveRequest)(nil),                    // 147: wandb_internal.KeepaliveRequest
-	(*KeepaliveResponse)(nil),                   // 148: wandb_internal.KeepaliveResponse
-	(*ArtifactInfo)(nil),                        // 149: wandb_internal.ArtifactInfo
-	(*GitInfo)(nil),                             // 150: wandb_internal.GitInfo
-	(*GitSource)(nil),                           // 151: wandb_internal.GitSource
-	(*ImageSource)(nil),                         // 152: wandb_internal.ImageSource
-	(*Source)(nil),                              // 153: wandb_internal.Source
-	(*JobSource)(nil),                           // 154: wandb_internal.JobSource
-	(*PartialJobArtifact)(nil),                  // 155: wandb_internal.PartialJobArtifact
-	(*UseArtifactRecord)(nil),                   // 156: wandb_internal.UseArtifactRecord
-	(*UseArtifactResult)(nil),                   // 157: wandb_internal.UseArtifactResult
-	(*CancelRequest)(nil),                       // 158: wandb_internal.CancelRequest
-	(*CancelResponse)(nil),                      // 159: wandb_internal.CancelResponse
-	(*ProbeSystemInfoRequest)(nil),              // 160: wandb_internal.ProbeSystemInfoRequest
-	(*DiskInfo)(nil),                            // 161: wandb_internal.DiskInfo
-	(*MemoryInfo)(nil),                          // 162: wandb_internal.MemoryInfo
-	(*CpuInfo)(nil),                             // 163: wandb_internal.CpuInfo
-	(*AppleInfo)(nil),                           // 164: wandb_internal.AppleInfo
-	(*GpuNvidiaInfo)(nil),                       // 165: wandb_internal.GpuNvidiaInfo
-	(*GpuAmdInfo)(nil),                          // 166: wandb_internal.GpuAmdInfo
-	(*TrainiumInfo)(nil),                        // 167: wandb_internal.TrainiumInfo
-	(*TPUInfo)(nil),                             // 168: wandb_internal.TPUInfo
-	(*CoreWeaveInfo)(nil),                       // 169: wandb_internal.CoreWeaveInfo
-	(*EnvironmentRecord)(nil),                   // 170: wandb_internal.EnvironmentRecord
-	(*PythonPackagesRequest)(nil),               // 171: wandb_internal.PythonPackagesRequest
-	(*JobInputPath)(nil),                        // 172: wandb_internal.JobInputPath
-	(*JobInputSource)(nil),                      // 173: wandb_internal.JobInputSource
-	(*JobInputRequest)(nil),                     // 174: wandb_internal.JobInputRequest
-	nil,                                         // 175: wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry
-	nil,                                         // 176: wandb_internal.EnvironmentRecord.DiskEntry
-	nil,                                         // 177: wandb_internal.EnvironmentRecord.SlurmEntry
-	(*PythonPackagesRequest_PythonPackage)(nil), // 178: wandb_internal.PythonPackagesRequest.PythonPackage
-	(*JobInputSource_RunConfigSource)(nil),      // 179: wandb_internal.JobInputSource.RunConfigSource
-	(*JobInputSource_ConfigFileSource)(nil),     // 180: wandb_internal.JobInputSource.ConfigFileSource
-	(*TelemetryRecord)(nil),                     // 181: wandb_internal.TelemetryRecord
-	(*emptypb.Empty)(nil),                       // 182: google.protobuf.Empty
-	(*XRecordInfo)(nil),                         // 183: wandb_internal._RecordInfo
-	(*XResultInfo)(nil),                         // 184: wandb_internal._ResultInfo
-	(*timestamppb.Timestamp)(nil),               // 185: google.protobuf.Timestamp
-	(structpb.NullValue)(0),                     // 186: google.protobuf.NullValue
-	(*XRequestInfo)(nil),                        // 187: wandb_internal._RequestInfo
+	(EvalTableField_Source)(0),                  // 10: wandb_internal.EvalTableField.Source
+	(EvalTableField_ValueType)(0),               // 11: wandb_internal.EvalTableField.ValueType
+	(EvalTableScorer_ValueType)(0),              // 12: wandb_internal.EvalTableScorer.ValueType
+	(*Record)(nil),                              // 13: wandb_internal.Record
+	(*Control)(nil),                             // 14: wandb_internal.Control
+	(*Result)(nil),                              // 15: wandb_internal.Result
+	(*FinalRecord)(nil),                         // 16: wandb_internal.FinalRecord
+	(*VersionInfo)(nil),                         // 17: wandb_internal.VersionInfo
+	(*HeaderRecord)(nil),                        // 18: wandb_internal.HeaderRecord
+	(*FooterRecord)(nil),                        // 19: wandb_internal.FooterRecord
+	(*BranchPoint)(nil),                         // 20: wandb_internal.BranchPoint
+	(*RunRecord)(nil),                           // 21: wandb_internal.RunRecord
+	(*GitRepoRecord)(nil),                       // 22: wandb_internal.GitRepoRecord
+	(*RunUpdateResult)(nil),                     // 23: wandb_internal.RunUpdateResult
+	(*ErrorInfo)(nil),                           // 24: wandb_internal.ErrorInfo
+	(*RunExitRecord)(nil),                       // 25: wandb_internal.RunExitRecord
+	(*RunExitResult)(nil),                       // 26: wandb_internal.RunExitResult
+	(*RunPreemptingRecord)(nil),                 // 27: wandb_internal.RunPreemptingRecord
+	(*RunPreemptingResult)(nil),                 // 28: wandb_internal.RunPreemptingResult
+	(*SettingsRecord)(nil),                      // 29: wandb_internal.SettingsRecord
+	(*SettingsItem)(nil),                        // 30: wandb_internal.SettingsItem
+	(*HistoryStep)(nil),                         // 31: wandb_internal.HistoryStep
+	(*HistoryRecord)(nil),                       // 32: wandb_internal.HistoryRecord
+	(*HistoryItem)(nil),                         // 33: wandb_internal.HistoryItem
+	(*HistoryResult)(nil),                       // 34: wandb_internal.HistoryResult
+	(*OutputRecord)(nil),                        // 35: wandb_internal.OutputRecord
+	(*OutputResult)(nil),                        // 36: wandb_internal.OutputResult
+	(*OutputRawRecord)(nil),                     // 37: wandb_internal.OutputRawRecord
+	(*OutputRawResult)(nil),                     // 38: wandb_internal.OutputRawResult
+	(*OutputLoggerRecord)(nil),                  // 39: wandb_internal.OutputLoggerRecord
+	(*MetricRecord)(nil),                        // 40: wandb_internal.MetricRecord
+	(*MetricResult)(nil),                        // 41: wandb_internal.MetricResult
+	(*MetricOptions)(nil),                       // 42: wandb_internal.MetricOptions
+	(*MetricControl)(nil),                       // 43: wandb_internal.MetricControl
+	(*MetricSummary)(nil),                       // 44: wandb_internal.MetricSummary
+	(*ConfigRecord)(nil),                        // 45: wandb_internal.ConfigRecord
+	(*ConfigItem)(nil),                          // 46: wandb_internal.ConfigItem
+	(*ConfigResult)(nil),                        // 47: wandb_internal.ConfigResult
+	(*SummaryRecord)(nil),                       // 48: wandb_internal.SummaryRecord
+	(*SummaryItem)(nil),                         // 49: wandb_internal.SummaryItem
+	(*SummaryResult)(nil),                       // 50: wandb_internal.SummaryResult
+	(*FilesRecord)(nil),                         // 51: wandb_internal.FilesRecord
+	(*FilesItem)(nil),                           // 52: wandb_internal.FilesItem
+	(*FilesResult)(nil),                         // 53: wandb_internal.FilesResult
+	(*StatsRecord)(nil),                         // 54: wandb_internal.StatsRecord
+	(*StatsItem)(nil),                           // 55: wandb_internal.StatsItem
+	(*ArtifactRecord)(nil),                      // 56: wandb_internal.ArtifactRecord
+	(*ArtifactManifest)(nil),                    // 57: wandb_internal.ArtifactManifest
+	(*ArtifactManifestEntry)(nil),               // 58: wandb_internal.ArtifactManifestEntry
+	(*ExtraItem)(nil),                           // 59: wandb_internal.ExtraItem
+	(*StoragePolicyConfigItem)(nil),             // 60: wandb_internal.StoragePolicyConfigItem
+	(*ArtifactResult)(nil),                      // 61: wandb_internal.ArtifactResult
+	(*LinkArtifactResult)(nil),                  // 62: wandb_internal.LinkArtifactResult
+	(*LinkArtifactRequest)(nil),                 // 63: wandb_internal.LinkArtifactRequest
+	(*LinkArtifactResponse)(nil),                // 64: wandb_internal.LinkArtifactResponse
+	(*TBRecord)(nil),                            // 65: wandb_internal.TBRecord
+	(*TBResult)(nil),                            // 66: wandb_internal.TBResult
+	(*AlertRecord)(nil),                         // 67: wandb_internal.AlertRecord
+	(*AlertResult)(nil),                         // 68: wandb_internal.AlertResult
+	(*Request)(nil),                             // 69: wandb_internal.Request
+	(*Response)(nil),                            // 70: wandb_internal.Response
+	(*DeferRequest)(nil),                        // 71: wandb_internal.DeferRequest
+	(*PauseRequest)(nil),                        // 72: wandb_internal.PauseRequest
+	(*PauseResponse)(nil),                       // 73: wandb_internal.PauseResponse
+	(*ResumeRequest)(nil),                       // 74: wandb_internal.ResumeRequest
+	(*ResumeResponse)(nil),                      // 75: wandb_internal.ResumeResponse
+	(*LoginRequest)(nil),                        // 76: wandb_internal.LoginRequest
+	(*LoginResponse)(nil),                       // 77: wandb_internal.LoginResponse
+	(*GetSummaryRequest)(nil),                   // 78: wandb_internal.GetSummaryRequest
+	(*GetSummaryResponse)(nil),                  // 79: wandb_internal.GetSummaryResponse
+	(*GetSystemMetricsRequest)(nil),             // 80: wandb_internal.GetSystemMetricsRequest
+	(*SystemMetricSample)(nil),                  // 81: wandb_internal.SystemMetricSample
+	(*SystemMetricsBuffer)(nil),                 // 82: wandb_internal.SystemMetricsBuffer
+	(*GetSystemMetricsResponse)(nil),            // 83: wandb_internal.GetSystemMetricsResponse
+	(*StatusRequest)(nil),                       // 84: wandb_internal.StatusRequest
+	(*StatusResponse)(nil),                      // 85: wandb_internal.StatusResponse
+	(*StopStatusRequest)(nil),                   // 86: wandb_internal.StopStatusRequest
+	(*StopStatusResponse)(nil),                  // 87: wandb_internal.StopStatusResponse
+	(*NetworkStatusRequest)(nil),                // 88: wandb_internal.NetworkStatusRequest
+	(*NetworkStatusResponse)(nil),               // 89: wandb_internal.NetworkStatusResponse
+	(*HttpResponse)(nil),                        // 90: wandb_internal.HttpResponse
+	(*InternalMessagesRequest)(nil),             // 91: wandb_internal.InternalMessagesRequest
+	(*InternalMessagesResponse)(nil),            // 92: wandb_internal.InternalMessagesResponse
+	(*InternalMessages)(nil),                    // 93: wandb_internal.InternalMessages
+	(*PollExitRequest)(nil),                     // 94: wandb_internal.PollExitRequest
+	(*PollExitResponse)(nil),                    // 95: wandb_internal.PollExitResponse
+	(*OperationStatsRequest)(nil),               // 96: wandb_internal.OperationStatsRequest
+	(*OperationStatsResponse)(nil),              // 97: wandb_internal.OperationStatsResponse
+	(*OperationStats)(nil),                      // 98: wandb_internal.OperationStats
+	(*Operation)(nil),                           // 99: wandb_internal.Operation
+	(*SenderMarkRequest)(nil),                   // 100: wandb_internal.SenderMarkRequest
+	(*SyncFinishRequest)(nil),                   // 101: wandb_internal.SyncFinishRequest
+	(*SyncResponse)(nil),                        // 102: wandb_internal.SyncResponse
+	(*SenderReadRequest)(nil),                   // 103: wandb_internal.SenderReadRequest
+	(*StatusReportRequest)(nil),                 // 104: wandb_internal.StatusReportRequest
+	(*SummaryRecordRequest)(nil),                // 105: wandb_internal.SummaryRecordRequest
+	(*TelemetryRecordRequest)(nil),              // 106: wandb_internal.TelemetryRecordRequest
+	(*ServerInfoRequest)(nil),                   // 107: wandb_internal.ServerInfoRequest
+	(*ServerInfoResponse)(nil),                  // 108: wandb_internal.ServerInfoResponse
+	(*ServerMessages)(nil),                      // 109: wandb_internal.ServerMessages
+	(*ServerMessage)(nil),                       // 110: wandb_internal.ServerMessage
+	(*FileCounts)(nil),                          // 111: wandb_internal.FileCounts
+	(*FilePusherStats)(nil),                     // 112: wandb_internal.FilePusherStats
+	(*FilesUploaded)(nil),                       // 113: wandb_internal.FilesUploaded
+	(*FileTransferInfoRequest)(nil),             // 114: wandb_internal.FileTransferInfoRequest
+	(*LocalInfo)(nil),                           // 115: wandb_internal.LocalInfo
+	(*ShutdownRequest)(nil),                     // 116: wandb_internal.ShutdownRequest
+	(*ShutdownResponse)(nil),                    // 117: wandb_internal.ShutdownResponse
+	(*AttachRequest)(nil),                       // 118: wandb_internal.AttachRequest
+	(*AttachResponse)(nil),                      // 119: wandb_internal.AttachResponse
+	(*TestInjectRequest)(nil),                   // 120: wandb_internal.TestInjectRequest
+	(*TestInjectResponse)(nil),                  // 121: wandb_internal.TestInjectResponse
+	(*HistoryAction)(nil),                       // 122: wandb_internal.HistoryAction
+	(*PartialHistoryRequest)(nil),               // 123: wandb_internal.PartialHistoryRequest
+	(*PartialHistoryResponse)(nil),              // 124: wandb_internal.PartialHistoryResponse
+	(*HistoryStepRequest)(nil),                  // 125: wandb_internal.HistoryStepRequest
+	(*HistoryStepResponse)(nil),                 // 126: wandb_internal.HistoryStepResponse
+	(*SampledHistoryRequest)(nil),               // 127: wandb_internal.SampledHistoryRequest
+	(*SampledHistoryItem)(nil),                  // 128: wandb_internal.SampledHistoryItem
+	(*SampledHistoryResponse)(nil),              // 129: wandb_internal.SampledHistoryResponse
+	(*RunStatusRequest)(nil),                    // 130: wandb_internal.RunStatusRequest
+	(*RunStatusResponse)(nil),                   // 131: wandb_internal.RunStatusResponse
+	(*WaitForRunExitFlushRequest)(nil),          // 132: wandb_internal.WaitForRunExitFlushRequest
+	(*WaitForRunExitFlushResponse)(nil),         // 133: wandb_internal.WaitForRunExitFlushResponse
+	(*CheckVersionRequest)(nil),                 // 134: wandb_internal.CheckVersionRequest
+	(*CheckVersionResponse)(nil),                // 135: wandb_internal.CheckVersionResponse
+	(*JobInfoRequest)(nil),                      // 136: wandb_internal.JobInfoRequest
+	(*JobInfoResponse)(nil),                     // 137: wandb_internal.JobInfoResponse
+	(*LogArtifactRequest)(nil),                  // 138: wandb_internal.LogArtifactRequest
+	(*LogArtifactResponse)(nil),                 // 139: wandb_internal.LogArtifactResponse
+	(*UploadEvalTableRequest)(nil),              // 140: wandb_internal.UploadEvalTableRequest
+	(*EvalTableData)(nil),                       // 141: wandb_internal.EvalTableData
+	(*EvalTableRow)(nil),                        // 142: wandb_internal.EvalTableRow
+	(*EvalTableRowValues)(nil),                  // 143: wandb_internal.EvalTableRowValues
+	(*EvalTableValue)(nil),                      // 144: wandb_internal.EvalTableValue
+	(*EvalTableField)(nil),                      // 145: wandb_internal.EvalTableField
+	(*EvalTableScorer)(nil),                     // 146: wandb_internal.EvalTableScorer
+	(*UploadEvalTableResponse)(nil),             // 147: wandb_internal.UploadEvalTableResponse
+	(*DownloadArtifactRequest)(nil),             // 148: wandb_internal.DownloadArtifactRequest
+	(*DownloadArtifactResponse)(nil),            // 149: wandb_internal.DownloadArtifactResponse
+	(*KeepaliveRequest)(nil),                    // 150: wandb_internal.KeepaliveRequest
+	(*KeepaliveResponse)(nil),                   // 151: wandb_internal.KeepaliveResponse
+	(*ArtifactInfo)(nil),                        // 152: wandb_internal.ArtifactInfo
+	(*GitInfo)(nil),                             // 153: wandb_internal.GitInfo
+	(*GitSource)(nil),                           // 154: wandb_internal.GitSource
+	(*ImageSource)(nil),                         // 155: wandb_internal.ImageSource
+	(*Source)(nil),                              // 156: wandb_internal.Source
+	(*JobSource)(nil),                           // 157: wandb_internal.JobSource
+	(*PartialJobArtifact)(nil),                  // 158: wandb_internal.PartialJobArtifact
+	(*UseArtifactRecord)(nil),                   // 159: wandb_internal.UseArtifactRecord
+	(*UseArtifactResult)(nil),                   // 160: wandb_internal.UseArtifactResult
+	(*CancelRequest)(nil),                       // 161: wandb_internal.CancelRequest
+	(*CancelResponse)(nil),                      // 162: wandb_internal.CancelResponse
+	(*ProbeSystemInfoRequest)(nil),              // 163: wandb_internal.ProbeSystemInfoRequest
+	(*DiskInfo)(nil),                            // 164: wandb_internal.DiskInfo
+	(*MemoryInfo)(nil),                          // 165: wandb_internal.MemoryInfo
+	(*CpuInfo)(nil),                             // 166: wandb_internal.CpuInfo
+	(*AppleInfo)(nil),                           // 167: wandb_internal.AppleInfo
+	(*GpuNvidiaInfo)(nil),                       // 168: wandb_internal.GpuNvidiaInfo
+	(*GpuAmdInfo)(nil),                          // 169: wandb_internal.GpuAmdInfo
+	(*TrainiumInfo)(nil),                        // 170: wandb_internal.TrainiumInfo
+	(*TPUInfo)(nil),                             // 171: wandb_internal.TPUInfo
+	(*CoreWeaveInfo)(nil),                       // 172: wandb_internal.CoreWeaveInfo
+	(*EnvironmentRecord)(nil),                   // 173: wandb_internal.EnvironmentRecord
+	(*PythonPackagesRequest)(nil),               // 174: wandb_internal.PythonPackagesRequest
+	(*JobInputPath)(nil),                        // 175: wandb_internal.JobInputPath
+	(*JobInputSource)(nil),                      // 176: wandb_internal.JobInputSource
+	(*JobInputRequest)(nil),                     // 177: wandb_internal.JobInputRequest
+	nil,                                         // 178: wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry
+	nil,                                         // 179: wandb_internal.EnvironmentRecord.DiskEntry
+	nil,                                         // 180: wandb_internal.EnvironmentRecord.SlurmEntry
+	(*PythonPackagesRequest_PythonPackage)(nil), // 181: wandb_internal.PythonPackagesRequest.PythonPackage
+	(*JobInputSource_RunConfigSource)(nil),      // 182: wandb_internal.JobInputSource.RunConfigSource
+	(*JobInputSource_ConfigFileSource)(nil),     // 183: wandb_internal.JobInputSource.ConfigFileSource
+	(*TelemetryRecord)(nil),                     // 184: wandb_internal.TelemetryRecord
+	(*emptypb.Empty)(nil),                       // 185: google.protobuf.Empty
+	(*XRecordInfo)(nil),                         // 186: wandb_internal._RecordInfo
+	(*XResultInfo)(nil),                         // 187: wandb_internal._ResultInfo
+	(*timestamppb.Timestamp)(nil),               // 188: google.protobuf.Timestamp
+	(structpb.NullValue)(0),                     // 189: google.protobuf.NullValue
+	(*XRequestInfo)(nil),                        // 190: wandb_internal._RequestInfo
 }
 var file_wandb_proto_wandb_internal_proto_depIdxs = []int32{
-	29,  // 0: wandb_internal.Record.history:type_name -> wandb_internal.HistoryRecord
-	45,  // 1: wandb_internal.Record.summary:type_name -> wandb_internal.SummaryRecord
-	32,  // 2: wandb_internal.Record.output:type_name -> wandb_internal.OutputRecord
-	42,  // 3: wandb_internal.Record.config:type_name -> wandb_internal.ConfigRecord
-	48,  // 4: wandb_internal.Record.files:type_name -> wandb_internal.FilesRecord
-	51,  // 5: wandb_internal.Record.stats:type_name -> wandb_internal.StatsRecord
-	53,  // 6: wandb_internal.Record.artifact:type_name -> wandb_internal.ArtifactRecord
-	62,  // 7: wandb_internal.Record.tbrecord:type_name -> wandb_internal.TBRecord
-	64,  // 8: wandb_internal.Record.alert:type_name -> wandb_internal.AlertRecord
-	181, // 9: wandb_internal.Record.telemetry:type_name -> wandb_internal.TelemetryRecord
-	37,  // 10: wandb_internal.Record.metric:type_name -> wandb_internal.MetricRecord
-	34,  // 11: wandb_internal.Record.output_raw:type_name -> wandb_internal.OutputRawRecord
-	18,  // 12: wandb_internal.Record.run:type_name -> wandb_internal.RunRecord
-	22,  // 13: wandb_internal.Record.exit:type_name -> wandb_internal.RunExitRecord
-	13,  // 14: wandb_internal.Record.final:type_name -> wandb_internal.FinalRecord
-	15,  // 15: wandb_internal.Record.header:type_name -> wandb_internal.HeaderRecord
-	16,  // 16: wandb_internal.Record.footer:type_name -> wandb_internal.FooterRecord
-	24,  // 17: wandb_internal.Record.preempting:type_name -> wandb_internal.RunPreemptingRecord
-	182, // 18: wandb_internal.Record.noop_link_artifact:type_name -> google.protobuf.Empty
-	156, // 19: wandb_internal.Record.use_artifact:type_name -> wandb_internal.UseArtifactRecord
-	170, // 20: wandb_internal.Record.environment:type_name -> wandb_internal.EnvironmentRecord
-	36,  // 21: wandb_internal.Record.output_logger:type_name -> wandb_internal.OutputLoggerRecord
-	66,  // 22: wandb_internal.Record.request:type_name -> wandb_internal.Request
-	11,  // 23: wandb_internal.Record.control:type_name -> wandb_internal.Control
-	183, // 24: wandb_internal.Record._info:type_name -> wandb_internal._RecordInfo
-	20,  // 25: wandb_internal.Result.run_result:type_name -> wandb_internal.RunUpdateResult
-	23,  // 26: wandb_internal.Result.exit_result:type_name -> wandb_internal.RunExitResult
-	31,  // 27: wandb_internal.Result.log_result:type_name -> wandb_internal.HistoryResult
-	47,  // 28: wandb_internal.Result.summary_result:type_name -> wandb_internal.SummaryResult
-	33,  // 29: wandb_internal.Result.output_result:type_name -> wandb_internal.OutputResult
-	44,  // 30: wandb_internal.Result.config_result:type_name -> wandb_internal.ConfigResult
-	67,  // 31: wandb_internal.Result.response:type_name -> wandb_internal.Response
-	11,  // 32: wandb_internal.Result.control:type_name -> wandb_internal.Control
-	184, // 33: wandb_internal.Result._info:type_name -> wandb_internal._ResultInfo
-	183, // 34: wandb_internal.FinalRecord._info:type_name -> wandb_internal._RecordInfo
-	183, // 35: wandb_internal.VersionInfo._info:type_name -> wandb_internal._RecordInfo
-	14,  // 36: wandb_internal.HeaderRecord.version_info:type_name -> wandb_internal.VersionInfo
-	183, // 37: wandb_internal.HeaderRecord._info:type_name -> wandb_internal._RecordInfo
-	183, // 38: wandb_internal.FooterRecord._info:type_name -> wandb_internal._RecordInfo
-	42,  // 39: wandb_internal.RunRecord.config:type_name -> wandb_internal.ConfigRecord
-	45,  // 40: wandb_internal.RunRecord.summary:type_name -> wandb_internal.SummaryRecord
-	26,  // 41: wandb_internal.RunRecord.settings:type_name -> wandb_internal.SettingsRecord
-	185, // 42: wandb_internal.RunRecord.start_time:type_name -> google.protobuf.Timestamp
-	181, // 43: wandb_internal.RunRecord.telemetry:type_name -> wandb_internal.TelemetryRecord
-	19,  // 44: wandb_internal.RunRecord.git:type_name -> wandb_internal.GitRepoRecord
-	17,  // 45: wandb_internal.RunRecord.branch_point:type_name -> wandb_internal.BranchPoint
-	183, // 46: wandb_internal.RunRecord._info:type_name -> wandb_internal._RecordInfo
-	18,  // 47: wandb_internal.RunUpdateResult.run:type_name -> wandb_internal.RunRecord
-	21,  // 48: wandb_internal.RunUpdateResult.error:type_name -> wandb_internal.ErrorInfo
+	32,  // 0: wandb_internal.Record.history:type_name -> wandb_internal.HistoryRecord
+	48,  // 1: wandb_internal.Record.summary:type_name -> wandb_internal.SummaryRecord
+	35,  // 2: wandb_internal.Record.output:type_name -> wandb_internal.OutputRecord
+	45,  // 3: wandb_internal.Record.config:type_name -> wandb_internal.ConfigRecord
+	51,  // 4: wandb_internal.Record.files:type_name -> wandb_internal.FilesRecord
+	54,  // 5: wandb_internal.Record.stats:type_name -> wandb_internal.StatsRecord
+	56,  // 6: wandb_internal.Record.artifact:type_name -> wandb_internal.ArtifactRecord
+	65,  // 7: wandb_internal.Record.tbrecord:type_name -> wandb_internal.TBRecord
+	67,  // 8: wandb_internal.Record.alert:type_name -> wandb_internal.AlertRecord
+	184, // 9: wandb_internal.Record.telemetry:type_name -> wandb_internal.TelemetryRecord
+	40,  // 10: wandb_internal.Record.metric:type_name -> wandb_internal.MetricRecord
+	37,  // 11: wandb_internal.Record.output_raw:type_name -> wandb_internal.OutputRawRecord
+	21,  // 12: wandb_internal.Record.run:type_name -> wandb_internal.RunRecord
+	25,  // 13: wandb_internal.Record.exit:type_name -> wandb_internal.RunExitRecord
+	16,  // 14: wandb_internal.Record.final:type_name -> wandb_internal.FinalRecord
+	18,  // 15: wandb_internal.Record.header:type_name -> wandb_internal.HeaderRecord
+	19,  // 16: wandb_internal.Record.footer:type_name -> wandb_internal.FooterRecord
+	27,  // 17: wandb_internal.Record.preempting:type_name -> wandb_internal.RunPreemptingRecord
+	185, // 18: wandb_internal.Record.noop_link_artifact:type_name -> google.protobuf.Empty
+	159, // 19: wandb_internal.Record.use_artifact:type_name -> wandb_internal.UseArtifactRecord
+	173, // 20: wandb_internal.Record.environment:type_name -> wandb_internal.EnvironmentRecord
+	39,  // 21: wandb_internal.Record.output_logger:type_name -> wandb_internal.OutputLoggerRecord
+	69,  // 22: wandb_internal.Record.request:type_name -> wandb_internal.Request
+	14,  // 23: wandb_internal.Record.control:type_name -> wandb_internal.Control
+	186, // 24: wandb_internal.Record._info:type_name -> wandb_internal._RecordInfo
+	23,  // 25: wandb_internal.Result.run_result:type_name -> wandb_internal.RunUpdateResult
+	26,  // 26: wandb_internal.Result.exit_result:type_name -> wandb_internal.RunExitResult
+	34,  // 27: wandb_internal.Result.log_result:type_name -> wandb_internal.HistoryResult
+	50,  // 28: wandb_internal.Result.summary_result:type_name -> wandb_internal.SummaryResult
+	36,  // 29: wandb_internal.Result.output_result:type_name -> wandb_internal.OutputResult
+	47,  // 30: wandb_internal.Result.config_result:type_name -> wandb_internal.ConfigResult
+	70,  // 31: wandb_internal.Result.response:type_name -> wandb_internal.Response
+	14,  // 32: wandb_internal.Result.control:type_name -> wandb_internal.Control
+	187, // 33: wandb_internal.Result._info:type_name -> wandb_internal._ResultInfo
+	186, // 34: wandb_internal.FinalRecord._info:type_name -> wandb_internal._RecordInfo
+	186, // 35: wandb_internal.VersionInfo._info:type_name -> wandb_internal._RecordInfo
+	17,  // 36: wandb_internal.HeaderRecord.version_info:type_name -> wandb_internal.VersionInfo
+	186, // 37: wandb_internal.HeaderRecord._info:type_name -> wandb_internal._RecordInfo
+	186, // 38: wandb_internal.FooterRecord._info:type_name -> wandb_internal._RecordInfo
+	45,  // 39: wandb_internal.RunRecord.config:type_name -> wandb_internal.ConfigRecord
+	48,  // 40: wandb_internal.RunRecord.summary:type_name -> wandb_internal.SummaryRecord
+	29,  // 41: wandb_internal.RunRecord.settings:type_name -> wandb_internal.SettingsRecord
+	188, // 42: wandb_internal.RunRecord.start_time:type_name -> google.protobuf.Timestamp
+	184, // 43: wandb_internal.RunRecord.telemetry:type_name -> wandb_internal.TelemetryRecord
+	22,  // 44: wandb_internal.RunRecord.git:type_name -> wandb_internal.GitRepoRecord
+	20,  // 45: wandb_internal.RunRecord.branch_point:type_name -> wandb_internal.BranchPoint
+	186, // 46: wandb_internal.RunRecord._info:type_name -> wandb_internal._RecordInfo
+	21,  // 47: wandb_internal.RunUpdateResult.run:type_name -> wandb_internal.RunRecord
+	24,  // 48: wandb_internal.RunUpdateResult.error:type_name -> wandb_internal.ErrorInfo
 	1,   // 49: wandb_internal.ErrorInfo.code:type_name -> wandb_internal.ErrorInfo.ErrorCode
-	183, // 50: wandb_internal.RunExitRecord._info:type_name -> wandb_internal._RecordInfo
-	183, // 51: wandb_internal.RunPreemptingRecord._info:type_name -> wandb_internal._RecordInfo
-	27,  // 52: wandb_internal.SettingsRecord.item:type_name -> wandb_internal.SettingsItem
-	183, // 53: wandb_internal.SettingsRecord._info:type_name -> wandb_internal._RecordInfo
-	30,  // 54: wandb_internal.HistoryRecord.item:type_name -> wandb_internal.HistoryItem
-	28,  // 55: wandb_internal.HistoryRecord.step:type_name -> wandb_internal.HistoryStep
-	183, // 56: wandb_internal.HistoryRecord._info:type_name -> wandb_internal._RecordInfo
-	186, // 57: wandb_internal.HistoryItem.none:type_name -> google.protobuf.NullValue
+	186, // 50: wandb_internal.RunExitRecord._info:type_name -> wandb_internal._RecordInfo
+	186, // 51: wandb_internal.RunPreemptingRecord._info:type_name -> wandb_internal._RecordInfo
+	30,  // 52: wandb_internal.SettingsRecord.item:type_name -> wandb_internal.SettingsItem
+	186, // 53: wandb_internal.SettingsRecord._info:type_name -> wandb_internal._RecordInfo
+	33,  // 54: wandb_internal.HistoryRecord.item:type_name -> wandb_internal.HistoryItem
+	31,  // 55: wandb_internal.HistoryRecord.step:type_name -> wandb_internal.HistoryStep
+	186, // 56: wandb_internal.HistoryRecord._info:type_name -> wandb_internal._RecordInfo
+	189, // 57: wandb_internal.HistoryItem.none:type_name -> google.protobuf.NullValue
 	2,   // 58: wandb_internal.OutputRecord.output_type:type_name -> wandb_internal.OutputRecord.OutputType
-	185, // 59: wandb_internal.OutputRecord.timestamp:type_name -> google.protobuf.Timestamp
-	183, // 60: wandb_internal.OutputRecord._info:type_name -> wandb_internal._RecordInfo
+	188, // 59: wandb_internal.OutputRecord.timestamp:type_name -> google.protobuf.Timestamp
+	186, // 60: wandb_internal.OutputRecord._info:type_name -> wandb_internal._RecordInfo
 	3,   // 61: wandb_internal.OutputRawRecord.output_type:type_name -> wandb_internal.OutputRawRecord.OutputType
-	185, // 62: wandb_internal.OutputRawRecord.timestamp:type_name -> google.protobuf.Timestamp
-	183, // 63: wandb_internal.OutputRawRecord._info:type_name -> wandb_internal._RecordInfo
-	39,  // 64: wandb_internal.MetricRecord.options:type_name -> wandb_internal.MetricOptions
-	41,  // 65: wandb_internal.MetricRecord.summary:type_name -> wandb_internal.MetricSummary
+	188, // 62: wandb_internal.OutputRawRecord.timestamp:type_name -> google.protobuf.Timestamp
+	186, // 63: wandb_internal.OutputRawRecord._info:type_name -> wandb_internal._RecordInfo
+	42,  // 64: wandb_internal.MetricRecord.options:type_name -> wandb_internal.MetricOptions
+	44,  // 65: wandb_internal.MetricRecord.summary:type_name -> wandb_internal.MetricSummary
 	4,   // 66: wandb_internal.MetricRecord.goal:type_name -> wandb_internal.MetricRecord.MetricGoal
-	40,  // 67: wandb_internal.MetricRecord._control:type_name -> wandb_internal.MetricControl
-	183, // 68: wandb_internal.MetricRecord._info:type_name -> wandb_internal._RecordInfo
-	43,  // 69: wandb_internal.ConfigRecord.update:type_name -> wandb_internal.ConfigItem
-	43,  // 70: wandb_internal.ConfigRecord.remove:type_name -> wandb_internal.ConfigItem
-	183, // 71: wandb_internal.ConfigRecord._info:type_name -> wandb_internal._RecordInfo
-	46,  // 72: wandb_internal.SummaryRecord.update:type_name -> wandb_internal.SummaryItem
-	46,  // 73: wandb_internal.SummaryRecord.remove:type_name -> wandb_internal.SummaryItem
-	183, // 74: wandb_internal.SummaryRecord._info:type_name -> wandb_internal._RecordInfo
-	49,  // 75: wandb_internal.FilesRecord.files:type_name -> wandb_internal.FilesItem
-	183, // 76: wandb_internal.FilesRecord._info:type_name -> wandb_internal._RecordInfo
+	43,  // 67: wandb_internal.MetricRecord._control:type_name -> wandb_internal.MetricControl
+	186, // 68: wandb_internal.MetricRecord._info:type_name -> wandb_internal._RecordInfo
+	46,  // 69: wandb_internal.ConfigRecord.update:type_name -> wandb_internal.ConfigItem
+	46,  // 70: wandb_internal.ConfigRecord.remove:type_name -> wandb_internal.ConfigItem
+	186, // 71: wandb_internal.ConfigRecord._info:type_name -> wandb_internal._RecordInfo
+	49,  // 72: wandb_internal.SummaryRecord.update:type_name -> wandb_internal.SummaryItem
+	49,  // 73: wandb_internal.SummaryRecord.remove:type_name -> wandb_internal.SummaryItem
+	186, // 74: wandb_internal.SummaryRecord._info:type_name -> wandb_internal._RecordInfo
+	52,  // 75: wandb_internal.FilesRecord.files:type_name -> wandb_internal.FilesItem
+	186, // 76: wandb_internal.FilesRecord._info:type_name -> wandb_internal._RecordInfo
 	5,   // 77: wandb_internal.FilesItem.policy:type_name -> wandb_internal.FilesItem.PolicyType
 	6,   // 78: wandb_internal.FilesItem.type:type_name -> wandb_internal.FilesItem.FileType
 	7,   // 79: wandb_internal.StatsRecord.stats_type:type_name -> wandb_internal.StatsRecord.StatsType
-	185, // 80: wandb_internal.StatsRecord.timestamp:type_name -> google.protobuf.Timestamp
-	52,  // 81: wandb_internal.StatsRecord.item:type_name -> wandb_internal.StatsItem
-	183, // 82: wandb_internal.StatsRecord._info:type_name -> wandb_internal._RecordInfo
-	54,  // 83: wandb_internal.ArtifactRecord.manifest:type_name -> wandb_internal.ArtifactManifest
-	183, // 84: wandb_internal.ArtifactRecord._info:type_name -> wandb_internal._RecordInfo
-	57,  // 85: wandb_internal.ArtifactManifest.storage_policy_config:type_name -> wandb_internal.StoragePolicyConfigItem
-	55,  // 86: wandb_internal.ArtifactManifest.contents:type_name -> wandb_internal.ArtifactManifestEntry
-	56,  // 87: wandb_internal.ArtifactManifestEntry.extra:type_name -> wandb_internal.ExtraItem
-	183, // 88: wandb_internal.LinkArtifactRequest._info:type_name -> wandb_internal._RecordInfo
-	183, // 89: wandb_internal.TBRecord._info:type_name -> wandb_internal._RecordInfo
-	183, // 90: wandb_internal.AlertRecord._info:type_name -> wandb_internal._RecordInfo
-	83,  // 91: wandb_internal.Request.stop_status:type_name -> wandb_internal.StopStatusRequest
-	85,  // 92: wandb_internal.Request.network_status:type_name -> wandb_internal.NetworkStatusRequest
-	68,  // 93: wandb_internal.Request.defer:type_name -> wandb_internal.DeferRequest
-	75,  // 94: wandb_internal.Request.get_summary:type_name -> wandb_internal.GetSummaryRequest
-	73,  // 95: wandb_internal.Request.login:type_name -> wandb_internal.LoginRequest
-	69,  // 96: wandb_internal.Request.pause:type_name -> wandb_internal.PauseRequest
-	71,  // 97: wandb_internal.Request.resume:type_name -> wandb_internal.ResumeRequest
-	91,  // 98: wandb_internal.Request.poll_exit:type_name -> wandb_internal.PollExitRequest
-	124, // 99: wandb_internal.Request.sampled_history:type_name -> wandb_internal.SampledHistoryRequest
-	120, // 100: wandb_internal.Request.partial_history:type_name -> wandb_internal.PartialHistoryRequest
-	122, // 101: wandb_internal.Request.history_step:type_name -> wandb_internal.HistoryStepRequest
-	131, // 102: wandb_internal.Request.check_version:type_name -> wandb_internal.CheckVersionRequest
-	135, // 103: wandb_internal.Request.log_artifact:type_name -> wandb_internal.LogArtifactRequest
-	145, // 104: wandb_internal.Request.download_artifact:type_name -> wandb_internal.DownloadArtifactRequest
-	147, // 105: wandb_internal.Request.keepalive:type_name -> wandb_internal.KeepaliveRequest
-	127, // 106: wandb_internal.Request.run_status:type_name -> wandb_internal.RunStatusRequest
-	158, // 107: wandb_internal.Request.cancel:type_name -> wandb_internal.CancelRequest
-	88,  // 108: wandb_internal.Request.internal_messages:type_name -> wandb_internal.InternalMessagesRequest
-	171, // 109: wandb_internal.Request.python_packages:type_name -> wandb_internal.PythonPackagesRequest
-	113, // 110: wandb_internal.Request.shutdown:type_name -> wandb_internal.ShutdownRequest
-	115, // 111: wandb_internal.Request.attach:type_name -> wandb_internal.AttachRequest
-	81,  // 112: wandb_internal.Request.status:type_name -> wandb_internal.StatusRequest
-	104, // 113: wandb_internal.Request.server_info:type_name -> wandb_internal.ServerInfoRequest
-	97,  // 114: wandb_internal.Request.sender_mark:type_name -> wandb_internal.SenderMarkRequest
-	100, // 115: wandb_internal.Request.sender_read:type_name -> wandb_internal.SenderReadRequest
-	101, // 116: wandb_internal.Request.status_report:type_name -> wandb_internal.StatusReportRequest
-	102, // 117: wandb_internal.Request.summary_record:type_name -> wandb_internal.SummaryRecordRequest
-	103, // 118: wandb_internal.Request.telemetry_record:type_name -> wandb_internal.TelemetryRecordRequest
-	133, // 119: wandb_internal.Request.job_info:type_name -> wandb_internal.JobInfoRequest
-	77,  // 120: wandb_internal.Request.get_system_metrics:type_name -> wandb_internal.GetSystemMetricsRequest
-	174, // 121: wandb_internal.Request.job_input:type_name -> wandb_internal.JobInputRequest
-	60,  // 122: wandb_internal.Request.link_artifact:type_name -> wandb_internal.LinkArtifactRequest
-	98,  // 123: wandb_internal.Request.sync_finish:type_name -> wandb_internal.SyncFinishRequest
-	129, // 124: wandb_internal.Request.wait_for_run_exit_flush:type_name -> wandb_internal.WaitForRunExitFlushRequest
-	93,  // 125: wandb_internal.Request.operations:type_name -> wandb_internal.OperationStatsRequest
-	160, // 126: wandb_internal.Request.probe_system_info:type_name -> wandb_internal.ProbeSystemInfoRequest
-	137, // 127: wandb_internal.Request.upload_eval_table:type_name -> wandb_internal.UploadEvalTableRequest
-	117, // 128: wandb_internal.Request.test_inject:type_name -> wandb_internal.TestInjectRequest
-	148, // 129: wandb_internal.Response.keepalive_response:type_name -> wandb_internal.KeepaliveResponse
-	84,  // 130: wandb_internal.Response.stop_status_response:type_name -> wandb_internal.StopStatusResponse
-	86,  // 131: wandb_internal.Response.network_status_response:type_name -> wandb_internal.NetworkStatusResponse
-	74,  // 132: wandb_internal.Response.login_response:type_name -> wandb_internal.LoginResponse
-	76,  // 133: wandb_internal.Response.get_summary_response:type_name -> wandb_internal.GetSummaryResponse
-	92,  // 134: wandb_internal.Response.poll_exit_response:type_name -> wandb_internal.PollExitResponse
-	126, // 135: wandb_internal.Response.sampled_history_response:type_name -> wandb_internal.SampledHistoryResponse
-	123, // 136: wandb_internal.Response.history_step_response:type_name -> wandb_internal.HistoryStepResponse
-	132, // 137: wandb_internal.Response.check_version_response:type_name -> wandb_internal.CheckVersionResponse
-	136, // 138: wandb_internal.Response.log_artifact_response:type_name -> wandb_internal.LogArtifactResponse
-	146, // 139: wandb_internal.Response.download_artifact_response:type_name -> wandb_internal.DownloadArtifactResponse
-	128, // 140: wandb_internal.Response.run_status_response:type_name -> wandb_internal.RunStatusResponse
-	159, // 141: wandb_internal.Response.cancel_response:type_name -> wandb_internal.CancelResponse
-	89,  // 142: wandb_internal.Response.internal_messages_response:type_name -> wandb_internal.InternalMessagesResponse
-	114, // 143: wandb_internal.Response.shutdown_response:type_name -> wandb_internal.ShutdownResponse
-	116, // 144: wandb_internal.Response.attach_response:type_name -> wandb_internal.AttachResponse
-	82,  // 145: wandb_internal.Response.status_response:type_name -> wandb_internal.StatusResponse
-	105, // 146: wandb_internal.Response.server_info_response:type_name -> wandb_internal.ServerInfoResponse
-	134, // 147: wandb_internal.Response.job_info_response:type_name -> wandb_internal.JobInfoResponse
-	80,  // 148: wandb_internal.Response.get_system_metrics_response:type_name -> wandb_internal.GetSystemMetricsResponse
-	61,  // 149: wandb_internal.Response.link_artifact_response:type_name -> wandb_internal.LinkArtifactResponse
-	99,  // 150: wandb_internal.Response.sync_response:type_name -> wandb_internal.SyncResponse
-	130, // 151: wandb_internal.Response.wait_for_run_exit_flush_response:type_name -> wandb_internal.WaitForRunExitFlushResponse
-	94,  // 152: wandb_internal.Response.operations_response:type_name -> wandb_internal.OperationStatsResponse
-	144, // 153: wandb_internal.Response.upload_eval_table_response:type_name -> wandb_internal.UploadEvalTableResponse
-	118, // 154: wandb_internal.Response.test_inject_response:type_name -> wandb_internal.TestInjectResponse
+	188, // 80: wandb_internal.StatsRecord.timestamp:type_name -> google.protobuf.Timestamp
+	55,  // 81: wandb_internal.StatsRecord.item:type_name -> wandb_internal.StatsItem
+	186, // 82: wandb_internal.StatsRecord._info:type_name -> wandb_internal._RecordInfo
+	57,  // 83: wandb_internal.ArtifactRecord.manifest:type_name -> wandb_internal.ArtifactManifest
+	186, // 84: wandb_internal.ArtifactRecord._info:type_name -> wandb_internal._RecordInfo
+	60,  // 85: wandb_internal.ArtifactManifest.storage_policy_config:type_name -> wandb_internal.StoragePolicyConfigItem
+	58,  // 86: wandb_internal.ArtifactManifest.contents:type_name -> wandb_internal.ArtifactManifestEntry
+	59,  // 87: wandb_internal.ArtifactManifestEntry.extra:type_name -> wandb_internal.ExtraItem
+	186, // 88: wandb_internal.LinkArtifactRequest._info:type_name -> wandb_internal._RecordInfo
+	186, // 89: wandb_internal.TBRecord._info:type_name -> wandb_internal._RecordInfo
+	186, // 90: wandb_internal.AlertRecord._info:type_name -> wandb_internal._RecordInfo
+	86,  // 91: wandb_internal.Request.stop_status:type_name -> wandb_internal.StopStatusRequest
+	88,  // 92: wandb_internal.Request.network_status:type_name -> wandb_internal.NetworkStatusRequest
+	71,  // 93: wandb_internal.Request.defer:type_name -> wandb_internal.DeferRequest
+	78,  // 94: wandb_internal.Request.get_summary:type_name -> wandb_internal.GetSummaryRequest
+	76,  // 95: wandb_internal.Request.login:type_name -> wandb_internal.LoginRequest
+	72,  // 96: wandb_internal.Request.pause:type_name -> wandb_internal.PauseRequest
+	74,  // 97: wandb_internal.Request.resume:type_name -> wandb_internal.ResumeRequest
+	94,  // 98: wandb_internal.Request.poll_exit:type_name -> wandb_internal.PollExitRequest
+	127, // 99: wandb_internal.Request.sampled_history:type_name -> wandb_internal.SampledHistoryRequest
+	123, // 100: wandb_internal.Request.partial_history:type_name -> wandb_internal.PartialHistoryRequest
+	125, // 101: wandb_internal.Request.history_step:type_name -> wandb_internal.HistoryStepRequest
+	134, // 102: wandb_internal.Request.check_version:type_name -> wandb_internal.CheckVersionRequest
+	138, // 103: wandb_internal.Request.log_artifact:type_name -> wandb_internal.LogArtifactRequest
+	148, // 104: wandb_internal.Request.download_artifact:type_name -> wandb_internal.DownloadArtifactRequest
+	150, // 105: wandb_internal.Request.keepalive:type_name -> wandb_internal.KeepaliveRequest
+	130, // 106: wandb_internal.Request.run_status:type_name -> wandb_internal.RunStatusRequest
+	161, // 107: wandb_internal.Request.cancel:type_name -> wandb_internal.CancelRequest
+	91,  // 108: wandb_internal.Request.internal_messages:type_name -> wandb_internal.InternalMessagesRequest
+	174, // 109: wandb_internal.Request.python_packages:type_name -> wandb_internal.PythonPackagesRequest
+	116, // 110: wandb_internal.Request.shutdown:type_name -> wandb_internal.ShutdownRequest
+	118, // 111: wandb_internal.Request.attach:type_name -> wandb_internal.AttachRequest
+	84,  // 112: wandb_internal.Request.status:type_name -> wandb_internal.StatusRequest
+	107, // 113: wandb_internal.Request.server_info:type_name -> wandb_internal.ServerInfoRequest
+	100, // 114: wandb_internal.Request.sender_mark:type_name -> wandb_internal.SenderMarkRequest
+	103, // 115: wandb_internal.Request.sender_read:type_name -> wandb_internal.SenderReadRequest
+	104, // 116: wandb_internal.Request.status_report:type_name -> wandb_internal.StatusReportRequest
+	105, // 117: wandb_internal.Request.summary_record:type_name -> wandb_internal.SummaryRecordRequest
+	106, // 118: wandb_internal.Request.telemetry_record:type_name -> wandb_internal.TelemetryRecordRequest
+	136, // 119: wandb_internal.Request.job_info:type_name -> wandb_internal.JobInfoRequest
+	80,  // 120: wandb_internal.Request.get_system_metrics:type_name -> wandb_internal.GetSystemMetricsRequest
+	177, // 121: wandb_internal.Request.job_input:type_name -> wandb_internal.JobInputRequest
+	63,  // 122: wandb_internal.Request.link_artifact:type_name -> wandb_internal.LinkArtifactRequest
+	101, // 123: wandb_internal.Request.sync_finish:type_name -> wandb_internal.SyncFinishRequest
+	132, // 124: wandb_internal.Request.wait_for_run_exit_flush:type_name -> wandb_internal.WaitForRunExitFlushRequest
+	96,  // 125: wandb_internal.Request.operations:type_name -> wandb_internal.OperationStatsRequest
+	163, // 126: wandb_internal.Request.probe_system_info:type_name -> wandb_internal.ProbeSystemInfoRequest
+	140, // 127: wandb_internal.Request.upload_eval_table:type_name -> wandb_internal.UploadEvalTableRequest
+	120, // 128: wandb_internal.Request.test_inject:type_name -> wandb_internal.TestInjectRequest
+	151, // 129: wandb_internal.Response.keepalive_response:type_name -> wandb_internal.KeepaliveResponse
+	87,  // 130: wandb_internal.Response.stop_status_response:type_name -> wandb_internal.StopStatusResponse
+	89,  // 131: wandb_internal.Response.network_status_response:type_name -> wandb_internal.NetworkStatusResponse
+	77,  // 132: wandb_internal.Response.login_response:type_name -> wandb_internal.LoginResponse
+	79,  // 133: wandb_internal.Response.get_summary_response:type_name -> wandb_internal.GetSummaryResponse
+	95,  // 134: wandb_internal.Response.poll_exit_response:type_name -> wandb_internal.PollExitResponse
+	129, // 135: wandb_internal.Response.sampled_history_response:type_name -> wandb_internal.SampledHistoryResponse
+	126, // 136: wandb_internal.Response.history_step_response:type_name -> wandb_internal.HistoryStepResponse
+	135, // 137: wandb_internal.Response.check_version_response:type_name -> wandb_internal.CheckVersionResponse
+	139, // 138: wandb_internal.Response.log_artifact_response:type_name -> wandb_internal.LogArtifactResponse
+	149, // 139: wandb_internal.Response.download_artifact_response:type_name -> wandb_internal.DownloadArtifactResponse
+	131, // 140: wandb_internal.Response.run_status_response:type_name -> wandb_internal.RunStatusResponse
+	162, // 141: wandb_internal.Response.cancel_response:type_name -> wandb_internal.CancelResponse
+	92,  // 142: wandb_internal.Response.internal_messages_response:type_name -> wandb_internal.InternalMessagesResponse
+	117, // 143: wandb_internal.Response.shutdown_response:type_name -> wandb_internal.ShutdownResponse
+	119, // 144: wandb_internal.Response.attach_response:type_name -> wandb_internal.AttachResponse
+	85,  // 145: wandb_internal.Response.status_response:type_name -> wandb_internal.StatusResponse
+	108, // 146: wandb_internal.Response.server_info_response:type_name -> wandb_internal.ServerInfoResponse
+	137, // 147: wandb_internal.Response.job_info_response:type_name -> wandb_internal.JobInfoResponse
+	83,  // 148: wandb_internal.Response.get_system_metrics_response:type_name -> wandb_internal.GetSystemMetricsResponse
+	64,  // 149: wandb_internal.Response.link_artifact_response:type_name -> wandb_internal.LinkArtifactResponse
+	102, // 150: wandb_internal.Response.sync_response:type_name -> wandb_internal.SyncResponse
+	133, // 151: wandb_internal.Response.wait_for_run_exit_flush_response:type_name -> wandb_internal.WaitForRunExitFlushResponse
+	97,  // 152: wandb_internal.Response.operations_response:type_name -> wandb_internal.OperationStatsResponse
+	147, // 153: wandb_internal.Response.upload_eval_table_response:type_name -> wandb_internal.UploadEvalTableResponse
+	121, // 154: wandb_internal.Response.test_inject_response:type_name -> wandb_internal.TestInjectResponse
 	8,   // 155: wandb_internal.DeferRequest.state:type_name -> wandb_internal.DeferRequest.DeferState
-	187, // 156: wandb_internal.PauseRequest._info:type_name -> wandb_internal._RequestInfo
-	187, // 157: wandb_internal.ResumeRequest._info:type_name -> wandb_internal._RequestInfo
-	187, // 158: wandb_internal.LoginRequest._info:type_name -> wandb_internal._RequestInfo
-	187, // 159: wandb_internal.GetSummaryRequest._info:type_name -> wandb_internal._RequestInfo
-	46,  // 160: wandb_internal.GetSummaryResponse.item:type_name -> wandb_internal.SummaryItem
-	187, // 161: wandb_internal.GetSystemMetricsRequest._info:type_name -> wandb_internal._RequestInfo
-	185, // 162: wandb_internal.SystemMetricSample.timestamp:type_name -> google.protobuf.Timestamp
-	78,  // 163: wandb_internal.SystemMetricsBuffer.record:type_name -> wandb_internal.SystemMetricSample
-	175, // 164: wandb_internal.GetSystemMetricsResponse.system_metrics:type_name -> wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry
-	187, // 165: wandb_internal.StatusRequest._info:type_name -> wandb_internal._RequestInfo
-	187, // 166: wandb_internal.StopStatusRequest._info:type_name -> wandb_internal._RequestInfo
-	187, // 167: wandb_internal.NetworkStatusRequest._info:type_name -> wandb_internal._RequestInfo
-	87,  // 168: wandb_internal.NetworkStatusResponse.network_responses:type_name -> wandb_internal.HttpResponse
-	187, // 169: wandb_internal.InternalMessagesRequest._info:type_name -> wandb_internal._RequestInfo
-	90,  // 170: wandb_internal.InternalMessagesResponse.messages:type_name -> wandb_internal.InternalMessages
-	187, // 171: wandb_internal.PollExitRequest._info:type_name -> wandb_internal._RequestInfo
-	23,  // 172: wandb_internal.PollExitResponse.exit_result:type_name -> wandb_internal.RunExitResult
-	109, // 173: wandb_internal.PollExitResponse.pusher_stats:type_name -> wandb_internal.FilePusherStats
-	108, // 174: wandb_internal.PollExitResponse.file_counts:type_name -> wandb_internal.FileCounts
-	95,  // 175: wandb_internal.PollExitResponse.operation_stats:type_name -> wandb_internal.OperationStats
-	187, // 176: wandb_internal.OperationStatsRequest._info:type_name -> wandb_internal._RequestInfo
-	95,  // 177: wandb_internal.OperationStatsResponse.operation_stats:type_name -> wandb_internal.OperationStats
-	96,  // 178: wandb_internal.OperationStats.operations:type_name -> wandb_internal.Operation
-	96,  // 179: wandb_internal.Operation.subtasks:type_name -> wandb_internal.Operation
-	21,  // 180: wandb_internal.SyncResponse.error:type_name -> wandb_internal.ErrorInfo
-	185, // 181: wandb_internal.StatusReportRequest.sync_time:type_name -> google.protobuf.Timestamp
-	45,  // 182: wandb_internal.SummaryRecordRequest.summary:type_name -> wandb_internal.SummaryRecord
-	181, // 183: wandb_internal.TelemetryRecordRequest.telemetry:type_name -> wandb_internal.TelemetryRecord
-	187, // 184: wandb_internal.ServerInfoRequest._info:type_name -> wandb_internal._RequestInfo
-	112, // 185: wandb_internal.ServerInfoResponse.local_info:type_name -> wandb_internal.LocalInfo
-	106, // 186: wandb_internal.ServerInfoResponse.server_messages:type_name -> wandb_internal.ServerMessages
-	107, // 187: wandb_internal.ServerMessages.item:type_name -> wandb_internal.ServerMessage
+	190, // 156: wandb_internal.PauseRequest._info:type_name -> wandb_internal._RequestInfo
+	190, // 157: wandb_internal.ResumeRequest._info:type_name -> wandb_internal._RequestInfo
+	190, // 158: wandb_internal.LoginRequest._info:type_name -> wandb_internal._RequestInfo
+	190, // 159: wandb_internal.GetSummaryRequest._info:type_name -> wandb_internal._RequestInfo
+	49,  // 160: wandb_internal.GetSummaryResponse.item:type_name -> wandb_internal.SummaryItem
+	190, // 161: wandb_internal.GetSystemMetricsRequest._info:type_name -> wandb_internal._RequestInfo
+	188, // 162: wandb_internal.SystemMetricSample.timestamp:type_name -> google.protobuf.Timestamp
+	81,  // 163: wandb_internal.SystemMetricsBuffer.record:type_name -> wandb_internal.SystemMetricSample
+	178, // 164: wandb_internal.GetSystemMetricsResponse.system_metrics:type_name -> wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry
+	190, // 165: wandb_internal.StatusRequest._info:type_name -> wandb_internal._RequestInfo
+	190, // 166: wandb_internal.StopStatusRequest._info:type_name -> wandb_internal._RequestInfo
+	190, // 167: wandb_internal.NetworkStatusRequest._info:type_name -> wandb_internal._RequestInfo
+	90,  // 168: wandb_internal.NetworkStatusResponse.network_responses:type_name -> wandb_internal.HttpResponse
+	190, // 169: wandb_internal.InternalMessagesRequest._info:type_name -> wandb_internal._RequestInfo
+	93,  // 170: wandb_internal.InternalMessagesResponse.messages:type_name -> wandb_internal.InternalMessages
+	190, // 171: wandb_internal.PollExitRequest._info:type_name -> wandb_internal._RequestInfo
+	26,  // 172: wandb_internal.PollExitResponse.exit_result:type_name -> wandb_internal.RunExitResult
+	112, // 173: wandb_internal.PollExitResponse.pusher_stats:type_name -> wandb_internal.FilePusherStats
+	111, // 174: wandb_internal.PollExitResponse.file_counts:type_name -> wandb_internal.FileCounts
+	98,  // 175: wandb_internal.PollExitResponse.operation_stats:type_name -> wandb_internal.OperationStats
+	190, // 176: wandb_internal.OperationStatsRequest._info:type_name -> wandb_internal._RequestInfo
+	98,  // 177: wandb_internal.OperationStatsResponse.operation_stats:type_name -> wandb_internal.OperationStats
+	99,  // 178: wandb_internal.OperationStats.operations:type_name -> wandb_internal.Operation
+	99,  // 179: wandb_internal.Operation.subtasks:type_name -> wandb_internal.Operation
+	24,  // 180: wandb_internal.SyncResponse.error:type_name -> wandb_internal.ErrorInfo
+	188, // 181: wandb_internal.StatusReportRequest.sync_time:type_name -> google.protobuf.Timestamp
+	48,  // 182: wandb_internal.SummaryRecordRequest.summary:type_name -> wandb_internal.SummaryRecord
+	184, // 183: wandb_internal.TelemetryRecordRequest.telemetry:type_name -> wandb_internal.TelemetryRecord
+	190, // 184: wandb_internal.ServerInfoRequest._info:type_name -> wandb_internal._RequestInfo
+	115, // 185: wandb_internal.ServerInfoResponse.local_info:type_name -> wandb_internal.LocalInfo
+	109, // 186: wandb_internal.ServerInfoResponse.server_messages:type_name -> wandb_internal.ServerMessages
+	110, // 187: wandb_internal.ServerMessages.item:type_name -> wandb_internal.ServerMessage
 	9,   // 188: wandb_internal.FileTransferInfoRequest.type:type_name -> wandb_internal.FileTransferInfoRequest.TransferType
-	108, // 189: wandb_internal.FileTransferInfoRequest.file_counts:type_name -> wandb_internal.FileCounts
-	187, // 190: wandb_internal.ShutdownRequest._info:type_name -> wandb_internal._RequestInfo
-	187, // 191: wandb_internal.AttachRequest._info:type_name -> wandb_internal._RequestInfo
-	18,  // 192: wandb_internal.AttachResponse.run:type_name -> wandb_internal.RunRecord
-	21,  // 193: wandb_internal.AttachResponse.error:type_name -> wandb_internal.ErrorInfo
-	187, // 194: wandb_internal.TestInjectRequest._info:type_name -> wandb_internal._RequestInfo
-	30,  // 195: wandb_internal.PartialHistoryRequest.item:type_name -> wandb_internal.HistoryItem
-	28,  // 196: wandb_internal.PartialHistoryRequest.step:type_name -> wandb_internal.HistoryStep
-	119, // 197: wandb_internal.PartialHistoryRequest.action:type_name -> wandb_internal.HistoryAction
-	187, // 198: wandb_internal.PartialHistoryRequest._info:type_name -> wandb_internal._RequestInfo
-	187, // 199: wandb_internal.SampledHistoryRequest._info:type_name -> wandb_internal._RequestInfo
-	125, // 200: wandb_internal.SampledHistoryResponse.item:type_name -> wandb_internal.SampledHistoryItem
-	187, // 201: wandb_internal.RunStatusRequest._info:type_name -> wandb_internal._RequestInfo
-	185, // 202: wandb_internal.RunStatusResponse.sync_time:type_name -> google.protobuf.Timestamp
-	187, // 203: wandb_internal.CheckVersionRequest._info:type_name -> wandb_internal._RequestInfo
-	187, // 204: wandb_internal.JobInfoRequest._info:type_name -> wandb_internal._RequestInfo
-	53,  // 205: wandb_internal.LogArtifactRequest.artifact:type_name -> wandb_internal.ArtifactRecord
-	187, // 206: wandb_internal.LogArtifactRequest._info:type_name -> wandb_internal._RequestInfo
-	138, // 207: wandb_internal.UploadEvalTableRequest.table:type_name -> wandb_internal.EvalTableData
-	187, // 208: wandb_internal.UploadEvalTableRequest._info:type_name -> wandb_internal._RequestInfo
-	142, // 209: wandb_internal.EvalTableData.dataset_fields:type_name -> wandb_internal.EvalTableField
-	143, // 210: wandb_internal.EvalTableData.scorers:type_name -> wandb_internal.EvalTableScorer
-	139, // 211: wandb_internal.EvalTableData.rows:type_name -> wandb_internal.EvalTableRow
-	140, // 212: wandb_internal.EvalTableRow.input:type_name -> wandb_internal.EvalTableRowValues
-	140, // 213: wandb_internal.EvalTableRow.output:type_name -> wandb_internal.EvalTableRowValues
-	141, // 214: wandb_internal.EvalTableRow.scores:type_name -> wandb_internal.EvalTableValue
-	141, // 215: wandb_internal.EvalTableRowValues.values:type_name -> wandb_internal.EvalTableValue
-	21,  // 216: wandb_internal.UploadEvalTableResponse.error:type_name -> wandb_internal.ErrorInfo
-	187, // 217: wandb_internal.DownloadArtifactRequest._info:type_name -> wandb_internal._RequestInfo
-	187, // 218: wandb_internal.KeepaliveRequest._info:type_name -> wandb_internal._RequestInfo
-	150, // 219: wandb_internal.GitSource.git_info:type_name -> wandb_internal.GitInfo
-	151, // 220: wandb_internal.Source.git:type_name -> wandb_internal.GitSource
-	149, // 221: wandb_internal.Source.artifact:type_name -> wandb_internal.ArtifactInfo
-	152, // 222: wandb_internal.Source.image:type_name -> wandb_internal.ImageSource
-	153, // 223: wandb_internal.JobSource.source:type_name -> wandb_internal.Source
-	154, // 224: wandb_internal.PartialJobArtifact.source_info:type_name -> wandb_internal.JobSource
-	155, // 225: wandb_internal.UseArtifactRecord.partial:type_name -> wandb_internal.PartialJobArtifact
-	183, // 226: wandb_internal.UseArtifactRecord._info:type_name -> wandb_internal._RecordInfo
-	187, // 227: wandb_internal.CancelRequest._info:type_name -> wandb_internal._RequestInfo
-	185, // 228: wandb_internal.EnvironmentRecord.started_at:type_name -> google.protobuf.Timestamp
-	19,  // 229: wandb_internal.EnvironmentRecord.git:type_name -> wandb_internal.GitRepoRecord
-	176, // 230: wandb_internal.EnvironmentRecord.disk:type_name -> wandb_internal.EnvironmentRecord.DiskEntry
-	162, // 231: wandb_internal.EnvironmentRecord.memory:type_name -> wandb_internal.MemoryInfo
-	163, // 232: wandb_internal.EnvironmentRecord.cpu:type_name -> wandb_internal.CpuInfo
-	164, // 233: wandb_internal.EnvironmentRecord.apple:type_name -> wandb_internal.AppleInfo
-	165, // 234: wandb_internal.EnvironmentRecord.gpu_nvidia:type_name -> wandb_internal.GpuNvidiaInfo
-	166, // 235: wandb_internal.EnvironmentRecord.gpu_amd:type_name -> wandb_internal.GpuAmdInfo
-	177, // 236: wandb_internal.EnvironmentRecord.slurm:type_name -> wandb_internal.EnvironmentRecord.SlurmEntry
-	167, // 237: wandb_internal.EnvironmentRecord.trainium:type_name -> wandb_internal.TrainiumInfo
-	168, // 238: wandb_internal.EnvironmentRecord.tpu:type_name -> wandb_internal.TPUInfo
-	169, // 239: wandb_internal.EnvironmentRecord.coreweave:type_name -> wandb_internal.CoreWeaveInfo
-	183, // 240: wandb_internal.EnvironmentRecord._info:type_name -> wandb_internal._RecordInfo
-	178, // 241: wandb_internal.PythonPackagesRequest.package:type_name -> wandb_internal.PythonPackagesRequest.PythonPackage
-	179, // 242: wandb_internal.JobInputSource.run_config:type_name -> wandb_internal.JobInputSource.RunConfigSource
-	180, // 243: wandb_internal.JobInputSource.file:type_name -> wandb_internal.JobInputSource.ConfigFileSource
-	173, // 244: wandb_internal.JobInputRequest.input_source:type_name -> wandb_internal.JobInputSource
-	172, // 245: wandb_internal.JobInputRequest.include_paths:type_name -> wandb_internal.JobInputPath
-	172, // 246: wandb_internal.JobInputRequest.exclude_paths:type_name -> wandb_internal.JobInputPath
-	79,  // 247: wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry.value:type_name -> wandb_internal.SystemMetricsBuffer
-	161, // 248: wandb_internal.EnvironmentRecord.DiskEntry.value:type_name -> wandb_internal.DiskInfo
-	249, // [249:249] is the sub-list for method output_type
-	249, // [249:249] is the sub-list for method input_type
-	249, // [249:249] is the sub-list for extension type_name
-	249, // [249:249] is the sub-list for extension extendee
-	0,   // [0:249] is the sub-list for field type_name
+	111, // 189: wandb_internal.FileTransferInfoRequest.file_counts:type_name -> wandb_internal.FileCounts
+	190, // 190: wandb_internal.ShutdownRequest._info:type_name -> wandb_internal._RequestInfo
+	190, // 191: wandb_internal.AttachRequest._info:type_name -> wandb_internal._RequestInfo
+	21,  // 192: wandb_internal.AttachResponse.run:type_name -> wandb_internal.RunRecord
+	24,  // 193: wandb_internal.AttachResponse.error:type_name -> wandb_internal.ErrorInfo
+	190, // 194: wandb_internal.TestInjectRequest._info:type_name -> wandb_internal._RequestInfo
+	33,  // 195: wandb_internal.PartialHistoryRequest.item:type_name -> wandb_internal.HistoryItem
+	31,  // 196: wandb_internal.PartialHistoryRequest.step:type_name -> wandb_internal.HistoryStep
+	122, // 197: wandb_internal.PartialHistoryRequest.action:type_name -> wandb_internal.HistoryAction
+	190, // 198: wandb_internal.PartialHistoryRequest._info:type_name -> wandb_internal._RequestInfo
+	190, // 199: wandb_internal.SampledHistoryRequest._info:type_name -> wandb_internal._RequestInfo
+	128, // 200: wandb_internal.SampledHistoryResponse.item:type_name -> wandb_internal.SampledHistoryItem
+	190, // 201: wandb_internal.RunStatusRequest._info:type_name -> wandb_internal._RequestInfo
+	188, // 202: wandb_internal.RunStatusResponse.sync_time:type_name -> google.protobuf.Timestamp
+	190, // 203: wandb_internal.CheckVersionRequest._info:type_name -> wandb_internal._RequestInfo
+	190, // 204: wandb_internal.JobInfoRequest._info:type_name -> wandb_internal._RequestInfo
+	56,  // 205: wandb_internal.LogArtifactRequest.artifact:type_name -> wandb_internal.ArtifactRecord
+	190, // 206: wandb_internal.LogArtifactRequest._info:type_name -> wandb_internal._RequestInfo
+	141, // 207: wandb_internal.UploadEvalTableRequest.table:type_name -> wandb_internal.EvalTableData
+	190, // 208: wandb_internal.UploadEvalTableRequest._info:type_name -> wandb_internal._RequestInfo
+	145, // 209: wandb_internal.EvalTableData.dataset_fields:type_name -> wandb_internal.EvalTableField
+	146, // 210: wandb_internal.EvalTableData.scorers:type_name -> wandb_internal.EvalTableScorer
+	142, // 211: wandb_internal.EvalTableData.rows:type_name -> wandb_internal.EvalTableRow
+	143, // 212: wandb_internal.EvalTableRow.input:type_name -> wandb_internal.EvalTableRowValues
+	143, // 213: wandb_internal.EvalTableRow.output:type_name -> wandb_internal.EvalTableRowValues
+	144, // 214: wandb_internal.EvalTableRow.scores:type_name -> wandb_internal.EvalTableValue
+	144, // 215: wandb_internal.EvalTableRowValues.values:type_name -> wandb_internal.EvalTableValue
+	10,  // 216: wandb_internal.EvalTableField.source:type_name -> wandb_internal.EvalTableField.Source
+	11,  // 217: wandb_internal.EvalTableField.value_type:type_name -> wandb_internal.EvalTableField.ValueType
+	12,  // 218: wandb_internal.EvalTableScorer.value_type:type_name -> wandb_internal.EvalTableScorer.ValueType
+	24,  // 219: wandb_internal.UploadEvalTableResponse.error:type_name -> wandb_internal.ErrorInfo
+	190, // 220: wandb_internal.DownloadArtifactRequest._info:type_name -> wandb_internal._RequestInfo
+	190, // 221: wandb_internal.KeepaliveRequest._info:type_name -> wandb_internal._RequestInfo
+	153, // 222: wandb_internal.GitSource.git_info:type_name -> wandb_internal.GitInfo
+	154, // 223: wandb_internal.Source.git:type_name -> wandb_internal.GitSource
+	152, // 224: wandb_internal.Source.artifact:type_name -> wandb_internal.ArtifactInfo
+	155, // 225: wandb_internal.Source.image:type_name -> wandb_internal.ImageSource
+	156, // 226: wandb_internal.JobSource.source:type_name -> wandb_internal.Source
+	157, // 227: wandb_internal.PartialJobArtifact.source_info:type_name -> wandb_internal.JobSource
+	158, // 228: wandb_internal.UseArtifactRecord.partial:type_name -> wandb_internal.PartialJobArtifact
+	186, // 229: wandb_internal.UseArtifactRecord._info:type_name -> wandb_internal._RecordInfo
+	190, // 230: wandb_internal.CancelRequest._info:type_name -> wandb_internal._RequestInfo
+	188, // 231: wandb_internal.EnvironmentRecord.started_at:type_name -> google.protobuf.Timestamp
+	22,  // 232: wandb_internal.EnvironmentRecord.git:type_name -> wandb_internal.GitRepoRecord
+	179, // 233: wandb_internal.EnvironmentRecord.disk:type_name -> wandb_internal.EnvironmentRecord.DiskEntry
+	165, // 234: wandb_internal.EnvironmentRecord.memory:type_name -> wandb_internal.MemoryInfo
+	166, // 235: wandb_internal.EnvironmentRecord.cpu:type_name -> wandb_internal.CpuInfo
+	167, // 236: wandb_internal.EnvironmentRecord.apple:type_name -> wandb_internal.AppleInfo
+	168, // 237: wandb_internal.EnvironmentRecord.gpu_nvidia:type_name -> wandb_internal.GpuNvidiaInfo
+	169, // 238: wandb_internal.EnvironmentRecord.gpu_amd:type_name -> wandb_internal.GpuAmdInfo
+	180, // 239: wandb_internal.EnvironmentRecord.slurm:type_name -> wandb_internal.EnvironmentRecord.SlurmEntry
+	170, // 240: wandb_internal.EnvironmentRecord.trainium:type_name -> wandb_internal.TrainiumInfo
+	171, // 241: wandb_internal.EnvironmentRecord.tpu:type_name -> wandb_internal.TPUInfo
+	172, // 242: wandb_internal.EnvironmentRecord.coreweave:type_name -> wandb_internal.CoreWeaveInfo
+	186, // 243: wandb_internal.EnvironmentRecord._info:type_name -> wandb_internal._RecordInfo
+	181, // 244: wandb_internal.PythonPackagesRequest.package:type_name -> wandb_internal.PythonPackagesRequest.PythonPackage
+	182, // 245: wandb_internal.JobInputSource.run_config:type_name -> wandb_internal.JobInputSource.RunConfigSource
+	183, // 246: wandb_internal.JobInputSource.file:type_name -> wandb_internal.JobInputSource.ConfigFileSource
+	176, // 247: wandb_internal.JobInputRequest.input_source:type_name -> wandb_internal.JobInputSource
+	175, // 248: wandb_internal.JobInputRequest.include_paths:type_name -> wandb_internal.JobInputPath
+	175, // 249: wandb_internal.JobInputRequest.exclude_paths:type_name -> wandb_internal.JobInputPath
+	82,  // 250: wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry.value:type_name -> wandb_internal.SystemMetricsBuffer
+	164, // 251: wandb_internal.EnvironmentRecord.DiskEntry.value:type_name -> wandb_internal.DiskInfo
+	252, // [252:252] is the sub-list for method output_type
+	252, // [252:252] is the sub-list for method input_type
+	252, // [252:252] is the sub-list for extension type_name
+	252, // [252:252] is the sub-list for extension extendee
+	0,   // [0:252] is the sub-list for field type_name
 }
 
 func init() { file_wandb_proto_wandb_internal_proto_init() }
@@ -14313,7 +14501,7 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wandb_proto_wandb_internal_proto_rawDesc), len(file_wandb_proto_wandb_internal_proto_rawDesc)),
-			NumEnums:      10,
+			NumEnums:      13,
 			NumMessages:   171,
 			NumExtensions: 0,
 			NumServices:   0,
