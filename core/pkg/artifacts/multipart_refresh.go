@@ -81,48 +81,69 @@ type storageError struct {
 // The body may be cut off, so it reads elements until the body ends. It
 // returns false if the body is not a storage XML error.
 func parseStorageError(body []byte) (storageError, bool) {
-	var result storageError
-
 	decoder := xml.NewDecoder(bytes.NewReader(body))
 	// The code and message are ASCII, so read any declared encoding as is.
 	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) {
 		return input, nil
 	}
-	depth := 0
-	isError := false
-	field := ""
+
+	var reader storageErrorReader
 	for {
 		token, err := decoder.Token()
 		if err != nil {
-			return result, isError
+			return reader.result, reader.isError
 		}
+		if !reader.read(token) {
+			return storageError{}, false
+		}
+	}
+}
 
-		switch t := token.(type) {
-		case xml.StartElement:
-			depth++
-			switch depth {
-			case 1:
-				if t.Name.Local != "Error" {
-					return result, false
-				}
-				isError = true
-			case 2:
-				field = t.Name.Local
-			}
-		case xml.EndElement:
-			depth--
-			field = ""
-		case xml.CharData:
-			if depth != 2 {
-				continue
-			}
-			switch field {
-			case "Code":
-				result.Code += string(t)
-			case "Message":
-				result.Message += string(t)
-			}
+// storageErrorReader collects a storage error from XML tokens.
+type storageErrorReader struct {
+	result storageError
+
+	// isError is whether the root element is Error.
+	isError bool
+
+	// depth is the number of open elements.
+	depth int
+
+	// field is the name of the open element under the root, if any.
+	field string
+}
+
+// read handles the next token of the body. It returns false if the body is
+// not a storage XML error.
+func (r *storageErrorReader) read(token xml.Token) bool {
+	switch t := token.(type) {
+	case xml.StartElement:
+		r.depth++
+		if r.depth == 1 && t.Name.Local != "Error" {
+			return false
 		}
+		r.isError = true
+		if r.depth == 2 {
+			r.field = t.Name.Local
+		}
+	case xml.EndElement:
+		r.depth--
+		r.field = ""
+	case xml.CharData:
+		if r.depth == 2 {
+			r.addText(string(t))
+		}
+	}
+	return true
+}
+
+// addText adds text of the open field to the result.
+func (r *storageErrorReader) addText(text string) {
+	switch r.field {
+	case "Code":
+		r.result.Code += text
+	case "Message":
+		r.result.Message += text
 	}
 }
 
@@ -286,8 +307,7 @@ func (r *multipartURLRefresher) urlForPart(index int) (partURL, error) {
 	for {
 		r.mu.Lock()
 		current := r.urls[index]
-		if !r.refreshing ||
-			(!current.rejected && r.now().Sub(current.fetchedAt) < multipartFreshURLAge) {
+		if r.usableLocked(current) {
 			r.mu.Unlock()
 			return current, nil
 		}
@@ -299,36 +319,53 @@ func (r *multipartURLRefresher) urlForPart(index int) (partURL, error) {
 			)
 		}
 
-		// Wait for the call in progress. It may include this part.
-		if done := r.refreshDone; done != nil {
+		done := r.refreshDone
+		if done == nil {
+			done = make(chan struct{})
+			r.refreshDone = done
 			r.mu.Unlock()
-			select {
-			case <-done:
-			case <-r.ctx.Done():
-				return partURL{}, r.ctx.Err()
-			}
-			continue
+			return r.refreshFrom(index, done)
 		}
-
-		done := make(chan struct{})
-		r.refreshDone = done
 		r.mu.Unlock()
 
-		refreshed, err := r.refresh(index)
-
-		r.mu.Lock()
-		if err == nil {
-			copy(r.urls[index:], refreshed)
+		// Wait for the call in progress. It may include this part.
+		select {
+		case <-done:
+		case <-r.ctx.Done():
+			return partURL{}, r.ctx.Err()
 		}
-		r.refreshDone = nil
-		r.mu.Unlock()
-		close(done)
-
-		if err != nil {
-			return partURL{}, err
-		}
-		return refreshed[0], nil
 	}
+}
+
+// usableLocked reports whether a part can start with the URL. The caller
+// holds mu.
+func (r *multipartURLRefresher) usableLocked(url partURL) bool {
+	if !r.refreshing {
+		return true
+	}
+	return !url.rejected && r.now().Sub(url.fetchedAt) < multipartFreshURLAge
+}
+
+// refreshFrom gets new URLs for the part at index and the parts after it,
+// stores them and returns the URL of the part at index.
+//
+// The caller has set refreshDone to done and does not hold mu. Parts that
+// wait for done continue when the call ends.
+func (r *multipartURLRefresher) refreshFrom(index int, done chan struct{}) (partURL, error) {
+	refreshed, err := r.refresh(index)
+
+	r.mu.Lock()
+	if err == nil {
+		copy(r.urls[index:], refreshed)
+	}
+	r.refreshDone = nil
+	r.mu.Unlock()
+	close(done)
+
+	if err != nil {
+		return partURL{}, err
+	}
+	return refreshed[0], nil
 }
 
 // reject records that storage rejected an upload of the part at index
@@ -427,11 +464,7 @@ func (t *multipartPartTask) Execute(fts *filetransfer.FileTransfers) error {
 		current, err := r.urlForPart(t.index)
 		if err != nil {
 			r.fail()
-			if rejection != nil {
-				// Keep why the part needed a new URL.
-				return fmt.Errorf("%w (part %d failed with: %v)", err, partNumber, rejection)
-			}
-			return err
+			return withRejection(err, partNumber, rejection)
 		}
 
 		t.upload.Url = current.url
@@ -442,23 +475,8 @@ func (t *multipartPartTask) Execute(fts *filetransfer.FileTransfers) error {
 		urlAge := r.now().Sub(current.fetchedAt)
 
 		failure := classifyPartFailure(err)
-		retry := refreshes < multipartMaxPartRefreshes
-		if t.cancelled() {
-			failure.kind = partFailureFinal
-		}
-		switch failure.kind {
-		case partFailureFinal:
-			retry = false
-		case partFailureExpired:
-		case partFailureMaybeExpired:
-			// A URL this new has not expired, so the error is real.
-			if urlAge < multipartFreshURLAge {
-				retry = false
-			}
-		case partFailureNoResponse:
-			if refreshedAfterNoResponse {
-				retry = false
-			}
+		retry := t.retryWithNewURL(failure, urlAge, refreshes, refreshedAfterNoResponse)
+		if failure.kind == partFailureNoResponse {
 			refreshedAfterNoResponse = true
 		}
 
@@ -482,6 +500,44 @@ func (t *multipartPartTask) Execute(fts *filetransfer.FileTransfers) error {
 		rejection = err
 		r.reject(t.index, current.url)
 	}
+}
+
+// retryWithNewURL decides whether a part that failed to upload is retried
+// with a new URL.
+//
+// urlAge is the age of the URL when the upload failed, refreshes is the
+// number of new URLs the part has used, and refreshedAfterNoResponse is
+// whether it already got a new URL after an upload with no response.
+func (t *multipartPartTask) retryWithNewURL(
+	failure partFailure,
+	urlAge time.Duration,
+	refreshes int,
+	refreshedAfterNoResponse bool,
+) bool {
+	if refreshes >= multipartMaxPartRefreshes || t.cancelled() {
+		return false
+	}
+
+	switch failure.kind {
+	case partFailureExpired:
+		return true
+	case partFailureMaybeExpired:
+		// A URL this new has not expired, so the error is real.
+		return urlAge >= multipartFreshURLAge
+	case partFailureNoResponse:
+		return !refreshedAfterNoResponse
+	default:
+		return false
+	}
+}
+
+// withRejection adds why the part needed a new URL to the error of getting
+// one. rejection is nil if storage did not reject the part.
+func withRejection(err error, partNumber int64, rejection error) error {
+	if rejection == nil {
+		return err
+	}
+	return fmt.Errorf("%w (part %d failed with: %v)", err, partNumber, rejection)
 }
 
 // uploadOnce uploads the part with the URL set on the upload task.

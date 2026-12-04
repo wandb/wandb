@@ -656,6 +656,60 @@ func newUploadTask(
 	}
 }
 
+// multipartURLRefresher returns the refresher for a multipart upload, or nil
+// if its parts are uploaded without URL refresh.
+//
+// With a server that can sign new part URLs, a part that storage rejects
+// because its URL expired is retried with a new URL.
+func (as *ArtifactSaver) multipartURLRefresher(
+	fileInfo serverFileResponse,
+	partData []gql.UploadPartsInput,
+) *multipartURLRefresher {
+	if !as.serverRefreshesMultipartUploadURLs {
+		return nil
+	}
+
+	refresher, err := newMultipartURLRefresher(
+		as.ctx, as.graphqlClient, as.logger, fileInfo, partData,
+	)
+	if err != nil {
+		as.logger.Warn(
+			"artifacts: uploading without multipart URL refresh",
+			"fileName", fileInfo.name,
+			"error", err,
+		)
+		return nil
+	}
+	return refresher
+}
+
+// addMultipartPartTask queues the upload of the part at index.
+//
+// With a refresher, the part takes its URL from the refresher when it starts
+// and is retried with a new URL if storage rejects it. description names
+// the part in the progress display.
+func (as *ArtifactSaver) addMultipartPartTask(
+	task *filetransfer.DefaultUploadTask,
+	refresher *multipartURLRefresher,
+	index int,
+	description string,
+) {
+	if refresher == nil {
+		as.fileTransferManager.AddTask(task)
+		return
+	}
+
+	as.fileTransferManager.AddTask(&multipartPartTask{
+		upload:    task,
+		refresher: refresher,
+		index:     index,
+		retryContext: func() (context.Context, func()) {
+			retry := wboperation.Get(as.ctx).Subtask(description)
+			return retry.Context(as.ctx), retry.Finish
+		},
+	})
+}
+
 func (as *ArtifactSaver) uploadMultipart(
 	path string,
 	fileInfo serverFileResponse,
@@ -681,23 +735,7 @@ func (as *ArtifactSaver) uploadMultipart(
 	// Record start time for network upload phase
 	uploadStartTime := time.Now()
 
-	// With a server that can sign new part URLs, a part that storage rejects
-	// because its URL expired is retried with a new URL.
-	var refresher *multipartURLRefresher
-	if as.serverRefreshesMultipartUploadURLs {
-		var refresherErr error
-		refresher, refresherErr = newMultipartURLRefresher(
-			as.ctx, as.graphqlClient, as.logger, fileInfo, partData,
-		)
-		if refresherErr != nil {
-			as.logger.Warn(
-				"artifacts: uploading without multipart URL refresh",
-				"fileName", fileInfo.name,
-				"error", refresherErr,
-			)
-			refresher = nil
-		}
-	}
+	refresher := as.multipartURLRefresher(fileInfo, partData)
 
 	partInfo := fileInfo.multipartUploadInfo
 	for i, part := range partInfo {
@@ -728,19 +766,7 @@ func (as *ArtifactSaver) uploadMultipart(
 			wg.Done()
 		}
 		wg.Add(1)
-		if refresher != nil {
-			as.fileTransferManager.AddTask(&multipartPartTask{
-				upload:    task,
-				refresher: refresher,
-				index:     i,
-				retryContext: func() (context.Context, func()) {
-					retry := wboperation.Get(as.ctx).Subtask(description)
-					return retry.Context(as.ctx), retry.Finish
-				},
-			})
-		} else {
-			as.fileTransferManager.AddTask(task)
-		}
+		as.addMultipartPartTask(task, refresher, i, description)
 	}
 
 	go func() {
