@@ -620,7 +620,11 @@ func TestUpload_CompactsJSONInWandbRowsFile(t *testing.T) {
 	_, err := upload(context.Background(), uploader, &spb.EvalTableData{
 		Name: "t",
 		DatasetFields: []*spb.EvalTableField{
-			{Source: spb.EvalTableField_SOURCE_OUTPUT, Name: "x", ValueType: spb.EvalTableField_VALUE_TYPE_JSON},
+			{
+				Source:    spb.EvalTableField_SOURCE_OUTPUT,
+				Name:      "x",
+				ValueType: spb.EvalTableField_VALUE_TYPE_JSON,
+			},
 		},
 		WandbRowsFilePath: path,
 	})
