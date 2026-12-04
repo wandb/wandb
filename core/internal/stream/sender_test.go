@@ -164,6 +164,45 @@ func TestSendExitBeforeRunInitialization(t *testing.T) {
 	}
 }
 
+func TestSendExitStreamsFullSummary(t *testing.T) {
+	fileStream := filestreamtest.NewFakeFileStream()
+	x := makeSenderWithFileStream(t, gqlmock.NewMockClient(), fileStream)
+	require.NoError(t, os.MkdirAll(x.Settings.GetFilesDir(), 0o700))
+	x.Sender.SendRecord(&spb.Record{
+		RecordType: &spb.Record_Summary{
+			Summary: &spb.SummaryRecord{
+				Update: []*spb.SummaryItem{
+					{Key: "logged", ValueJson: "1", LatestFromHistory: true},
+					{Key: "set", ValueJson: "2"},
+				},
+			},
+		},
+	}, nil)
+
+	request, responses := runworktest.SimpleRequest(t, "exit")
+	x.Sender.SendRecord(&spb.Record{
+		RecordType: &spb.Record_Exit{Exit: &spb.RunExitRecord{Runtime: 3}},
+	}, request)
+	select {
+	case <-responses:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not finish")
+	}
+
+	// Latest history values are sent too, even in an incremental summary.
+	withoutHistory := runsummary.New()
+	fileStream.GetRequest(x.Settings).
+		SummaryUpdates.ApplyWithoutHistory(withoutHistory)
+	assert.Equal(t,
+		map[string]any{
+			"logged":   int64(1),
+			"set":      int64(2),
+			"_runtime": float64(3),
+			"_wandb":   map[string]any{"runtime": float64(3)},
+		},
+		withoutHistory.ToNestedMaps())
+}
+
 func TestSendSummaryIgnoresInboundStep(t *testing.T) {
 	fileStream := filestreamtest.NewFakeFileStream()
 	x := makeSenderWithFileStream(t, gqlmock.NewMockClient(), fileStream)

@@ -131,6 +131,19 @@ func (rs *RunSummary) ConfigureMetric(
 	summary.track = track
 }
 
+// ToUpdates returns updates that set every value in this summary.
+func (rs *RunSummary) ToUpdates() *Updates {
+	updates := NoUpdates()
+
+	rs.toSummaryTree().ForEachLeaf(
+		func(path pathtree.TreePath, value any) bool {
+			updates.Set(path, value)
+			return true
+		})
+
+	return updates
+}
+
 // ToRecords returns this summary as a list of SummaryItem protos.
 //
 // It may return a non-empty list even on error, in which case some
