@@ -322,8 +322,7 @@ type SystemMetricsSample struct {
 	// The sampling interval the subscriber asked for. interval_ms is longer
 	// than this after a late sweep or a stall. It does not span a dropped
 	// sample: the next sample's interval starts at the dropped sweep.
-	SamplingIntervalMs uint32       `protobuf:"varint,13,opt,name=sampling_interval_ms,json=samplingIntervalMs,proto3" json:"sampling_interval_ms,omitempty"`
-	XInfo              *XRecordInfo `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
+	SamplingIntervalMs uint32 `protobuf:"varint,13,opt,name=sampling_interval_ms,json=samplingIntervalMs,proto3" json:"sampling_interval_ms,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -447,13 +446,6 @@ func (x *SystemMetricsSample) GetSamplingIntervalMs() uint32 {
 		return x.SamplingIntervalMs
 	}
 	return 0
-}
-
-func (x *SystemMetricsSample) GetXInfo() *XRecordInfo {
-	if x != nil {
-		return x.XInfo
-	}
-	return nil
 }
 
 // The process that wrote a sample, and where it ran.
@@ -2988,7 +2980,8 @@ var (
 
 // Extension fields to descriptorpb.EnumValueOptions.
 var (
-	// The unit, title and names of a TpuRuntimeMetrics distribution.
+	// The unit, title and names of a TpuRuntimeMetrics distribution. Its legacy
+	// template is the key up to the statistic: <template>[.<label>].<stat><unit>.
 	//
 	// optional wandb_internal.MetricInfo distribution = 58155;
 	E_Distribution = &file_wandb_proto_wandb_system_metrics_proto_extTypes[2]
@@ -2998,7 +2991,7 @@ var File_wandb_proto_wandb_system_metrics_proto protoreflect.FileDescriptor
 
 const file_wandb_proto_wandb_system_metrics_proto_rawDesc = "" +
 	"\n" +
-	"&wandb/proto/wandb_system_metrics.proto\x12\x0ewandb_internal\x1a google/protobuf/descriptor.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1cwandb/proto/wandb_base.proto\"\xf6\x05\n" +
+	"&wandb/proto/wandb_system_metrics.proto\x12\x0ewandb_internal\x1a google/protobuf/descriptor.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc3\x05\n" +
 	"\x13SystemMetricsSample\x128\n" +
 	"\ttimestamp\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12\x1f\n" +
 	"\vinterval_ms\x18\x02 \x01(\rR\n" +
@@ -3015,8 +3008,7 @@ const file_wandb_proto_wandb_system_metrics_proto_rawDesc = "" +
 	" \x01(\v2#.wandb_internal.TrainiumHostMetricsR\ftrainiumHost\x127\n" +
 	"\ageneric\x18\v \x03(\v2\x1d.wandb_internal.GenericMetricR\ageneric\x12\x1a\n" +
 	"\bsequence\x18\f \x01(\x04R\bsequence\x120\n" +
-	"\x14sampling_interval_ms\x18\r \x01(\rR\x12samplingIntervalMs\x121\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"\xac\x04\n" +
+	"\x14sampling_interval_ms\x18\r \x01(\rR\x12samplingIntervalMs\"\xac\x04\n" +
 	"\n" +
 	"WriterInfo\x12+\n" +
 	"\x02id\x18\x01 \x01(\tB\x1bҲ\x1c\x17com.coreweave.writer.idR\x02id\x124\n" +
@@ -3332,19 +3324,19 @@ const file_wandb_proto_wandb_system_metrics_proto_rawDesc = "" +
 	"\x0e_power_limit_wB\v\n" +
 	"\t_clock_hzB\x12\n" +
 	"\x10_fan_speed_ratioB\v\n" +
-	"\t_energy_j\"\xbe!\n" +
+	"\t_energy_j\"\xc2!\n" +
 	"\rNvidiaMetrics\x12n\n" +
 	"\vsm_clock_hz\x18\x01 \x01(\x01BIʲ\x1cE\n" +
 	"\x02Hz\x12\bSM Clock\"\x1a\x1a\x13gpu.{index}.smClock\"\x03MHzB\x19\x12\x17com.nvidia.gpu.sm.clockH\x00R\tsmClockHz\x88\x01\x01\x12\x82\x01\n" +
 	"\x0fmemory_clock_hz\x18\x02 \x01(\x01BUʲ\x1cQ\n" +
-	"\x02Hz\x12\fMemory Clock\"\x1e\x1a\x17gpu.{index}.memoryClock\"\x03MHzB\x1d\x12\x1bcom.nvidia.gpu.memory.clockH\x01R\rmemoryClockHz\x88\x01\x01\x12\xbf\x01\n" +
-	"\x17corrected_memory_errors\x18\x03 \x01(\x04B\x81\x01ʲ\x1c}\n" +
-	"\a{error}\x12\x17Corrected Memory Errors\"#\x1a!gpu.{index}.correctedMemoryErrorsB4\x12\thw.errors\x1a\x17\n" +
+	"\x02Hz\x12\fMemory Clock\"\x1e\x1a\x17gpu.{index}.memoryClock\"\x03MHzB\x1d\x12\x1bcom.nvidia.gpu.memory.clockH\x01R\rmemoryClockHz\x88\x01\x01\x12\xc1\x01\n" +
+	"\x17corrected_memory_errors\x18\x03 \x01(\x04B\x83\x01ʲ\x1c\x7f\n" +
+	"\a{error}\x12\x17Corrected Memory Errors\x18\x02\"#\x1a!gpu.{index}.correctedMemoryErrorsB4\x12\thw.errors\x1a\x17\n" +
 	"\n" +
 	"error.type\x12\tcorrected\x1a\x0e\n" +
-	"\ahw.type\x12\x03gpuH\x02R\x15correctedMemoryErrors\x88\x01\x01\x12\xca\x01\n" +
-	"\x19uncorrected_memory_errors\x18\x04 \x01(\x04B\x88\x01ʲ\x1c\x83\x01\n" +
-	"\a{error}\x12\x19Uncorrected Memory Errors\"%\x1a#gpu.{index}.uncorrectedMemoryErrorsB6\x12\thw.errors\x1a\x19\n" +
+	"\ahw.type\x12\x03gpuH\x02R\x15correctedMemoryErrors\x88\x01\x01\x12\xcc\x01\n" +
+	"\x19uncorrected_memory_errors\x18\x04 \x01(\x04B\x8a\x01ʲ\x1c\x85\x01\n" +
+	"\a{error}\x12\x19Uncorrected Memory Errors\x18\x02\"%\x1a#gpu.{index}.uncorrectedMemoryErrorsB6\x12\thw.errors\x1a\x19\n" +
 	"\n" +
 	"error.type\x12\vuncorrected\x1a\x0e\n" +
 	"\ahw.type\x12\x03gpuH\x03R\x17uncorrectedMemoryErrors\x88\x01\x01\x12\xa8\x01\n" +
@@ -3455,7 +3447,7 @@ const file_wandb_proto_wandb_system_metrics_proto_rawDesc = "" +
 	"\x18_memory_model_code_bytesB'\n" +
 	"%_memory_model_shared_scratchpad_bytesB\x17\n" +
 	"\x15_memory_runtime_bytesB\x17\n" +
-	"\x15_memory_tensors_bytes\"\xcc\r\n" +
+	"\x15_memory_tensors_bytes\"\xfd\x0f\n" +
 	"\x11TpuRuntimeMetrics\x12T\n" +
 	"\rdistributions\x18\x01 \x03(\v2..wandb_internal.TpuRuntimeMetrics.DistributionR\rdistributions\x12S\n" +
 	"\x0fhlo_queue_sizes\x18\x02 \x03(\v2+.wandb_internal.TpuRuntimeMetrics.QueueSizeR\rhloQueueSizes\x1a\xc6\x02\n" +
@@ -3478,27 +3470,28 @@ const file_wandb_proto_wandb_system_metrics_proto_rawDesc = "" +
 	"\x05label\x18\x01 \x01(\tB\x18Ҳ\x1c\x14com.google.tpu.labelR\x05label\x12u\n" +
 	"\x04size\x18\x02 \x01(\x01B\\ʲ\x1cX\n" +
 	"\t{program}\x12\x0eHLO Queue Size\"\x1a\x1a\x18tpu.hloQueueSize.{label}B\x1f\x12\x1dcom.google.tpu.hlo.queue.sizeH\x00R\x04size\x88\x01\x01B\a\n" +
-	"\x05_size\"\x84\b\n" +
+	"\x05_size\"\xb5\n" +
+	"\n" +
 	"\x10DistributionKind\x12\x1c\n" +
-	"\x18DISTRIBUTION_UNSPECIFIED\x10\x00\x12e\n" +
-	"\x17BUFFER_TRANSFER_LATENCY\x10\x01\x1aHڲ\x1cD\n" +
-	"\x01s\x12\x17Buffer Transfer LatencyB&\x12$com.google.tpu.dcn_transfer.duration\x12}\n" +
-	"\x1fINBOUND_BUFFER_TRANSFER_LATENCY\x10\x02\x1aXڲ\x1cT\n" +
-	"\x01s\x12\x1fInbound Buffer Transfer LatencyB.\x12,com.google.tpu.dcn_inbound_transfer.duration\x12\x80\x01\n" +
-	"\x1fHOST_TO_DEVICE_TRANSFER_LATENCY\x10\x03\x1a[ڲ\x1cW\n" +
-	"\x01s\x12\x1fHost to Device Transfer LatencyB1\x12/com.google.tpu.host_to_device_transfer.duration\x12\x80\x01\n" +
-	"\x1fDEVICE_TO_HOST_TRANSFER_LATENCY\x10\x04\x1a[ڲ\x1cW\n" +
-	"\x01s\x12\x1fDevice to Host Transfer LatencyB1\x12/com.google.tpu.device_to_host_transfer.duration\x12h\n" +
-	"\x16COLLECTIVE_E2E_LATENCY\x10\x05\x1aLڲ\x1cH\n" +
-	"\x01s\x12\x1dCollective End-to-End LatencyB$\x12\"com.google.tpu.collective.duration\x12_\n" +
-	"\x14HOST_COMPUTE_LATENCY\x10\x06\x1aEڲ\x1cA\n" +
-	"\x01s\x12\x14Host Compute LatencyB&\x12$com.google.tpu.host_compute.duration\x12Y\n" +
-	"\x0fHLO_EXEC_TIMING\x10\a\x1aDڲ\x1c@\n" +
-	"\x01s\x12\x12HLO Execution TimeB'\x12%com.google.tpu.hlo.execution.duration\x12V\n" +
-	"\x10GRPC_TCP_MIN_RTT\x10\b\x1a@ڲ\x1c<\n" +
-	"\x01s\x12\x14gRPC TCP Minimum RTTB!\x12\x1fcom.google.tpu.grpc.tcp.min_rtt\x12h\n" +
-	"\x16GRPC_TCP_DELIVERY_RATE\x10\t\x1aLڲ\x1cH\n" +
-	"\x05bit/s\x12\x16gRPC TCP Delivery RateB'\x12%com.google.tpu.grpc.tcp.delivery_rate\"\x8b\f\n" +
+	"\x18DISTRIBUTION_UNSPECIFIED\x10\x00\x12\x86\x01\n" +
+	"\x17BUFFER_TRANSFER_LATENCY\x10\x01\x1aiڲ\x1ce\n" +
+	"\x01s\x12\x17Buffer Transfer Latency\"\x1f\x1a\x19tpu.bufferTransferLatency\"\x02usB&\x12$com.google.tpu.dcn_transfer.duration\x12\xa6\x01\n" +
+	"\x1fINBOUND_BUFFER_TRANSFER_LATENCY\x10\x02\x1a\x80\x01ڲ\x1c|\n" +
+	"\x01s\x12\x1fInbound Buffer Transfer Latency\"&\x1a tpu.inboundBufferTransferLatency\"\x02usB.\x12,com.google.tpu.dcn_inbound_transfer.duration\x12\xa8\x01\n" +
+	"\x1fHOST_TO_DEVICE_TRANSFER_LATENCY\x10\x03\x1a\x82\x01ڲ\x1c~\n" +
+	"\x01s\x12\x1fHost to Device Transfer Latency\"%\x1a\x1ftpu.hostToDeviceTransferLatency\"\x02usB1\x12/com.google.tpu.host_to_device_transfer.duration\x12\xa8\x01\n" +
+	"\x1fDEVICE_TO_HOST_TRANSFER_LATENCY\x10\x04\x1a\x82\x01ڲ\x1c~\n" +
+	"\x01s\x12\x1fDevice to Host Transfer Latency\"%\x1a\x1ftpu.deviceToHostTransferLatency\"\x02usB1\x12/com.google.tpu.device_to_host_transfer.duration\x12\x88\x01\n" +
+	"\x16COLLECTIVE_E2E_LATENCY\x10\x05\x1alڲ\x1ch\n" +
+	"\x01s\x12\x1dCollective End-to-End Latency\"\x1e\x1a\x18tpu.collectiveE2ELatency\"\x02usB$\x12\"com.google.tpu.collective.duration\x12}\n" +
+	"\x14HOST_COMPUTE_LATENCY\x10\x06\x1acڲ\x1c_\n" +
+	"\x01s\x12\x14Host Compute Latency\"\x1c\x1a\x16tpu.hostComputeLatency\"\x02usB&\x12$com.google.tpu.host_compute.duration\x12r\n" +
+	"\x0fHLO_EXEC_TIMING\x10\a\x1a]ڲ\x1cY\n" +
+	"\x01s\x12\x12HLO Execution Time\"\x17\x1a\x11tpu.hloExecTiming\"\x02usB'\x12%com.google.tpu.hlo.execution.duration\x12o\n" +
+	"\x10GRPC_TCP_MIN_RTT\x10\b\x1aYڲ\x1cU\n" +
+	"\x01s\x12\x14gRPC TCP Minimum RTT\"\x17\x1a\x11tpu.grpcTcpMinRtt\"\x02usB!\x12\x1fcom.google.tpu.grpc.tcp.min_rtt\x12\x8b\x01\n" +
+	"\x16GRPC_TCP_DELIVERY_RATE\x10\t\x1aoڲ\x1ck\n" +
+	"\x05bit/s\x12\x16gRPC TCP Delivery Rate\"!\x1a\x17tpu.grpcTcpDeliveryRate\"\x06Mbit/sB'\x12%com.google.tpu.grpc.tcp.delivery_rate\"\x8b\f\n" +
 	"\x13TrainiumHostMetrics\x12\xc1\x01\n" +
 	"\x11host_memory_bytes\x18\x01 \x01(\x04B\x8f\x01ʲ\x1c\x8a\x01\n" +
 	"\x02By\x12\x10Host Memory Used\"\x1d\x1a\x1btrn.host_total_memory_usageBS\x12&com.amazon.neuron.runtime.memory.usage\x1a)\n" +
@@ -3634,9 +3627,8 @@ var file_wandb_proto_wandb_system_metrics_proto_goTypes = []any{
 	(*TpuRuntimeMetrics_Distribution)(nil),  // 31: wandb_internal.TpuRuntimeMetrics.Distribution
 	(*TpuRuntimeMetrics_QueueSize)(nil),     // 32: wandb_internal.TpuRuntimeMetrics.QueueSize
 	(*timestamppb.Timestamp)(nil),           // 33: google.protobuf.Timestamp
-	(*XRecordInfo)(nil),                     // 34: wandb_internal._RecordInfo
-	(*descriptorpb.FieldOptions)(nil),       // 35: google.protobuf.FieldOptions
-	(*descriptorpb.EnumValueOptions)(nil),   // 36: google.protobuf.EnumValueOptions
+	(*descriptorpb.FieldOptions)(nil),       // 34: google.protobuf.FieldOptions
+	(*descriptorpb.EnumValueOptions)(nil),   // 35: google.protobuf.EnumValueOptions
 }
 var file_wandb_proto_wandb_system_metrics_proto_depIdxs = []int32{
 	33, // 0: wandb_internal.SystemMetricsSample.timestamp:type_name -> google.protobuf.Timestamp
@@ -3648,44 +3640,43 @@ var file_wandb_proto_wandb_system_metrics_proto_depIdxs = []int32{
 	24, // 6: wandb_internal.SystemMetricsSample.tpu_runtime:type_name -> wandb_internal.TpuRuntimeMetrics
 	25, // 7: wandb_internal.SystemMetricsSample.trainium_host:type_name -> wandb_internal.TrainiumHostMetrics
 	26, // 8: wandb_internal.SystemMetricsSample.generic:type_name -> wandb_internal.GenericMetric
-	34, // 9: wandb_internal.SystemMetricsSample._info:type_name -> wandb_internal._RecordInfo
-	7,  // 10: wandb_internal.HostMetrics.memory:type_name -> wandb_internal.MemoryMetrics
-	8,  // 11: wandb_internal.HostMetrics.swap:type_name -> wandb_internal.SwapMetrics
-	9,  // 12: wandb_internal.HostMetrics.cpu:type_name -> wandb_internal.CpuMetrics
-	13, // 13: wandb_internal.HostMetrics.disk_usage:type_name -> wandb_internal.DiskUsageMetrics
-	14, // 14: wandb_internal.HostMetrics.disk_io:type_name -> wandb_internal.DiskIoMetrics
-	15, // 15: wandb_internal.HostMetrics.network:type_name -> wandb_internal.NetworkMetrics
-	16, // 16: wandb_internal.HostMetrics.apple:type_name -> wandb_internal.AppleHostMetrics
-	12, // 17: wandb_internal.HostMetrics.load:type_name -> wandb_internal.LoadMetrics
-	11, // 18: wandb_internal.CpuMetrics.cores:type_name -> wandb_internal.CpuCoreMetrics
-	10, // 19: wandb_internal.CpuMetrics.sockets:type_name -> wandb_internal.CpuSocketMetrics
-	1,  // 20: wandb_internal.AcceleratorMetrics.type:type_name -> wandb_internal.AcceleratorType
-	0,  // 21: wandb_internal.AcceleratorMetrics.binding:type_name -> wandb_internal.Binding
-	20, // 22: wandb_internal.AcceleratorMetrics.nvidia:type_name -> wandb_internal.NvidiaMetrics
-	21, // 23: wandb_internal.AcceleratorMetrics.amd:type_name -> wandb_internal.AmdMetrics
-	22, // 24: wandb_internal.AcceleratorMetrics.tpu:type_name -> wandb_internal.TpuMetrics
-	23, // 25: wandb_internal.AcceleratorMetrics.trainium:type_name -> wandb_internal.TrainiumMetrics
-	31, // 26: wandb_internal.TpuRuntimeMetrics.distributions:type_name -> wandb_internal.TpuRuntimeMetrics.Distribution
-	32, // 27: wandb_internal.TpuRuntimeMetrics.hlo_queue_sizes:type_name -> wandb_internal.TpuRuntimeMetrics.QueueSize
-	29, // 28: wandb_internal.GenericMetric.labels:type_name -> wandb_internal.MetricLabel
-	3,  // 29: wandb_internal.GenericMetric.kind:type_name -> wandb_internal.MetricInfo.Kind
-	3,  // 30: wandb_internal.MetricInfo.kind:type_name -> wandb_internal.MetricInfo.Kind
-	30, // 31: wandb_internal.MetricInfo.legacy:type_name -> wandb_internal.LegacyKey
-	28, // 32: wandb_internal.MetricInfo.names:type_name -> wandb_internal.MetricName
-	1,  // 33: wandb_internal.MetricName.accelerator_type:type_name -> wandb_internal.AcceleratorType
-	29, // 34: wandb_internal.MetricName.attributes:type_name -> wandb_internal.MetricLabel
-	1,  // 35: wandb_internal.LegacyKey.accelerator_type:type_name -> wandb_internal.AcceleratorType
-	2,  // 36: wandb_internal.TpuRuntimeMetrics.Distribution.kind:type_name -> wandb_internal.TpuRuntimeMetrics.DistributionKind
-	35, // 37: wandb_internal.metric:extendee -> google.protobuf.FieldOptions
-	35, // 38: wandb_internal.attribute:extendee -> google.protobuf.FieldOptions
-	36, // 39: wandb_internal.distribution:extendee -> google.protobuf.EnumValueOptions
-	27, // 40: wandb_internal.metric:type_name -> wandb_internal.MetricInfo
-	27, // 41: wandb_internal.distribution:type_name -> wandb_internal.MetricInfo
-	42, // [42:42] is the sub-list for method output_type
-	42, // [42:42] is the sub-list for method input_type
-	40, // [40:42] is the sub-list for extension type_name
-	37, // [37:40] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	7,  // 9: wandb_internal.HostMetrics.memory:type_name -> wandb_internal.MemoryMetrics
+	8,  // 10: wandb_internal.HostMetrics.swap:type_name -> wandb_internal.SwapMetrics
+	9,  // 11: wandb_internal.HostMetrics.cpu:type_name -> wandb_internal.CpuMetrics
+	13, // 12: wandb_internal.HostMetrics.disk_usage:type_name -> wandb_internal.DiskUsageMetrics
+	14, // 13: wandb_internal.HostMetrics.disk_io:type_name -> wandb_internal.DiskIoMetrics
+	15, // 14: wandb_internal.HostMetrics.network:type_name -> wandb_internal.NetworkMetrics
+	16, // 15: wandb_internal.HostMetrics.apple:type_name -> wandb_internal.AppleHostMetrics
+	12, // 16: wandb_internal.HostMetrics.load:type_name -> wandb_internal.LoadMetrics
+	11, // 17: wandb_internal.CpuMetrics.cores:type_name -> wandb_internal.CpuCoreMetrics
+	10, // 18: wandb_internal.CpuMetrics.sockets:type_name -> wandb_internal.CpuSocketMetrics
+	1,  // 19: wandb_internal.AcceleratorMetrics.type:type_name -> wandb_internal.AcceleratorType
+	0,  // 20: wandb_internal.AcceleratorMetrics.binding:type_name -> wandb_internal.Binding
+	20, // 21: wandb_internal.AcceleratorMetrics.nvidia:type_name -> wandb_internal.NvidiaMetrics
+	21, // 22: wandb_internal.AcceleratorMetrics.amd:type_name -> wandb_internal.AmdMetrics
+	22, // 23: wandb_internal.AcceleratorMetrics.tpu:type_name -> wandb_internal.TpuMetrics
+	23, // 24: wandb_internal.AcceleratorMetrics.trainium:type_name -> wandb_internal.TrainiumMetrics
+	31, // 25: wandb_internal.TpuRuntimeMetrics.distributions:type_name -> wandb_internal.TpuRuntimeMetrics.Distribution
+	32, // 26: wandb_internal.TpuRuntimeMetrics.hlo_queue_sizes:type_name -> wandb_internal.TpuRuntimeMetrics.QueueSize
+	29, // 27: wandb_internal.GenericMetric.labels:type_name -> wandb_internal.MetricLabel
+	3,  // 28: wandb_internal.GenericMetric.kind:type_name -> wandb_internal.MetricInfo.Kind
+	3,  // 29: wandb_internal.MetricInfo.kind:type_name -> wandb_internal.MetricInfo.Kind
+	30, // 30: wandb_internal.MetricInfo.legacy:type_name -> wandb_internal.LegacyKey
+	28, // 31: wandb_internal.MetricInfo.names:type_name -> wandb_internal.MetricName
+	1,  // 32: wandb_internal.MetricName.accelerator_type:type_name -> wandb_internal.AcceleratorType
+	29, // 33: wandb_internal.MetricName.attributes:type_name -> wandb_internal.MetricLabel
+	1,  // 34: wandb_internal.LegacyKey.accelerator_type:type_name -> wandb_internal.AcceleratorType
+	2,  // 35: wandb_internal.TpuRuntimeMetrics.Distribution.kind:type_name -> wandb_internal.TpuRuntimeMetrics.DistributionKind
+	34, // 36: wandb_internal.metric:extendee -> google.protobuf.FieldOptions
+	34, // 37: wandb_internal.attribute:extendee -> google.protobuf.FieldOptions
+	35, // 38: wandb_internal.distribution:extendee -> google.protobuf.EnumValueOptions
+	27, // 39: wandb_internal.metric:type_name -> wandb_internal.MetricInfo
+	27, // 40: wandb_internal.distribution:type_name -> wandb_internal.MetricInfo
+	41, // [41:41] is the sub-list for method output_type
+	41, // [41:41] is the sub-list for method input_type
+	39, // [39:41] is the sub-list for extension type_name
+	36, // [36:39] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_wandb_proto_wandb_system_metrics_proto_init() }
@@ -3693,7 +3684,6 @@ func file_wandb_proto_wandb_system_metrics_proto_init() {
 	if File_wandb_proto_wandb_system_metrics_proto != nil {
 		return
 	}
-	file_wandb_proto_wandb_base_proto_init()
 	file_wandb_proto_wandb_system_metrics_proto_msgTypes[1].OneofWrappers = []any{}
 	file_wandb_proto_wandb_system_metrics_proto_msgTypes[2].OneofWrappers = []any{}
 	file_wandb_proto_wandb_system_metrics_proto_msgTypes[3].OneofWrappers = []any{}

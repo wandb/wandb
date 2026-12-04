@@ -14,83 +14,39 @@ import (
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/descriptorpb"
 
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
-// Item is one legacy system metric: its key without the "system." prefix and
-// the writer label, and its value in the legacy unit.
-type Item struct {
-	Key   string
-	Value float64
-
-	// Integer is whether the field is an integer, so the value's JSON is an
-	// integer too.
-	Integer bool
-}
-
-// JSON returns the item's value as JSON.
-func (item Item) JSON() string {
-	if item.Integer && item.Value == math.Trunc(item.Value) {
-		return strconv.FormatFloat(item.Value, 'f', -1, 64)
-	}
-	return strconv.FormatFloat(item.Value, 'g', -1, 64)
-}
-
-// Items renders the legacy items of a record.
+// Items renders the legacy items of a record: keys without the "system."
+// prefix and the writer label, and values in the legacy units.
 //
 // Accelerators with a host get "/l:<host>" after their keys, and fields
 // marked legacy_process_copy are repeated under gpu.process.<index>.* for
 // devices the monitored process uses.
-func Items(rec *spb.SystemMetricsSample) []Item {
+func Items(rec *spb.SystemMetricsSample) []*spb.StatsItem {
 	if rec == nil {
 		return nil
 	}
 
-	var items []Item
-	emit := func(item Item) {
-		if math.IsNaN(item.Value) || math.IsInf(item.Value, 0) {
-			return
-		}
-		items = append(items, item)
-	}
-
-	walk(rec.ProtoReflect(), scope{}, func(l leaf) { renderLegacy(l, emit) })
-	tpuDistributionItems(rec.GetTpuRuntime(), emit)
+	var items []*spb.StatsItem
+	walk(rec.ProtoReflect(), scope{}, &items)
+	tpuDistributionItems(rec.GetTpuRuntime(), &items)
 	return items
 }
 
-// StatsRecord returns the legacy StatsRecord for a symon response: the items
-// symon still sends as strings, followed by the items rendered from its typed
-// sample. Without a typed sample, that is the response's own record.
-//
-// It returns nil when the response has no metrics.
-func StatsRecord(response *spb.SubscribeResponse) *spb.StatsRecord {
-	stats := response.GetRecord().GetStats()
-	sample := response.GetSample()
-	if sample == nil {
-		return stats
-	}
-
-	merged := &spb.StatsRecord{
-		StatsType: spb.StatsRecord_SYSTEM,
-		Timestamp: sample.GetTimestamp(),
-	}
-	if stats != nil {
-		merged.Timestamp = stats.GetTimestamp()
-		merged.Item = append(merged.Item, stats.GetItem()...)
-	}
-	for _, item := range Items(sample) {
-		merged.Item = append(merged.Item, &spb.StatsItem{
-			Key:       item.Key,
-			ValueJson: item.JSON(),
-		})
-	}
-	if len(merged.Item) == 0 {
+// StatsRecord returns the legacy StatsRecord for a sample, or nil when the
+// sample has no legacy metrics.
+func StatsRecord(sample *spb.SystemMetricsSample) *spb.StatsRecord {
+	items := Items(sample)
+	if len(items) == 0 {
 		return nil
 	}
-	return merged
+	return &spb.StatsRecord{
+		StatsType: spb.StatsRecord_SYSTEM,
+		Timestamp: sample.GetTimestamp(),
+		Item:      items,
+	}
 }
 
 // LegacyStats returns the legacy form of a stats record: the record itself
@@ -103,25 +59,19 @@ func LegacyStats(stats *spb.StatsRecord) *spb.StatsRecord {
 	}
 
 	items := Items(rec)
-	suffix := ""
 	if label := rec.GetWriter().GetLabel(); label != "" {
-		suffix = "/l:" + label
+		for _, item := range items {
+			item.Key += "/l:" + label
+		}
 	}
-	legacy := &spb.StatsRecord{
+	return &spb.StatsRecord{
 		StatsType: spb.StatsRecord_SYSTEM,
 		Timestamp: stats.GetTimestamp(),
-		Item:      make([]*spb.StatsItem, 0, len(items)),
+		Item:      items,
 	}
-	for _, item := range items {
-		legacy.Item = append(legacy.Item, &spb.StatsItem{
-			Key:       item.Key + suffix,
-			ValueJson: item.JSON(),
-		})
-	}
-	return legacy
 }
 
-// scope carries what a leaf needs from its enclosing messages: the
+// scope carries what a field needs from its enclosing messages: the
 // accelerator type and source that select a template, the host suffix,
 // whether the monitored process uses the device, and the placeholders.
 type scope struct {
@@ -168,71 +118,85 @@ func (s scope) child(m protoreflect.Message) scope {
 	return c
 }
 
-// leaf is one measured field of a record.
-type leaf struct {
-	info    *spb.MetricInfo
-	scope   scope
-	value   float64 // in info.Unit
-	integer bool
-}
-
-// walk visits every populated field that has a MetricInfo option.
-func walk(m protoreflect.Message, parent scope, visit func(leaf)) {
+// walk appends the legacy items of every populated field that has a
+// MetricInfo option.
+func walk(m protoreflect.Message, parent scope, items *[]*spb.StatsItem) {
 	s := parent.child(m)
+	if s.partition {
+		return // partitions have no legacy keys
+	}
 	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
 		switch {
-		case fd.IsMap():
+		case fd.IsMap(): // no measured field is in a map
 		case fd.IsList() && fd.Kind() == protoreflect.MessageKind:
 			list := v.List()
 			for i := range list.Len() {
-				walk(list.Get(i).Message(), s, visit)
+				walk(list.Get(i).Message(), s, items)
 			}
 		case fd.Kind() == protoreflect.MessageKind:
-			walk(v.Message(), s, visit)
+			walk(v.Message(), s, items)
 		default:
 			if info := metricInfo(fd); info != nil {
-				visit(leaf{
-					info:  info,
-					scope: s,
-					value: numeric(fd, v),
-					integer: fd.Kind() != protoreflect.DoubleKind &&
-						fd.Kind() != protoreflect.FloatKind,
-				})
+				s.render(info, fd, v, items)
 			}
 		}
 		return true
 	})
 }
 
-func renderLegacy(l leaf, emit func(Item)) {
-	if l.scope.partition {
-		return
-	}
-	lk := pickLegacy(l.info.GetLegacy(), l.scope.accel, l.scope.source)
+// render appends a field's legacy item and, for a device the monitored
+// process uses, its gpu.process copy.
+func (s scope) render(
+	info *spb.MetricInfo,
+	fd protoreflect.FieldDescriptor,
+	v protoreflect.Value,
+	items *[]*spb.StatsItem,
+) {
+	lk := pickLegacy(info.GetLegacy(), s.accel, s.source)
 	if lk == nil {
 		return
 	}
-	item := Item{Value: l.value, Integer: l.integer}
-	if unit := lk.GetUnit(); unit != "" && unit != l.info.GetUnit() {
-		item.Value = scale(item.Value, unitScale(l.info.GetUnit(), unit))
-		item.Integer = false
-	}
 
-	item.Key = l.scope.expand(lk.GetTemplate())
-	emit(item)
+	// An integer field renders as an integer unless its unit is converted.
+	var value float64
+	format := byte('g')
+	switch fd.Kind() {
+	case protoreflect.DoubleKind:
+		value = v.Float()
+	case protoreflect.Uint32Kind, protoreflect.Uint64Kind:
+		value, format = float64(v.Uint()), 'f'
+	default:
+		return // no measured field has another kind
+	}
+	if unit := lk.GetUnit(); unit != "" && unit != info.GetUnit() {
+		value, format = scale(value, unitScale(info.GetUnit(), unit)), 'g'
+	}
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return
+	}
+	valueJSON := strconv.FormatFloat(value, format, -1, 64)
+
+	*items = append(*items, &spb.StatsItem{
+		Key:       s.expand(lk.GetTemplate()),
+		ValueJson: valueJSON,
+	})
 	if rest, ok := strings.CutPrefix(lk.GetTemplate(), "gpu.{index}."); ok &&
-		l.info.GetLegacyProcessCopy() && l.scope.inUse {
-		item.Key = l.scope.expand("gpu.process.{index}." + rest)
-		emit(item)
+		info.GetLegacyProcessCopy() && s.inUse {
+		*items = append(*items, &spb.StatsItem{
+			Key:       s.expand("gpu.process.{index}." + rest),
+			ValueJson: valueJSON,
+		})
 	}
 }
 
 // expand fills a template's placeholders and appends the host suffix.
 func (s scope) expand(template string) string {
-	key := template
+	pairs := make([]string, 0, 2*len(s.vars))
 	for name, value := range s.vars {
-		key = strings.ReplaceAll(key, "{"+name+"}", value)
+		pairs = append(pairs, "{"+name+"}", value)
 	}
+	// One pass, so a value that looks like a placeholder stays as it is.
+	key := strings.NewReplacer(pairs...).Replace(template)
 	if s.host != "" {
 		key += "/l:" + s.host
 	}
@@ -271,22 +235,6 @@ func pickLegacy(
 	return best
 }
 
-func numeric(fd protoreflect.FieldDescriptor, v protoreflect.Value) float64 {
-	switch fd.Kind() {
-	case protoreflect.DoubleKind, protoreflect.FloatKind:
-		return v.Float()
-	case protoreflect.Uint32Kind, protoreflect.Uint64Kind,
-		protoreflect.Fixed32Kind, protoreflect.Fixed64Kind:
-		return float64(v.Uint())
-	case protoreflect.Int32Kind, protoreflect.Int64Kind,
-		protoreflect.Sint32Kind, protoreflect.Sint64Kind,
-		protoreflect.Sfixed32Kind, protoreflect.Sfixed64Kind:
-		return float64(v.Int())
-	default:
-		return math.NaN()
-	}
-}
-
 // unitScale returns the factor from a field's unit to its legacy unit.
 func unitScale(from, to string) float64 {
 	switch from + ">" + to {
@@ -315,52 +263,24 @@ func scale(value, factor float64) float64 {
 }
 
 func metricInfo(fd protoreflect.FieldDescriptor) *spb.MetricInfo {
-	opts, ok := fd.Options().(*descriptorpb.FieldOptions)
-	if !ok || opts == nil || !proto.HasExtension(opts, spb.E_Metric) {
-		return nil
-	}
-	info, _ := proto.GetExtension(opts, spb.E_Metric).(*spb.MetricInfo)
+	info, _ := proto.GetExtension(fd.Options(), spb.E_Metric).(*spb.MetricInfo)
 	return info
 }
 
-// tpuDistributionNames are the legacy key names, stat unit suffixes and
-// UCUM units of the TPU runtime distributions: tpu.<name>[.<label>].<stat><unit>.
-var tpuDistributionNames = map[spb.TpuRuntimeMetrics_DistributionKind][3]string{
-	spb.TpuRuntimeMetrics_BUFFER_TRANSFER_LATENCY: {"bufferTransferLatency", "Us", "us"},
-	spb.TpuRuntimeMetrics_INBOUND_BUFFER_TRANSFER_LATENCY: {
-		"inboundBufferTransferLatency",
-		"Us",
-		"us",
-	},
-	spb.TpuRuntimeMetrics_HOST_TO_DEVICE_TRANSFER_LATENCY: {
-		"hostToDeviceTransferLatency",
-		"Us",
-		"us",
-	},
-	spb.TpuRuntimeMetrics_DEVICE_TO_HOST_TRANSFER_LATENCY: {
-		"deviceToHostTransferLatency",
-		"Us",
-		"us",
-	},
-	spb.TpuRuntimeMetrics_COLLECTIVE_E2E_LATENCY: {"collectiveE2ELatency", "Us", "us"},
-	spb.TpuRuntimeMetrics_HOST_COMPUTE_LATENCY:   {"hostComputeLatency", "Us", "us"},
-	spb.TpuRuntimeMetrics_HLO_EXEC_TIMING:        {"hloExecTiming", "Us", "us"},
-	spb.TpuRuntimeMetrics_GRPC_TCP_MIN_RTT:       {"grpcTcpMinRtt", "Us", "us"},
-	spb.TpuRuntimeMetrics_GRPC_TCP_DELIVERY_RATE: {
-		"grpcTcpDeliveryRate",
-		"Mbps",
-		"Mbit/s",
-	},
-}
+// tpuStatSuffix is the unit suffix of a TPU distribution's legacy keys.
+var tpuStatSuffix = map[string]string{"us": "Us", "Mbit/s": "Mbps"}
 
-func tpuDistributionItems(tr *spb.TpuRuntimeMetrics, emit func(Item)) {
+// tpuDistributionItems appends the legacy items of the TPU runtime
+// distributions: <template>[.<label>].<stat><unit suffix>.
+func tpuDistributionItems(tr *spb.TpuRuntimeMetrics, items *[]*spb.StatsItem) {
 	for _, d := range tr.GetDistributions() {
-		spec, ok := tpuDistributionNames[d.GetKind()]
-		if !ok {
+		info := distributionInfo(d.GetKind())
+		if len(info.GetLegacy()) == 0 {
 			continue
 		}
-		factor := unitScale(distributionInfo(d.GetKind()).GetUnit(), spec[2])
-		base := "tpu." + spec[0]
+		lk := info.GetLegacy()[0]
+		factor := unitScale(info.GetUnit(), lk.GetUnit())
+		base := lk.GetTemplate()
 		if d.GetLabel() != "" {
 			base += "." + d.GetLabel()
 		}
@@ -372,15 +292,26 @@ func tpuDistributionItems(tr *spb.TpuRuntimeMetrics, emit func(Item)) {
 			{"p95", d.P95}, {"p99", d.P99}, {"p999", d.P999},
 		}
 		for _, stat := range stats {
-			if stat.value != nil {
-				emit(Item{Key: base + "." + stat.name + spec[1], Value: scale(*stat.value, factor)})
+			if stat.value == nil {
+				continue
 			}
+			value := scale(*stat.value, factor)
+			if math.IsNaN(value) || math.IsInf(value, 0) {
+				continue
+			}
+			*items = append(*items, &spb.StatsItem{
+				Key:       base + "." + stat.name + tpuStatSuffix[lk.GetUnit()],
+				ValueJson: strconv.FormatFloat(value, 'g', -1, 64),
+			})
 		}
 	}
 }
 
 func distributionInfo(kind spb.TpuRuntimeMetrics_DistributionKind) *spb.MetricInfo {
-	opts := kind.Descriptor().Values().ByNumber(kind.Number()).Options()
-	info, _ := proto.GetExtension(opts, spb.E_Distribution).(*spb.MetricInfo)
+	value := kind.Descriptor().Values().ByNumber(kind.Number())
+	if value == nil {
+		return nil
+	}
+	info, _ := proto.GetExtension(value.Options(), spb.E_Distribution).(*spb.MetricInfo)
 	return info
 }
