@@ -4,7 +4,6 @@ package wandb_internal;
 
 import "google/protobuf/descriptor.proto";
 import "google/protobuf/timestamp.proto";
-import "wandb/proto/wandb_base.proto";
 
 option go_package = "core/pkg/service_go_proto";
 
@@ -58,8 +57,6 @@ message SystemMetricsSample {
   TpuRuntimeMetrics tpu_runtime = 9;
   TrainiumHostMetrics trainium_host = 10;
   repeated GenericMetric generic = 11;
-
-  _RecordInfo _info = 200;
 }
 
 // The process that wrote a sample, and where it ran.
@@ -791,6 +788,7 @@ message NvidiaMetrics {
       name: "hw.errors",
       attributes: [ { key: "error.type", value: "corrected" }, { key: "hw.type", value: "gpu" } ]
     } ],
+    kind: COUNTER,
     legacy: [ { template: "gpu.{index}.correctedMemoryErrors" } ]
   }];
   optional uint64 uncorrected_memory_errors = 4 [(metric) = {
@@ -800,6 +798,7 @@ message NvidiaMetrics {
       name: "hw.errors",
       attributes: [ { key: "error.type", value: "uncorrected" }, { key: "hw.type", value: "gpu" } ]
     } ],
+    kind: COUNTER,
     legacy: [ { template: "gpu.{index}.uncorrectedMemoryErrors" } ]
   }];
 
@@ -1068,47 +1067,56 @@ message TpuRuntimeMetrics {
     BUFFER_TRANSFER_LATENCY = 1 [(distribution) = {
       unit: "s",
       display: "Buffer Transfer Latency",
-      names: [ { name: "com.google.tpu.dcn_transfer.duration" } ]
+      names: [ { name: "com.google.tpu.dcn_transfer.duration" } ],
+      legacy: [ { template: "tpu.bufferTransferLatency", unit: "us" } ]
     }];
     INBOUND_BUFFER_TRANSFER_LATENCY = 2 [(distribution) = {
       unit: "s",
       display: "Inbound Buffer Transfer Latency",
-      names: [ { name: "com.google.tpu.dcn_inbound_transfer.duration" } ]
+      names: [ { name: "com.google.tpu.dcn_inbound_transfer.duration" } ],
+      legacy: [ { template: "tpu.inboundBufferTransferLatency", unit: "us" } ]
     }];
     HOST_TO_DEVICE_TRANSFER_LATENCY = 3 [(distribution) = {
       unit: "s",
       display: "Host to Device Transfer Latency",
-      names: [ { name: "com.google.tpu.host_to_device_transfer.duration" } ]
+      names: [ { name: "com.google.tpu.host_to_device_transfer.duration" } ],
+      legacy: [ { template: "tpu.hostToDeviceTransferLatency", unit: "us" } ]
     }];
     DEVICE_TO_HOST_TRANSFER_LATENCY = 4 [(distribution) = {
       unit: "s",
       display: "Device to Host Transfer Latency",
-      names: [ { name: "com.google.tpu.device_to_host_transfer.duration" } ]
+      names: [ { name: "com.google.tpu.device_to_host_transfer.duration" } ],
+      legacy: [ { template: "tpu.deviceToHostTransferLatency", unit: "us" } ]
     }];
     COLLECTIVE_E2E_LATENCY = 5 [(distribution) = {
       unit: "s",
       display: "Collective End-to-End Latency",
-      names: [ { name: "com.google.tpu.collective.duration" } ]
+      names: [ { name: "com.google.tpu.collective.duration" } ],
+      legacy: [ { template: "tpu.collectiveE2ELatency", unit: "us" } ]
     }];
     HOST_COMPUTE_LATENCY = 6 [(distribution) = {
       unit: "s",
       display: "Host Compute Latency",
-      names: [ { name: "com.google.tpu.host_compute.duration" } ]
+      names: [ { name: "com.google.tpu.host_compute.duration" } ],
+      legacy: [ { template: "tpu.hostComputeLatency", unit: "us" } ]
     }];
     HLO_EXEC_TIMING = 7 [(distribution) = {
       unit: "s",
       display: "HLO Execution Time",
-      names: [ { name: "com.google.tpu.hlo.execution.duration" } ]
+      names: [ { name: "com.google.tpu.hlo.execution.duration" } ],
+      legacy: [ { template: "tpu.hloExecTiming", unit: "us" } ]
     }];
     GRPC_TCP_MIN_RTT = 8 [(distribution) = {
       unit: "s",
       display: "gRPC TCP Minimum RTT",
-      names: [ { name: "com.google.tpu.grpc.tcp.min_rtt" } ]
+      names: [ { name: "com.google.tpu.grpc.tcp.min_rtt" } ],
+      legacy: [ { template: "tpu.grpcTcpMinRtt", unit: "us" } ]
     }];
     GRPC_TCP_DELIVERY_RATE = 9 [(distribution) = {
       unit: "bit/s",
       display: "gRPC TCP Delivery Rate",
-      names: [ { name: "com.google.tpu.grpc.tcp.delivery_rate" } ]
+      names: [ { name: "com.google.tpu.grpc.tcp.delivery_rate" } ],
+      legacy: [ { template: "tpu.grpcTcpDeliveryRate", unit: "Mbit/s" } ]
     }];
   }
 
@@ -1298,6 +1306,7 @@ extend google.protobuf.FieldOptions {
 }
 
 extend google.protobuf.EnumValueOptions {
-  // The unit, title and names of a TpuRuntimeMetrics distribution.
+  // The unit, title and names of a TpuRuntimeMetrics distribution. Its legacy
+  // template is the key up to the statistic: <template>[.<label>].<stat><unit>.
   MetricInfo distribution = 58155;
 }
