@@ -86,6 +86,7 @@ from .lib import (
     proto_util,
     redirect,
     telemetry,
+    trainer_info,
 )
 from .lib.exit_hooks import ExitHooks
 from .mailbox import (
@@ -1176,8 +1177,27 @@ class Run:
 
         self._label_internal(code=code, repo=repo, code_version=code_version)
 
+        if code == "transformers_trainer":
+            self._record_trainer_info()
+
         # update telemetry in the backend immediately for _label() callers
         self._telemetry_flush()
+
+    def _record_trainer_info(self) -> None:
+        """Record which Transformers trainer class started this run.
+
+        Called from `_label` when Transformers' `WandbCallback` labels the run,
+        while the trainer is still on the call stack. Writes `_wandb.trainer`
+        with the trainer's class chain and package versions, which the W&B
+        App uses to choose a starter workspace layout. Records nothing if no
+        trainer is found; never raises.
+        """
+        try:
+            info = trainer_info.describe_trainer_on_stack()
+            if info is not None:
+                self._set_config_wandb("trainer", info)
+        except Exception:
+            logger.debug("recording trainer info failed", exc_info=True)
 
     def _label_probe_lines(self, lines: list[str]) -> None:
         if not lines:
