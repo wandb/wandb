@@ -744,7 +744,7 @@ class Run:
     @_attach
     def settings(self) -> Settings:
         """A frozen copy of run's Settings object."""
-        return self._settings.model_copy(deep=True)
+        return self._settings.clone()
 
     @property
     @_log_to_run
@@ -2665,10 +2665,14 @@ class Run:
             os.remove(self._settings.resume_fname)
 
     def _detect_and_apply_job_inputs(self) -> None:
-        """If the user has staged launch inputs, apply them to the run."""
-        from wandb.sdk.launch.inputs.internal import StagedLaunchInputs
+        """Apply launch inputs staged before the run started.
 
-        StagedLaunchInputs().apply(self)
+        Inputs are staged through `wandb.sdk.launch.inputs.internal`. If that
+        module was never imported, nothing is staged, and importing it here
+        would load all of `wandb.sdk.launch`.
+        """
+        if internal := sys.modules.get("wandb.sdk.launch.inputs.internal"):
+            internal.StagedLaunchInputs().apply(self)
 
     def _make_job_source_reqs(self) -> tuple[list[str], dict[str, Any], dict[str, Any]]:
         from wandb.util import working_set

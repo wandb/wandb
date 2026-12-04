@@ -166,7 +166,7 @@ class Api:
         proxies = self.settings.get("_proxies") or json.loads(
             os.environ.get("WANDB__PROXIES", "{}")
         )
-        settings = wandb_setup.singleton().settings.model_copy()
+        settings = wandb_setup.singleton().settings.clone()
         wbauth.set_auth_settings(settings, self._auth)
         settings.base_url = base_url
         extra_headers = dict(settings.x_extra_http_headers or {})

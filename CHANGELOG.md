@@ -11,6 +11,47 @@ Unreleased changes are in [CHANGELOG.unreleased.md](CHANGELOG.unreleased.md).
 
 <!-- tools/changelog.py: insert here -->
 
+## [0.31.3] - 2026-12-02
+
+### Changed
+
+- Hardened how the launch agent prepares a job's files: the job's Dockerfile, build context, dependency files and notebook entrypoint must stay inside the job's source directory, and jobs that point them elsewhere fail with a clear error. Files the agent generates are always written as regular files (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13486)
+- `wandb.setup()` and the first `wandb.init()` in a process return about 180 ms sooner (@dmitryduev in https://github.com/wandb/wandb/pull/13508)
+- `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
+- `wandb.init()` collects the list of installed packages about 3 times faster, saving about 80 ms per run in an environment with 340 packages (@dmitryduev in https://github.com/wandb/wandb/pull/13509)
+- Launch now accepts only positive integer values for `docker.user_id` when building job images, and rejects other values before the build starts (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13487)
+- `Artifact.add_file()` and `Artifact.add_dir()` hash files faster on macOS, where adding 5,000 small files now takes about 1 second instead of 24 (@dmitryduev in https://github.com/wandb/wandb/pull/13512)
+
+### Fixed
+
+- The launch agent removes a job's temporary build context once the image is built or the build fails, instead of leaving it on disk (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13490)
+
+### Removed
+
+- Removed the private `x_server_side_derived_summary` setting (@timoffex in https://github.com/wandb/wandb/pull/13466)
+
+### Fixed
+
+- The Launch agent frees a job's slot even when reporting the job's failure to W&B errors, so it keeps picking up new jobs (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13331)
+- Fixed `import wandb` failing when `typing_extensions` 4.8 or 4.9 is installed; `wandb` now requires `typing_extensions>=4.10` (@dmitryduev in https://github.com/wandb/wandb/pull/13503)
+- Fixed system metrics collection hanging and leaving an unkillable process behind when a mounted file system other than the monitored ones stops responding (@dmitryduev in https://github.com/wandb/wandb/pull/13496)
+- Fixed `wandb.setup()` hanging instead of raising an error when the W&B service fails to start (@dmitryduev in https://github.com/wandb/wandb/pull/13502)
+- Launch reports a clear error when a job's Python version is malformed, before it generates the job's Dockerfile (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13488)
+
+## [0.31.2] - 2026-11-21
+
+### Added
+
+- `EvalTable` backed by the new CoreWeave Evaluation Service is now in public preview. See: https://docs.wandb.ai/models/evaltables (@kelu-wandb in https://github.com/wandb/wandb/pull/13173)
+
+### Changed
+
+- The Optuna and Ax sweep schedulers reject `int_uniform` parameters with fractional `min` or `max`, and `q_log_uniform_values` parameters with `q` other than 1 or `min` below 1, instead of sampling values W&B would not. Optuna sampled floats for these (@kmikowicz-wandb in https://github.com/wandb/wandb/pull/13064)
+
+### Fixed
+
+- Made the `wandb-summary.json` file have the correct contents again. This was a regression in 0.31.1 (@timoffex in https://github.com/wandb/wandb/pull/13425)
+
 ## [0.31.1] - 2026-11-20
 
 ### Added
@@ -18,9 +59,10 @@ Unreleased changes are in [CHANGELOG.unreleased.md](CHANGELOG.unreleased.md).
 - The `backup_sync_dir_fn` setting takes a function that `run.finish()` calls with the run's sync directory, for example to back up the data of an offline run (@jacobromero in https://github.com/wandb/wandb/pull/13371)
 - The automations API supports sandbox events: `OnSandboxState` fires when a W&B sandbox in a project or team is created, completes or fails, filtered with `SandboxEvent.state` (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13281)
 - W&B LEET TUI:
-  - `wandb leet <project-url>` browses the runs of a W&B project, and `Esc` on a run opened by its URL goes to its project (@jacobromero, @dmitryduev in https://github.com/wandb/wandb/pull/12942)
-  - Runs opened from a W&B server, with `wandb leet <run-url>` or from a project view, show their system metrics (@jacobromero, @dmitryduev in https://github.com/wandb/wandb/pull/13217)
-  - Remote runs that are still running update their history and system metrics every 15 seconds (@jacobromero, @dmitryduev in https://github.com/wandb/wandb/pull/12942, https://github.com/wandb/wandb/pull/13219)
+  - `wandb leet <project-url>` browses the runs of a W&B project (@jacobromero, @dmitryduev in https://github.com/wandb/wandb/pull/12942)
+  - Online runs, opened with `wandb leet <run-url>` or from an online project, show their system metrics like local runs do (@jacobromero, @dmitryduev in https://github.com/wandb/wandb/pull/13217)
+  - Online runs that are still running update their history and system metrics every 15 seconds (@jacobromero, @dmitryduev in https://github.com/wandb/wandb/pull/12942, https://github.com/wandb/wandb/pull/13219)
+  - `Esc` on a run opened with `wandb leet <run-url>` goes to the run's project, where you can browse its other runs, like it does for local runs. Previously an online run was limited to the single-run view (@jacobromero, @dmitryduev in https://github.com/wandb/wandb/pull/12942)
   - `shift+↑` and `shift+↓` scroll the rows of a heatmap system chart that has more series than fit, so every CPU core or GPU can be inspected (@dmitryduev in https://github.com/wandb/wandb/pull/13189)
 - Google TPU:
   - System metrics and hardware metadata are collected on TPU 8t and TPU 8i hosts (@dmitryduev in https://github.com/wandb/wandb/pull/13340)
@@ -29,7 +71,7 @@ Unreleased changes are in [CHANGELOG.unreleased.md](CHANGELOG.unreleased.md).
 ### Changed
 
 - Identity token logins stay signed in until the JWT issuer's session timeout without presenting the identity token again, when the issuer is configured to allow it (@ckacal in https://github.com/wandb/wandb/pull/13082)
-- On SIGTERM, W&B's background service takes up to 30 seconds to finish active runs before exiting instead of stopping immediately (@jacobromero in https://github.com/wandb/wandb/pull/13374)
+- On `SIGTERM`, W&B's background service takes up to 30 seconds to finish active runs before exiting instead of stopping immediately (@jacobromero in https://github.com/wandb/wandb/pull/13374)
 - `Artifact.link()` and `Run.link_artifact()` warn when the target collection name contains `:`, for example `my-coll:prod`. Pass aliases with the `aliases` argument instead (@mrobers1982 in https://github.com/wandb/wandb/pull/13321)
 
 ### Fixed
@@ -38,19 +80,19 @@ Unreleased changes are in [CHANGELOG.unreleased.md](CHANGELOG.unreleased.md).
 - System metrics are collected when `TMPDIR` is longer than about 60 characters, missing, not writable or on a filesystem without Unix socket support. Since 0.31.0 a long `TMPDIR`, common on HPC clusters, left runs without any system metrics (@dmitryduev in https://github.com/wandb/wandb/pull/13200, https://github.com/wandb/wandb/pull/13204)
 - `wandb sync` of an offline run uploads the run's artifacts, such as tables and models, to the entity and project the run is synced to, including with `--entity` and `--project`. This was a regression in 0.28.1 (@pingleiwandb in https://github.com/wandb/wandb/pull/13280)
 - `File.download()` no longer fails with `invalid URL escape` when a file name contains a `%` (@jacobromero in https://github.com/wandb/wandb/pull/13177)
-- `wandb.watch` histograms are displayed correctly for parameters and gradients whose values are all identical (@jacobromero in https://github.com/wandb/wandb/pull/13260)
-- Logging artifacts with many files is less likely to time out (@pingleiwandb in https://github.com/wandb/wandb/pull/13198)
+- `wandb.watch` histograms of parameters and gradients whose values are all identical show those values. Previously the histogram was empty (@jacobromero in https://github.com/wandb/wandb/pull/13260)
+- Logging an artifact with thousands of files sends its file list to the server in smaller batches, which makes request timeouts less likely (@pingleiwandb in https://github.com/wandb/wandb/pull/13198)
 - `Api.automations()` no longer fails when an entity or project has a push notification automation, and skips automations it cannot parse instead of failing (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13282, https://github.com/wandb/wandb/pull/13287)
-- Failed requests to the W&B server report the HTTP status, such as `401 "Unauthorized"` for an invalid API key, instead of `<no message>` (@timoffex in https://github.com/wandb/wandb/pull/13379)
+- Failed requests to the W&B server report the HTTP status, such as `401 "Unauthorized"` for an invalid API key. Previously the error message was the literal text `<no message>` (@timoffex in https://github.com/wandb/wandb/pull/13379)
 - Launch agents in secure mode reject jobs with SageMaker or Vertex resource arguments (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13202)
-- Installing `wandb` from source on Android (Termux) builds for Android instead of failing (@dmitryduev in https://github.com/wandb/wandb/pull/13289)
+- Installing `wandb` from source in Termux on Android builds for Android. Previously the build always failed (@dmitryduev in https://github.com/wandb/wandb/pull/13289)
 - W&B LEET TUI:
-  - A remote run opened before it logged any history now updates its state, summary and system metrics while it is running (@dmitryduev in https://github.com/wandb/wandb/pull/13221)
+  - An online run opened before it logged any history now updates its state, summary and system metrics while it is running (@dmitryduev in https://github.com/wandb/wandb/pull/13221)
   - `wandb leet symon` labels the y-axes of the GPU PCIe and NVLink throughput charts and the Trainium memory charts correctly, for example `7.67GB/s` instead of `7.67e+09GB/s` (@dmitryduev in https://github.com/wandb/wandb/pull/13191)
 
 ### Security
 
-- The `wandb/launch-agent` Docker image is built on an updated base image with a patched Brotli (1.2.1) to address CVE-2026-111497, and with Go 1.27.4 (@cw-marcelo in https://github.com/wandb/wandb/pull/13390)
+- The `wandb/launch-agent` Docker image is built on an updated base image with a patched Brotli (1.2.1) to address [CVE-2026-111497](https://www.cve.org/CVERecord?id=CVE-2026-111497), and with Go 1.27.4 (@cw-marcelo in https://github.com/wandb/wandb/pull/13390)
 
 ## [0.31.0] - 2026-10-16
 
