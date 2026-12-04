@@ -44,6 +44,9 @@ type FileStreamRequest struct {
 	// SummaryUpdates contains changes to the run's summary.
 	SummaryUpdates *runsummary.Updates
 
+	// finalSummary is valid until another summary update is merged.
+	finalSummary []byte
+
 	// ConsoleLines is updates to make to the run's output logs.
 	//
 	// Unlike history and system metrics, we often update past lines in
@@ -88,10 +91,13 @@ func (r *FileStreamRequest) Merge(next *FileStreamRequest) {
 		r.TypedHistory.Merge(next.TypedHistory)
 	}
 
-	if r.SummaryUpdates == nil {
-		r.SummaryUpdates = next.SummaryUpdates
-	} else {
-		r.SummaryUpdates.Merge(next.SummaryUpdates)
+	if next.SummaryUpdates != nil {
+		r.finalSummary = next.finalSummary
+		if r.SummaryUpdates == nil {
+			r.SummaryUpdates = next.SummaryUpdates
+		} else {
+			r.SummaryUpdates.Merge(next.SummaryUpdates)
+		}
 	}
 
 	if r.ConsoleLines == nil {

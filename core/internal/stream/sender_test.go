@@ -149,13 +149,12 @@ func makeSenderWithFileStream(
 	}
 }
 
-func TestSendExitBeforeRunInitialization(t *testing.T) {
-	client := gqlmock.NewMockClient()
-	x := makeSender(t, client)
+func sendExit(t *testing.T, x testFixtures) {
+	t.Helper()
 	require.NoError(t, os.MkdirAll(x.Settings.GetFilesDir(), 0o700))
 	request, responses := runworktest.SimpleRequest(t, "exit")
 	x.Sender.SendRecord(&spb.Record{
-		RecordType: &spb.Record_Exit{Exit: &spb.RunExitRecord{}},
+		RecordType: &spb.Record_Exit{Exit: &spb.RunExitRecord{Runtime: 3}},
 	}, request)
 
 	select {
@@ -164,6 +163,12 @@ func TestSendExitBeforeRunInitialization(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("shutdown did not finish")
 	}
+}
+
+func TestSendExitBeforeRunInitialization(t *testing.T) {
+	client := gqlmock.NewMockClient()
+	x := makeSender(t, client)
+	sendExit(t, x)
 
 	assert.Empty(t, client.AllRequests())
 	files, err := os.ReadDir(x.Settings.GetFilesDir())
@@ -171,6 +176,57 @@ func TestSendExitBeforeRunInitialization(t *testing.T) {
 	assert.Empty(t, files)
 	for _, entry := range observabilitytest.ExtractLogs(t, x.Logs) {
 		assert.NotEqual(t, "ERROR", entry["level"], entry["msg"])
+	}
+}
+
+func TestSendExitStreamsFullSummary(t *testing.T) {
+	const delta = `{"set":2,"_runtime":3,"_wandb":{"runtime":3}}`
+	const full = `{"logged":1,"set":2,"_runtime":3,"_wandb":{"runtime":3}}`
+	for _, tt := range []struct {
+		name   string
+		shared bool
+		limit  int
+		want   string
+	}{
+		{"checkpoint", false, len(full), full},
+		{"oversized checkpoint", false, len(delta), delta},
+		{"shared writer", true, len(full), delta},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := gqlmock.NewMockClient()
+			client.StubMatchOnce(
+				gqlmock.WithOpName("CreateRunFiles"),
+				`{"createRunFiles":{"files":[{"name":"config.yaml"},{"name":"wandb-summary.json"}]}}`,
+			)
+			fileStream := filestreamtest.NewFakeFileStream()
+			x := makeSenderWithFileStream(t, client, fileStream)
+			x.Settings.Proto.XShared = wrapperspb.Bool(tt.shared)
+			x.Sender.SendRecord(&spb.Record{
+				RecordType: &spb.Record_Summary{
+					Summary: &spb.SummaryRecord{
+						Update: []*spb.SummaryItem{
+							{Key: "logged", ValueJson: "1", LatestFromHistory: true},
+							{Key: "set", ValueJson: "2"},
+						},
+					},
+				},
+			}, nil)
+			sendExit(t, x)
+
+			state := &filestream.FileStreamState{
+				IncrementalSummaries: true,
+				MaxFileLineSize:      tt.limit,
+			}
+			request := fileStream.GetRequest(x.Settings)
+			request.Merge(&filestream.FileStreamRequest{Complete: true})
+			chunk, more := state.Pop(request, x.Logger, observability.NewPrinter(0))
+			require.False(t, more)
+			require.NotNil(t, chunk.Complete)
+			require.True(t, chunk.SummaryDelta)
+			lines := chunk.Files[filestream.SummaryFileName].Content
+			require.Len(t, lines, 1)
+			assert.JSONEq(t, tt.want, lines[0])
+		})
 	}
 }
 

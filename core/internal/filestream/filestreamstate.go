@@ -47,12 +47,11 @@ type FileStreamState struct {
 	// It may be nil.
 	RunSummary *runsummary.RunSummary
 
-	// IncrementalSummaries is whether summaries in requests contain only
-	// the values that changed, leaving out latest history values.
+	// IncrementalSummaries sends changes without latest history values,
+	// except for a final checkpoint when available.
 	IncrementalSummaries bool
 
-	// UnsentSummary is the serialized RunSummary if it did not fit in
-	// a previous request.
+	// UnsentSummary is a serialized summary that did not fit in a request.
 	UnsentSummary string
 
 	// LastRunSummarySize is the size in bytes of the RunSummary's
@@ -237,10 +236,17 @@ func (s *FileStreamState) popSummary(
 		return
 	}
 
-	if !request.SummaryUpdates.IsEmpty() {
+	// An oversized checkpoint must not displace a smaller pending delta.
+	full := request.finalSummary
+	if s.IncrementalSummaries && len(full) > 0 && len(full) <= s.MaxFileLineSize {
+		s.UnsentSummary = string(full)
+		s.LastRunSummarySize = len(full)
+		s.RunSummary = nil
+	} else if !request.SummaryUpdates.IsEmpty() {
 		s.applySummaryUpdates(request.SummaryUpdates, logger)
-		request.SummaryUpdates = nil
 	}
+	request.finalSummary = nil
+	request.SummaryUpdates = nil
 
 	if s.UnsentSummary == "" {
 		return

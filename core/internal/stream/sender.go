@@ -674,16 +674,7 @@ func (s *Sender) finishRunSync(
 	// Finalize and upload the run's summary and config.
 	s.mu.Lock()
 	if upserterOrNil != nil {
-		// Set the final _runtime summary based on the exit record.
-		updates := metricruntime.SetInSummary(
-			runsummary.NoUpdates(),
-			metricruntime.FromExitRecord(
-				upserterOrNil.StartRuntime(),
-				exitRecord,
-			))
-		s.updateSummary(updates)
-
-		s.uploadSummaryFile()
+		s.finishSummary(metricruntime.FromExitRecord(upserterOrNil.StartRuntime(), exitRecord))
 		upserterOrNil.Finish()
 		s.uploadConfigFile(upserterOrNil)
 	}
@@ -994,13 +985,25 @@ func (s *Sender) updateSummary(updates *runsummary.Updates) {
 	}
 }
 
-func (s *Sender) uploadSummaryFile() {
-	if s.runfilesUploader == nil {
-		return
-	}
+func (s *Sender) finishSummary(runtime time.Duration) {
+	updates := metricruntime.SetInSummary(runsummary.NoUpdates(), runtime)
+	updates.Apply(s.runSummary)
+	summary := s.uploadSummaryFile()
 
-	if !s.settings.IsPrimary() {
-		return
+	if s.fileStream != nil {
+		update := &fs.SummaryUpdate{Updates: updates}
+		// A shared writer's snapshot can overwrite another writer's newer values.
+		if !s.settings.IsSharedMode() {
+			update.FinalSummary = summary
+		}
+		s.fileStream.StreamUpdate(update)
+	}
+}
+
+// uploadSummaryFile returns the serialized file for reuse by filestream.
+func (s *Sender) uploadSummaryFile() []byte {
+	if s.runfilesUploader == nil || !s.settings.IsPrimary() {
+		return nil
 	}
 
 	summary, err := s.runSummary.Serialize()
@@ -1009,7 +1012,7 @@ func (s *Sender) uploadSummaryFile() {
 			"stream",
 			fmt.Errorf("sender: failed to serialize run summary: %v", err),
 		)
-		return
+		return nil
 	}
 
 	if err := s.scheduleFileUpload(
@@ -1022,6 +1025,7 @@ func (s *Sender) uploadSummaryFile() {
 			fmt.Errorf("sender: failed to upload run summary: %v", err),
 		)
 	}
+	return summary
 }
 
 func (s *Sender) uploadConfigFile(upserter *runupserter.RunUpserter) {
