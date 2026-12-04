@@ -487,7 +487,8 @@ def test_ces_eval_table_sends_values_as_typed_cells(
         (
             ["string_value"],
             ["bool_value", "int_value", "number_value", None],
-            ["int_value"],
+            # The grade column widens to number, so its integer is a number.
+            ["number_value"],
         ),
         (
             ["string_value"],
