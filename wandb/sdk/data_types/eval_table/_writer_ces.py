@@ -54,6 +54,28 @@ _MAX_INT64 = 2**63 - 1
 PrimitiveValueType = Literal["boolean", "integer", "number", "string"]
 _CESFieldSource = Literal["input", "output"]
 
+_PROTO_FIELD_SOURCES: dict[_CESFieldSource, pb.EvalTableField.Source.ValueType] = {
+    "input": pb.EvalTableField.SOURCE_INPUT,
+    "output": pb.EvalTableField.SOURCE_OUTPUT,
+}
+_PROTO_FIELD_VALUE_TYPES: dict[
+    PrimitiveValueType | Literal["json"], pb.EvalTableField.ValueType.ValueType
+] = {
+    "boolean": pb.EvalTableField.VALUE_TYPE_BOOLEAN,
+    "integer": pb.EvalTableField.VALUE_TYPE_INTEGER,
+    "number": pb.EvalTableField.VALUE_TYPE_NUMBER,
+    "string": pb.EvalTableField.VALUE_TYPE_STRING,
+    "json": pb.EvalTableField.VALUE_TYPE_JSON,
+}
+_PROTO_SCORER_VALUE_TYPES: dict[
+    PrimitiveValueType, pb.EvalTableScorer.ValueType.ValueType
+] = {
+    "boolean": pb.EvalTableScorer.VALUE_TYPE_BOOLEAN,
+    "integer": pb.EvalTableScorer.VALUE_TYPE_INTEGER,
+    "number": pb.EvalTableScorer.VALUE_TYPE_NUMBER,
+    "string": pb.EvalTableScorer.VALUE_TYPE_STRING,
+}
+
 
 @dataclass(frozen=True)
 class _CESFieldType:
@@ -65,9 +87,9 @@ class _CESFieldType:
     def declaration(self, source: _CESFieldSource, name: str) -> pb.EvalTableField:
         """Build the CES field declaration for this observed column type."""
         result = pb.EvalTableField(
-            source=source,
+            source=_PROTO_FIELD_SOURCES[source],
             name=name,
-            value_type=self.value_type,
+            value_type=_PROTO_FIELD_VALUE_TYPES[self.value_type],
         )
         if self.media_type is not None:
             result.wandb_media_type = self.media_type
@@ -102,8 +124,10 @@ def _encode_rows(
     its whole input, so comparisons match rows with equal inputs. Rows without
     inputs are keyed by position instead.
     """
-    input_names = [field.name for field in dataset_fields if field.source == "input"]
-    output_names = [field.name for field in dataset_fields if field.source == "output"]
+    input_names = [field.name for field in dataset_fields if field.source == pb.EvalTableField.SOURCE_INPUT
+    ]
+    output_names = [field.name for field in dataset_fields if field.source == pb.EvalTableField.SOURCE_OUTPUT
+    ]
     scorer_names = [scorer.name for scorer in scorers]
     return [
         pb.EvalTableRow(
@@ -389,7 +413,10 @@ class CESWriter:
             for source, column_name in dataset_field_order
         ]
         scorers = [
-            pb.EvalTableScorer(name=column_name, value_type=scorer_types[column_name])
+            pb.EvalTableScorer(
+                name=column_name,
+                value_type=_PROTO_SCORER_VALUE_TYPES[scorer_types[column_name]],
+            )
             for column_name in scorer_order
         ]
         encoded_rows = _encode_rows(
