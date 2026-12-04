@@ -122,9 +122,15 @@ def _encode_rows(
     input, so comparisons match rows with equal inputs. Rows without inputs are
     keyed by position instead.
     """
-    input_names = [field.name for field in dataset_fields if field.source == pb.EvalTableField.SOURCE_INPUT
+    input_names = [
+        field.name
+        for field in dataset_fields
+        if field.source == pb.EvalTableField.SOURCE_INPUT
     ]
-    output_names = [field.name for field in dataset_fields if field.source == pb.EvalTableField.SOURCE_OUTPUT
+    output_names = [
+        field.name
+        for field in dataset_fields
+        if field.source == pb.EvalTableField.SOURCE_OUTPUT
     ]
     scorer_names = [scorer.name for scorer in scorers]
     return [
