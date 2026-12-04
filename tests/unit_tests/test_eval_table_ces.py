@@ -455,10 +455,10 @@ def test_ces_eval_table_logs_key_column_only_in_listed_roles(
 
     run.log({"eval": et})
 
+    [request] = _sent(deliver_upload_eval_table)
     assert [
         (f["source"], f["name"]) for f in _as_dicts(request.dataset_fields)
     ] == fields
-    assert [(f.source, f.name) for f in request.dataset_fields] == fields
     assert request.rows[0].example_key == "q1"
 
 
