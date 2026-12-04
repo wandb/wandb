@@ -348,7 +348,7 @@ func TestEncode_AllValueTypes(t *testing.T) {
 					boolValue(false),
 					intValue(3),
 					numberValue(0.5),
-					intValue(2),
+					numberValue(2),
 					stringValue("B"),
 				},
 			},
@@ -903,6 +903,16 @@ func TestEncode_RejectsRowsThatDontFitColumns(t *testing.T) {
 			},
 			row:     &spb.EvalTableRow{Input: values(numberValue(1))},
 			wantErr: `field "a": number value in "integer" column`,
+		},
+		{
+			name: "integer in number column",
+			field: &spb.EvalTableField{
+				Source:    spb.EvalTableField_SOURCE_INPUT,
+				Name:      "a",
+				ValueType: spb.EvalTableField_VALUE_TYPE_NUMBER,
+			},
+			row:     &spb.EvalTableRow{Input: values(intValue(1))},
+			wantErr: `field "a": integer value in "number" column`,
 		},
 		{
 			name: "W&B media in JSON column",
