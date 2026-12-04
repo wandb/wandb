@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -119,19 +119,40 @@ def _encode_rows(
         if field.source == pb.EvalTableField.SOURCE_OUTPUT
     ]
     scorer_names = [scorer.name for scorer in scorers]
+    input_numbers = {
+        field.name
+        for field in dataset_fields
+        if field.source == pb.EvalTableField.SOURCE_INPUT
+        and field.value_type == pb.EvalTableField.VALUE_TYPE_NUMBER
+    }
+    output_numbers = {
+        field.name
+        for field in dataset_fields
+        if field.source == pb.EvalTableField.SOURCE_OUTPUT
+        and field.value_type == pb.EvalTableField.VALUE_TYPE_NUMBER
+    }
+    scorer_numbers = {
+        scorer.name
+        for scorer in scorers
+        if scorer.value_type == pb.EvalTableScorer.VALUE_TYPE_NUMBER
+    }
     return [
         pb.EvalTableRow(
             input=(
-                pb.EvalTableRowValues(values=_ordered(row.inputs, input_names))
+                pb.EvalTableRowValues(
+                    values=_ordered(row.inputs, input_names, input_numbers)
+                )
                 if row.inputs
                 else None
             ),
             output=(
                 None
                 if row.output is None
-                else pb.EvalTableRowValues(values=_ordered(row.output, output_names))
+                else pb.EvalTableRowValues(
+                    values=_ordered(row.output, output_names, output_numbers)
+                )
             ),
-            scores=_ordered(row.scores, scorer_names),
+            scores=_ordered(row.scores, scorer_names, scorer_numbers),
             example_key="" if row.inputs else str(row_index + 1),
         )
         for row_index, row in enumerate(rows)
@@ -141,9 +162,20 @@ def _encode_rows(
 def _ordered(
     values: Mapping[ColumnKey, pb.EvalTableValue],
     names: Sequence[str],
+    number_names: Container[str],
 ) -> list[pb.EvalTableValue]:
-    """Return a row's values for the named columns, null where missing."""
-    return [values.get(name, pb.EvalTableValue()) for name in names]
+    """Return a row's values for the named columns, null where missing.
+
+    A cell's value must match its column's type exactly, so integers in
+    number columns become number values.
+    """
+    ordered = []
+    for name in names:
+        value = values.get(name, pb.EvalTableValue())
+        if name in number_names and value.WhichOneof("value") == "int_value":
+            value = pb.EvalTableValue(number_value=float(value.int_value))
+        ordered.append(value)
+    return ordered
 
 
 class CESWriter:
