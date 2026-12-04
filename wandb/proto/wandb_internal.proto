@@ -539,7 +539,7 @@ message StatsRecord {
   google.protobuf.Timestamp timestamp = 2;
   // The legacy string-keyed form of the sample.
   repeated StatsItem item = 3;
-  // The typed form of the same sample. A record has `item`, `sample` or both.
+  // The typed form of the same sample, stored when x_stats_typed is on.
   SystemMetricsSample sample = 4;
   _RecordInfo _info = 200;
 }

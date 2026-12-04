@@ -62,28 +62,6 @@ func StatsRecord(response *spb.SubscribeResponse) *spb.StatsRecord {
 	return merged
 }
 
-// LegacyStats returns the legacy form of a stats record: the record itself
-// when it has items or no typed sample, else the items rendered from the
-// sample, with the writer's label after every key.
-func LegacyStats(stats *spb.StatsRecord) *spb.StatsRecord {
-	rec := stats.GetSample()
-	if len(stats.GetItem()) > 0 || rec == nil {
-		return stats
-	}
-
-	items := Items(rec)
-	if label := rec.GetWriter().GetLabel(); label != "" {
-		for _, item := range items {
-			item.Key += "/l:" + label
-		}
-	}
-	return &spb.StatsRecord{
-		StatsType: spb.StatsRecord_SYSTEM,
-		Timestamp: stats.GetTimestamp(),
-		Item:      items,
-	}
-}
-
 // scope carries what a field needs from its enclosing messages: the
 // accelerator type and source that select a template, the host suffix,
 // whether the monitored process uses the device, and the placeholders.
