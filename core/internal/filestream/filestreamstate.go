@@ -196,6 +196,12 @@ func (s *FileStreamState) popSummary(
 	logger *observability.CoreLogger,
 	printer *observability.Printer,
 ) {
+	// With incremental summaries, send buffered history first so that a
+	// later row can't overwrite a summary value that is not from history.
+	if s.IncrementalSummaries && len(request.HistoryLines) > 0 {
+		return
+	}
+
 	if !request.SummaryUpdates.IsEmpty() {
 		s.applySummaryUpdates(request.SummaryUpdates, logger)
 		request.SummaryUpdates = nil
