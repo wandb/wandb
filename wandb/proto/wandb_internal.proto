@@ -484,6 +484,12 @@ message SummaryItem {
   string key = 1;
   repeated string nested_key = 2;
   string value_json = 16;
+
+  // Whether this is exactly the key's latest history value.
+  //
+  // This is false for `define_metric(..., summary="last")` because the value
+  // in this case is the JSON `{"last": X}` instead of `X` itself.
+  bool latest_from_history = 3;
 }
 
 message SummaryResult {}
@@ -1780,4 +1786,8 @@ enum ServerFeature {
 
   // Indicates that the server accepts typed system metrics
   TYPED_SYSTEM_METRICS = 42;
+
+  // Indicates that the server supports Project.acceptsSummaryDelta, which says
+  // whether a run's filestream may send its summary as deltas.
+  FILESTREAM_SUMMARY_DELTA = 43;
 }
