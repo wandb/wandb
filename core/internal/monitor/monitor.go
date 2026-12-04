@@ -88,8 +88,8 @@ type SystemMonitor struct {
 	// Unique identifier of the writer to the run.
 	writerID sharedmode.ClientID
 
-	// writer is set on typed samples, which are stored only when typed
-	// history values are.
+	// writer is set on typed samples, which are stored only when
+	// x_stats_typed is on.
 	writer *spb.WriterInfo
 
 	// sequence numbers the writer's samples, counting the ones symon dropped.
