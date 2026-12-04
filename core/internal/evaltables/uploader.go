@@ -6,6 +6,7 @@ import (
 
 	ces "github.com/wandb/cwevals-go"
 
+	"github.com/wandb/wandb/core/internal/evaltables/media"
 	"github.com/wandb/wandb/core/internal/runbranch"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -51,7 +52,7 @@ func Encode(
 		return nil, usageError{err}
 	}
 
-	encoder, err := newRowEncoder(data)
+	encoder, err := newRowEncoder(data, runPath)
 	if err != nil {
 		return nil, usageError{err}
 	}
@@ -78,6 +79,11 @@ func datasetFieldParams(
 			Name:      ces.F(field.GetName()),
 			Source:    ces.F(cesFieldSources[field.GetSource()]),
 			ValueType: ces.F(cesFieldValueTypes[field.GetValueType()]),
+		}
+
+		if extensionType, ok := media.ExtensionType(field.GetWandbMediaType()); ok {
+			params[i].ExtensionType = ces.F(extensionType)
+			params[i].ExtensionSchemaVersion = ces.F(int64(media.SchemaVersion))
 		}
 	}
 
@@ -114,6 +120,7 @@ func validateColumns(
 		source, sourceOK := cesFieldSources[field.GetSource()]
 		_, valueTypeOK := cesFieldValueTypes[field.GetValueType()]
 		mediaType := field.GetWandbMediaType()
+		_, isKnownMediaType := media.ExtensionType(mediaType)
 
 		switch {
 		case !sourceOK:
@@ -124,7 +131,7 @@ func validateColumns(
 			return fmt.Errorf(
 				"field %q has unknown value type %v",
 				field.GetName(), field.GetValueType())
-		case mediaType != "":
+		case mediaType != "" && !isKnownMediaType:
 			return fmt.Errorf(
 				"field %q has unknown media type %q",
 				field.GetName(), mediaType)

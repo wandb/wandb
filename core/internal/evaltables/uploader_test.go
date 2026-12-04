@@ -367,6 +367,17 @@ func TestEncode_RejectsRowsThatDontFitColumns(t *testing.T) {
 			wantErr: `field "a": W&B media value in "json" column`,
 		},
 		{
+			name: "JSON in media column",
+			field: &spb.EvalTableField{
+				Source:         spb.EvalTableField_SOURCE_INPUT,
+				Name:           "a",
+				ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
+				WandbMediaType: "image-file",
+			},
+			row:     &spb.EvalTableRow{Input: values(jsonValue(`{}`))},
+			wantErr: `field "a": JSON value in image-file column`,
+		},
+		{
 			name: "invalid JSON",
 			field: &spb.EvalTableField{
 				Source:    spb.EvalTableField_SOURCE_INPUT,
@@ -412,4 +423,118 @@ func TestEncode_RejectsOversizedRow(t *testing.T) {
 
 	assert.ErrorContains(t, err, "row is")
 	assert.ErrorContains(t, err, "(row 1)")
+}
+
+// Media conversion is tested in the media package; this checks that
+// media columns and values reach CES.
+func TestEncode_ConvertsMedia(t *testing.T) {
+	table, err := encode(t, &spb.EvalTableData{
+		DatasetFields: []*spb.EvalTableField{
+			{
+				Source:         spb.EvalTableField_SOURCE_OUTPUT,
+				Name:           "image",
+				ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
+				WandbMediaType: "image-file",
+			},
+		},
+		Rows: []*spb.EvalTableRow{{
+			Output: values(mediaValue(
+				`{"_type":"image-file","path":"cat.png","format":"png","sha256":"a","size":1}`)),
+		}},
+	})
+
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"dataset_fields": [{
+			"source": "output",
+			"name": "image",
+			"value_type": "json",
+			"extension_type": "wandb-image",
+			"extension_schema_version": 1
+		}],
+		"scorers": []
+	}`, table.ColumnsJSON(t))
+	assert.JSONEq(t, `[{
+		"input": null,
+		"output": {"image": {
+			"extension_type": "wandb-image",
+			"schema_version": 1,
+			"wb_media_type": "image-file",
+			"format": "png",
+			"sha256": "a",
+			"size": 1,
+			"uri": "wandb-run-file://test-entity/test-project/test-run/cat.png"
+		}},
+		"scores": {}
+	}]`, table.CESRowsJSON(t))
+}
+
+func TestEncode_KeepsNullMedia(t *testing.T) {
+	table, err := encode(t, &spb.EvalTableData{
+		DatasetFields: []*spb.EvalTableField{
+			{
+				Source:         spb.EvalTableField_SOURCE_INPUT,
+				Name:           "image",
+				ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
+				WandbMediaType: "image-file",
+			},
+			{
+				Source:         spb.EvalTableField_SOURCE_OUTPUT,
+				Name:           "image",
+				ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
+				WandbMediaType: "image-file",
+			},
+		},
+		Rows: []*spb.EvalTableRow{
+			{Input: values(nullValue())},
+			{Output: values(nullValue())},
+		},
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t,
+		`[`+
+			`{"input":{"image":null},"output":null,"scores":{}},`+
+			`{"input":null,"output":{"image":null},"scores":{}}`+
+			`]`,
+		table.CESRowsJSON(t))
+}
+
+func TestEncode_RejectsInvalidMedia(t *testing.T) {
+	testCases := []struct {
+		name      string
+		mediaType string
+		media     string
+		wantErr   string
+	}{
+		{
+			name:      "unknown media type",
+			mediaType: "html-file",
+			media:     `{"_type":"html-file","path":"a.html","sha256":"a","size":1}`,
+			wantErr:   `field "media" has unknown media type "html-file"`,
+		},
+		{
+			name:      "invalid media value",
+			mediaType: "image-file",
+			media:     `{"_type":"audio-file","path":"a.wav","sha256":"a","size":1}`,
+			wantErr:   `field "media": expected image-file media, got "audio-file" (row 1)`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := encode(t, &spb.EvalTableData{
+				DatasetFields: []*spb.EvalTableField{{
+					Source:         spb.EvalTableField_SOURCE_OUTPUT,
+					Name:           "media",
+					ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
+					WandbMediaType: tc.mediaType,
+				}},
+				Rows: []*spb.EvalTableRow{{Output: values(mediaValue(tc.media))}},
+			})
+
+			assert.EqualError(t, err, tc.wantErr)
+			assert.True(t, evaltables.IsUsageError(err))
+		})
+	}
 }
