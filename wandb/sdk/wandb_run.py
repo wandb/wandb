@@ -1403,6 +1403,9 @@ class Run:
 
         This function will return a mapping of the charts and a dot-separated
         key for each chart. Indicating the path to the chart in the data dictionary.
+
+        Nested dictionaries are replaced with copies, so that `data` is
+        the only dictionary modified here or by later processing.
         """
         keys_to_remove = set()
         charts: dict[str, Any] = {}
@@ -1415,7 +1418,8 @@ class Run:
                 keys_to_remove.add(k)
                 charts[key] = v
             elif isinstance(v, dict):
-                nested_charts = self._pop_all_charts(v, key)
+                data[k] = nested = v.copy()
+                nested_charts = self._pop_all_charts(nested, key)
                 charts.update(nested_charts)
 
         for k in keys_to_remove:
