@@ -881,8 +881,14 @@ func TestHandleUploadEvalTable_OfflineRecordsTable(t *testing.T) {
 	inChan := make(chan runwork.Work, 1)
 	handler := makeOfflineHandler(t, inChan, t.TempDir())
 	table := &spb.EvalTableData{
-		Name:          "t",
-		DatasetFields: []*spb.EvalTableField{{Source: spb.EvalTableField_SOURCE_OUTPUT, Name: "x", ValueType: spb.EvalTableField_VALUE_TYPE_STRING}},
+		Name: "t",
+		DatasetFields: []*spb.EvalTableField{
+			{
+				Source:    spb.EvalTableField_SOURCE_OUTPUT,
+				Name:      "x",
+				ValueType: spb.EvalTableField_VALUE_TYPE_STRING,
+			},
+		},
 		Rows: []*spb.EvalTableRow{{
 			Output: &spb.EvalTableRowValues{Values: []*spb.EvalTableValue{
 				{Value: &spb.EvalTableValue_StringValue{StringValue: "1"}},
@@ -909,8 +915,10 @@ func TestHandleUploadEvalTable_OfflineRejectsInvalidTable(t *testing.T) {
 	inChan := make(chan runwork.Work, 1)
 	handler := makeOfflineHandler(t, inChan, t.TempDir())
 	work, outputs := uploadEvalTableWork(t, &spb.EvalTableData{
-		Name:          "t",
-		DatasetFields: []*spb.EvalTableField{{Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING}},
+		Name: "t",
+		DatasetFields: []*spb.EvalTableField{
+			{Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
+		},
 	})
 
 	inChan <- work

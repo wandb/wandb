@@ -59,8 +59,10 @@ func TestNewRecord_CopiesWandbRowsFileIntoSyncDir(t *testing.T) {
 func TestNewRecord_RejectsInvalidTable(t *testing.T) {
 	syncDir := t.TempDir()
 	data := &spb.EvalTableData{
-		Name:          "t",
-		DatasetFields: []*spb.EvalTableField{{Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING}},
+		Name: "t",
+		DatasetFields: []*spb.EvalTableField{
+			{Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
+		},
 	}
 
 	_, err := evaltables.NewRecord(t.Context(), data, testRunPath, syncDir)
