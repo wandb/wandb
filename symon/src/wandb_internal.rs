@@ -2207,6 +2207,12 @@ pub struct SummaryItem {
     pub nested_key: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, tag = "16")]
     pub value_json: ::prost::alloc::string::String,
+    /// Whether this is exactly the key's latest history value.
+    ///
+    /// This is false for `define_metric(..., summary="last")` because the value
+    /// in this case is the JSON `{"last": X}` instead of `X` itself.
+    #[prost(bool, tag = "3")]
+    pub latest_from_history: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4116,6 +4122,9 @@ pub enum ServerFeature {
     ArtifactMembershipAliasesPagination = 41,
     /// Indicates that the server accepts typed system metrics
     TypedSystemMetrics = 42,
+    /// Indicates that the server supports Project.acceptsSummaryDelta, which says
+    /// whether a run's filestream may send its summary as deltas.
+    FilestreamSummaryDelta = 43,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4194,6 +4203,7 @@ impl ServerFeature {
                 "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION"
             }
             Self::TypedSystemMetrics => "TYPED_SYSTEM_METRICS",
+            Self::FilestreamSummaryDelta => "FILESTREAM_SUMMARY_DELTA",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4277,6 +4287,7 @@ impl ServerFeature {
                 Some(Self::ArtifactMembershipAliasesPagination)
             }
             "TYPED_SYSTEM_METRICS" => Some(Self::TypedSystemMetrics),
+            "FILESTREAM_SUMMARY_DELTA" => Some(Self::FilestreamSummaryDelta),
             _ => None,
         }
     }
