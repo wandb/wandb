@@ -935,17 +935,18 @@ func TestUploadMultipart_RefreshesExpiredURLsAndCompletes(t *testing.T) {
 
 	require.NoError(t, result.err)
 	require.Len(t, server.completedParts, 3)
-	// Part 1 keeps the ETag of its first upload. It is not uploaded again.
-	assert.Equal(t, "etag-of-first/part-1", server.completedParts[0].HexMD5)
 	assert.Contains(t, server.completedParts[1].HexMD5, "etag-of-refresh-")
 	assert.Contains(t, server.completedParts[2].HexMD5, "etag-of-refresh-")
-	uploadsOfPart1 := 0
+	// Part 1 is uploaded once and keeps the ETag of that upload. If it
+	// starts after a rejection, that upload is with a new URL.
+	var urlsOfPart1 []string
 	for _, url := range storage.urls() {
 		if strings.HasSuffix(url, "/part-1") {
-			uploadsOfPart1++
+			urlsOfPart1 = append(urlsOfPart1, url)
 		}
 	}
-	assert.Equal(t, 1, uploadsOfPart1)
+	require.Len(t, urlsOfPart1, 1)
+	assert.Equal(t, "etag-of-"+urlsOfPart1[0], server.completedParts[0].HexMD5)
 }
 
 func TestUploadMultipart_FailsAsBeforeWhenServerCannotRefresh(t *testing.T) {
@@ -1004,7 +1005,8 @@ func TestUploadMultipart_RetriedPartHasOneProgressItem(t *testing.T) {
 		if url == "first/part-2" {
 			return httpError(403, s3RequestExpiredBody)
 		}
-		if strings.HasPrefix(url, "refresh-") {
+		// Part 2 uploads with a new URL once: its retry.
+		if strings.HasPrefix(url, "refresh-") && strings.HasSuffix(url, "/part-2") {
 			mu.Lock()
 			defer mu.Unlock()
 			for _, subtask := range operations.ToProto().Operations[0].Subtasks {
