@@ -882,7 +882,7 @@ func TestHandleUploadEvalTable_OfflineRecordsTable(t *testing.T) {
 	handler := makeOfflineHandler(t, inChan, t.TempDir())
 	table := &spb.EvalTableData{
 		Name:          "t",
-		DatasetFields: []*spb.EvalTableField{{Source: "output", Name: "x", ValueType: "string"}},
+		DatasetFields: []*spb.EvalTableField{{Source: spb.EvalTableField_SOURCE_OUTPUT, Name: "x", ValueType: spb.EvalTableField_VALUE_TYPE_STRING}},
 		Rows: []*spb.EvalTableRow{{
 			Output: &spb.EvalTableRowValues{Values: []*spb.EvalTableValue{
 				{Value: &spb.EvalTableValue_StringValue{StringValue: "1"}},
@@ -910,7 +910,7 @@ func TestHandleUploadEvalTable_OfflineRejectsInvalidTable(t *testing.T) {
 	handler := makeOfflineHandler(t, inChan, t.TempDir())
 	work, outputs := uploadEvalTableWork(t, &spb.EvalTableData{
 		Name:          "t",
-		DatasetFields: []*spb.EvalTableField{{Source: "metadata", Name: "a", ValueType: "string"}},
+		DatasetFields: []*spb.EvalTableField{{Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING}},
 	})
 
 	inChan <- work
@@ -919,7 +919,7 @@ func TestHandleUploadEvalTable_OfflineRejectsInvalidTable(t *testing.T) {
 	assert.Equal(t,
 		&spb.ErrorInfo{
 			Code:    spb.ErrorInfo_USAGE,
-			Message: `field "a" has unknown source "metadata"`,
+			Message: `field "a" has unknown source SOURCE_UNSPECIFIED`,
 		},
 		response.GetError())
 	assert.Empty(t, response.GetEvaluationVersionId())

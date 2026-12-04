@@ -2780,7 +2780,7 @@ pub struct EvalTableRowValues {
     pub values: ::prost::alloc::vec::Vec<EvalTableValue>,
 }
 /// A cell's value, which must match its column's declared type, except
-/// that int_value is also allowed in "number" columns.
+/// that int_value is also allowed in VALUE_TYPE_NUMBER columns.
 /// An unset value is null.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2801,7 +2801,7 @@ pub mod eval_table_value {
         NumberValue(f64),
         #[prost(string, tag = "4")]
         StringValue(::prost::alloc::string::String),
-        /// An encoded JSON value, for "json" columns.
+        /// An encoded JSON value, for VALUE_TYPE_JSON columns.
         #[prost(string, tag = "5")]
         JsonValue(::prost::alloc::string::String),
         /// W&B media JSON, as produced by the media's `to_json`, with a `path`
@@ -2815,31 +2815,175 @@ pub mod eval_table_value {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct EvalTableField {
-    /// "input" or "output".
-    /// One of: cwevals.EvalTableColumnNewParamsDatasetFieldsSource
-    #[prost(string, tag = "1")]
-    pub source: ::prost::alloc::string::String,
+    #[prost(enumeration = "eval_table_field::Source", tag = "1")]
+    pub source: i32,
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
-    /// A CES value type: "boolean", "integer", "number", "string", or "json".
-    /// One of: cwevals.EvalTableColumnNewParamsDatasetFieldsValueType
-    #[prost(string, tag = "3")]
-    pub value_type: ::prost::alloc::string::String,
+    #[prost(enumeration = "eval_table_field::ValueType", tag = "3")]
+    pub value_type: i32,
     /// The `_type` of a media column's W&B media, like "image-file", or unset
     /// for other columns. wandb-core converts the column's values to CES
     /// extension values.
     #[prost(string, tag = "4")]
     pub wandb_media_type: ::prost::alloc::string::String,
 }
+/// Nested message and enum types in `EvalTableField`.
+pub mod eval_table_field {
+    /// Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsSource in the CES
+    /// SDK (github.com/wandb/cwevals-go). Keep it in sync when updating the
+    /// CES SDK.
+    #[allow(clippy::all)]
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum Source {
+        Unspecified = 0,
+        Input = 1,
+        Output = 2,
+    }
+    impl Source {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "SOURCE_UNSPECIFIED",
+                Self::Input => "SOURCE_INPUT",
+                Self::Output => "SOURCE_OUTPUT",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "SOURCE_UNSPECIFIED" => Some(Self::Unspecified),
+                "SOURCE_INPUT" => Some(Self::Input),
+                "SOURCE_OUTPUT" => Some(Self::Output),
+                _ => None,
+            }
+        }
+    }
+    /// Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsValueType in the
+    /// CES SDK (github.com/wandb/cwevals-go). Keep it in sync when updating
+    /// the CES SDK.
+    #[allow(clippy::all)]
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum ValueType {
+        Unspecified = 0,
+        Boolean = 1,
+        Integer = 2,
+        Number = 3,
+        String = 4,
+        Json = 5,
+    }
+    impl ValueType {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "VALUE_TYPE_UNSPECIFIED",
+                Self::Boolean => "VALUE_TYPE_BOOLEAN",
+                Self::Integer => "VALUE_TYPE_INTEGER",
+                Self::Number => "VALUE_TYPE_NUMBER",
+                Self::String => "VALUE_TYPE_STRING",
+                Self::Json => "VALUE_TYPE_JSON",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "VALUE_TYPE_UNSPECIFIED" => Some(Self::Unspecified),
+                "VALUE_TYPE_BOOLEAN" => Some(Self::Boolean),
+                "VALUE_TYPE_INTEGER" => Some(Self::Integer),
+                "VALUE_TYPE_NUMBER" => Some(Self::Number),
+                "VALUE_TYPE_STRING" => Some(Self::String),
+                "VALUE_TYPE_JSON" => Some(Self::Json),
+                _ => None,
+            }
+        }
+    }
+}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct EvalTableScorer {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    /// A CES primitive value type: "boolean", "integer", "number", or "string".
-    /// One of: cwevals.EvalTableColumnNewParamsScorersValueType
-    #[prost(string, tag = "2")]
-    pub value_type: ::prost::alloc::string::String,
+    #[prost(enumeration = "eval_table_scorer::ValueType", tag = "2")]
+    pub value_type: i32,
+}
+/// Nested message and enum types in `EvalTableScorer`.
+pub mod eval_table_scorer {
+    /// Mirrors cwevals.EvalTableColumnNewParamsScorersValueType in the CES
+    /// SDK (github.com/wandb/cwevals-go). Keep it in sync when updating the
+    /// CES SDK.
+    #[allow(clippy::all)]
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum ValueType {
+        Unspecified = 0,
+        Boolean = 1,
+        Integer = 2,
+        Number = 3,
+        String = 4,
+    }
+    impl ValueType {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "VALUE_TYPE_UNSPECIFIED",
+                Self::Boolean => "VALUE_TYPE_BOOLEAN",
+                Self::Integer => "VALUE_TYPE_INTEGER",
+                Self::Number => "VALUE_TYPE_NUMBER",
+                Self::String => "VALUE_TYPE_STRING",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "VALUE_TYPE_UNSPECIFIED" => Some(Self::Unspecified),
+                "VALUE_TYPE_BOOLEAN" => Some(Self::Boolean),
+                "VALUE_TYPE_INTEGER" => Some(Self::Integer),
+                "VALUE_TYPE_NUMBER" => Some(Self::Number),
+                "VALUE_TYPE_STRING" => Some(Self::String),
+                _ => None,
+            }
+        }
+    }
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

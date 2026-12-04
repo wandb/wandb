@@ -60,7 +60,7 @@ func TestNewRecord_RejectsInvalidTable(t *testing.T) {
 	syncDir := t.TempDir()
 	data := &spb.EvalTableData{
 		Name:          "t",
-		DatasetFields: []*spb.EvalTableField{{Source: "metadata", Name: "a", ValueType: "string"}},
+		DatasetFields: []*spb.EvalTableField{{Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING}},
 	}
 
 	_, err := evaltables.NewRecord(t.Context(), data, testRunPath, syncDir)

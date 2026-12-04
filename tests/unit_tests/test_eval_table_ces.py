@@ -12,6 +12,7 @@ from unittest.mock import DEFAULT, MagicMock
 import numpy as np
 import pytest
 import wandb
+from google.protobuf.descriptor import FieldDescriptor
 from google.protobuf.message import Message
 from wandb.errors import Error, UnsupportedError, UsageError
 from wandb.proto import wandb_internal_pb2 as pb
@@ -59,9 +60,15 @@ def _named(names: list[str], values: Iterable[pb.EvalTableValue]) -> dict[str, A
 
 def _rows(request: pb.EvalTableData) -> list[dict[str, Any]]:
     """Decode the request's typed rows into dicts keyed by column name."""
-    inputs = [field.name for field in request.dataset_fields if field.source == "input"]
+    inputs = [
+        field.name
+        for field in request.dataset_fields
+        if field.source == pb.EvalTableField.SOURCE_INPUT
+    ]
     outputs = [
-        field.name for field in request.dataset_fields if field.source == "output"
+        field.name
+        for field in request.dataset_fields
+        if field.source == pb.EvalTableField.SOURCE_OUTPUT
     ]
     scorers = [scorer.name for scorer in request.scorers]
 
@@ -111,11 +118,21 @@ def _upload_error(code: pb.ErrorInfo.ErrorCode, message: str) -> pb.Result:
 
 
 def _as_dicts(messages: list[Message]) -> list[dict[str, Any]]:
-    """Convert messages to dicts of their set fields."""
+    """Convert messages to dicts of their set fields.
+
+    Enum values become their CES strings, like "input" for SOURCE_INPUT.
+    """
     return [
-        {field.name: value for field, value in message.ListFields()}
+        {field.name: _ces_value(field, value) for field, value in message.ListFields()}
         for message in messages
     ]
+
+
+def _ces_value(field: FieldDescriptor, value: Any) -> Any:
+    if field.enum_type is None:
+        return value
+    name = field.enum_type.values_by_number[value].name
+    return name.removeprefix("SOURCE_").removeprefix("VALUE_TYPE_").lower()
 
 
 def test_ces_eval_table_writes_columns_rows_and_version(
