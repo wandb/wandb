@@ -1245,7 +1245,8 @@ mod tests {
             ..Default::default()
         };
         let sample = host.sweep(std::slice::from_ref(&scope));
-        assert!(value(&sample.scoped[&scope], "disk./.usagePercent").is_some());
+        let host_metrics = sample.scoped[&scope].record.host.as_ref().unwrap();
+        assert!(host_metrics.disk_usage[0].used_ratio.is_some());
         let state = host.state.lock().unwrap();
         assert!(state.disks.list().iter().all(|d| d.total_space() == 0));
     }
