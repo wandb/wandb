@@ -168,6 +168,10 @@ type fileStream struct {
 	// It is DefaultUnmarked404RetryDeadline; tests shorten it.
 	unmarked404RetryDeadline time.Duration
 
+	// deferredTelemetry is telemetry about those 404s to record once all
+	// uploads finish, in FinishWithoutExit.
+	deferredTelemetry deferredTelemetry
+
 	// featurePrefetchTimeout bounds the server feature load that the first
 	// marked success starts. See prefetchFeatures.
 	//
@@ -318,6 +322,7 @@ func (fs *fileStream) FinishWithoutExit() {
 
 	close(fs.processChan)
 	fs.feedbackWait.Wait()
+	fs.deferredTelemetry.flush(fs.logger)
 	fs.logger.Debug("filestream: closed")
 }
 
