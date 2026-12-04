@@ -135,8 +135,9 @@ def _encode_rows(
         if field.source == pb.EvalTableField.SOURCE_OUTPUT
     ]
     scorer_names = [scorer.name for scorer in scorers]
-    # Cells keep the type of their Python value, except in number columns,
-    # which can also hold integers. Those must be sent as number values.
+    # We need to convert int values to number values if there are any floating
+    # point numbers in the column, so we need to get the list of number columns
+    # so that _ordered can convert as needed before sending them out.
     input_numbers = {
         field.name
         for field in dataset_fields
