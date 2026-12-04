@@ -439,9 +439,9 @@ def test_external_reference_media_is_null_by_default(
     assert prepared.rows[0].input.values[0].WhichOneof("value") is None
     assert prepared.dataset_fields == [
         pb.EvalTableField(
-            source="input",
+            source=pb.EvalTableField.SOURCE_INPUT,
             name=column,
-            value_type="json",
+            value_type=pb.EvalTableField.VALUE_TYPE_JSON,
             wandb_media_type=media_type,
         )
     ]
