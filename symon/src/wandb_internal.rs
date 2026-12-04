@@ -670,8 +670,6 @@ pub struct SystemMetricsSample {
     /// sample: the next sample's interval starts at the dropped sweep.
     #[prost(uint32, tag = "13")]
     pub sampling_interval_ms: u32,
-    #[prost(message, optional, tag = "200")]
-    pub info: ::core::option::Option<RecordInfo>,
 }
 /// The process that wrote a sample, and where it ran.
 #[allow(clippy::all)]
@@ -4384,7 +4382,7 @@ pub struct OpenMetricsFilter {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SubscribeResponse {
-    /// System metrics that are not in `sample` yet, as a legacy StatsRecord.
+    /// Not set: every system metric is in `sample`.
     #[prost(message, optional, tag = "1")]
     pub record: ::core::option::Option<Record>,
     /// System metrics.

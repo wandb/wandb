@@ -114,7 +114,7 @@ func (s *SymonSampler) Sample() SymonSampleMsg {
 // store keeps a sidecar sample for the next Sample call, with its I/O
 // rates derived from the sample before it.
 func (s *SymonSampler) store(_ context.Context, response *spb.SubscribeResponse) {
-	record := systemmetrics.StatsRecord(response)
+	record := systemmetrics.StatsRecord(response.GetSample())
 	msg, ok := ParseStats("", record).(StatsMsg)
 	if !ok {
 		return

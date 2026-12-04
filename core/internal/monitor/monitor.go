@@ -465,7 +465,7 @@ func (sm *SystemMonitor) lockedUpdateSubscription() {
 //
 // It may block until ctx is done.
 func (sm *SystemMonitor) publish(ctx context.Context, response *spb.SubscribeResponse) {
-	stats := systemmetrics.StatsRecord(response)
+	stats := systemmetrics.StatsRecord(response.GetSample())
 	if len(stats.GetItem()) == 0 {
 		return // nothing to do
 	}

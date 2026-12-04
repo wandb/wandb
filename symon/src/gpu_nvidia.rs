@@ -391,23 +391,26 @@ impl NvidiaGpu {
             let availability = &mut self.gpu_metric_availability[di as usize];
             // Reads a metric while it is available, and marks it unavailable
             // after the first failure.
-            fn read<T>(available: &mut bool, value: Result<T, NvmlError>) -> Option<T> {
+            fn read<T>(
+                available: &mut bool,
+                query: impl FnOnce() -> Result<T, NvmlError>,
+            ) -> Option<T> {
                 if !*available {
                     return None;
                 }
-                let value = value.ok();
+                let value = query().ok();
                 *available = value.is_some();
                 value
             }
 
             if let Some(utilization) =
-                read(&mut availability.utilization, device.utilization_rates())
+                read(&mut availability.utilization, || device.utilization_rates())
             {
                 gpu.utilization_ratio = Some(f64::from(utilization.gpu) / 100.0);
                 gpu.memory_activity_ratio = Some(f64::from(utilization.memory) / 100.0);
             }
 
-            if let Some(memory) = read(&mut availability.memory_info, device.memory_info()) {
+            if let Some(memory) = read(&mut availability.memory_info, || device.memory_info()) {
                 metrics.push((
                     format!("_gpu.{}.memoryTotal", di),
                     MetricValue::Int(memory.total as i64),
@@ -416,34 +419,33 @@ impl NvidiaGpu {
                 gpu.memory_used_bytes = Some(memory.used);
             }
 
-            gpu.temperature_c = read(
-                &mut availability.temperature,
-                device.temperature(TemperatureSensor::Gpu),
-            )
+            gpu.temperature_c = read(&mut availability.temperature, || {
+                device.temperature(TemperatureSensor::Gpu)
+            })
             .map(f64::from);
 
-            if let Some(milliwatts) = read(&mut availability.power_usage, device.power_usage()) {
+            if let Some(milliwatts) = read(&mut availability.power_usage, || device.power_usage()) {
                 let watts = milliwatts as f64 / 1000.0;
                 gpu.power_w = Some(watts);
-                if let Some(limit) = read(
-                    &mut availability.enforced_power_limit,
-                    device.enforced_power_limit(),
-                ) {
+                if let Some(limit) = read(&mut availability.enforced_power_limit, || {
+                    device.enforced_power_limit()
+                }) {
                     let limit = limit as f64 / 1000.0;
                     gpu.power_limit_w = Some(limit);
                     gpu.power_ratio = Some(watts / limit);
                 }
             }
 
-            gpu.energy_j = read(&mut availability.energy, device.total_energy_consumption())
-                .map(|millijoules| millijoules as f64 / 1000.0);
+            gpu.energy_j = read(&mut availability.energy, || {
+                device.total_energy_consumption()
+            })
+            .map(|millijoules| millijoules as f64 / 1000.0);
             let hz = |mhz: u32| f64::from(mhz) * 1e6;
             nvidia.sm_clock_hz =
-                read(&mut availability.sm_clock, device.clock_info(Clock::SM)).map(hz);
-            nvidia.memory_clock_hz = read(
-                &mut availability.mem_clock,
-                device.clock_info(Clock::Memory),
-            )
+                read(&mut availability.sm_clock, || device.clock_info(Clock::SM)).map(hz);
+            nvidia.memory_clock_hz = read(&mut availability.mem_clock, || {
+                device.clock_info(Clock::Memory)
+            })
             .map(hz);
 
             // NOTE: Nvidia GPUs provide two ECC counters: volatile and aggregate.
@@ -453,24 +455,24 @@ impl NvidiaGpu {
             // non-zero and can falsely indicate a problem. Using the volatile
             // counter avoids this confusion.
             use nvml_wrapper::enum_wrappers::device::{EccCounter, MemoryError, MemoryLocation};
-            nvidia.corrected_memory_errors = read(
-                &mut availability.corrected_memory_errors,
-                device.memory_error_counter(
-                    MemoryError::Corrected,
-                    EccCounter::Volatile,
-                    MemoryLocation::Device,
-                ),
-            );
-            nvidia.uncorrected_memory_errors = read(
-                &mut availability.uncorrected_memory_errors,
-                device.memory_error_counter(
-                    MemoryError::Uncorrected,
-                    EccCounter::Volatile,
-                    MemoryLocation::Device,
-                ),
-            );
+            nvidia.corrected_memory_errors =
+                read(&mut availability.corrected_memory_errors, || {
+                    device.memory_error_counter(
+                        MemoryError::Corrected,
+                        EccCounter::Volatile,
+                        MemoryLocation::Device,
+                    )
+                });
+            nvidia.uncorrected_memory_errors =
+                read(&mut availability.uncorrected_memory_errors, || {
+                    device.memory_error_counter(
+                        MemoryError::Uncorrected,
+                        EccCounter::Volatile,
+                        MemoryLocation::Device,
+                    )
+                });
 
-            gpu.fan_speed_ratio = read(&mut availability.fan_speed, device.fan_speed(0))
+            gpu.fan_speed_ratio = read(&mut availability.fan_speed, || device.fan_speed(0))
                 .map(|percent| f64::from(percent) / 100.0);
 
             // PCIe throughput. GPUs with GPM report it among the GPM metrics below.

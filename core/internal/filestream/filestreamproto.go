@@ -54,7 +54,6 @@ func (r *FileStreamRequestJSON) toProto() *filestreamv1.FileStreamUpload {
 			if proto.Equal(record.Writer, chunk.Writer) {
 				record.Writer = nil
 			}
-			record.XInfo = nil
 		}
 		upload.SystemMetrics = chunk
 	}
