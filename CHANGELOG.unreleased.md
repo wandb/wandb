@@ -18,6 +18,10 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - The `Settings.clone()` method for safely deep-copying `wandb.Settings`. It can also be cloned with `copy.deepcopy()` (@timoffex in https://github.com/wandb/wandb/pull/13520)
 
+### Changed
+
+- `run.log()` no longer reopens image files to read their dimensions when logging lists of `wandb.Image` objects
+
 ### Deprecated
 
 - The `Run.start_time` property is deprecated and will be removed in a future version (@timoffex in https://github.com/wandb/wandb/pull/13533)
