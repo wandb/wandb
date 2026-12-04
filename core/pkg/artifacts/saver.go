@@ -61,6 +61,7 @@ type ArtifactSaveManager struct {
 	// server flag checks are functions so that we can resolve them lazily
 	useArtifactProjectEntityInfo          func() bool
 	serverProvidesArtifactDigestAlgorithm func() bool
+	serverRefreshesMultipartUploadURLs    func() bool
 
 	// uploadsByName ensures that uploads for the same artifact name happen
 	// serially, so that version numbers are assigned deterministically.
@@ -74,6 +75,7 @@ func NewArtifactSaveManager(
 	fileTransferManager filetransfer.FileTransferManager,
 	useArtifactProjectEntityInfo func() bool,
 	serverProvidesArtifactDigestAlgorithm func() bool,
+	serverRefreshesMultipartUploadURLs func() bool,
 ) *ArtifactSaveManager {
 	workerPool := &errgroup.Group{}
 	workerPool.SetLimit(maxSimultaneousUploads)
@@ -86,6 +88,7 @@ func NewArtifactSaveManager(
 		fileCache:                             NewFileCache(UserCacheDir()),
 		useArtifactProjectEntityInfo:          useArtifactProjectEntityInfo,
 		serverProvidesArtifactDigestAlgorithm: serverProvidesArtifactDigestAlgorithm,
+		serverRefreshesMultipartUploadURLs:    serverRefreshesMultipartUploadURLs,
 		uploadsByName: namedgoroutines.New(
 			uploadBufferPerArtifactName,
 			workerPool,
@@ -136,6 +139,7 @@ func (as *ArtifactSaveManager) Save(
 			// these are functions so that we can resolve server flags lazily
 			useArtifactProjectEntityInfo:          as.useArtifactProjectEntityInfo(),
 			serverProvidesArtifactDigestAlgorithm: as.serverProvidesArtifactDigestAlgorithm(),
+			serverRefreshesMultipartUploadURLs:    as.serverRefreshesMultipartUploadURLs(),
 		},
 	)
 
@@ -163,6 +167,7 @@ type ArtifactSaver struct {
 	startTime                             time.Time
 	useArtifactProjectEntityInfo          bool
 	serverProvidesArtifactDigestAlgorithm bool
+	serverRefreshesMultipartUploadURLs    bool
 }
 
 type multipartUploadInfo = []gql.CreateArtifactFilesCreateArtifactFilesCreateArtifactFilesPayloadFilesFileConnectionEdgesFileEdgeNodeFileUploadMultipartUrlsUploadUrlPartsUploadUrlPart
@@ -179,6 +184,9 @@ type serverFileResponse struct {
 	uploadID            string
 	storagePath         *string
 	multipartUploadInfo multipartUploadInfo
+
+	// receivedAt is when the server returned the upload URLs.
+	receivedAt time.Time
 }
 
 type uploadResult struct {
@@ -590,6 +598,7 @@ func (as *ArtifactSaver) batchFileDataRetriever(
 		errorChan <- fmt.Errorf("requesting upload URLs failed: %v", err)
 		return
 	}
+	receivedAt := time.Now()
 	batchDetails := response.CreateArtifactFiles.Files.Edges
 	if len(batch) != len(batchDetails) {
 		errorChan <- fmt.Errorf("expected %v upload URLs, got %v", len(batch), len(batchDetails))
@@ -602,6 +611,7 @@ func (as *ArtifactSaver) batchFileDataRetriever(
 			uploadUrl:       edge.Node.UploadUrl,
 			uploadHeaders:   edge.Node.UploadHeaders,
 			storagePath:     edge.Node.StoragePath,
+			receivedAt:      receivedAt,
 		}
 		if edge.Node.UploadMultipartUrls != nil {
 			resp.uploadID = edge.Node.UploadMultipartUrls.UploadID
@@ -671,13 +681,31 @@ func (as *ArtifactSaver) uploadMultipart(
 	// Record start time for network upload phase
 	uploadStartTime := time.Now()
 
+	// With a server that can sign new part URLs, a part that storage rejects
+	// because its URL expired is retried with a new URL.
+	var refresher *multipartURLRefresher
+	if as.serverRefreshesMultipartUploadURLs {
+		var refresherErr error
+		refresher, refresherErr = newMultipartURLRefresher(
+			as.ctx, as.graphqlClient, as.logger, fileInfo, partData,
+		)
+		if refresherErr != nil {
+			as.logger.Warn(
+				"artifacts: uploading without multipart URL refresh",
+				"fileName", fileInfo.name,
+				"error", refresherErr,
+			)
+			refresher = nil
+		}
+	}
+
 	partInfo := fileInfo.multipartUploadInfo
 	for i, part := range partInfo {
-		suboperation := wboperation.Get(as.ctx).Subtask(
-			fmt.Sprintf(
-				"%s (%d/%d)",
-				fileInfo.name, i+1, len(partInfo),
-			))
+		description := fmt.Sprintf(
+			"%s (%d/%d)",
+			fileInfo.name, i+1, len(partInfo),
+		)
+		suboperation := wboperation.Get(as.ctx).Subtask(description)
 		// Headers are set per-part below, so none are passed here.
 		task := newUploadTask(fileInfo, path, nil)
 		task.Context = suboperation.Context(as.ctx)
@@ -700,7 +728,19 @@ func (as *ArtifactSaver) uploadMultipart(
 			wg.Done()
 		}
 		wg.Add(1)
-		as.fileTransferManager.AddTask(task)
+		if refresher != nil {
+			as.fileTransferManager.AddTask(&multipartPartTask{
+				upload:    task,
+				refresher: refresher,
+				index:     i,
+				retryContext: func() (context.Context, func()) {
+					retry := wboperation.Get(as.ctx).Subtask(description)
+					return retry.Context(as.ctx), retry.Finish
+				},
+			})
+		} else {
+			as.fileTransferManager.AddTask(task)
+		}
 	}
 
 	go func() {

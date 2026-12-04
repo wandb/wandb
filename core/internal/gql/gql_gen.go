@@ -1658,6 +1658,42 @@ type QueryRunInfoResponse struct {
 // GetProject returns QueryRunInfoResponse.Project, and is useful for accessing the field via an interface.
 func (v *QueryRunInfoResponse) GetProject() *QueryRunInfoProject { return v.Project }
 
+// RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayload includes the requested fields of the GraphQL type RefreshArtifactMultipartUploadURLsPayload.
+type RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayload struct {
+	UploadUrlParts []RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayloadUploadUrlPartsUploadUrlPart `json:"uploadUrlParts"`
+}
+
+// GetUploadUrlParts returns RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayload.UploadUrlParts, and is useful for accessing the field via an interface.
+func (v *RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayload) GetUploadUrlParts() []RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayloadUploadUrlPartsUploadUrlPart {
+	return v.UploadUrlParts
+}
+
+// RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayloadUploadUrlPartsUploadUrlPart includes the requested fields of the GraphQL type UploadUrlPart.
+type RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayloadUploadUrlPartsUploadUrlPart struct {
+	PartNumber int64  `json:"partNumber"`
+	UploadUrl  string `json:"uploadUrl"`
+}
+
+// GetPartNumber returns RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayloadUploadUrlPartsUploadUrlPart.PartNumber, and is useful for accessing the field via an interface.
+func (v *RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayloadUploadUrlPartsUploadUrlPart) GetPartNumber() int64 {
+	return v.PartNumber
+}
+
+// GetUploadUrl returns RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayloadUploadUrlPartsUploadUrlPart.UploadUrl, and is useful for accessing the field via an interface.
+func (v *RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayloadUploadUrlPartsUploadUrlPart) GetUploadUrl() string {
+	return v.UploadUrl
+}
+
+// RefreshArtifactMultipartUploadURLsResponse is returned by RefreshArtifactMultipartUploadURLs on success.
+type RefreshArtifactMultipartUploadURLsResponse struct {
+	RefreshArtifactMultipartUploadURLs *RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayload `json:"refreshArtifactMultipartUploadURLs"`
+}
+
+// GetRefreshArtifactMultipartUploadURLs returns RefreshArtifactMultipartUploadURLsResponse.RefreshArtifactMultipartUploadURLs, and is useful for accessing the field via an interface.
+func (v *RefreshArtifactMultipartUploadURLsResponse) GetRefreshArtifactMultipartUploadURLs() *RefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsRefreshArtifactMultipartUploadURLsPayload {
+	return v.RefreshArtifactMultipartUploadURLs
+}
+
 // RewindRunResponse is returned by RewindRun on success.
 type RewindRunResponse struct {
 	RewindRun *RewindRunRewindRunRewindRunPayload `json:"rewindRun"`
@@ -3442,6 +3478,28 @@ func (v *__QueryRunInfoInput) GetProject() string { return v.Project }
 // GetRun returns __QueryRunInfoInput.Run, and is useful for accessing the field via an interface.
 func (v *__QueryRunInfoInput) GetRun() string { return v.Run }
 
+// __RefreshArtifactMultipartUploadURLsInput is used internally by genqlient
+type __RefreshArtifactMultipartUploadURLsInput struct {
+	ArtifactID  string             `json:"artifactID"`
+	StoragePath string             `json:"storagePath"`
+	UploadID    string             `json:"uploadID"`
+	UploadParts []UploadPartsInput `json:"uploadParts"`
+}
+
+// GetArtifactID returns __RefreshArtifactMultipartUploadURLsInput.ArtifactID, and is useful for accessing the field via an interface.
+func (v *__RefreshArtifactMultipartUploadURLsInput) GetArtifactID() string { return v.ArtifactID }
+
+// GetStoragePath returns __RefreshArtifactMultipartUploadURLsInput.StoragePath, and is useful for accessing the field via an interface.
+func (v *__RefreshArtifactMultipartUploadURLsInput) GetStoragePath() string { return v.StoragePath }
+
+// GetUploadID returns __RefreshArtifactMultipartUploadURLsInput.UploadID, and is useful for accessing the field via an interface.
+func (v *__RefreshArtifactMultipartUploadURLsInput) GetUploadID() string { return v.UploadID }
+
+// GetUploadParts returns __RefreshArtifactMultipartUploadURLsInput.UploadParts, and is useful for accessing the field via an interface.
+func (v *__RefreshArtifactMultipartUploadURLsInput) GetUploadParts() []UploadPartsInput {
+	return v.UploadParts
+}
+
 // __RewindRunInput is used internally by genqlient
 type __RewindRunInput struct {
 	RunName     string  `json:"runName"`
@@ -4971,6 +5029,49 @@ func QueryRunInfo(
 	}
 
 	data_ = &QueryRunInfoResponse{}
+	resp_ := &graphql.Response{Data: data_}
+
+	err_ = client_.MakeRequest(
+		ctx_,
+		req_,
+		resp_,
+	)
+
+	return data_, err_
+}
+
+// The mutation executed by RefreshArtifactMultipartUploadURLs.
+const RefreshArtifactMultipartUploadURLs_Operation = `
+mutation RefreshArtifactMultipartUploadURLs ($artifactID: ID!, $storagePath: String!, $uploadID: String!, $uploadParts: [UploadPartsInput!]!) {
+	refreshArtifactMultipartUploadURLs(input: {artifactID:$artifactID,storagePath:$storagePath,uploadID:$uploadID,uploadParts:$uploadParts}) {
+		uploadUrlParts {
+			partNumber
+			uploadUrl
+		}
+	}
+}
+`
+
+func RefreshArtifactMultipartUploadURLs(
+	ctx_ context.Context,
+	client_ graphql.Client,
+	artifactID string,
+	storagePath string,
+	uploadID string,
+	uploadParts []UploadPartsInput,
+) (data_ *RefreshArtifactMultipartUploadURLsResponse, err_ error) {
+	req_ := &graphql.Request{
+		OpName: "RefreshArtifactMultipartUploadURLs",
+		Query:  RefreshArtifactMultipartUploadURLs_Operation,
+		Variables: &__RefreshArtifactMultipartUploadURLsInput{
+			ArtifactID:  artifactID,
+			StoragePath: storagePath,
+			UploadID:    uploadID,
+			UploadParts: uploadParts,
+		},
+	}
+
+	data_ = &RefreshArtifactMultipartUploadURLsResponse{}
 	resp_ := &graphql.Response{Data: data_}
 
 	err_ = client_.MakeRequest(

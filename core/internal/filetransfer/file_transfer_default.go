@@ -85,19 +85,62 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 	}
 	resp, err := ft.client.Do(req)
 	if err != nil {
-		return err
+		return &UploadRequestError{Err: err}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		// Try to read the body to know the detail error message
-		return attachErrorResponseBody(
-			"file transfer: upload: failed to upload: status: "+resp.Status,
-			resp,
-		)
+		return newUploadHTTPError(resp)
 	}
 	task.Response = resp
 
 	return nil
 }
+
+// UploadHTTPError is the error of an upload that the server answered with a
+// status outside 2xx.
+type UploadHTTPError struct {
+	// StatusCode is the HTTP status code of the response.
+	StatusCode int
+
+	// Status is the HTTP status line of the response, like "403 Forbidden".
+	Status string
+
+	// Body is the first 1024 bytes of the response body.
+	Body []byte
+
+	// BodyErr is the error from reading the response body, if any.
+	BodyErr error
+}
+
+// newUploadHTTPError reads the first 1024 bytes of the response body
+// and closes it.
+func newUploadHTTPError(resp *http.Response) *UploadHTTPError {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	resp.Body.Close()
+	return &UploadHTTPError{
+		StatusCode: resp.StatusCode,
+		Status:     resp.Status,
+		Body:       body,
+		BodyErr:    err,
+	}
+}
+
+func (e *UploadHTTPError) Error() string {
+	prefix := "file transfer: upload: failed to upload: status: " + e.Status
+	if e.BodyErr != nil {
+		return fmt.Sprintf("%s: error reading body: %s", prefix, e.BodyErr)
+	}
+	return fmt.Sprintf("%s: body: %s", prefix, string(e.Body))
+}
+
+// UploadRequestError is the error of an upload that got no response,
+// including after the HTTP client used up its retries.
+type UploadRequestError struct {
+	Err error
+}
+
+func (e *UploadRequestError) Error() string { return e.Err.Error() }
+
+func (e *UploadRequestError) Unwrap() error { return e.Err }
 
 // attachErrorResponseBody returns an error with the error prefix and
 // the first 1024 bytes of the response body. It closes the response
