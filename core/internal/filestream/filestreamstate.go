@@ -40,10 +40,17 @@ type FileStreamState struct {
 	// to properly resume such a run we must update the last line.
 	SummaryLineNum int
 
-	// RunSummary is the run's full summary.
+	// RunSummary is the run summary for the next request.
 	//
-	// It may be nil if the run has no summary.
+	// With IncrementalSummaries, this is the changes to the run's summary
+	// that have not been sent. Otherwise, it is the run's full summary.
+	//
+	// It may be nil.
 	RunSummary *runsummary.RunSummary
+
+	// IncrementalSummaries is whether summaries in requests contain only
+	// the values that changed, leaving out latest history values.
+	IncrementalSummaries bool
 
 	// UnsentSummary is the serialized RunSummary if it did not fit in
 	// a previous request.
@@ -240,25 +247,8 @@ func (s *FileStreamState) popSummary(
 	printer *observability.Printer,
 ) {
 	if !request.SummaryUpdates.IsEmpty() {
-		if s.RunSummary == nil {
-			s.RunSummary = runsummary.New()
-		}
-
-		request.SummaryUpdates.Apply(s.RunSummary)
+		s.applySummaryUpdates(request.SummaryUpdates, logger)
 		request.SummaryUpdates = nil
-
-		summaryJSON, err := s.RunSummary.Serialize()
-		if err != nil {
-			// On error, we don't modify UnsentSummary so that we still upload
-			// a previous successfully-serialized value.
-			logger.CaptureError(
-				"filestream",
-				fmt.Errorf("filestream: failed to serialize summary: %v", err),
-			)
-		} else {
-			s.UnsentSummary = string(summaryJSON)
-			s.LastRunSummarySize = len(summaryJSON)
-		}
 	}
 
 	if s.UnsentSummary == "" {
@@ -283,6 +273,10 @@ func (s *FileStreamState) popSummary(
 		// Clear the unsent value; we will not attempt to send it unless
 		// it is modified, in which case it'll be serialized again.
 		s.UnsentSummary = ""
+		if s.IncrementalSummaries {
+			// Drop these changes so that they don't hold back later ones.
+			s.RunSummary = nil
+		}
 		return
 	}
 
@@ -293,7 +287,47 @@ func (s *FileStreamState) popSummary(
 
 	builder.SummaryChunk.Offset = s.SummaryLineNum
 	builder.SummaryChunk.Content = []string{s.UnsentSummary}
+	builder.SummaryDelta = s.IncrementalSummaries
 	s.UnsentSummary = ""
+	if s.IncrementalSummaries {
+		s.RunSummary = nil
+	}
+}
+
+// applySummaryUpdates updates RunSummary and serializes it into UnsentSummary.
+func (s *FileStreamState) applySummaryUpdates(
+	updates *runsummary.Updates,
+	logger *observability.CoreLogger,
+) {
+	if s.RunSummary == nil {
+		s.RunSummary = runsummary.New()
+	}
+
+	if s.IncrementalSummaries {
+		updates.ApplyWithoutHistory(s.RunSummary)
+	} else {
+		updates.Apply(s.RunSummary)
+	}
+
+	if s.IncrementalSummaries && s.RunSummary.IsEmpty() {
+		// Nothing is left to send.
+		s.RunSummary = nil
+		s.UnsentSummary = ""
+		return
+	}
+
+	summaryJSON, err := s.RunSummary.Serialize()
+	if err != nil {
+		// On error, we don't modify UnsentSummary so that we still upload
+		// a previous successfully-serialized value.
+		logger.CaptureError(
+			"filestream",
+			fmt.Errorf("filestream: failed to serialize summary: %v", err),
+		)
+	} else {
+		s.UnsentSummary = string(summaryJSON)
+		s.LastRunSummarySize = len(summaryJSON)
+	}
 }
 
 func (s *FileStreamState) popConsoleLines(
@@ -349,8 +383,9 @@ type requestJSONBuilder struct {
 	ConsoleLinesChunk OffsetAndContent
 	SystemMetrics     *filestreamv1.SystemMetricsChunk
 
-	Uploaded   []string
-	Preempting bool
+	Uploaded     []string
+	Preempting   bool
+	SummaryDelta bool
 
 	Complete bool
 	ExitCode int32 // only sent if Complete
@@ -390,6 +425,7 @@ func (x *requestJSONBuilder) Build() *FileStreamRequestJSON {
 	json.Uploaded = x.Uploaded
 	json.SystemMetrics = x.SystemMetrics
 	json.Preempting = nullify.NilIfZero(x.Preempting)
+	json.SummaryDelta = x.SummaryDelta
 
 	if x.Complete {
 		complete := x.Complete
