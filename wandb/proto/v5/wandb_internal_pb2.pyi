@@ -56,6 +56,7 @@ class ServerFeature(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     AUTOMATION_EVENT_SANDBOX_STATE: _ClassVar[ServerFeature]
     ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION: _ClassVar[ServerFeature]
     TYPED_SYSTEM_METRICS: _ClassVar[ServerFeature]
+    FILESTREAM_SUMMARY_DELTA: _ClassVar[ServerFeature]
 SERVER_FEATURE_UNSPECIFIED: ServerFeature
 LARGE_FILENAMES: ServerFeature
 ARTIFACT_TAGS: ServerFeature
@@ -98,6 +99,7 @@ ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD: ServerFeature
 AUTOMATION_EVENT_SANDBOX_STATE: ServerFeature
 ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION: ServerFeature
 TYPED_SYSTEM_METRICS: ServerFeature
+FILESTREAM_SUMMARY_DELTA: ServerFeature
 
 class Record(_message.Message):
     __slots__ = ("num", "history", "summary", "output", "config", "files", "stats", "artifact", "tbrecord", "alert", "telemetry", "metric", "output_raw", "run", "exit", "final", "header", "footer", "preempting", "noop_link_artifact", "use_artifact", "environment", "output_logger", "request", "control", "uuid", "_info")
@@ -576,14 +578,16 @@ class SummaryRecord(_message.Message):
     def __init__(self, update: _Optional[_Iterable[_Union[SummaryItem, _Mapping]]] = ..., remove: _Optional[_Iterable[_Union[SummaryItem, _Mapping]]] = ..., _info: _Optional[_Union[_wandb_base_pb2._RecordInfo, _Mapping]] = ...) -> None: ...
 
 class SummaryItem(_message.Message):
-    __slots__ = ("key", "nested_key", "value_json")
+    __slots__ = ("key", "nested_key", "value_json", "latest_from_history")
     KEY_FIELD_NUMBER: _ClassVar[int]
     NESTED_KEY_FIELD_NUMBER: _ClassVar[int]
     VALUE_JSON_FIELD_NUMBER: _ClassVar[int]
+    LATEST_FROM_HISTORY_FIELD_NUMBER: _ClassVar[int]
     key: str
     nested_key: _containers.RepeatedScalarFieldContainer[str]
     value_json: str
-    def __init__(self, key: _Optional[str] = ..., nested_key: _Optional[_Iterable[str]] = ..., value_json: _Optional[str] = ...) -> None: ...
+    latest_from_history: bool
+    def __init__(self, key: _Optional[str] = ..., nested_key: _Optional[_Iterable[str]] = ..., value_json: _Optional[str] = ..., latest_from_history: bool = ...) -> None: ...
 
 class SummaryResult(_message.Message):
     __slots__ = ()

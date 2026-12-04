@@ -211,6 +211,11 @@ func TestSendHistoryAppliesSteps(t *testing.T) {
 	request := fileStream.GetRequest(x.Settings)
 	require.Len(t, request.HistoryLines, 1)
 	assert.JSONEq(t, `{"loss": 1.23, "_step": 0}`, request.HistoryLines[0])
+
+	// _step is in the history row, so an incremental summary leaves it out.
+	withoutHistory := runsummary.New()
+	request.SummaryUpdates.ApplyWithoutHistory(withoutHistory)
+	assert.True(t, withoutHistory.IsEmpty())
 }
 
 func sendHistoryItems(x testFixtures, items ...*spb.HistoryItem) {
