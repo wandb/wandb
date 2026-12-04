@@ -177,8 +177,14 @@ type updateArtifactManifestAttrs = gql.UpdateArtifactManifestUpdateArtifactManif
 type serverFileResponse struct {
 	name            string
 	birthArtifactID string
-	uploadUrl       *string
-	uploadHeaders   []string
+
+	// artifactID is the artifact the upload URLs were requested for. It
+	// differs from birthArtifactID when an earlier version of the artifact
+	// has a file with the same content.
+	artifactID string
+
+	uploadUrl     *string
+	uploadHeaders []string
 
 	// Used only for multipart uploads.
 	uploadID            string
@@ -608,6 +614,7 @@ func (as *ArtifactSaver) batchFileDataRetriever(
 		resp := serverFileResponse{
 			name:            batch[i].Name,
 			birthArtifactID: edge.Node.Artifact.Id,
+			artifactID:      batch[i].ArtifactID,
 			uploadUrl:       edge.Node.UploadUrl,
 			uploadHeaders:   edge.Node.UploadHeaders,
 			storagePath:     edge.Node.StoragePath,
@@ -687,12 +694,14 @@ func (as *ArtifactSaver) multipartURLRefresher(
 //
 // With a refresher, the part takes its URL from the refresher when it starts
 // and is retried with a new URL if storage rejects it. description names
-// the part in the progress display.
+// the part in the progress display and firstTry is the operation of its
+// first upload.
 func (as *ArtifactSaver) addMultipartPartTask(
 	task *filetransfer.DefaultUploadTask,
 	refresher *multipartURLRefresher,
 	index int,
 	description string,
+	firstTry *wboperation.WandbOperation,
 ) {
 	if refresher == nil {
 		as.fileTransferManager.AddTask(task)
@@ -704,6 +713,9 @@ func (as *ArtifactSaver) addMultipartPartTask(
 		refresher: refresher,
 		index:     index,
 		retryContext: func() (context.Context, func()) {
+			// The part is shown once: the retry takes the place of the
+			// first try, which has ended.
+			firstTry.Finish()
 			retry := wboperation.Get(as.ctx).Subtask(description)
 			return retry.Context(as.ctx), retry.Finish
 		},
@@ -766,7 +778,7 @@ func (as *ArtifactSaver) uploadMultipart(
 			wg.Done()
 		}
 		wg.Add(1)
-		as.addMultipartPartTask(task, refresher, i, description)
+		as.addMultipartPartTask(task, refresher, i, description, suboperation)
 	}
 
 	go func() {

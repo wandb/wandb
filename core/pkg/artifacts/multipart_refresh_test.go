@@ -65,6 +65,16 @@ func noResponseError() error {
 	}}
 }
 
+// retriedStatusError is the error of an upload that the HTTP client gave up
+// on after storage answered with the status every time.
+func retriedStatusError(statusCode int) error {
+	return &filetransfer.UploadRequestError{Err: &api.RetryError{
+		Inner:          errors.New("giving up after 21 attempt(s)"),
+		LastStatus:     fmt.Sprintf("HTTP %d: slow down", statusCode),
+		LastStatusCode: statusCode,
+	}}
+}
+
 func TestClassifyPartFailure(t *testing.T) {
 	tests := []struct {
 		name string
@@ -76,6 +86,8 @@ func TestClassifyPartFailure(t *testing.T) {
 		{"S3 403 Request has expired", httpError(403, s3RequestExpiredBody), partFailureExpired},
 		{"CoreWeave 403 ExpiredToken", httpError(403, coreWeaveExpiredBody), partFailureExpired},
 		{"400 BadDigest", httpError(400, badDigestBody), partFailureFinal},
+		{"503 after the HTTP retries", retriedStatusError(503), partFailureNoResponse},
+		{"429 after the HTTP retries", retriedStatusError(429), partFailureFinal},
 		{
 			"400 EntityTooLarge",
 			httpError(400, `<Error><Code>EntityTooLarge</Code></Error>`),
@@ -349,7 +361,8 @@ func newRefreshFixture(t *testing.T, numParts int, urlAge time.Duration) *refres
 	storagePath := "wandb_artifacts/1/2/abc"
 	fileInfo := serverFileResponse{
 		name:            "big.bin",
-		birthArtifactID: "artifact-id",
+		birthArtifactID: "birth-artifact-id",
+		artifactID:      "artifact-id",
 		uploadID:        "upload-id",
 		storagePath:     &storagePath,
 		receivedAt:      clock.Now().Add(-urlAge),
@@ -431,6 +444,8 @@ func TestMultipartPartTask_RetriesExpiredPartWithNewURL(t *testing.T) {
 
 	requests := f.server.refreshRequests()
 	require.Len(t, requests, 1)
+	// The artifact being saved, which is PENDING, and not the artifact an
+	// earlier version of the file was first uploaded for.
 	assert.Equal(t, "artifact-id", requests[0].ArtifactID)
 	assert.Equal(t, "wandb_artifacts/1/2/abc", requests[0].StoragePath)
 	assert.Equal(t, "upload-id", requests[0].UploadID)
@@ -765,10 +780,96 @@ func TestMultipartPartTask_NoNewURLsAfterAPartFailedForGood(t *testing.T) {
 	assert.Len(t, f.server.refreshRequests(), 1)
 }
 
+func TestMultipartPartTask_PartsWaitingForAFailedRefreshDoNotRepeatIt(t *testing.T) {
+	f := newRefreshFixture(t, 3, time.Hour)
+	f.rejectFirstURLs(httpError(403, s3RequestExpiredBody))
+	f.server.refreshErr = errors.New("400 Bad Request: artifact is COMMITTED, not PENDING")
+	refreshStarted := make(chan struct{})
+	finishRefresh := make(chan struct{})
+	var once sync.Once
+	f.server.onRefresh = func() {
+		once.Do(func() { close(refreshStarted) })
+		<-finishRefresh
+	}
+
+	var wg sync.WaitGroup
+	errs := make([]error, 3)
+	wg.Go(func() { errs[0] = f.uploadPart(1) })
+	// Parts 2 and 3 wait for the refresh call of part 1.
+	<-refreshStarted
+	wg.Go(func() { errs[1] = f.uploadPart(2) })
+	wg.Go(func() { errs[2] = f.uploadPart(3) })
+	// Give them time to be rejected and to wait for the call.
+	time.Sleep(50 * time.Millisecond)
+	close(finishRefresh)
+	wg.Wait()
+
+	for _, err := range errs {
+		assert.ErrorContains(t, err, "artifact is COMMITTED")
+	}
+	assert.Len(t, f.server.refreshRequests(), 1)
+}
+
+// With the real file transfer and its retry policy, storage that answers
+// 429 until the HTTP client gives up does not start a refresh.
+func TestMultipartPartTask_RealTransferDoesNotRefreshAfter429(t *testing.T) {
+	requests := 0
+	storage := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`<Error><Code>SlowDown</Code></Error>`))
+		}))
+	t.Cleanup(storage.Close)
+
+	f := newRefreshFixture(t, 2, time.Hour)
+	f.refresher.urls[0].url = storage.URL + "/first/part-1"
+	f.transfers = &filetransfer.FileTransfers{
+		Default: filetransfer.NewDefaultFileTransfer(
+			api.NewClient(api.ClientOptions{
+				RetryMax:     2,
+				RetryWaitMin: time.Millisecond,
+				RetryWaitMax: 2 * time.Millisecond,
+				RetryPolicy:  filetransfer.FileTransferRetryPolicy,
+			}),
+			observabilitytest.NewTestLogger(t),
+			filetransfer.NewFileTransferStats(),
+		),
+	}
+	path := filepath.Join(t.TempDir(), "big.bin")
+	require.NoError(t, os.WriteFile(path, []byte("content"), 0o600))
+	task := &multipartPartTask{
+		upload:    &filetransfer.DefaultUploadTask{Name: "big.bin", Path: path, Size: 7},
+		refresher: f.refresher,
+		index:     0,
+	}
+
+	err := task.Execute(f.transfers)
+
+	assert.ErrorContains(t, err, "HTTP 429")
+	assert.Equal(t, 3, requests)
+	assert.Empty(t, f.server.refreshRequests())
+}
+
 // uploadMultipartWith runs ArtifactSaver.uploadMultipart for a three part
 // upload against fake storage and a fake server.
 func uploadMultipartWith(
 	t *testing.T,
+	serverRefreshesURLs bool,
+	storage *fakeStorage,
+	server *fakeServer,
+	editFileInfo ...func(*serverFileResponse),
+) uploadResult {
+	t.Helper()
+	return uploadMultipartWithContext(
+		t, context.Background(), serverRefreshesURLs, storage, server, editFileInfo...)
+}
+
+// uploadMultipartWithContext is uploadMultipartWith for an artifact save
+// with the given context.
+func uploadMultipartWithContext(
+	t *testing.T,
+	ctx context.Context,
 	serverRefreshesURLs bool,
 	storage *fakeStorage,
 	server *fakeServer,
@@ -788,7 +889,7 @@ func uploadMultipartWith(
 	t.Cleanup(transferManager.Close)
 
 	saver := &ArtifactSaver{
-		ctx:                                context.Background(),
+		ctx:                                ctx,
 		logger:                             logger,
 		graphqlClient:                      server,
 		fileTransferManager:                transferManager,
@@ -799,7 +900,8 @@ func uploadMultipartWith(
 	singleUploadURL := "first/whole-file"
 	fileInfo := serverFileResponse{
 		name:            "big.bin",
-		birthArtifactID: "artifact-id",
+		birthArtifactID: "birth-artifact-id",
+		artifactID:      "artifact-id",
 		uploadUrl:       &singleUploadURL,
 		uploadID:        "upload-id",
 		storagePath:     &storagePath,
@@ -874,4 +976,56 @@ func TestUploadMultipart_UploadsWithoutRefreshWhenURLsDoNotMatchParts(t *testing
 	require.NoError(t, result.err)
 	assert.Len(t, server.completedParts, 3)
 	assert.Empty(t, server.refreshRequests())
+}
+
+func TestUploadMultipart_UploadsWithoutRefreshWhenArtifactIDIsMissing(t *testing.T) {
+	storage := &fakeStorage{}
+	server := &fakeServer{}
+
+	result := uploadMultipartWith(t, true, storage, server, func(fileInfo *serverFileResponse) {
+		fileInfo.artifactID = ""
+	})
+
+	require.NoError(t, result.err)
+	assert.Len(t, server.completedParts, 3)
+	assert.Empty(t, server.refreshRequests())
+}
+
+// A part that is retried is shown once in the progress display: the retry
+// takes the place of the first try.
+func TestUploadMultipart_RetriedPartHasOneProgressItem(t *testing.T) {
+	operations := wboperation.NewOperations()
+	operation := operations.New("uploading artifact")
+	defer operation.Finish()
+
+	var mu sync.Mutex
+	var shownDuringRetry []string
+	storage := &fakeStorage{respond: func(url string) error {
+		if url == "first/part-2" {
+			return httpError(403, s3RequestExpiredBody)
+		}
+		if strings.HasPrefix(url, "refresh-") {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, subtask := range operations.ToProto().Operations[0].Subtasks {
+				shownDuringRetry = append(shownDuringRetry, subtask.Desc)
+			}
+		}
+		return nil
+	}}
+	server := &fakeServer{}
+
+	result := uploadMultipartWithContext(
+		t, operation.Context(context.Background()), true, storage, server)
+
+	require.NoError(t, result.err)
+	mu.Lock()
+	defer mu.Unlock()
+	partsShown := 0
+	for _, desc := range shownDuringRetry {
+		if desc == "big.bin (2/3)" {
+			partsShown++
+		}
+	}
+	assert.Equal(t, 1, partsShown, "shown during the retry: %v", shownDuringRetry)
 }

@@ -157,11 +157,17 @@ func classifyPartFailure(err error) partFailure {
 		// That includes storage answering with a 5xx status every time: by
 		// then the URL may have expired. An error that is not retried, like
 		// an untrusted certificate, fails as before.
+		//
+		// Storage that answered 429 every time is limiting requests. A new
+		// URL does not help with that, so it fails as before.
 		var retryErr *api.RetryError
-		if errors.As(err, &retryErr) {
-			return partFailure{kind: partFailureNoResponse}
+		if !errors.As(err, &retryErr) {
+			return partFailure{kind: partFailureFinal}
 		}
-		return partFailure{kind: partFailureFinal}
+		if retryErr.LastStatusCode == http.StatusTooManyRequests {
+			return partFailure{kind: partFailureFinal, statusCode: retryErr.LastStatusCode}
+		}
+		return partFailure{kind: partFailureNoResponse, statusCode: retryErr.LastStatusCode}
 	}
 
 	var httpErr *filetransfer.UploadHTTPError
@@ -245,9 +251,12 @@ type multipartURLRefresher struct {
 	// on every part gets a new URL before it starts.
 	refreshing bool
 
-	// failed is whether a part of this upload failed for good, which fails
-	// the file. No more URLs are fetched after that.
+	// failed is whether a part of this upload failed for good or a refresh
+	// call failed, which fails the file. No more URLs are fetched after that.
 	failed bool
+
+	// refreshErr is the error of the refresh call that failed, if one did.
+	refreshErr error
 
 	// urls is the latest URL of every part, ordered like parts.
 	urls []partURL
@@ -262,6 +271,9 @@ func newMultipartURLRefresher(
 	fileInfo serverFileResponse,
 	parts []gql.UploadPartsInput,
 ) (*multipartURLRefresher, error) {
+	if fileInfo.artifactID == "" {
+		return nil, fmt.Errorf("no artifact ID for multipart upload of %s", fileInfo.name)
+	}
 	if fileInfo.storagePath == nil {
 		return nil, fmt.Errorf("no storage path for multipart upload of %s", fileInfo.name)
 	}
@@ -288,7 +300,7 @@ func newMultipartURLRefresher(
 		graphqlClient: graphqlClient,
 		logger:        logger,
 		fileName:      fileInfo.name,
-		artifactID:    fileInfo.birthArtifactID,
+		artifactID:    fileInfo.artifactID,
 		storagePath:   *fileInfo.storagePath,
 		uploadID:      fileInfo.uploadID,
 		parts:         parts,
@@ -312,11 +324,9 @@ func (r *multipartURLRefresher) urlForPart(index int) (partURL, error) {
 			return current, nil
 		}
 		if r.failed {
+			err := r.failureLocked()
 			r.mu.Unlock()
-			return partURL{}, fmt.Errorf(
-				"not refreshing multipart upload URLs of %s: another part failed",
-				r.fileName,
-			)
+			return partURL{}, err
 		}
 
 		done := r.refreshDone
@@ -337,6 +347,17 @@ func (r *multipartURLRefresher) urlForPart(index int) (partURL, error) {
 	}
 }
 
+// failureLocked returns why no more URLs are fetched. The caller holds mu.
+func (r *multipartURLRefresher) failureLocked() error {
+	if r.refreshErr != nil {
+		return r.refreshErr
+	}
+	return fmt.Errorf(
+		"not refreshing multipart upload URLs of %s: another part failed",
+		r.fileName,
+	)
+}
+
 // usableLocked reports whether a part can start with the URL. The caller
 // holds mu.
 func (r *multipartURLRefresher) usableLocked(url partURL) bool {
@@ -354,9 +375,14 @@ func (r *multipartURLRefresher) usableLocked(url partURL) bool {
 func (r *multipartURLRefresher) refreshFrom(index int, done chan struct{}) (partURL, error) {
 	refreshed, err := r.refresh(index)
 
+	// Record a failure before the waiting parts continue, so that they fail
+	// with the same error and do not repeat the call.
 	r.mu.Lock()
 	if err == nil {
 		copy(r.urls[index:], refreshed)
+	} else {
+		r.failed = true
+		r.refreshErr = err
 	}
 	r.refreshDone = nil
 	r.mu.Unlock()
