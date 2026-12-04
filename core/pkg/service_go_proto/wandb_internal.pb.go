@@ -10205,8 +10205,8 @@ func (x *EvalTableRowValues) GetValues() []*EvalTableValue {
 	return nil
 }
 
-// A cell's value, which must match its column's declared type, except
-// that int_value is also allowed in VALUE_TYPE_NUMBER columns.
+// A cell's value, which must match its column's declared type exactly: for
+// example, a VALUE_TYPE_NUMBER column takes number_value, not int_value.
 // An unset value is null.
 type EvalTableValue struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
