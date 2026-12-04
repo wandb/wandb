@@ -1813,7 +1813,7 @@ pub struct AlertResult {}
 pub struct Request {
     #[prost(
         oneof = "request::RequestType",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 84, 12, 13, 14, 17, 20, 21, 23, 24, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 77, 78, 81, 85, 82, 83, 1000"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 84, 12, 13, 14, 17, 20, 21, 23, 24, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 77, 78, 81, 85, 82, 83, 86, 1000"
     )]
     pub request_type: ::core::option::Option<request::RequestType>,
 }
@@ -1896,6 +1896,9 @@ pub mod request {
         /// Requests collecting information about the system environment and resources.
         #[prost(message, tag = "83")]
         ProbeSystemInfo(super::ProbeSystemInfoRequest),
+        /// Uploads an EvalTable to CES.
+        #[prost(message, tag = "86")]
+        UploadEvalTable(super::UploadEvalTableRequest),
         #[prost(message, tag = "1000")]
         TestInject(super::TestInjectRequest),
     }
@@ -1908,7 +1911,7 @@ pub mod request {
 pub struct Response {
     #[prost(
         oneof = "response::ResponseType",
-        tags = "18, 19, 20, 24, 25, 26, 27, 75, 29, 30, 31, 35, 36, 37, 64, 65, 66, 67, 68, 69, 71, 70, 76, 74, 1000"
+        tags = "18, 19, 20, 24, 25, 26, 27, 75, 29, 30, 31, 35, 36, 37, 64, 65, 66, 67, 68, 69, 71, 70, 76, 74, 77, 1000"
     )]
     pub response_type: ::core::option::Option<response::ResponseType>,
 }
@@ -1965,6 +1968,8 @@ pub mod response {
         WaitForRunExitFlushResponse(super::WaitForRunExitFlushResponse),
         #[prost(message, tag = "74")]
         OperationsResponse(super::OperationStatsResponse),
+        #[prost(message, tag = "77")]
+        UploadEvalTableResponse(super::UploadEvalTableResponse),
         #[prost(message, tag = "1000")]
         TestInjectResponse(super::TestInjectResponse),
     }
@@ -2707,6 +2712,284 @@ pub struct LogArtifactResponse {
     pub artifact_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub error_message: ::prost::alloc::string::String,
+}
+/// UploadEvalTable:
+///
+/// Uploads an EvalTable to the CoreWeave Evaluation Service (CES).
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct UploadEvalTableRequest {
+    #[prost(message, optional, tag = "1")]
+    pub table: ::core::option::Option<EvalTableData>,
+    #[prost(message, optional, tag = "200")]
+    pub info: ::core::option::Option<RequestInfo>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EvalTableData {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "2")]
+    pub dataset_fields: ::prost::alloc::vec::Vec<EvalTableField>,
+    #[prost(message, repeated, tag = "3")]
+    pub scorers: ::prost::alloc::vec::Vec<EvalTableScorer>,
+    /// The table's rows in order.
+    #[prost(message, repeated, tag = "4")]
+    pub rows: ::prost::alloc::vec::Vec<EvalTableRow>,
+    /// Run files that the table's media cells reference, relative to the run's
+    /// files directory, for wandb-core to upload. Cells get their CES URIs
+    /// from their media JSON, not from this list.
+    #[prost(string, repeated, tag = "6")]
+    pub upload_media_paths: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EvalTableRow {
+    /// Values of the "input" dataset fields, in their order in dataset_fields.
+    /// Unset if the row has no inputs.
+    #[prost(message, optional, tag = "1")]
+    pub input: ::core::option::Option<EvalTableRowValues>,
+    /// Values of the "output" dataset fields, in their order in dataset_fields.
+    /// Unset if the row has no outputs.
+    #[prost(message, optional, tag = "2")]
+    pub output: ::core::option::Option<EvalTableRowValues>,
+    /// Values of the scorers, in their order in scorers.
+    #[prost(message, repeated, tag = "3")]
+    pub scores: ::prost::alloc::vec::Vec<EvalTableValue>,
+    /// Identifies a row without inputs. CES derives the key of other rows
+    /// from their inputs.
+    #[prost(string, tag = "4")]
+    pub example_key: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EvalTableRowValues {
+    #[prost(message, repeated, tag = "1")]
+    pub values: ::prost::alloc::vec::Vec<EvalTableValue>,
+}
+/// A cell's value, which must match its column's declared type exactly: for
+/// example, a VALUE_TYPE_NUMBER column takes number_value, not int_value.
+/// An unset value is null.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EvalTableValue {
+    #[prost(oneof = "eval_table_value::Value", tags = "1, 2, 3, 4, 5, 6")]
+    pub value: ::core::option::Option<eval_table_value::Value>,
+}
+/// Nested message and enum types in `EvalTableValue`.
+pub mod eval_table_value {
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Value {
+        #[prost(bool, tag = "1")]
+        BoolValue(bool),
+        #[prost(int64, tag = "2")]
+        IntValue(i64),
+        #[prost(double, tag = "3")]
+        NumberValue(f64),
+        #[prost(string, tag = "4")]
+        StringValue(::prost::alloc::string::String),
+        /// An encoded JSON value, for VALUE_TYPE_JSON columns.
+        #[prost(string, tag = "5")]
+        JsonValue(::prost::alloc::string::String),
+        /// W&B media JSON, as produced by the media's `to_json`, with a `path`
+        /// in the run's files directory or an `artifact_path`. Only for columns
+        /// with a wandb_media_type. wandb-core converts it to a CES extension
+        /// value.
+        #[prost(string, tag = "6")]
+        WandbMediaJson(::prost::alloc::string::String),
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct EvalTableField {
+    #[prost(enumeration = "eval_table_field::Source", tag = "1")]
+    pub source: i32,
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(enumeration = "eval_table_field::ValueType", tag = "3")]
+    pub value_type: i32,
+    /// The `_type` of a media column's W&B media, like "image-file", or unset
+    /// for other columns. wandb-core converts the column's values to CES
+    /// extension values.
+    #[prost(string, tag = "4")]
+    pub wandb_media_type: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `EvalTableField`.
+pub mod eval_table_field {
+    /// Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsSource in the CES
+    /// SDK (github.com/wandb/cwevals-go). Keep it in sync when updating the
+    /// CES SDK.
+    #[allow(clippy::all)]
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum Source {
+        Unspecified = 0,
+        Input = 1,
+        Output = 2,
+    }
+    impl Source {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "SOURCE_UNSPECIFIED",
+                Self::Input => "SOURCE_INPUT",
+                Self::Output => "SOURCE_OUTPUT",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "SOURCE_UNSPECIFIED" => Some(Self::Unspecified),
+                "SOURCE_INPUT" => Some(Self::Input),
+                "SOURCE_OUTPUT" => Some(Self::Output),
+                _ => None,
+            }
+        }
+    }
+    /// Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsValueType in the
+    /// CES SDK (github.com/wandb/cwevals-go). Keep it in sync when updating
+    /// the CES SDK.
+    #[allow(clippy::all)]
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum ValueType {
+        Unspecified = 0,
+        Boolean = 1,
+        Integer = 2,
+        Number = 3,
+        String = 4,
+        Json = 5,
+    }
+    impl ValueType {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "VALUE_TYPE_UNSPECIFIED",
+                Self::Boolean => "VALUE_TYPE_BOOLEAN",
+                Self::Integer => "VALUE_TYPE_INTEGER",
+                Self::Number => "VALUE_TYPE_NUMBER",
+                Self::String => "VALUE_TYPE_STRING",
+                Self::Json => "VALUE_TYPE_JSON",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "VALUE_TYPE_UNSPECIFIED" => Some(Self::Unspecified),
+                "VALUE_TYPE_BOOLEAN" => Some(Self::Boolean),
+                "VALUE_TYPE_INTEGER" => Some(Self::Integer),
+                "VALUE_TYPE_NUMBER" => Some(Self::Number),
+                "VALUE_TYPE_STRING" => Some(Self::String),
+                "VALUE_TYPE_JSON" => Some(Self::Json),
+                _ => None,
+            }
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct EvalTableScorer {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(enumeration = "eval_table_scorer::ValueType", tag = "2")]
+    pub value_type: i32,
+}
+/// Nested message and enum types in `EvalTableScorer`.
+pub mod eval_table_scorer {
+    /// Mirrors cwevals.EvalTableColumnNewParamsScorersValueType in the CES
+    /// SDK (github.com/wandb/cwevals-go). Keep it in sync when updating the
+    /// CES SDK.
+    #[allow(clippy::all)]
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum ValueType {
+        Unspecified = 0,
+        Boolean = 1,
+        Integer = 2,
+        Number = 3,
+        String = 4,
+    }
+    impl ValueType {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "VALUE_TYPE_UNSPECIFIED",
+                Self::Boolean => "VALUE_TYPE_BOOLEAN",
+                Self::Integer => "VALUE_TYPE_INTEGER",
+                Self::Number => "VALUE_TYPE_NUMBER",
+                Self::String => "VALUE_TYPE_STRING",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "VALUE_TYPE_UNSPECIFIED" => Some(Self::Unspecified),
+                "VALUE_TYPE_BOOLEAN" => Some(Self::Boolean),
+                "VALUE_TYPE_INTEGER" => Some(Self::Integer),
+                "VALUE_TYPE_NUMBER" => Some(Self::Number),
+                "VALUE_TYPE_STRING" => Some(Self::String),
+                _ => None,
+            }
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UploadEvalTableResponse {
+    #[prost(string, tag = "1")]
+    pub evaluation_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub evaluation_version_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub dataset_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub dataset_version_id: ::prost::alloc::string::String,
+    /// Set if the upload failed, in which case the IDs are unset.
+    ///
+    /// The code is USAGE if the request's table is invalid, and UNSUPPORTED
+    /// in offline mode.
+    #[prost(message, optional, tag = "5")]
+    pub error: ::core::option::Option<ErrorInfo>,
 }
 /// DownloadArtifact:
 #[allow(clippy::all)]
