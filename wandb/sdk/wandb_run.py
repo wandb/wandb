@@ -391,13 +391,6 @@ def _raise_if_finished(
     return wrapper_fn
 
 
-def _copy_nested_dicts(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Copy a dict and the dicts nested in it, sharing all other values."""
-    return {
-        k: _copy_nested_dicts(v) if isinstance(v, dict) else v for k, v in data.items()
-    }
-
-
 @dataclass
 class RunStatus:
     sync_items_total: int = field(default=0)
@@ -1410,6 +1403,9 @@ class Run:
 
         This function will return a mapping of the charts and a dot-separated
         key for each chart. Indicating the path to the chart in the data dictionary.
+
+        Nested dictionaries are replaced with copies, so that `data` is
+        the only dictionary modified here or by later processing.
         """
         keys_to_remove = set()
         charts: dict[str, Any] = {}
@@ -1422,7 +1418,8 @@ class Run:
                 keys_to_remove.add(k)
                 charts[key] = v
             elif isinstance(v, dict):
-                nested_charts = self._pop_all_charts(v, key)
+                data[k] = nested = v.copy()
+                nested_charts = self._pop_all_charts(nested, key)
                 charts.update(nested_charts)
 
         for k in keys_to_remove:
@@ -1475,7 +1472,7 @@ class Run:
         if not self._interface:
             return
 
-        data = _copy_nested_dicts(data)  # avoid modifying the original data
+        data = data.copy()  # avoid modifying the original data
 
         # Serialize custom charts before publishing
         data = self._serialize_custom_charts(data)
