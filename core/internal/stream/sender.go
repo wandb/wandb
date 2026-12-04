@@ -944,7 +944,7 @@ func (s *Sender) sendHistory(record *spb.HistoryRecord) {
 
 	if !s.settings.IsSharedMode() {
 		step := s.stepTracker.ApplyHistoryStep(upserter, history)
-		summaryUpdates.Set(stepMetric, step)
+		summaryUpdates.SetFromHistory(stepMetric, step)
 	}
 
 	if s.fileStream != nil {
