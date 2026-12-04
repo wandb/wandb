@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"strconv"
 
-	ces "github.com/wandb/cwevals-go"
-
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -43,24 +41,29 @@ func newRowEncoder(
 
 	for _, field := range data.GetDatasetFields() {
 		column, err := newRowColumn(
-			field.GetName(), field.GetValueType(), field.GetWandbMediaType())
+			field.GetName(),
+			string(cesFieldValueTypes[field.GetValueType()]),
+			field.GetWandbMediaType())
 		if err != nil {
 			return nil, err
 		}
 
-		switch source := ces.EvalTableColumnNewParamsDatasetFieldsSource(field.GetSource()); source {
-		case ces.EvalTableColumnNewParamsDatasetFieldsSourceInput:
+		switch source := field.GetSource(); source {
+		case spb.EvalTableField_SOURCE_INPUT:
 			e.inputs = append(e.inputs, column)
-		case ces.EvalTableColumnNewParamsDatasetFieldsSourceOutput:
+		case spb.EvalTableField_SOURCE_OUTPUT:
 			e.outputs = append(e.outputs, column)
 		default:
 			return nil, fmt.Errorf(
-				"field %q has unsupported source %q", field.GetName(), source)
+				"field %q has unsupported source %v", field.GetName(), source)
 		}
 	}
 
 	for _, scorer := range data.GetScorers() {
-		column, err := newRowColumn(scorer.GetName(), scorer.GetValueType(), "")
+		column, err := newRowColumn(
+			scorer.GetName(),
+			string(cesScorerValueTypes[scorer.GetValueType()]),
+			"")
 		if err != nil {
 			return nil, err
 		}

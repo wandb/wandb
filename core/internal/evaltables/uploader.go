@@ -75,11 +75,9 @@ func datasetFieldParams(
 
 	for i, field := range fields {
 		params[i] = ces.EvalTableColumnNewParamsDatasetField{
-			Name: ces.F(field.GetName()),
-			Source: ces.F(
-				ces.EvalTableColumnNewParamsDatasetFieldsSource(field.GetSource())),
-			ValueType: ces.F(
-				ces.EvalTableColumnNewParamsDatasetFieldsValueType(field.GetValueType())),
+			Name:      ces.F(field.GetName()),
+			Source:    ces.F(cesFieldSources[field.GetSource()]),
+			ValueType: ces.F(cesFieldValueTypes[field.GetValueType()]),
 		}
 	}
 
@@ -91,9 +89,8 @@ func scorerParams(scorers []*spb.EvalTableScorer) []ces.EvalTableColumnNewParams
 
 	for i, scorer := range scorers {
 		params[i] = ces.EvalTableColumnNewParamsScorer{
-			Name: ces.F(scorer.GetName()),
-			ValueType: ces.F(
-				ces.EvalTableColumnNewParamsScorersValueType(scorer.GetValueType())),
+			Name:      ces.F(scorer.GetName()),
+			ValueType: ces.F(cesScorerValueTypes[scorer.GetValueType()]),
 		}
 	}
 
@@ -107,23 +104,26 @@ func validateColumns(
 	data *spb.EvalTableData,
 	columns *ces.EvalTableColumnNewParams,
 ) error {
-	type fieldKey struct{ source, name string }
+	type fieldKey struct {
+		source spb.EvalTableField_Source
+		name   string
+	}
 	fields := make(map[fieldKey]bool)
 	for _, field := range data.GetDatasetFields() {
 		key := fieldKey{field.GetSource(), field.GetName()}
-		source := ces.EvalTableColumnNewParamsDatasetFieldsSource(field.GetSource())
-		valueType := ces.EvalTableColumnNewParamsDatasetFieldsValueType(field.GetValueType())
+		source, sourceOK := cesFieldSources[field.GetSource()]
+		_, valueTypeOK := cesFieldValueTypes[field.GetValueType()]
 		mediaType := field.GetWandbMediaType()
 
 		switch {
-		case !source.IsKnown():
+		case !sourceOK:
 			return fmt.Errorf(
-				"field %q has unknown source %q",
-				field.GetName(), source)
-		case !valueType.IsKnown():
+				"field %q has unknown source %v",
+				field.GetName(), field.GetSource())
+		case !valueTypeOK:
 			return fmt.Errorf(
-				"field %q has unknown value type %q",
-				field.GetName(), valueType)
+				"field %q has unknown value type %v",
+				field.GetName(), field.GetValueType())
 		case mediaType != "":
 			return fmt.Errorf(
 				"field %q has unknown media type %q",
@@ -136,12 +136,11 @@ func validateColumns(
 
 	scorers := make(map[string]bool)
 	for _, scorer := range data.GetScorers() {
-		valueType := ces.EvalTableColumnNewParamsScorersValueType(scorer.GetValueType())
-		switch {
-		case !valueType.IsKnown():
+		switch _, valueTypeOK := cesScorerValueTypes[scorer.GetValueType()]; {
+		case !valueTypeOK:
 			return fmt.Errorf(
-				"scorer %q has unknown value type %q",
-				scorer.GetName(), valueType)
+				"scorer %q has unknown value type %v",
+				scorer.GetName(), scorer.GetValueType())
 		case scorers[scorer.GetName()]:
 			return fmt.Errorf("duplicate scorer %q", scorer.GetName())
 		}
