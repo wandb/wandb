@@ -16,5 +16,10 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Added
 
+- The `Settings.clone()` method for safely deep-copying `wandb.Settings`. It can also be cloned with `copy.deepcopy()` (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - `wandb.Video` accepts an `audio` argument, a `wandb.Audio` that becomes the audio track of the logged video (@geoffhardy in https://github.com/wandb/wandb/pull/13522)
 - `wandb.Audio` can be created from a `BytesIO` holding an encoded audio file (@geoffhardy in https://github.com/wandb/wandb/pull/13522)
+
+### Fixed
+
+- Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
