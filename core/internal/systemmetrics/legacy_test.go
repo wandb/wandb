@@ -17,7 +17,7 @@ func itemMap(t *testing.T, rec *spb.SystemMetricsSample) map[string]string {
 	m := map[string]string{}
 	for _, item := range systemmetrics.Items(rec) {
 		assert.NotContains(t, m, item.Key)
-		m[item.Key] = item.JSON()
+		m[item.Key] = item.GetValueJson()
 	}
 	return m
 }
@@ -183,6 +183,8 @@ func TestItems_LegacyKeys(t *testing.T) {
 		},
 		Generic: []*spb.GenericMetric{
 			{Source: "node", Name: "node_load1", Series: 2, Value: f(0.5)},
+			// An endpoint named like a placeholder stays as it is.
+			{Source: "{name}", Name: "up", Value: f(1)},
 		},
 	}
 
@@ -302,6 +304,7 @@ func TestItems_LegacyKeys(t *testing.T) {
 		"trn.host_memory_usage.tensors":                         "1",
 
 		"openmetrics.node.node_load1.2": "0.5",
+		"openmetrics.{name}.up.0":       "1",
 	}, itemMap(t, rec))
 }
 
