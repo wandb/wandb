@@ -460,14 +460,14 @@ func TestSendUploadEvalTable_RespondsWithUsageErrorForInvalidTable(t *testing.T)
 	response := sendUploadEvalTable(t, x, &spb.UploadEvalTableRequest{Table: &spb.EvalTableData{
 		Name: "t",
 		DatasetFields: []*spb.EvalTableField{
-			{Source: "metadata", Name: "a", ValueType: "string"},
+			{Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
 		},
 	}})
 
 	assert.Equal(t,
 		&spb.ErrorInfo{
 			Code:    spb.ErrorInfo_USAGE,
-			Message: `field "a" has unknown source "metadata"`,
+			Message: `field "a" has unknown source SOURCE_UNSPECIFIED`,
 		},
 		response.GetError())
 }
