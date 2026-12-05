@@ -57,6 +57,16 @@ message SystemMetricsSample {
   TpuRuntimeMetrics tpu_runtime = 9;
   TrainiumHostMetrics trainium_host = 10;
   repeated GenericMetric generic = 11;
+
+  // The sample's number among its writer's samples, starting at 1. Dropped
+  // samples are counted, so a jump of more than one is a gap. Set by
+  // wandb-core.
+  uint64 sequence = 12;
+
+  // The sampling interval the subscriber asked for. interval_ms is longer
+  // than this after a late sweep or a stall. It does not span a dropped
+  // sample: the next sample's interval starts at the dropped sweep.
+  uint32 sampling_interval_ms = 13;
 }
 
 // The process that wrote a sample, and where it ran.
