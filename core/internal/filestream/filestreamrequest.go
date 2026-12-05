@@ -39,6 +39,10 @@ type FileStreamRequest struct {
 	// storage system.
 	UploadedFiles map[string]struct{}
 
+	// UploadedFilesCallbacks run when the backend accepts the request carrying
+	// UploadedFiles. They are sent in the same batch as those paths.
+	UploadedFilesCallbacks []func()
+
 	// Preempting is whether the script is about to yield the processor.
 	//
 	// This happens on certain machines where a run can be suspended
@@ -81,6 +85,11 @@ func (r *FileStreamRequest) Merge(next *FileStreamRequest) {
 		maps.Copy(r.UploadedFiles, next.UploadedFiles)
 	}
 
+	r.UploadedFilesCallbacks = append(
+		r.UploadedFilesCallbacks,
+		next.UploadedFilesCallbacks...,
+	)
+
 	r.Preempting = r.Preempting || next.Preempting
 
 	if next.Complete {
@@ -106,6 +115,12 @@ type FileStreamRequestJSON struct {
 
 	Complete *bool  `json:"complete,omitempty"`
 	ExitCode *int32 `json:"exitcode,omitempty"`
+
+	// uploadedCallbacks run when the backend accepts the request;
+	// see [FileStreamRequest.UploadedFilesCallbacks].
+	//
+	// This is not part of the JSON.
+	uploadedCallbacks []func()
 }
 
 // IsHeartbeat is true if this is a "heartbeat" request containing no data.
