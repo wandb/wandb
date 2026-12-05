@@ -222,6 +222,7 @@ SYMBOLS_RUN_OTHER = {
     "get_sweep_url",  # deprecated in favor of sweep_url
     "sweep_url",
     "sweep_id",
+    "start_time",
     "path",
     "dir",
     "sync_dir",
