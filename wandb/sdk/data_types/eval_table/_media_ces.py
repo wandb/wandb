@@ -16,8 +16,6 @@ from __future__ import annotations
 import copy
 import json
 import os
-import pathlib
-import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
@@ -31,7 +29,6 @@ from wandb.sdk.data_types.helper_types.bounding_boxes_2d import BoundingBoxes2D
 from wandb.sdk.data_types.helper_types.image_mask import ImageMask
 from wandb.sdk.data_types.image import Image
 from wandb.sdk.data_types.video import Video
-from wandb.sdk.lib import filesystem
 from wandb.sdk.lib.paths import LogicalPath
 
 if TYPE_CHECKING:
@@ -263,6 +260,7 @@ def _image_for_run(image: Image, run: Run) -> Image:
 def _unbound_copy(media: _MediaT) -> _MediaT:
     cloned = copy.copy(media)
     cloned._run = None
+    cloned._run_path = None
     # The original retains ownership of temporary files, so preparation copies them.
     cloned._is_tmp = False
     return cloned
@@ -327,9 +325,9 @@ def _ensure_eval_table_run_file(
     media: Media,
     run: Run,
     eval_table_key: str,
-) -> str:
+) -> None:
     if media._run is run:
-        return _run_file_uri(run, _logical_run_file_path(media, run))
+        return
 
     if media._run is not None:
         raise UsageError(
@@ -371,45 +369,7 @@ def _ensure_eval_table_run_file(
         directory,
         f"{media._sha256[:_DIGEST_PATH_LENGTH]}{extension}",
     )
-    _place_media_file_in_run(media, run, logical_path)
-    return _run_file_uri(run, logical_path)
-
-
-# Mirrors the file placement in `Media.bind_to_run`, which only supports its own
-# key/step/id naming, so EvalTables can keep content-addressed paths for dedupe.
-def _place_media_file_in_run(media: Media, run: Run, logical_path: str) -> None:
-    assert media._path is not None
-    new_path = os.path.join(run.dir, logical_path)
-    # Media repeated across rows shares one content-addressed file, so copy and
-    # publish it once.
-    if not media._is_tmp and os.path.exists(new_path):
-        media._path = new_path
-        media._run = run
-        return
-
-    filesystem.mkdir_exists_ok(os.path.dirname(new_path))
-
-    if media._is_tmp:
-        shutil.move(media._path, new_path)
-        media._is_tmp = False
-    elif run._settings.allow_media_symlink:
-        filesystem.link_or_copy(
-            run._settings,
-            pathlib.Path(media._path).resolve(),
-            pathlib.Path(new_path),
-        )
-    else:
-        shutil.copy(media._path, new_path)
-
-    media._path = new_path
-    media._run = run
-    run._publish_file(logical_path)
-
-
-def _logical_run_file_path(media: Media, run: Run) -> LogicalPath:
-    if media._path is None:
-        raise UsageError(f"Bound {type(media).__name__} has no run file path.")
-    return LogicalPath(os.path.relpath(media._path, run.dir))
+    media._bind_to_run_path(run, logical_path, reuse_existing=True)
 
 
 def _run_file_uri(run: Run, logical_path: str) -> str:

@@ -316,6 +316,12 @@ class Settings(BaseModel, validate_assignment=True):
     symlink or hardlink to a file elsewhere, cleanup removes only the entry
     in the run directory.
 
+    Keep original media files unchanged if you plan to add the same media
+    objects to a table or artifact later. For media created from in-memory
+    data, log the table or add the media to an artifact before logging the
+    media separately. Adding a row to a table does not copy its media, and
+    cleanup can remove the only local copy.
+
     This does nothing in offline mode, since the files are needed by
     `wandb sync`. Because the local files are gone, `wandb sync` can't
     re-upload them from the run directory.

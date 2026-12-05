@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import multiprocessing
 import pathlib
 import time
 
@@ -82,20 +83,31 @@ def test_keeps_media_when_offline():
     assert len(_media_files(run_dir)) == 1
 
 
-@pytest.mark.parametrize("wait_for_deletion", [False, True])
-def test_logs_same_media_twice(wandb_backend_spy, wait_for_deletion):
+def _log_same_media(run: wandb.Run, wait_for_deletion: bool) -> None:
     video = _video(0)
+    run.log({"first": [video]})
+    if wait_for_deletion:
+        run_dir = pathlib.Path(run.dir)
+        _wait_for_media_deleted(run_dir)
+        assert _media_files(run_dir) == []
+    run.log({"second": [video]})
+    run.log({"third": video})
 
+
+@pytest.mark.parametrize(
+    ("wait_for_deletion", "attached"),
+    [(False, False), (True, False), (True, True)],
+    ids=["before-cleanup", "after-cleanup", "attached-after-cleanup"],
+)
+def test_logs_same_media_twice(wandb_backend_spy, wait_for_deletion, attached):
     with wandb.init(
         settings=wandb.Settings(delete_media_after_upload=True),
     ) as run:
-        run_dir = pathlib.Path(run.dir)
-        run.log({"first": [video]})
-        if wait_for_deletion:
-            _wait_for_media_deleted(run_dir)
-            assert _media_files(run_dir) == []
-        run.log({"second": [video]})
-        run.log({"third": video})
+        if attached:
+            with multiprocessing.get_context("spawn").Pool(1) as pool:
+                pool.apply(_log_same_media, (run, wait_for_deletion))
+        else:
+            _log_same_media(run, wait_for_deletion)
 
     # Every key refers to a file that was uploaded.
     with wandb_backend_spy.freeze() as snapshot:
@@ -106,22 +118,27 @@ def test_logs_same_media_twice(wandb_backend_spy, wait_for_deletion):
         assert paths <= uploaded
 
 
-def test_logs_table_of_videos(user):
-    table = wandb.Table(columns=["id", "video"])
-    for i in range(3):
-        table.add_data(i, _video(i))
+def test_logs_table_of_videos(user, tmp_path):
+    source = tmp_path / "video.mp4"
+    source.write_bytes(b"file-backed video")
+    video = wandb.Video(source)
 
     with wandb.init(
         settings=wandb.Settings(delete_media_after_upload=True),
     ) as run:
+        run.log({"video": video})
+        run_dir = pathlib.Path(run.dir)
+        _wait_for_media_deleted(run_dir)
+        assert _media_files(run_dir) == []
+
+        table = wandb.Table(columns=["video"], data=[[video], [_video(0)]])
         run.log({"table": table})
 
-    # The table's artifact copies its media before wandb-core can delete the
-    # local files, so every video must be downloadable.
     artifact = wandb.Api().artifact(
         f"{run.entity}/{run.project}/run-{run.id}-table:latest"
     )
-    artifact_dir = pathlib.Path(artifact.download())
+    artifact_dir = pathlib.Path(artifact.download(root=tmp_path / "artifact"))
     assert sorted(v.read_bytes() for v in artifact_dir.rglob("*.mp4")) == [
-        f"fake video {i}".encode() for i in range(3)
+        b"fake video 0",
+        b"file-backed video",
     ]
