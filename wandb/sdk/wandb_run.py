@@ -883,10 +883,10 @@ class Run:
         """
         return self._get_path()
 
-    @deprecated("Will be removed in a future version.")
     @property
     @_log_to_run
     @_attach
+    @deprecated("start_time be removed in a future version")
     def start_time(self) -> float:
         """Unix timestamp (in seconds) of when `wandb.init()` was called."""
         return self._start_time
