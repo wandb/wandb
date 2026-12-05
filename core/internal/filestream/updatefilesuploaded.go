@@ -12,8 +12,8 @@ type FilesUploadedUpdate struct {
 	// endpoint accepts the POST reporting this file. A successful POST to a
 	// different endpoint does not call it.
 	//
-	// The callback runs on the filestream's transmit goroutine, so it must not
-	// block for long or call [FileStream.StreamUpdate].
+	// The callback runs on the filestream's transmit goroutine.
+	// Hand off any long-running work to a separate goroutine.
 	OnAcknowledged func() `json:"-"`
 }
 
