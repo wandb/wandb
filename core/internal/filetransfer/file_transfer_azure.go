@@ -242,9 +242,17 @@ func (ft *AzureFileTransfer) Upload(task *DefaultUploadTask) error {
 		return err
 	}
 
+	var digest *uploadBodyDigest
+	if task.TrackUploadDigest && task.Size > 0 {
+		digest = newUploadBodyDigest(requestBody)
+		requestBody = digest
+	}
 	resp, err := ft.uploadBlob(task, requestBody)
 	if err != nil {
 		return err
+	}
+	if task.TrackUploadDigest {
+		task.UploadedB64MD5 = digest.sum(task.Size)
 	}
 	task.Response = resp
 

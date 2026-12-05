@@ -39,9 +39,13 @@ func ComputeFileB64MD5(path string) (string, error) {
 	defer func() {
 		_ = f.Close()
 	}()
+	return ComputeReaderB64MD5(f)
+}
 
+// ComputeReaderB64MD5 returns the base64-encoded MD5 of the bytes read from r.
+func ComputeReaderB64MD5(r io.Reader) (string, error) {
 	hasher := md5.New()
-	if _, err = io.Copy(hasher, f); err != nil {
+	if _, err := io.Copy(hasher, r); err != nil {
 		return "", err
 	}
 	return base64.StdEncoding.EncodeToString(hasher.Sum(nil)), nil

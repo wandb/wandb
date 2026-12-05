@@ -105,11 +105,9 @@ func (f *savedFile) SetCategory(category filetransfer.RunFileKind) {
 // SetDeleteAfterUpload sets whether the local file is deleted after it has
 // been uploaded successfully and the backend has been told about it.
 //
-// The file is only deleted if its contents still match what was uploaded and
-// acknowledged, and no further upload of it is pending. The uploader only
-// enables this for files that are uploaded once and never watched or
-// re-uploaded at the end of the run, so that nothing needs the local copy
-// afterward.
+// Cleanup checks that the contents match the acknowledged upload and that no
+// further upload is pending. The uploader only enables this for files that
+// are uploaded once and never watched or re-uploaded at the end of the run.
 func (f *savedFile) SetDeleteAfterUpload(deleteAfterUpload bool) {
 	f.Lock()
 	defer f.Unlock()
@@ -152,14 +150,10 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 	// Check if the file bytes differ from the last successful upload.
 	currentB64MD5, isUnchanged := f.checkContentB64MD5()
 	if isUnchanged {
-		// The server already has this content, so there is nothing to upload,
-		// but the local copy is just as redundant as after an upload. This
-		// happens when media with identical content is logged more than once.
-		//
-		// If the backend hasn't acknowledged the earlier upload yet, then
-		// the acknowledgement deletes the file.
-		if f.deleteAfterUpload && !f.reuploadScheduled && f.uploadAcknowledged {
-			f.deleteLocalFile()
+		// The server already has this content. Schedule cleanup again if
+		// the earlier upload was acknowledged before this copy appeared.
+		if f.deleteAfterUpload && f.uploadAcknowledged {
+			f.enqueueCleanup(f.uploadVersion)
 		}
 		f.maybeReupload()
 		return
@@ -168,12 +162,13 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 	op := f.operations.New(fmt.Sprintf("uploading %s", string(f.runPath)))
 
 	task := &filetransfer.DefaultUploadTask{
-		Context:  op.Context(f.beforeRunEndCtx),
-		FileKind: f.category,
-		Path:     f.realPath,
-		Name:     string(f.runPath),
-		Url:      uploadURL,
-		Headers:  uploadHeaders,
+		Context:           op.Context(f.beforeRunEndCtx),
+		FileKind:          f.category,
+		Path:              f.realPath,
+		Name:              string(f.runPath),
+		Url:               uploadURL,
+		Headers:           uploadHeaders,
+		TrackUploadDigest: f.deleteAfterUpload,
 	}
 
 	f.wg.Add(1)
@@ -220,21 +215,21 @@ func (f *savedFile) maybeReupload() {
 // once the backend acknowledges that; see onAcknowledged.
 func (f *savedFile) onFinishUpload(
 	task *filetransfer.DefaultUploadTask,
-	uploadedB64MD5 string,
+	preflightB64MD5 string,
 ) {
 	defer f.wg.Done()
 
 	var onAcknowledged func()
 	f.Lock()
 	if task.Err == nil {
-		// Record what we believe the server now has.
-		f.lastUploadedB64MD5 = uploadedB64MD5
-		if f.deleteAfterUpload {
+		f.lastUploadedB64MD5 = preflightB64MD5
+		if task.TrackUploadDigest {
+			f.lastUploadedB64MD5 = task.UploadedB64MD5
 			f.uploadVersion++
 			f.uploadAcknowledged = false
-			version := f.uploadVersion
-			onAcknowledged = func() {
-				f.cleanup.enqueue(func() { f.onAcknowledged(version) })
+			if f.deleteAfterUpload && f.lastUploadedB64MD5 != "" {
+				version := f.uploadVersion
+				onAcknowledged = func() { f.enqueueCleanup(version) }
 			}
 		}
 	}
@@ -254,9 +249,12 @@ func (f *savedFile) onFinishUpload(
 	}
 }
 
-// onAcknowledged checks and cleans up an upload on the uploader's worker.
-// It may run after Finish, since filestream can acknowledge uploads then.
-func (f *savedFile) onAcknowledged(version uint64) {
+func (f *savedFile) enqueueCleanup(version uint64) {
+	f.cleanup.enqueue(func() { f.cleanupAcknowledged(version) })
+}
+
+// cleanupAcknowledged may run after Finish, since filestream can acknowledge uploads then.
+func (f *savedFile) cleanupAcknowledged(version uint64) {
 	f.Lock()
 	defer f.Unlock()
 
@@ -268,49 +266,82 @@ func (f *savedFile) onAcknowledged(version uint64) {
 	// If an upload is in flight or queued, then the local file is newer than
 	// the acknowledged upload or is about to be read. It is considered
 	// for deletion once that upload is acknowledged.
-	if !f.deleteAfterUpload || f.isUploading || f.reuploadScheduled {
+	if !f.canCleanUpload(version) {
 		return
 	}
 
-	// The file may have been rewritten since it uploaded, in which case the
-	// local copy has content the server doesn't have.
-	currentB64MD5, err := f.computeB64MD5Unlocked()
-	if err != nil || currentB64MD5 != f.lastUploadedB64MD5 {
+	root, err := os.OpenRoot(f.filesDir)
+	if err != nil {
+		f.warnCleanup(err)
+		return
+	}
+	defer root.Close()
+	path := string(f.runPath)
+	entry, err := root.Lstat(path)
+	if err != nil {
+		f.warnCleanup(err)
+		return
+	}
+	if !entry.Mode().IsRegular() && entry.Mode()&os.ModeSymlink == 0 {
 		return
 	}
 
-	// The lock was released while hashing, so recheck for changes made by
-	// concurrent calls to Upload or SetDeleteAfterUpload.
-	if !f.deleteAfterUpload || f.isUploading || f.reuploadScheduled || version != f.uploadVersion {
+	// Open by path rather than through root: a final symlink can refer to
+	// an external source. Only the run-directory entry may be removed.
+	file, err := os.Open(f.realPath)
+	if err != nil {
+		f.warnCleanup(err)
 		return
 	}
-
-	f.deleteLocalFile()
+	before, err := file.Stat()
+	if err != nil || !before.Mode().IsRegular() ||
+		(entry.Mode().IsRegular() && !sameFileVersion(entry, before)) {
+		file.Close()
+		return
+	}
+	f.Unlock()
+	currentB64MD5, err := hashencode.ComputeReaderB64MD5(file)
+	after, statErr := file.Stat()
+	// Close the verification handle before cleanup can remove the entry.
+	file.Close()
+	f.Lock()
+	if !f.canCleanUpload(version) || err != nil || statErr != nil ||
+		currentB64MD5 != f.lastUploadedB64MD5 || !sameFileVersion(before, after) {
+		return
+	}
+	f.removeVerifiedFile(root, entry, after)
 }
 
-// deleteLocalFile removes the run-directory entry without following a final
-// symlink or letting a parent symlink escape the run's files directory.
-//
-// A failure is logged as a warning: the file has been uploaded, so the run
-// should not fail because it could not be cleaned up.
-//
-// It must be called while holding the lock.
-func (f *savedFile) deleteLocalFile() {
-	root, err := os.OpenRoot(f.filesDir)
-	if err == nil {
-		defer root.Close()
-		err = root.Remove(string(f.runPath))
-	}
-	if err != nil && !os.IsNotExist(err) {
-		f.logger.Warn(
-			"runfiles: failed to delete file after upload",
-			"path", f.realPath,
-			"error", err,
-		)
+func (f *savedFile) removeVerifiedFile(root *os.Root, entry, target os.FileInfo) {
+	path := string(f.runPath)
+	current, err := root.Lstat(path)
+	if err != nil || !sameFileVersion(entry, current) {
 		return
 	}
+	if current.Mode()&os.ModeSymlink != 0 {
+		resolved, err := os.Stat(f.realPath)
+		if err != nil || !sameFileVersion(target, resolved) {
+			return
+		}
+	}
+	// shortcut: a concurrent replacement can race unlink; claim by rename if concurrent writers must be supported.
+	// shortcut: other upload paths may depend on this entry; track symlink chains if cross-path retention is needed.
+	f.warnCleanup(root.Remove(path))
+}
 
-	f.logger.Debug("runfiles: deleted file after upload", "path", f.realPath)
+// canCleanUpload requires the file lock. A pending upload may still need the entry.
+func (f *savedFile) canCleanUpload(version uint64) bool {
+	return f.deleteAfterUpload && !f.isUploading && !f.reuploadScheduled && version == f.uploadVersion
+}
+
+func (f *savedFile) warnCleanup(err error) {
+	if err != nil && !os.IsNotExist(err) {
+		f.logger.Warn("runfiles: failed to delete file after upload", "path", f.realPath, "error", err)
+	}
+}
+
+func sameFileVersion(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
 // computeB64MD5Unlocked computes the MD5 hash of the file without holding

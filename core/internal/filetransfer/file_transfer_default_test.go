@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wandb/wandb/core/internal/filetransfer"
+	"github.com/wandb/wandb/core/internal/hashencode"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 )
 
@@ -228,6 +229,37 @@ func TestDefaultFileTransfer_Upload(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, task.Response.StatusCode, http.StatusOK)
+}
+
+func TestDefaultFileTransfer_UploadDigestFollowsPUTRedirect(t *testing.T) {
+	path := writeTempFile(t, []byte("first"))
+	url := runServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPut, r.Method)
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		if r.URL.Path == "/" {
+			assert.Equal(t, "first", string(body))
+			assert.NoError(t, os.WriteFile(path, []byte("final"), 0o600))
+			http.Redirect(w, r, "/target", http.StatusTemporaryRedirect)
+			return
+		}
+		assert.Equal(t, "final", string(body))
+	})
+	task := &filetransfer.DefaultUploadTask{Path: path, Url: url, TrackUploadDigest: true}
+	require.NoError(t, newFileTransfer(t).Upload(task))
+	assert.Equal(t, hashencode.ComputeB64MD5([]byte("final")), task.UploadedB64MD5)
+}
+
+func TestDefaultFileTransfer_UploadEmptyFileDigest(t *testing.T) {
+	task := &filetransfer.DefaultUploadTask{
+		Path: writeTempFile(t, nil),
+		Url: runServer(t, func(w http.ResponseWriter, r *http.Request) {
+			assert.Zero(t, r.ContentLength)
+		}),
+		TrackUploadDigest: true,
+	}
+	require.NoError(t, newFileTransfer(t).Upload(task))
+	assert.Equal(t, hashencode.ComputeB64MD5(nil), task.UploadedB64MD5)
 }
 
 func TestDefaultFileTransfer_UploadOffsetChunk(t *testing.T) {

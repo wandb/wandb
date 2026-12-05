@@ -10,16 +10,9 @@ import (
 )
 
 // A fake implementation of FileStream.
-//
-// By default, it acknowledges every [filestream.FilesUploadedUpdate] as
-// successfully sent as soon as it is streamed. Call [HoldUploadedAcks] to
-// control that.
 type FakeFileStream struct {
 	mu      sync.Mutex
 	updates []filestream.Update
-
-	holdUploadedAcks bool
-	heldAcks         []func()
 }
 
 func NewFakeFileStream() *FakeFileStream {
@@ -73,43 +66,8 @@ func (fs *FakeFileStream) FinishWithoutExit()   {}
 
 func (fs *FakeFileStream) StreamUpdate(update filestream.Update) {
 	fs.mu.Lock()
-	fs.updates = append(fs.updates, update)
-
-	var ack func()
-	if uploaded, ok := update.(*filestream.FilesUploadedUpdate); ok &&
-		uploaded.OnAcknowledged != nil {
-		if fs.holdUploadedAcks {
-			fs.heldAcks = append(fs.heldAcks, uploaded.OnAcknowledged)
-		} else {
-			ack = uploaded.OnAcknowledged
-		}
-	}
-	fs.mu.Unlock()
-
-	// Like the real filestream, call back without holding any lock.
-	if ack != nil {
-		ack()
-	}
-}
-
-// HoldUploadedAcks holds back acknowledgment callbacks until AcknowledgeUploads
-// is called, instead of running them as soon as an update is streamed.
-func (fs *FakeFileStream) HoldUploadedAcks(hold bool) {
-	fs.mu.Lock()
 	defer fs.mu.Unlock()
-	fs.holdUploadedAcks = hold
-}
-
-// AcknowledgeUploads calls all held callbacks, simulating accepted requests.
-func (fs *FakeFileStream) AcknowledgeUploads() {
-	fs.mu.Lock()
-	acks := fs.heldAcks
-	fs.heldAcks = nil
-	fs.mu.Unlock()
-
-	for _, ack := range acks {
-		ack()
-	}
+	fs.updates = append(fs.updates, update)
 }
 
 func (fs *FakeFileStream) IsStopped() bool {

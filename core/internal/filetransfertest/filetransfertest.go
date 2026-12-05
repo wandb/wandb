@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/wandb/wandb/core/internal/filetransfer"
+	"github.com/wandb/wandb/core/internal/hashencode"
 )
 
 type FakeFileTransferManager struct {
@@ -37,7 +38,7 @@ func (m *FakeFileTransferManager) CompleteTasks() {
 	defer m.tasksMu.Unlock()
 
 	for task := range m.unfinishedTasks {
-		task.Complete(nil)
+		CompleteTask(task)
 		delete(m.unfinishedTasks, task)
 	}
 }
@@ -59,8 +60,17 @@ func (m *FakeFileTransferManager) AddTask(t filetransfer.Task) {
 	m.tasks = append(m.tasks, t)
 
 	if m.ShouldCompleteImmediately {
-		t.Complete(nil)
+		CompleteTask(t)
 	} else {
 		m.unfinishedTasks[t] = struct{}{}
 	}
+}
+
+// CompleteTask simulates the transfer reading its body before completing.
+func CompleteTask(task filetransfer.Task) {
+	if upload, ok := task.(*filetransfer.DefaultUploadTask); ok &&
+		upload.TrackUploadDigest && upload.Err == nil {
+		upload.UploadedB64MD5, upload.Err = hashencode.ComputeFileB64MD5(upload.Path)
+	}
+	task.Complete(nil)
 }

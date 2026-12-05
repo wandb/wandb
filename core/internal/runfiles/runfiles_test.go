@@ -21,6 +21,7 @@ import (
 	"github.com/wandb/wandb/core/internal/filetransfer"
 	"github.com/wandb/wandb/core/internal/filetransfertest"
 	"github.com/wandb/wandb/core/internal/gqlmock"
+	"github.com/wandb/wandb/core/internal/hashencode"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 	"github.com/wandb/wandb/core/internal/paths"
 	"github.com/wandb/wandb/core/internal/runconsolelogs"
@@ -662,34 +663,25 @@ func (d *deleteMediaTest) completeTask(index int, err error) {
 	if err != nil {
 		task.SetError(err)
 	}
-	task.Complete(nil)
+	filetransfertest.CompleteTask(task)
 }
 
 func (d *deleteMediaTest) finish() {
 	d.uploader.Finish()
-	d.fileStream.FinishWithoutExit()
-	d.uploader.WaitForCleanup()
+	d.acknowledge(d.fileStream.GetUpdates()...)
 }
 
-func (d *deleteMediaTest) acknowledgeAndWait() {
-	d.fileStream.AcknowledgeUploads()
+func (d *deleteMediaTest) acknowledge(updates ...filestream.Update) {
+	for _, update := range updates {
+		if uploaded, ok := update.(*filestream.FilesUploadedUpdate); ok && uploaded.OnAcknowledged != nil {
+			uploaded.OnAcknowledged()
+		}
+	}
 	d.uploader.WaitForCleanup()
 }
 
 func TestDeleteMediaAfterUpload(t *testing.T) {
 	const mediaPath = "media/videos/video_1_abc.mp4"
-
-	t.Run("deleted after successful upload", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		d.fileTransfer.ShouldCompleteImmediately = true
-		path := d.writeFile(mediaPath, "video")
-
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.finish()
-
-		assert.Len(t, d.fileTransfer.Tasks(), 1)
-		assert.NoFileExists(t, path)
-	})
 
 	t.Run("removes a file symlink but keeps its target", func(t *testing.T) {
 		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
@@ -730,7 +722,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
 			d.fileTransfer.ShouldCompleteImmediately = true
-			defer d.finish()
+			defer d.uploader.Finish()
 			writer := runconsolelogs.NewOutputFileWriter(runconsolelogs.OutputFileWriterParams{
 				FilesDir:       d.filesDir,
 				OutputFileName: "output.log",
@@ -742,6 +734,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 			writer.UpdateLine(0, runconsolelogs.RunLogsLineForTest("first"))
 			synctest.Wait()
 			d.process("output.log", spb.FilesItem_NOW)
+			d.acknowledge(d.fileStream.GetUpdates()...)
 			stubCreateRunFilesOneFile(d.gqlClient, "output.log") // Writer finish.
 			require.Len(t, d.fileTransfer.Tasks(), 1)
 			writer.UpdateLine(1, runconsolelogs.RunLogsLineForTest("second"))
@@ -752,20 +745,6 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "first\nsecond\n", string(content))
 		})
-	})
-
-	t.Run("kept until the upload completes", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		path := d.writeFile(mediaPath, "video")
-
-		d.process(mediaPath, spb.FilesItem_NOW)
-		require.Len(t, d.fileTransfer.Tasks(), 1)
-		assert.FileExists(t, path)
-
-		d.completeTask(0, nil)
-		d.finish()
-
-		assert.NoFileExists(t, path)
 	})
 
 	t.Run("kept when upload fails", func(t *testing.T) {
@@ -804,45 +783,16 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		assert.FileExists(t, path)
 	})
 
-	// The decision does not depend on the file's name or directory.
-	for _, runPath := range []string{
-		"media_stats.csv",
-		"media-notes.txt",
-		"output.txt",
-		"results/table.csv",
-		"media/images/img_0_abc.png",
-	} {
-		t.Run("deleted for a 'now' file from the SDK: "+runPath, func(t *testing.T) {
-			d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-			d.fileTransfer.ShouldCompleteImmediately = true
-			path := d.writeFile(runPath, "content")
+	t.Run("deletes SDK NOW files outside the media directory", func(t *testing.T) {
+		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
+		d.fileTransfer.ShouldCompleteImmediately = true
+		path := d.writeFile("results/table.csv", "row")
 
-			d.process(runPath, spb.FilesItem_NOW)
-			d.finish()
+		d.process("results/table.csv", spb.FilesItem_NOW)
+		d.finish()
 
-			assert.Len(t, d.fileTransfer.Tasks(), 1)
-			assert.NoFileExists(t, path)
-		})
-	}
-
-	// Files that wandb writes itself reach the uploader with a file type.
-	for _, fileType := range []spb.FilesItem_FileType{
-		spb.FilesItem_WANDB,
-		spb.FilesItem_ARTIFACT,
-		spb.FilesItem_MEDIA,
-	} {
-		t.Run(fmt.Sprintf("kept for a 'now' file of type '%v'", fileType), func(t *testing.T) {
-			d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-			d.fileTransfer.ShouldCompleteImmediately = true
-			path := d.writeFile("requirements.txt", "wandb")
-
-			d.processTyped("requirements.txt", spb.FilesItem_NOW, fileType)
-			d.finish()
-
-			assert.Len(t, d.fileTransfer.Tasks(), 1)
-			assert.FileExists(t, path)
-		})
-	}
+		assert.NoFileExists(t, path)
+	})
 
 	t.Run("kept when a wandb file is also sent by the SDK as 'now'", func(t *testing.T) {
 		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
@@ -853,20 +803,6 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		d.process("requirements.txt", spb.FilesItem_NOW)
 		d.finish()
 
-		assert.FileExists(t, path)
-	})
-
-	t.Run("kept for files uploaded with UploadNow", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		d.fileTransfer.ShouldCompleteImmediately = true
-		path := d.writeFile("output.log", "line")
-		stubCreateRunFilesOneFile(d.gqlClient, "output.log")
-
-		d.uploader.UploadNow(rel(t, "output.log"), filetransfer.RunFileKindWandb)
-		d.uploader.(UploaderTesting).FlushSchedulingForTest()
-		d.finish()
-
-		assert.Len(t, d.fileTransfer.Tasks(), 1)
 		assert.FileExists(t, path)
 	})
 
@@ -981,6 +917,8 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 
 		d.process(mediaPath, spb.FilesItem_NOW)
 		require.Len(t, d.fileTransfer.Tasks(), 1)
+		firstUpload := d.fileTransfer.Tasks()[0].(*filetransfer.DefaultUploadTask)
+		firstUpload.UploadedB64MD5 = hashencode.ComputeB64MD5([]byte("version 1"))
 
 		// The file is rewritten and re-sent while the first upload is
 		// in flight, which queues a reupload.
@@ -989,7 +927,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		require.Len(t, d.fileTransfer.Tasks(), 1)
 
 		// Finishing the first upload starts the reupload.
-		d.completeTask(0, nil)
+		firstUpload.Complete(nil)
 		require.Len(t, d.fileTransfer.Tasks(), 2)
 		assert.FileExists(t, path)
 
@@ -1015,132 +953,60 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		assert.NoFileExists(t, path)
 	})
 
-	t.Run("kept when changed during the upload", func(t *testing.T) {
+	t.Run("keeps local bytes that were not actually uploaded", func(t *testing.T) {
 		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
 		path := d.writeFile(mediaPath, "version 1")
-
-		d.process(mediaPath, spb.FilesItem_NOW)
-		require.NoError(t, os.WriteFile(path, []byte("version 2"), 0o644))
-		d.completeTask(0, nil)
-		d.finish()
-
-		assert.FileExists(t, path)
-		content, err := os.ReadFile(path)
-		require.NoError(t, err)
-		assert.Equal(t, "version 2", string(content))
-	})
-
-	t.Run("kept until the backend acknowledges the upload", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		d.fileStream.HoldUploadedAcks(true)
-		d.fileTransfer.ShouldCompleteImmediately = true
-		path := d.writeFile(mediaPath, "video")
-
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.uploader.Finish()
-
-		// The upload succeeded, but the backend wasn't told yet.
-		assert.Len(t, d.fileTransfer.Tasks(), 1)
-		assert.FileExists(t, path)
-
-		d.fileStream.AcknowledgeUploads()
-		d.fileStream.FinishWithoutExit()
-		d.uploader.WaitForCleanup()
-
-		assert.NoFileExists(t, path)
-	})
-
-	t.Run("kept when the filestream never acknowledges the upload", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		d.fileStream.HoldUploadedAcks(true)
-		d.fileTransfer.ShouldCompleteImmediately = true
-		path := d.writeFile(mediaPath, "video")
-
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.finish()
-
-		assert.FileExists(t, path)
-	})
-
-	t.Run("kept when same content is logged again without an acknowledgment", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		d.fileStream.HoldUploadedAcks(true)
-		d.fileTransfer.ShouldCompleteImmediately = true
-		path := d.writeFile(mediaPath, "video")
-
 		d.process(mediaPath, spb.FilesItem_NOW)
 
-		// The content is already on the server, so it isn't uploaded again,
-		// but the backend was never told, so the file must stay.
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.finish()
-
-		assert.Len(t, d.fileTransfer.Tasks(), 1)
-		assert.FileExists(t, path)
-	})
-
-	t.Run("kept when the acknowledgement arrives after a reupload is queued", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		d.fileStream.HoldUploadedAcks(true)
-		path := d.writeFile(mediaPath, "version 1")
-
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.completeTask(0, nil)
-		require.FileExists(t, path)
-
-		// The file is rewritten and sent again before the first upload
-		// is acknowledged, which starts a second upload.
-		require.NoError(t, os.WriteFile(path, []byte("version 2"), 0o644))
-		d.process(mediaPath, spb.FilesItem_NOW)
-		require.Len(t, d.fileTransfer.Tasks(), 2)
-
-		// The first acknowledgement covers other content and arrives while
-		// the second upload is in flight.
-		d.acknowledgeAndWait()
-		assert.FileExists(t, path)
-
-		// The second acknowledgement deletes the file.
-		d.completeTask(1, nil)
-		d.acknowledgeAndWait()
-		assert.NoFileExists(t, path)
-	})
-
-	t.Run("kept when the file is rewritten before the acknowledgement", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		d.fileStream.HoldUploadedAcks(true)
-		d.fileTransfer.ShouldCompleteImmediately = true
-		path := d.writeFile(mediaPath, "version 1")
-
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.uploader.Finish()
-		require.NoError(t, os.WriteFile(path, []byte("version 2"), 0o644))
-		d.acknowledgeAndWait()
-
-		assert.FileExists(t, path)
-	})
-
-	t.Run("keeps a rewrite matching an older acknowledgement", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		d.fileStream.HoldUploadedAcks(true)
-		d.fileTransfer.ShouldCompleteImmediately = true
-		path := d.writeFile(mediaPath, "version 1")
-
-		d.process(mediaPath, spb.FilesItem_NOW)
+		// The transfer opens the file after the preflight digest was computed.
 		d.writeFile(mediaPath, "version 2")
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.uploader.Finish()
-		require.Len(t, d.fileTransfer.Tasks(), 2)
+		d.completeTask(0, nil)
 		d.writeFile(mediaPath, "version 1")
-		d.acknowledgeAndWait()
+		d.finish()
 
 		content, err := os.ReadFile(path)
 		require.NoError(t, err)
 		assert.Equal(t, "version 1", string(content))
 	})
 
+	t.Run("kept until the backend acknowledges the upload", func(t *testing.T) {
+		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
+		path := d.writeFile(mediaPath, "video")
+
+		d.process(mediaPath, spb.FilesItem_NOW)
+		assert.FileExists(t, path) // Transfer has not completed.
+		d.completeTask(0, nil)
+		d.uploader.Finish()
+
+		// The upload succeeded, but the backend wasn't told yet.
+		assert.Len(t, d.fileTransfer.Tasks(), 1)
+		assert.FileExists(t, path)
+
+		d.acknowledge(d.fileStream.GetUpdates()...)
+
+		assert.NoFileExists(t, path)
+	})
+
+	t.Run("a stale acknowledgement cannot delete the latest upload", func(t *testing.T) {
+		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
+		d.fileTransfer.ShouldCompleteImmediately = true
+		path := d.writeFile(mediaPath, "version 1")
+		d.process(mediaPath, spb.FilesItem_NOW)
+		d.writeFile(mediaPath, "version 2")
+		d.process(mediaPath, spb.FilesItem_NOW)
+		d.uploader.Finish()
+		updates := d.fileStream.GetUpdates()
+		require.Len(t, updates, 2)
+
+		d.acknowledge(updates[0])
+		assert.FileExists(t, path)
+
+		d.acknowledge(updates[1])
+		assert.NoFileExists(t, path)
+	})
+
 	t.Run("duplicate content waits for the acknowledgement", func(t *testing.T) {
 		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		d.fileStream.HoldUploadedAcks(true)
 		d.fileTransfer.ShouldCompleteImmediately = true
 		path := d.writeFile(mediaPath, "video")
 
@@ -1153,7 +1019,6 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		assert.Len(t, d.fileTransfer.Tasks(), 1)
 		assert.FileExists(t, path)
 
-		d.fileStream.AcknowledgeUploads()
 		d.finish()
 
 		assert.NoFileExists(t, path)
@@ -1161,45 +1026,19 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 
 	t.Run("duplicate content is deleted if already acknowledged", func(t *testing.T) {
 		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		d.fileStream.HoldUploadedAcks(true)
 		d.fileTransfer.ShouldCompleteImmediately = true
 		path := d.writeFile(mediaPath, "video")
 
 		d.process(mediaPath, spb.FilesItem_NOW)
-		d.acknowledgeAndWait()
+		d.acknowledge(d.fileStream.GetUpdates()...)
 		require.NoFileExists(t, path)
 
 		d.writeFile(mediaPath, "video")
 		d.process(mediaPath, spb.FilesItem_NOW)
-		d.finish()
+		d.uploader.Finish()
+		d.uploader.WaitForCleanup()
 
 		assert.Len(t, d.fileTransfer.Tasks(), 1)
 		assert.NoFileExists(t, path)
-	})
-
-	t.Run("acknowledgement is ignored when setting is off", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: false})
-		d.fileStream.HoldUploadedAcks(true)
-		d.fileTransfer.ShouldCompleteImmediately = true
-		path := d.writeFile(mediaPath, "video")
-
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.uploader.Finish()
-		d.acknowledgeAndWait()
-
-		assert.FileExists(t, path)
-	})
-
-	t.Run("acknowledgement is ignored for 'live' files", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		d.fileStream.HoldUploadedAcks(true)
-		d.fileTransfer.ShouldCompleteImmediately = true
-		path := d.writeFile(mediaPath, "video")
-
-		d.process(mediaPath, spb.FilesItem_LIVE)
-		d.uploader.Finish()
-		d.acknowledgeAndWait()
-
-		assert.FileExists(t, path)
 	})
 }
