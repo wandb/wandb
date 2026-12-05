@@ -1,5 +1,7 @@
+import json
 import os
 import platform
+import shutil
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -150,3 +152,69 @@ def test_log_media_prefixed_with_multiple_slashes(mock_run, media_key, image_med
     resolved_path = str(Path(image_media._path).resolve())
     assert resolved_path.startswith(run.dir)
     assert os.path.exists(resolved_path)
+
+
+def test_log_image_list_after_upload_deletes_file(mock_run, parse_records, record_q):
+    run = mock_run(settings={"delete_media_after_upload": True})
+    image = wandb.Image(np.ones((2, 3)))
+    run.log({"single": image})
+    media_dir = Path(run.dir) / "media" / "images"
+    (published_path,) = media_dir.iterdir()
+    published_path.unlink()
+
+    run.log({"batch": [image]})
+
+    assert json.loads(parse_records(record_q).partial_history[-1]["batch"]) == {
+        "_type": "images/separated",
+        "width": 3,
+        "height": 2,
+        "format": "png",
+        "count": 1,
+        "filenames": [published_path.relative_to(run.dir).as_posix()],
+    }
+    assert list(media_dir.iterdir()) == []
+
+
+def test_relogging_linkable_media_does_not_leave_dangling_symlink(
+    mock_run, image_media
+):
+    run = mock_run(
+        settings={"delete_media_after_upload": True, "allow_media_symlink": True}
+    )
+    run.log({"first": [image_media]})
+    media_dir = Path(run.dir) / "media" / "images"
+    (published_path,) = media_dir.iterdir()
+
+    run.log({"second": [image_media]})
+    published_path.unlink()  # Core removes the published entry after upload.
+
+    assert list(media_dir.iterdir()) == []
+
+
+def test_relogging_media_avoids_copy_racing_with_cleanup(
+    mock_run, image_media, monkeypatch
+):
+    run = mock_run(settings={"delete_media_after_upload": True})
+    run.log({"first": [image_media]})
+    media_dir = Path(run.dir) / "media" / "images"
+    (published_path,) = media_dir.iterdir()
+    copy = shutil.copy
+
+    def copy_after_cleanup(src, dst):
+        if Path(src) == published_path:
+            published_path.unlink()
+        return copy(src, dst)
+
+    monkeypatch.setattr(shutil, "copy", copy_after_cleanup)
+    run.log({"second": [image_media]})
+
+    assert list(media_dir.iterdir()) == [published_path]
+
+
+def test_rebind_missing_file_raises_without_setting(mock_run, image_media):
+    run = mock_run()
+    image_media.bind_to_run(run, "image", 0)
+    os.remove(image_media._path)
+
+    with pytest.raises(FileNotFoundError):
+        image_media.bind_to_run(run, "other_key", 1)

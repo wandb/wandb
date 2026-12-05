@@ -68,6 +68,7 @@ class Media(WBValue):
         self._path = None
         # The run under which this object is bound, if any.
         self._run = None
+        self._run_path: str | None = None
         self._caption = caption
 
     def _set_file(
@@ -128,7 +129,15 @@ class Media(WBValue):
         assert isinstance(self._sha256, str)
 
         assert run is not None, 'Argument "run" must not be None.'
-        self._run = run
+        if (
+            self._run is run
+            and not self._is_tmp
+            and run._settings.delete_media_after_upload
+            and not run.offline
+        ):
+            # Reuse the published path: Core can delete the local entry while
+            # we are copying or linking it, even if it is still present now.
+            return
 
         if self._extension is None:
             _, extension = os.path.splitext(os.path.basename(self._path))
@@ -140,28 +149,52 @@ class Media(WBValue):
 
         file_path = _wb_filename(key, step, id_, extension)
         media_path = os.path.join(self.get_media_subdir(), file_path)
-        new_path = os.path.join(self._run.dir, media_path)
-        filesystem.mkdir_exists_ok(os.path.dirname(new_path))
+        self._bind_to_run_path(run, media_path, ignore_copy_err=ignore_copy_err)
 
-        if self._is_tmp:
-            shutil.move(self._path, new_path)
-            self._path = new_path
-            self._is_tmp = False
-        elif run._settings.allow_media_symlink:
-            filesystem.link_or_copy(
-                run._settings,
-                pathlib.Path(self._path).resolve(),
-                pathlib.Path(new_path),
-            )
-            self._path = new_path
-        else:
-            try:
-                shutil.copy(self._path, new_path)
-            except shutil.SameFileError:
-                if not ignore_copy_err:
-                    raise
-            self._path = new_path
-        run._publish_file(media_path)
+    def _bind_to_run_path(
+        self,
+        run: wandb.Run,
+        media_path: str,
+        *,
+        ignore_copy_err: bool | None = None,
+        reuse_existing: bool = False,
+    ) -> None:
+        assert self._path is not None
+        new_path = os.path.join(run.dir, media_path)
+        keep_source = (
+            not self._is_tmp
+            and run._settings.delete_media_after_upload
+            and not run.offline
+        )
+        # CES uses content-addressed paths, so equal content shares one upload.
+        already_published = (
+            reuse_existing and not self._is_tmp and os.path.exists(new_path)
+        )
+
+        if not already_published:
+            filesystem.mkdir_exists_ok(os.path.dirname(new_path))
+            if self._is_tmp:
+                shutil.move(self._path, new_path)
+                self._is_tmp = False
+            elif run._settings.allow_media_symlink:
+                filesystem.link_or_copy(
+                    run._settings,
+                    pathlib.Path(self._path).resolve(),
+                    pathlib.Path(new_path),
+                )
+            else:
+                try:
+                    shutil.copy(self._path, new_path)
+                except shutil.SameFileError:
+                    if not ignore_copy_err:
+                        raise
+
+        # A file supplied by the user is still needed for later artifact logging.
+        self._path = os.path.abspath(self._path) if keep_source else new_path
+        self._run = run
+        self._run_path = media_path
+        if not already_published:
+            run._publish_file(media_path)
 
     def to_json(self, run: wandb.Run | Artifact) -> dict:
         """Serialize the object into a JSON blob.
@@ -212,13 +245,8 @@ class Media(WBValue):
                     "We don't support referring to media files across runs."
                 )
 
-                # The following two assertions are guaranteed to pass
-                # by definition is_bound, but are needed for
-                # mypy to understand that these are strings below.
-                assert isinstance(self._path, str)
-                json_obj["path"] = LogicalPath(
-                    os.path.relpath(self._path, self._run.dir)
-                )
+                assert self._run_path is not None
+                json_obj["path"] = LogicalPath(self._run_path)
 
         elif isinstance(run, wandb.Artifact):
             if self.file_is_set():

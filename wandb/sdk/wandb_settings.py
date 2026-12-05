@@ -293,6 +293,40 @@ class Settings(BaseModel, validate_assignment=True):
     )
     """Path to file for writing temporary access tokens."""
 
+    delete_media_after_upload: bool = False
+    """Whether to delete local files from the run directory after they upload.
+
+    Once the W&B server confirms that a file has been uploaded, wandb deletes
+    it from the run's local files directory. This applies to files that you
+    log with `run.log()`, such as the images, audio and video stored under
+    `media/`, and to files that you save with `run.save()` using the `"now"`
+    policy. It includes a file that you wrote into the run directory yourself
+    and then saved with the `"now"` policy. This keeps the disk from filling
+    up in long-running jobs that log a lot of media. Uploads stay
+    asynchronous, and the files still appear in the W&B UI.
+
+    Files whose upload policy remains `"live"` or `"end"` are kept, and so
+    are files that wandb writes itself, such as requirements, code, git
+    patches, console output, config, summary and metadata. If `run.save()`
+    has to copy a file instead of linking it, it downgrades `"live"` to
+    `"now"`. Cleanup can remove that copy, but not the original.
+
+    Finish writing files before saving them with `"now"`, and don't rewrite
+    them while upload and cleanup are in progress. If a saved path is a
+    symlink or hardlink to a file elsewhere, cleanup removes only the entry
+    in the run directory.
+
+    Keep original media files unchanged if you plan to add the same media
+    objects to a table or artifact later. For media created from in-memory
+    data, log the table or add the media to an artifact before logging the
+    media separately. Adding a row to a table does not copy its media, and
+    cleanup can remove the only local copy.
+
+    This does nothing in offline mode, since the files are needed by
+    `wandb sync`. Because the local files are gone, `wandb sync` can't
+    re-upload them from the run directory.
+    """
+
     disable_code: bool = False
     """Whether to disable capturing the code."""
 

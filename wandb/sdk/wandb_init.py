@@ -1053,6 +1053,7 @@ def _attach(
             "run_id": attach_id,
             "x_start_time": attach_settings.x_start_time.value,
             "mode": attach_settings.mode.value,
+            "delete_media_after_upload": attach_settings.delete_media_after_upload.value,
         }
     )
 

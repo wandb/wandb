@@ -53,7 +53,7 @@ def coreweave_evaluations_module(monkeypatch):
 
 @pytest.fixture
 def run_factory(mock_run, tmp_path):
-    def make(run_id: str):
+    def make(run_id: str, **settings):
         run = mock_run(
             settings={
                 "entity": "entity",
@@ -61,6 +61,7 @@ def run_factory(mock_run, tmp_path):
                 "run_id": run_id,
                 "root_dir": str(tmp_path / run_id),
                 "mode": "online",
+                **settings,
             }
         )
         run._publish_file = MagicMock()
@@ -284,32 +285,13 @@ def test_committed_artifact_media_returns_artifact_ref_url(tmp_path, monkeypatch
     )
 
 
-def test_media_binds_to_explicit_run_path(run_factory, tmp_path):
-    run = run_factory("run-one")
-    source = _png(tmp_path)
-    image = wandb.Image(source)
-    logical_path = os.path.join("media", "eval_tables", "images", "custom.png")
-
-    _media_ces._place_media_file_in_run(image, run, logical_path)
-
-    destination = os.path.join(run.dir, logical_path)
-    assert image._run is run
-    assert image._path == destination
-    assert Path(destination).read_bytes() == source.read_bytes()
-    run._publish_file.assert_called_once_with(logical_path)
-
-
 def test_unbound_media_is_bound_in_place_to_eval_table_path(run_factory, tmp_path):
     run = run_factory("run-one")
     path = _png(tmp_path)
     image = wandb.Image(path)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
 
-    uri = _media_ces._ensure_eval_table_run_file(
-        image,
-        run,
-        "eval/key",
-    )
+    _media_ces._ensure_eval_table_run_file(image, run, "eval/key")
 
     expected_path = os.path.join(
         "media",
@@ -321,7 +303,7 @@ def test_unbound_media_is_bound_in_place_to_eval_table_path(run_factory, tmp_pat
     )
     assert image._run is run
     assert image._path == os.path.join(run.dir, expected_path)
-    assert uri.endswith(expected_path.replace(os.sep, "/"))
+    assert Path(run.dir, expected_path).read_bytes() == path.read_bytes()
     run._publish_file.assert_called_once_with(expected_path)
 
 
@@ -351,23 +333,19 @@ def test_media_already_bound_to_active_run_reuses_existing_path(
     run_factory,
     tmp_path,
 ):
-    run = run_factory("run-one")
+    run = run_factory("run-one", delete_media_after_upload=True)
     image = wandb.Image(_png(tmp_path))
-    image.bind_to_run(run, "legacy", 7)
-    existing_path = image._path
-    run._publish_file.reset_mock()
+    run.log({"legacy": image}, step=7)
+    run_dir = Path(run.dir)
+    (published,) = run_dir.glob("media/images/*.png")
+    expected_path = published.relative_to(run_dir).as_posix()
+    published.unlink()
 
-    working_image = _media_ces._media_for_run(image, run)
-    uri = _media_ces._ensure_eval_table_run_file(
-        working_image,
-        run,
-        "eval",
+    prepared = _media_ces.prepare_media(image, run, _IMAGE_FIELD)
+
+    assert prepared.value["uri"] == (
+        f"wandb-run-file://entity/project/run-one/{expected_path}"
     )
-
-    assert working_image is image
-    assert image._path == existing_path
-    assert "/media/images/legacy_7_" in uri
-    run._publish_file.assert_not_called()
 
 
 def test_media_for_another_run_is_copied_before_binding(run_factory, tmp_path):
@@ -375,20 +353,14 @@ def test_media_for_another_run_is_copied_before_binding(run_factory, tmp_path):
     destination_run = run_factory("destination-run")
     image = wandb.Image(_png(tmp_path))
     image.bind_to_run(source_run, "legacy", 0)
-    original_path = image._path
+    source_path = image.to_json(source_run)["path"]
 
-    working_image = _media_ces._media_for_run(image, destination_run)
-    uri = _media_ces._ensure_eval_table_run_file(
-        working_image,
-        destination_run,
-        "eval",
+    prepared = _media_ces.prepare_media(image, destination_run, _IMAGE_FIELD)
+
+    assert image.to_json(source_run)["path"] == source_path
+    assert prepared.value["uri"].startswith(
+        "wandb-run-file://entity/project/destination-run/media/eval_tables/images/eval/"
     )
-
-    assert image._run is source_run
-    assert image._path == original_path
-    assert working_image is not image
-    assert uri.startswith("wandb-run-file://entity/project/destination-run/")
-    destination_run._publish_file.assert_called_once()
 
 
 def test_ces_eval_table_supports_registered_media_types():
