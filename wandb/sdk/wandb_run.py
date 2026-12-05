@@ -20,7 +20,7 @@ from enum import IntEnum
 from types import TracebackType
 from typing import TYPE_CHECKING, Concatenate, Literal, TextIO, TypeVar
 
-from typing_extensions import Any, NamedTuple, ParamSpec
+from typing_extensions import Any, NamedTuple, ParamSpec, deprecated
 
 import wandb
 import wandb.env
@@ -882,6 +882,14 @@ class Run:
         `entity/project/run_id`.
         """
         return self._get_path()
+
+    @deprecated("Will be removed in a future version.")
+    @property
+    @_log_to_run
+    @_attach
+    def start_time(self) -> float:
+        """Unix timestamp (in seconds) of when `wandb.init()` was called."""
+        return self._start_time
 
     @property
     @_log_to_run
