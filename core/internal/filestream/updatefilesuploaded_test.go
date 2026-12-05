@@ -69,12 +69,12 @@ func recordUploadRequests(t *testing.T, status int) (string, <-chan []byte) {
 
 func TestFilesUploadedUpdate_Acknowledgment(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		status   int
-		wantAcks int
+		name    string
+		status  int
+		wantAck bool
 	}{
 		// The server sends no feedback JSON.
-		{name: "success without feedback", status: http.StatusOK, wantAcks: 1},
+		{name: "success without feedback", status: http.StatusOK, wantAck: true},
 		{name: "unexpected status", status: http.StatusMultipleChoices},
 		{name: "server error", status: http.StatusInternalServerError},
 		{name: "transport error"},
@@ -83,17 +83,22 @@ func TestFilesUploadedUpdate_Acknowledgment(t *testing.T) {
 			baseURL, requests := recordUploadRequests(t, tc.status)
 			logger, logs := observabilitytest.NewDebugRecordingTestLogger(t)
 			fs := startUploadTestStream(t, baseURL, logger, rate.NewLimiter(rate.Inf, 1))
-			acks := 0
+			acknowledged := make(chan struct{})
 
 			fs.StreamUpdate(&FilesUploadedUpdate{
 				RelativePath:   "media/image.png",
-				OnAcknowledged: func() { acks++ },
+				OnAcknowledged: func() { close(acknowledged) },
 			})
 			fs.FinishWithoutExit()
 
 			require.Len(t, requests, 1)
 			assert.JSONEq(t, `{"uploaded":["media/image.png"]}`, string(<-requests))
-			assert.Equal(t, tc.wantAcks, acks)
+			select {
+			case <-acknowledged:
+				assert.True(t, tc.wantAck, "upload unexpectedly acknowledged")
+			default:
+				assert.False(t, tc.wantAck, "upload not acknowledged")
+			}
 			assert.Contains(t, logs.String(), `"update":{"RelativePath":"media/image.png"}`)
 		})
 	}
@@ -145,11 +150,10 @@ func TestFilesUploadedUpdate_Redirect(t *testing.T) {
 			defer server.Close()
 			fs := startUploadTestStream(t, server.URL,
 				observabilitytest.NewTestLogger(t), rate.NewLimiter(rate.Inf, 1))
-			acks := 0
 
 			fs.StreamUpdate(&FilesUploadedUpdate{
 				RelativePath:   "media/image.png",
-				OnAcknowledged: func() { acks++ },
+				OnAcknowledged: func() { t.Error("redirected upload was acknowledged") },
 			})
 			// Wait until the upload is on the wire so history needs a separate POST.
 			select {
@@ -169,7 +173,6 @@ func TestFilesUploadedUpdate_Redirect(t *testing.T) {
 				assert.JSONEq(t, `{"files":{"wandb-history.jsonl":{"offset":0,"content":["{\"loss\":1}"]}}}`, string(<-history))
 			}
 			assert.Equal(t, tc.method == http.MethodPost, fs.IsStopped())
-			assert.Zero(t, acks)
 		})
 	}
 }
