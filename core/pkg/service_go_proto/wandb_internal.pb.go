@@ -1752,28 +1752,25 @@ type RunRecord struct {
 	// This is essentially a unique ID for a transaction log. If a run consists
 	// of multiple resumed segments, each segment has a different ID. This is
 	// empty in older transaction logs.
-	SegmentId    string                 `protobuf:"bytes,25,opt,name=segment_id,json=segmentId,proto3" json:"segment_id,omitempty"`
-	RunId        string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	Entity       string                 `protobuf:"bytes,2,opt,name=entity,proto3" json:"entity,omitempty"`
-	Project      string                 `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
-	Config       *ConfigRecord          `protobuf:"bytes,4,opt,name=config,proto3" json:"config,omitempty"`
-	Summary      *SummaryRecord         `protobuf:"bytes,5,opt,name=summary,proto3" json:"summary,omitempty"`
-	RunGroup     string                 `protobuf:"bytes,6,opt,name=run_group,json=runGroup,proto3" json:"run_group,omitempty"`
-	JobType      string                 `protobuf:"bytes,7,opt,name=job_type,json=jobType,proto3" json:"job_type,omitempty"`
-	DisplayName  string                 `protobuf:"bytes,8,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	Notes        string                 `protobuf:"bytes,9,opt,name=notes,proto3" json:"notes,omitempty"`
-	Tags         []string               `protobuf:"bytes,10,rep,name=tags,proto3" json:"tags,omitempty"`
-	Settings     *SettingsRecord        `protobuf:"bytes,11,opt,name=settings,proto3" json:"settings,omitempty"`
-	SweepId      string                 `protobuf:"bytes,12,opt,name=sweep_id,json=sweepId,proto3" json:"sweep_id,omitempty"`
-	Host         string                 `protobuf:"bytes,13,opt,name=host,proto3" json:"host,omitempty"`
-	StartingStep int64                  `protobuf:"varint,14,opt,name=starting_step,json=startingStep,proto3" json:"starting_step,omitempty"`
-	StorageId    string                 `protobuf:"bytes,16,opt,name=storage_id,json=storageId,proto3" json:"storage_id,omitempty"`
-	StartTime    *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
-	Resumed      bool                   `protobuf:"varint,18,opt,name=resumed,proto3" json:"resumed,omitempty"`
-	Telemetry    *TelemetryRecord       `protobuf:"bytes,19,opt,name=telemetry,proto3" json:"telemetry,omitempty"`
-	Runtime      int32                  `protobuf:"varint,20,opt,name=runtime,proto3" json:"runtime,omitempty"`
-	Git          *GitRepoRecord         `protobuf:"bytes,21,opt,name=git,proto3" json:"git,omitempty"`
-	Forked       bool                   `protobuf:"varint,22,opt,name=forked,proto3" json:"forked,omitempty"`
+	SegmentId   string                 `protobuf:"bytes,25,opt,name=segment_id,json=segmentId,proto3" json:"segment_id,omitempty"`
+	RunId       string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Entity      string                 `protobuf:"bytes,2,opt,name=entity,proto3" json:"entity,omitempty"`
+	Project     string                 `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
+	Config      *ConfigRecord          `protobuf:"bytes,4,opt,name=config,proto3" json:"config,omitempty"`
+	Summary     *SummaryRecord         `protobuf:"bytes,5,opt,name=summary,proto3" json:"summary,omitempty"`
+	RunGroup    string                 `protobuf:"bytes,6,opt,name=run_group,json=runGroup,proto3" json:"run_group,omitempty"`
+	JobType     string                 `protobuf:"bytes,7,opt,name=job_type,json=jobType,proto3" json:"job_type,omitempty"`
+	DisplayName string                 `protobuf:"bytes,8,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	Notes       string                 `protobuf:"bytes,9,opt,name=notes,proto3" json:"notes,omitempty"`
+	Tags        []string               `protobuf:"bytes,10,rep,name=tags,proto3" json:"tags,omitempty"`
+	Settings    *SettingsRecord        `protobuf:"bytes,11,opt,name=settings,proto3" json:"settings,omitempty"`
+	SweepId     string                 `protobuf:"bytes,12,opt,name=sweep_id,json=sweepId,proto3" json:"sweep_id,omitempty"`
+	Host        string                 `protobuf:"bytes,13,opt,name=host,proto3" json:"host,omitempty"`
+	StorageId   string                 `protobuf:"bytes,16,opt,name=storage_id,json=storageId,proto3" json:"storage_id,omitempty"`
+	StartTime   *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	Resumed     bool                   `protobuf:"varint,18,opt,name=resumed,proto3" json:"resumed,omitempty"`
+	Telemetry   *TelemetryRecord       `protobuf:"bytes,19,opt,name=telemetry,proto3" json:"telemetry,omitempty"`
+	Git         *GitRepoRecord         `protobuf:"bytes,21,opt,name=git,proto3" json:"git,omitempty"`
 	// Information about the source if this is a fork or rewind of another run.
 	BranchPoint *BranchPoint `protobuf:"bytes,23,opt,name=branch_point,json=branchPoint,proto3" json:"branch_point,omitempty"`
 	// Whether syncing should resume an existing run.
@@ -1914,13 +1911,6 @@ func (x *RunRecord) GetHost() string {
 	return ""
 }
 
-func (x *RunRecord) GetStartingStep() int64 {
-	if x != nil {
-		return x.StartingStep
-	}
-	return 0
-}
-
 func (x *RunRecord) GetStorageId() string {
 	if x != nil {
 		return x.StorageId
@@ -1949,25 +1939,11 @@ func (x *RunRecord) GetTelemetry() *TelemetryRecord {
 	return nil
 }
 
-func (x *RunRecord) GetRuntime() int32 {
-	if x != nil {
-		return x.Runtime
-	}
-	return 0
-}
-
 func (x *RunRecord) GetGit() *GitRepoRecord {
 	if x != nil {
 		return x.Git
 	}
 	return nil
-}
-
-func (x *RunRecord) GetForked() bool {
-	if x != nil {
-		return x.Forked
-	}
-	return false
 }
 
 func (x *RunRecord) GetBranchPoint() *BranchPoint {
@@ -12188,7 +12164,7 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\vBranchPoint\x12\x10\n" +
 	"\x03run\x18\x01 \x01(\tR\x03run\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x01R\x05value\x12\x16\n" +
-	"\x06metric\x18\x03 \x01(\tR\x06metric\"\x98\a\n" +
+	"\x06metric\x18\x03 \x01(\tR\x06metric\"\xd3\x06\n" +
 	"\tRunRecord\x12\x1d\n" +
 	"\n" +
 	"segment_id\x18\x19 \x01(\tR\tsegmentId\x12\x15\n" +
@@ -12205,20 +12181,17 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	" \x03(\tR\x04tags\x12:\n" +
 	"\bsettings\x18\v \x01(\v2\x1e.wandb_internal.SettingsRecordR\bsettings\x12\x19\n" +
 	"\bsweep_id\x18\f \x01(\tR\asweepId\x12\x12\n" +
-	"\x04host\x18\r \x01(\tR\x04host\x12#\n" +
-	"\rstarting_step\x18\x0e \x01(\x03R\fstartingStep\x12\x1d\n" +
+	"\x04host\x18\r \x01(\tR\x04host\x12\x1d\n" +
 	"\n" +
 	"storage_id\x18\x10 \x01(\tR\tstorageId\x129\n" +
 	"\n" +
 	"start_time\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12\x18\n" +
 	"\aresumed\x18\x12 \x01(\bR\aresumed\x12=\n" +
-	"\ttelemetry\x18\x13 \x01(\v2\x1f.wandb_internal.TelemetryRecordR\ttelemetry\x12\x18\n" +
-	"\aruntime\x18\x14 \x01(\x05R\aruntime\x12/\n" +
-	"\x03git\x18\x15 \x01(\v2\x1d.wandb_internal.GitRepoRecordR\x03git\x12\x16\n" +
-	"\x06forked\x18\x16 \x01(\bR\x06forked\x12>\n" +
+	"\ttelemetry\x18\x13 \x01(\v2\x1f.wandb_internal.TelemetryRecordR\ttelemetry\x12/\n" +
+	"\x03git\x18\x15 \x01(\v2\x1d.wandb_internal.GitRepoRecordR\x03git\x12>\n" +
 	"\fbranch_point\x18\x17 \x01(\v2\x1b.wandb_internal.BranchPointR\vbranchPoint\x12\x16\n" +
 	"\x06resume\x18\x18 \x01(\bR\x06resume\x121\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"C\n" +
+	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04InfoJ\x04\b\x0e\x10\x0fJ\x04\b\x14\x10\x15J\x04\b\x16\x10\x17\"C\n" +
 	"\rGitRepoRecord\x12\x1a\n" +
 	"\n" +
 	"remote_url\x18\x01 \x01(\tR\x06remote\x12\x16\n" +
