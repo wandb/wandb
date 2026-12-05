@@ -118,7 +118,7 @@ func (c *FakeClient) Do(req *retryablehttp.Request) (*http.Response, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	body, err := req.BodyBytes()
+	body, err := io.ReadAll(req.Body)
 	if err != nil {
 		panic(err)
 	}
@@ -131,10 +131,5 @@ func (c *FakeClient) Do(req *retryablehttp.Request) (*http.Response, error) {
 	})
 	c.requestCountCond.Broadcast()
 
-	if c.response == nil {
-		return nil, c.responseErr
-	}
-	response := *c.response
-	response.Request = req.Request
-	return &response, c.responseErr
+	return c.response, c.responseErr
 }

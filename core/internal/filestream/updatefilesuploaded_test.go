@@ -2,7 +2,6 @@ package filestream
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +14,6 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/wandb/wandb/core/internal/api"
-	"github.com/wandb/wandb/core/internal/apitest"
 	"github.com/wandb/wandb/core/internal/featurechecker"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
@@ -29,7 +27,6 @@ import (
 func startUploadTestStream(
 	t *testing.T,
 	baseURL string,
-	client api.RetryableClient,
 	logger *observability.CoreLogger,
 	limiter *rate.Limiter,
 ) FileStream {
@@ -43,34 +40,49 @@ func startUploadTestStream(
 		Printer:         observability.NewPrinter(0),
 		Settings:        settings.From(&spb.Settings{}),
 	}
+	client := api.NewClient(api.ClientOptions{NonRetryTimeout: 5 * time.Second})
 	fs := factory.New(client, t.Context(), 0, limiter)
 	fs.Start("e", "p", "r", "", nil)
 	return fs
+}
+
+func recordUploadRequests(t *testing.T, status int) (string, <-chan []byte) {
+	t.Helper()
+	requests := make(chan []byte, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		select {
+		case requests <- body:
+		default:
+			t.Error("unexpected extra filestream request")
+		}
+		if status == 0 {
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL, requests
 }
 
 func TestFilesUploadedUpdate_Acknowledgment(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		status   int
-		sendErr  error
 		wantAcks int
 	}{
-		// FakeClient returns an empty body, which isn't valid feedback JSON.
+		// The server sends no feedback JSON.
 		{name: "success without feedback", status: http.StatusOK, wantAcks: 1},
 		{name: "unexpected status", status: http.StatusMultipleChoices},
 		{name: "server error", status: http.StatusInternalServerError},
-		{name: "transport error", sendErr: errors.New("connection lost")},
+		{name: "transport error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			const baseURL = "https://example.test"
-			client := apitest.NewFakeClient(baseURL)
-			if tc.sendErr != nil {
-				client.SetResponse(nil, tc.sendErr)
-			} else {
-				client.SetResponse(&apitest.TestResponse{StatusCode: tc.status}, nil)
-			}
+			baseURL, requests := recordUploadRequests(t, tc.status)
 			logger, logs := observabilitytest.NewDebugRecordingTestLogger(t)
-			fs := startUploadTestStream(t, baseURL, client, logger, rate.NewLimiter(rate.Inf, 1))
+			fs := startUploadTestStream(t, baseURL, logger, rate.NewLimiter(rate.Inf, 1))
 			acks := 0
 
 			fs.StreamUpdate(&FilesUploadedUpdate{
@@ -79,10 +91,8 @@ func TestFilesUploadedUpdate_Acknowledgment(t *testing.T) {
 			})
 			fs.FinishWithoutExit()
 
-			requests := client.GetRequests()
 			require.Len(t, requests, 1)
-			assert.Equal(t, http.MethodPost, requests[0].Method)
-			assert.JSONEq(t, `{"uploaded":["media/image.png"]}`, string(requests[0].Body))
+			assert.JSONEq(t, `{"uploaded":["media/image.png"]}`, string(<-requests))
 			assert.Equal(t, tc.wantAcks, acks)
 			assert.Contains(t, logs.String(), `"update":{"RelativePath":"media/image.png"}`)
 		})
@@ -133,8 +143,7 @@ func TestFilesUploadedUpdate_Redirect(t *testing.T) {
 			})
 			server := httptest.NewServer(mux)
 			defer server.Close()
-			client := api.NewClient(api.ClientOptions{NonRetryTimeout: 5 * time.Second})
-			fs := startUploadTestStream(t, server.URL, client,
+			fs := startUploadTestStream(t, server.URL,
 				observabilitytest.NewTestLogger(t), rate.NewLimiter(rate.Inf, 1))
 			acks := 0
 
@@ -166,20 +175,18 @@ func TestFilesUploadedUpdate_Redirect(t *testing.T) {
 }
 
 func TestFilesUploadedUpdate_CallbacksStayWithTheirBatch(t *testing.T) {
-	const baseURL = "https://example.test"
-	client := apitest.NewFakeClient(baseURL)
-	client.SetResponse(&apitest.TestResponse{StatusCode: http.StatusOK}, nil)
+	baseURL, requests := recordUploadRequests(t, http.StatusOK)
 	// Consume the initial token so updates batch until FinishWithoutExit flushes them.
 	limiter := rate.NewLimiter(rate.Every(time.Hour), 1)
 	limiter.Allow()
-	fs := startUploadTestStream(t, baseURL, client, observabilitytest.NewTestLogger(t), limiter)
+	fs := startUploadTestStream(t, baseURL, observabilitytest.NewTestLogger(t), limiter)
 	ackedAfter := make(map[string][]int)
 
 	for _, path := range []string{"media/a.png", "media/b.png"} {
 		fs.StreamUpdate(&FilesUploadedUpdate{
 			RelativePath: path,
 			OnAcknowledged: func() {
-				ackedAfter[path] = append(ackedAfter[path], len(client.GetRequests()))
+				ackedAfter[path] = append(ackedAfter[path], len(requests))
 			},
 		})
 	}
@@ -190,14 +197,13 @@ func TestFilesUploadedUpdate_CallbacksStayWithTheirBatch(t *testing.T) {
 	fs.StreamUpdate(&LogsUpdate{Lines: lines})
 	fs.FinishWithoutExit()
 
-	requests := client.GetRequests()
 	require.Len(t, requests, 2)
 	var first FileStreamRequestJSON
-	require.NoError(t, json.Unmarshal(requests[0].Body, &first))
+	require.NoError(t, json.Unmarshal(<-requests, &first))
 	assert.ElementsMatch(t, []string{"media/a.png", "media/b.png"}, first.Uploaded)
 	assert.Equal(t, map[string]OffsetAndContent{
 		OutputFileName: {Offset: 0, Content: []string{"first"}},
 	}, first.Files)
-	assert.JSONEq(t, `{"files":{"output.log":{"offset":2,"content":["second"]}}}`, string(requests[1].Body))
+	assert.JSONEq(t, `{"files":{"output.log":{"offset":2,"content":["second"]}}}`, string(<-requests))
 	assert.Equal(t, map[string][]int{"media/a.png": {1}, "media/b.png": {1}}, ackedAfter)
 }
