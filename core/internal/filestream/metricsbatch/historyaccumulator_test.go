@@ -6,12 +6,31 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/runhistory"
 )
+
+func TestHistoryFramingOverhead(t *testing.T) {
+	upload := (&filestreamv1.FileStreamUpload{}).ProtoReflect().Descriptor().Fields()
+	chunk := (&filestreamv1.MetricsBatchChunk{}).ProtoReflect().Descriptor().Fields()
+	history := upload.ByName("history").Number()
+	offset := chunk.ByName("offset").Number()
+	rowCount := chunk.ByName("row_count").Number()
+	batch := chunk.ByName("batch").Number()
+	require.EqualValues(t, 2, history)
+	require.EqualValues(t, 1, offset)
+	require.EqualValues(t, 2, rowCount)
+	require.EqualValues(t, 3, batch)
+
+	overhead := protowire.SizeTag(history) + protowire.SizeTag(offset) +
+		protowire.SizeTag(rowCount) + protowire.SizeTag(batch) +
+		2*protowire.SizeVarint(^uint64(0)) + 2*maxLengthPrefixBytes
+	require.Equal(t, historyFramingOverhead, overhead)
+}
 
 func TestHistoryAccumulatorExactFitAndRollover(t *testing.T) {
 	first := historyRow(t, 1, "overlap", "a")
@@ -21,16 +40,24 @@ func TestHistoryAccumulatorExactFitAndRollover(t *testing.T) {
 	oracle := newBuilder()
 	oracle.append(first)
 	oracle.append(second)
-	batchLimit := oracle.size
+	batchLimit := oracle.size + historyFramingOverhead
 
 	a := NewHistoryAccumulator(batchLimit)
-	require.Nil(t, a.Pop())
+	empty, charge := a.Pop()
+	require.Nil(t, empty)
+	require.Zero(t, charge)
 	a.Append(first)
 	a.Append(second)
-	require.Equal(t, batchLimit, a.open.size)
+	require.Equal(t, oracle.size, a.open.size)
+	charge, ready := a.SizeHint()
+	require.Equal(t, batchLimit, charge)
+	require.True(t, ready)
 	require.Empty(t, a.sealed)
 	a.Append(third)
-	sealed := popHistoryBatchForTest(t, a)
+	sealed, charge := a.Pop()
+	require.NotNil(t, sealed)
+	require.Equal(t, batchLimit, charge)
+	checkHistoryBatchForTest(t, sealed, charge)
 	require.Equal(t, []int64{1, 2}, sealed.Seqs)
 	require.Equal(t, []string{"overlap"}, sealed.Keys)
 	require.Equal(t, []string{"a", "b"}, sealed.Strings)
@@ -41,7 +68,9 @@ func TestHistoryAccumulatorExactFitAndRollover(t *testing.T) {
 	require.Equal(t, []int64{3, 4}, remaining.Seqs)
 	require.Equal(t, []string{"new"}, remaining.Keys)
 	require.Equal(t, []uint32{0, 0}, remaining.CellKeys)
-	require.Nil(t, a.Pop())
+	empty, charge = a.Pop()
+	require.Nil(t, empty)
+	require.Zero(t, charge)
 	require.Equal(t, []int64{1, 2}, sealed.Seqs)
 	require.Equal(t, []string{"a", "b"}, sealed.Strings)
 
@@ -69,7 +98,9 @@ func TestHistoryAccumulatorOversizedSingleton(t *testing.T) {
 			tail := popHistoryBatchForTest(t, a)
 			require.Equal(t, []int64{2}, tail.Seqs)
 			require.Equal(t, []string{"tail"}, tail.Strings)
-			require.Nil(t, a.Pop())
+			empty, charge := a.Pop()
+			require.Nil(t, empty)
+			require.Zero(t, charge)
 		})
 	}
 }
@@ -86,12 +117,28 @@ func historyRow(t *testing.T, step int64, key, value string) *Row {
 
 func popHistoryBatchForTest(t *testing.T, a *HistoryAccumulator) *filestreamv1.MetricsBatch {
 	t.Helper()
-	batch := a.Pop()
+	batch, charge := a.Pop()
 	require.NotNil(t, batch)
+	checkHistoryBatchForTest(t, batch, charge)
+	return batch
+}
+
+func checkHistoryBatchForTest(t *testing.T, batch *filestreamv1.MetricsBatch, charge int) {
+	t.Helper()
 	wire, err := proto.Marshal(batch)
 	require.NoError(t, err)
+	// A negative int64 occupies the maximum possible offset width.
+	envelope := &filestreamv1.FileStreamUpload{
+		History: &filestreamv1.MetricsBatchChunk{
+			Offset:   -1,
+			RowCount: int64(len(batch.RowEnds)),
+			Batch:    batch,
+		},
+	}
+	actual := proto.Size(envelope)
+	require.GreaterOrEqual(t, charge, actual)
+	require.LessOrEqual(t, charge-actual, packedColumnsOverhead+historyFramingOverhead)
 	decoded := &filestreamv1.MetricsBatch{}
 	require.NoError(t, proto.Unmarshal(wire, decoded))
 	require.True(t, proto.Equal(batch, decoded))
-	return batch
 }
