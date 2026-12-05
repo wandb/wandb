@@ -1,3 +1,19 @@
+# v0.6.2 (2026-12-02)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v0.6.1 (2026-12-01.2)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v0.6.0 (2026-12-01)
+
+* **Feature**: Add DownloadFile API. DownloadFile accepts a filepath and owns the underlying file descriptor, allowing the transfermanager to perform platform-specific optimizations around writing to disk.
+* **Feature**: Add NewFromConfig constructor, which constructs a transfermanager-owned S3 client and underlying HTTP transport by default. Use of this new constructor is preferred for high-throughput operations, though additional tuning may still be required.
+* **Feature**: Improve CPU usage of DownloadObject calls by buffering disk writes.
+* **Bug Fix**: Revert the change that let `GetObject` and `DownloadObject` accept a short response for any chunk of a ranged download, which could return a successful download with missing bytes.
+* **Dependency Update**: Updated to the latest SDK module versions
+
 # v0.5.15 (2026-11-29)
 
 * **Dependency Update**: Updated to the latest SDK module versions

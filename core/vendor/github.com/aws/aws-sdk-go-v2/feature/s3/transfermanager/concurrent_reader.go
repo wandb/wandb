@@ -67,7 +67,7 @@ func (r *concurrentReader) Read(p []byte) (int, error) {
 		func(o *s3.Options) {
 			o.APIOptions = append(o.APIOptions,
 				middleware.AddSDKAgentKeyValue(middleware.FeatureMetadata, userAgentKey, goModuleVersion),
-				addFeatureUserAgent,
+				addFeatureUserAgent(customPartSizeFeatures(r.options)...),
 			)
 		}}
 
