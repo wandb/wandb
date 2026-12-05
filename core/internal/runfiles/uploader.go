@@ -38,12 +38,19 @@ type uploader struct {
 	settings   *settings.Settings
 
 	uploadBatcher *uploadBatcher
+	cleanup       fileCleanup
 
 	// Files in the run's files directory that we know.
 	knownFiles map[paths.RelativePath]*savedFile
 
 	// Files explicitly requested to be uploaded at the end of the run.
 	uploadAtEnd map[paths.RelativePath]struct{}
+
+	// Files that must never be deleted after upload.
+	//
+	// Set by Core or by a client 'live' or 'end' publication. A later 'now'
+	// record for the same path does not make the file deletable again.
+	keptFiles map[paths.RelativePath]struct{}
 
 	// Whether 'Finish' was called.
 	isFinished bool
@@ -93,6 +100,7 @@ func newUploader(
 
 		knownFiles:  make(map[paths.RelativePath]*savedFile),
 		uploadAtEnd: make(map[paths.RelativePath]struct{}),
+		keptFiles:   make(map[paths.RelativePath]struct{}),
 
 		uploadWG: &sync.WaitGroup{},
 		stateMu:  &sync.Mutex{},
@@ -134,22 +142,37 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 		runPath := *maybeRunPath
 
 		category := filetransfer.RunFileKindFromProto(file.GetType())
-		// Files under media/ always count as media files, but the client does
-		// not always mark their type.
+		// Files under media/ count as media files in upload statistics, but
+		// the client does not mark their type. This is only a statistic:
+		// it plays no part in deciding whether a file is deleted.
 		if category == filetransfer.RunFileKindOther &&
 			strings.HasPrefix(file.GetPath(), "media") {
 			category = filetransfer.RunFileKindMedia
 		}
-		u.knownFile(runPath).SetCategory(category)
+		savedFile := u.knownFile(runPath)
+		savedFile.SetCategory(category)
+
+		// The SDK never sets a file type, so run.log and run.save produce
+		// files of type OTHER. Anything else was written by wandb itself
+		// (requirements.txt, code, diff patches, TensorBoard media, ...)
+		// and the user did not ask for it to be removed.
+		if file.GetType() != spb.FilesItem_OTHER {
+			u.keepFile(runPath, savedFile)
+		}
 
 		switch file.GetPolicy() {
 		case spb.FilesItem_NOW:
 			nowFiles = append(nowFiles, runPath)
 
+			if u.shouldDeleteAfterUpload(runPath) {
+				savedFile.SetDeleteAfterUpload(true)
+			}
+
 		case spb.FilesItem_LIVE:
 			// Upload live files both immediately and at the end.
 			nowFiles = append(nowFiles, runPath)
 			u.uploadAtEnd[runPath] = struct{}{}
+			u.keepFile(runPath, savedFile)
 
 			if err := u.watcher.Watch(u.toRealPath(string(runPath)), func() {
 				u.uploadBatcher.Add([]paths.RelativePath{runPath})
@@ -166,10 +189,45 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 
 		case spb.FilesItem_END:
 			u.uploadAtEnd[runPath] = struct{}{}
+			u.keepFile(runPath, savedFile)
 		}
 	}
 
 	u.uploadBatcher.Add(nowFiles)
+}
+
+func (u *uploader) KeepLocal(path paths.RelativePath) {
+	if !u.settings.IsDeleteMediaAfterUpload() {
+		return
+	}
+	if err := u.lockForOperation("KeepLocal"); err != nil {
+		u.logger.CaptureError("runfiles", err, "path", string(path))
+		return
+	}
+	defer u.stateMu.Unlock()
+
+	u.keepFile(path, u.knownFile(path))
+}
+
+// keepFile marks a file as one that is never deleted after upload.
+//
+// Must be called with stateMu locked.
+func (u *uploader) keepFile(runPath paths.RelativePath, file *savedFile) {
+	u.keptFiles[runPath] = struct{}{}
+	file.SetDeleteAfterUpload(false)
+}
+
+// shouldDeleteAfterUpload returns whether a file published with the 'now'
+// policy by the SDK should be deleted once the backend acknowledges it.
+//
+// Must be called with stateMu locked.
+func (u *uploader) shouldDeleteAfterUpload(runPath paths.RelativePath) bool {
+	if !u.settings.IsDeleteMediaAfterUpload() {
+		return false
+	}
+
+	_, kept := u.keptFiles[runPath]
+	return !kept
 }
 
 // toRealPath takes a path relative to the run's files directory and returns
@@ -193,7 +251,9 @@ func (u *uploader) UploadNow(
 	}
 	defer u.stateMu.Unlock()
 
-	u.knownFile(path).SetCategory(category)
+	savedFile := u.knownFile(path)
+	savedFile.SetCategory(category)
+	u.keepFile(path, savedFile)
 	u.uploadBatcher.Add([]paths.RelativePath{path})
 }
 
@@ -207,7 +267,9 @@ func (u *uploader) UploadAtEnd(
 	}
 	defer u.stateMu.Unlock()
 
-	u.knownFile(path).SetCategory(category)
+	savedFile := u.knownFile(path)
+	savedFile.SetCategory(category)
+	u.keepFile(path, savedFile)
 	u.uploadAtEnd[path] = struct{}{}
 }
 
@@ -252,6 +314,10 @@ func (u *uploader) Finish() {
 	}
 }
 
+func (u *uploader) WaitForCleanup() {
+	u.cleanup.worker.Wait()
+}
+
 func (u *uploader) FlushSchedulingForTest() {
 	u.uploadBatcher.Wait()
 	u.uploadWG.Wait()
@@ -266,12 +332,46 @@ func (u *uploader) knownFile(runPath paths.RelativePath) *savedFile {
 			u.ftm,
 			u.logger,
 			u.operations,
-			u.toRealPath(string(runPath)),
+			u.settings.GetFilesDir(),
 			runPath,
+			&u.cleanup,
 		)
 	}
 
 	return u.knownFiles[runPath]
+}
+
+// fileCleanup serializes hashing without making filestream wait for disk I/O.
+type fileCleanup struct {
+	mu      sync.Mutex
+	worker  sync.WaitGroup
+	pending []func()
+	running bool
+}
+
+func (q *fileCleanup) enqueue(clean func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.pending = append(q.pending, clean)
+	if !q.running {
+		q.running = true
+		q.worker.Go(q.run)
+	}
+}
+
+func (q *fileCleanup) run() {
+	q.mu.Lock()
+	for len(q.pending) > 0 {
+		batch := q.pending
+		q.pending = nil
+		q.mu.Unlock()
+		for _, clean := range batch {
+			clean()
+		}
+		q.mu.Lock()
+	}
+	q.running = false
+	q.mu.Unlock()
 }
 
 // Acquires the stateMu mutex if Finish() has not been called.

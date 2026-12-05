@@ -67,7 +67,6 @@ func (fs *FakeFileStream) FinishWithoutExit()   {}
 func (fs *FakeFileStream) StreamUpdate(update filestream.Update) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
-
 	fs.updates = append(fs.updates, update)
 }
 

@@ -35,6 +35,11 @@ type DefaultTask struct {
 	// Offset is the beginning of the file segment to upload
 	Offset int64
 
+	// TrackUploadDigest requests the MD5 of the body sent on a successful upload.
+	TrackUploadDigest bool
+	// UploadedB64MD5 is empty if the body was not tracked or fully read.
+	UploadedB64MD5 string
+
 	// Response is the http.Response from a successful upload or download request.
 	//
 	// This is nil for failed requests, or requests that have not completed.

@@ -1,7 +1,10 @@
 package filetransfer
 
 import (
+	"crypto/md5"
+	"encoding/base64"
 	"fmt"
+	"hash"
 	"io"
 	"maps"
 	"math"
@@ -10,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/hashicorp/go-retryablehttp"
 
@@ -75,10 +79,23 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 		return err
 	}
 
-	req, err := retryablehttp.NewRequest(http.MethodPut, task.Url, requestBody)
+	var digest *uploadBodyDigest
+	body := any(requestBody)
+	if task.TrackUploadDigest && task.Size > 0 {
+		progress := requestBody.(*ProgressReader)
+		body = retryablehttp.ReaderFunc(func() (io.Reader, error) {
+			// Retries and redirects must have independent readers and digests.
+			digest = newUploadBodyDigest(NewProgressReader(
+				io.NewSectionReader(file, task.Offset, task.Size), task.Size, progress.callback,
+			))
+			return digest, nil
+		})
+	}
+	req, err := retryablehttp.NewRequest(http.MethodPut, task.Url, body)
 	if err != nil {
 		return err
 	}
+	req.ContentLength = task.Size
 	maps.Copy(req.Header, task.Headers)
 	if task.Context != nil {
 		req = req.WithContext(task.Context)
@@ -93,6 +110,9 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 			"file transfer: upload: failed to upload: status: "+resp.Status,
 			resp,
 		)
+	}
+	if task.TrackUploadDigest {
+		task.UploadedB64MD5 = digest.sum(task.Size)
 	}
 	task.Response = resp
 
@@ -283,6 +303,39 @@ func getUploadRequestBody(
 		)
 	}
 	return requestBody, nil
+}
+
+// uploadBodyDigest records the bytes read for one upload attempt.
+type uploadBodyDigest struct {
+	reader io.Reader
+	mu     sync.Mutex
+	hash   hash.Hash
+	read   int64
+}
+
+func newUploadBodyDigest(reader io.Reader) *uploadBodyDigest {
+	return &uploadBodyDigest{reader: reader, hash: md5.New()}
+}
+
+func (d *uploadBodyDigest) Read(p []byte) (int, error) {
+	n, err := d.reader.Read(p)
+	d.mu.Lock()
+	_, _ = d.hash.Write(p[:n])
+	d.read += int64(n)
+	d.mu.Unlock()
+	return n, err
+}
+
+func (d *uploadBodyDigest) sum(size int64) string {
+	if size == 0 {
+		return base64.StdEncoding.EncodeToString(md5.New().Sum(nil))
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.read != size {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(d.hash.Sum(nil))
 }
 
 // ensureSafeURL returns a download URL that is safe to use.

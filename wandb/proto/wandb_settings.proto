@@ -50,7 +50,7 @@ message RunMoment {
 //
 // Some fields such as `run_id` only make sense at the run level.
 //
-// Next ID: 213
+// Next ID: 215
 message Settings {
   reserved 3, 6, 8, 9, 12, 19, 36, 43, 44, 45, 50, 51, 54, 70, 91, 94, 100, 124, 136, 137, 173, 176, 180, 189, 190;
 
@@ -183,6 +183,14 @@ message Settings {
   // A comma-separated list of "json" and "typed", in any order.
   // The default is "json".
   google.protobuf.StringValue x_history_value_encoding = 211;
+
+  // Whether to delete local files after the server confirms their upload.
+  //
+  // Applies to files the SDK publishes with the "now" policy through
+  // `run.log` or `run.save`, such as images, audio and video. Files published
+  // with the "live" or "end" policy and files wandb writes itself are kept.
+  // It has no effect in offline mode.
+  google.protobuf.BoolValue delete_media_after_upload = 213;
 
   // Maximum number of retries for file upload/download operations.
   google.protobuf.Int32Value x_file_transfer_retry_max = 150;

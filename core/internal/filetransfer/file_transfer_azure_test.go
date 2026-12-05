@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/wandb/wandb/core/internal/filetransfer"
+	"github.com/wandb/wandb/core/internal/hashencode"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 )
 
@@ -356,15 +357,17 @@ func TestAzureFileTransfer_Upload(t *testing.T) {
 
 	// Mocking task
 	task := &filetransfer.DefaultUploadTask{
-		Path:    filename,
-		Url:     "https://account.blob.core.windows.net/container/test-upload-file.txt",
-		Headers: headers,
+		Path:              filename,
+		Url:               "https://account.blob.core.windows.net/container/test-upload-file.txt",
+		Headers:           headers,
+		TrackUploadDigest: true,
 	}
 
 	// Performing the upload
 	err = ft.Upload(task)
 	assert.NoError(t, err)
 	assert.Equal(t, task.Response.StatusCode, http.StatusOK)
+	assert.Equal(t, hashencode.ComputeB64MD5(contentExpected), task.UploadedB64MD5)
 }
 
 func TestAzureFileTransfer_UploadOffsetChunkOverlong(t *testing.T) {
