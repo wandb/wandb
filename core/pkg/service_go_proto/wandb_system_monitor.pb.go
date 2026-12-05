@@ -262,7 +262,7 @@ func (x *OpenMetricsFilter) GetLabelRegexes() map[string]string {
 
 type SubscribeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// System metrics that are not in `sample` yet, as a legacy StatsRecord.
+	// Not set: every system metric is in `sample`.
 	Record *Record `protobuf:"bytes,1,opt,name=record,proto3" json:"record,omitempty"`
 	// System metrics.
 	Sample *SystemMetricsSample `protobuf:"bytes,3,opt,name=sample,proto3" json:"sample,omitempty"`
