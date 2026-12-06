@@ -37,7 +37,7 @@ async-trait = "0.1.91"
 
 [dev-dependencies]
 tempfile = "3.27.0"
-zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 nvml-wrapper = "0.13.0"
@@ -54,7 +54,7 @@ core-foundation = "0.10.1"
 libc = "0.2.189"
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31.3", features = ["fs", "process"] }
+nix = { version = "0.31.3", features = ["feature", "fs", "process"] }
 
 [profile.release]
 strip = "symbols"

@@ -195,7 +195,7 @@ class _WandbInit:
         #
         # Calling login() may change settings on the singleton,
         # so these may not be the final run settings.
-        run_settings = self._wl.settings.model_copy()
+        run_settings = self._wl.settings.clone()
         run_settings.update_from_settings(init_settings)
 
         # NOTE: _noop or _offline can become true after _login().
@@ -296,10 +296,14 @@ class _WandbInit:
         ]
 
         # Inherit global settings.
-        settings = self._wl.settings.model_copy()
+        settings = self._wl.settings.clone()
 
         # Apply settings from wandb.init() call.
         settings.update_from_settings(init_settings)
+
+        # For telemetry. Can be overridden by `wandb.init()` caller.
+        if not settings.x_application:
+            settings.x_application = "wandb-init"
 
         # Infer the run ID from SageMaker.
         if (
@@ -760,18 +764,18 @@ class _WandbInit:
         """
         run_id = settings.run_id or runid.generate_id()
         project = settings.project if settings.project != "uncategorized" else "dummy"
-        disabled_settings = settings.model_copy(
-            update={
-                "mode": "disabled",
-                "run_id": run_id,
-                "run_name": settings.run_name or f"dummy-{run_id}",
-                "project": project,
-                "entity": settings.entity or "dummy",
-                "root_dir": tempfile.gettempdir(),
-            }
-        )
+        settings.mode = "disabled"
+        settings.run_id = run_id
+        settings.project = project
+        settings.root_dir = tempfile.gettempdir()
+
+        if not settings.run_name:
+            settings.run_name = f"dummy-{run_id}"
+        if not settings.entity:
+            settings.entity = "dummy"
+
         return noop_run.init_noop_run(
-            settings=disabled_settings,
+            settings=settings,
             config={**config.base_no_artifacts, **config.sweep_no_artifacts},
         )
 
@@ -974,15 +978,7 @@ class _WandbInit:
                 tel.feature.resumed = result.run_result.run.resumed
         run._set_run_obj(result.run_result.run)
 
-        self._logger.info("starting run threads in backend")
-
-        run_start_handle = interface.deliver_run_start(run)
-        try:
-            # TODO: add progress to let user know we are doing something
-            run_start_handle.wait_or(timeout=30)
-        except TimeoutError:
-            pass
-
+        # TODO: Probe environment automatically after initializing the run.
         interface.publish_probe_system_info()
 
         assert self._wl is not None
@@ -1051,7 +1047,7 @@ def _attach(
     except Exception as e:
         raise UsageError(f"Unable to attach to run {attach_id}") from e
 
-    settings = _wl.settings.model_copy()
+    settings = _wl.settings.clone()
     settings.update_from_dict(
         {
             "run_id": attach_id,
@@ -1345,8 +1341,8 @@ def init(  # noqa: C901
             using the format `{run_id}?_step={step}`. This allows users to truncate
             the history logged to a run at an intermediate step and resume logging
             from that step. The target run must be in the same project.
-            If an `id` argument is also provided, the `resume_from` argument will
-            take precedence.
+            If an `id` argument is also provided, it must match the run ID in
+            `resume_from`; otherwise a `ValueError` is raised.
             `resume`, `resume_from` and `fork_from` cannot be used together, only
             one of them can be used at a time.
             Note that this feature is in beta and may change in the future.
@@ -1404,7 +1400,7 @@ def init(  # noqa: C901
     if isinstance(settings, dict):
         init_settings = Settings(**settings)
     elif isinstance(settings, Settings):
-        init_settings = settings
+        init_settings = settings.clone()
 
     # Explicit function arguments take precedence over settings
     if job_type is not None:
@@ -1529,9 +1525,6 @@ def init(  # noqa: C901
             if run_settings.sync_tensorboard:
                 _monkeypatch_tensorboard()
                 init_telemetry.feature.tensorboard_sync = True
-
-            if run_settings.x_server_side_derived_summary:
-                init_telemetry.feature.server_side_derived_summary = True
 
             run = wi.init(run_settings, run_config, run_printer)
 

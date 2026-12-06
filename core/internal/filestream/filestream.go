@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Khan/genqlient/graphql"
 	"github.com/google/wire"
 	"golang.org/x/time/rate"
 
@@ -28,6 +29,10 @@ const (
 	OutputFileName           = "output.log"
 	defaultHeartbeatInterval = 30 * time.Second
 	defaultTransmitInterval  = 15 * time.Second
+
+	// How long to wait for the backend to say whether it accepts
+	// incremental summaries before sending full summaries.
+	summaryDeltaQueryTimeout = 10 * time.Second
 
 	// Maximum line length for filestream jsonl files, imposed by the back-end.
 	//
@@ -71,6 +76,7 @@ type FileStream interface {
 		entity string,
 		project string,
 		runID string,
+		segmentID string,
 		offsetMap FileStreamOffsetMap,
 	)
 
@@ -98,6 +104,13 @@ type fileStream struct {
 	// This must not include the schema and hostname prefix.
 	path string
 
+	// segmentID identifies the segment of run data being uploaded.
+	//
+	// When the same data is reuploaded by syncing a .wandb file, the same
+	// ID is used. If this is the empty string, then no ID was assigned,
+	// like when syncing a .wandb file from a previous SDK version.
+	segmentID string
+
 	mu              sync.Mutex
 	isFinished      bool
 	beforeRunEndCtx context.Context
@@ -119,6 +132,10 @@ type fileStream struct {
 
 	// featureProvider indicates which features the server supports.
 	featureProvider *featurechecker.FeatureProvider
+
+	// graphqlClient is used to ask whether the backend accepts
+	// incremental summaries.
+	graphqlClient graphql.Client
 
 	// The client for making API requests.
 	apiClient api.RetryableClient
@@ -154,6 +171,7 @@ var FileStreamProviders = wire.NewSet(
 type FileStreamFactory struct {
 	BaseURL         api.WBBaseURL
 	FeatureProvider *featurechecker.FeatureProvider
+	GraphqlClient   graphql.Client
 	Logger          *observability.CoreLogger
 	Operations      *wboperation.WandbOperations
 	Printer         *observability.Printer
@@ -182,6 +200,7 @@ func (f *FileStreamFactory) New(
 		beforeRunEndCtx: beforeRunEndCtx,
 		settings:        f.Settings,
 		featureProvider: f.FeatureProvider,
+		graphqlClient:   f.GraphqlClient,
 		logger:          f.Logger,
 		operations:      f.Operations,
 		printer:         f.Printer,
@@ -211,10 +230,12 @@ func (fs *fileStream) Start(
 	entity string,
 	project string,
 	runID string,
+	segmentID string,
 	offsetMap FileStreamOffsetMap,
 ) {
 	fs.logger.Debug("filestream: start", "path", fs.path)
 
+	fs.segmentID = segmentID
 	fs.path = fmt.Sprintf(
 		"files/%s/%s/%s/file_stream",
 		entity,
@@ -222,8 +243,9 @@ func (fs *fileStream) Start(
 		runID,
 	)
 
+	state := fs.fetchInitialState(entity, project, offsetMap)
 	transmitChan := fs.startProcessingUpdates(fs.processChan)
-	feedbackChan := fs.startTransmitting(transmitChan, offsetMap)
+	feedbackChan := fs.startTransmitting(transmitChan, state)
 	fs.startProcessingFeedback(feedbackChan, fs.feedbackWait)
 }
 

@@ -48,7 +48,6 @@ func testParams(t *testing.T) runupserter.RunUpserterParams {
 		FeatureProvider:    featurechecker.NewPreloaded(nil),
 		GraphqlClientOrNil: nil,
 		Logger:             observabilitytest.NewTestLogger(t),
-		ClientID:           "test",
 		SyncStateStore:     syncStateStore,
 	}
 }
@@ -290,11 +289,8 @@ func TestInitRun_ReusesSyncStartState(t *testing.T) {
 	require.NoError(t, err)
 	defer upserter.Finish()
 
-	run := &spb.RunRecord{}
-	upserter.FillRunRecord(run)
 	// The values in the syncstate file take precedence over the loaded values.
-	assert.EqualValues(t, 6, run.StartingStep)
-	assert.EqualValues(t, 5, run.Runtime)
+	assert.EqualValues(t, 6, upserter.StartingStep())
 	assert.Equal(t, 5*time.Second, upserter.StartRuntime())
 }
 
@@ -488,7 +484,12 @@ func setupUpdateTest(t *testing.T) variablesForUpdateTest {
 	runupsertertest.StubUpsertBucket(t, mockClient)
 	runupsertertest.StubUpsertBucket(t, mockClient)
 
-	upserter, err := runupserter.InitRun(runRecord(&spb.RunRecord{}), params)
+	upserter, err := runupserter.InitRun(
+		runRecord(&spb.RunRecord{
+			SegmentId: "test",
+		}),
+		params,
+	)
 
 	require.NoError(t, err)
 	return variablesForUpdateTest{
