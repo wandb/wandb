@@ -318,7 +318,7 @@ impl NvidiaGpu {
     /// GPM metrics and the PCIe throughput as averages, the processes on each
     /// device, and the static facts behind the run metadata under `_` keys.
     ///
-    /// A reading that fails once is not read again.
+    /// Readings guarded by availability flags are skipped after their first failure.
     ///
     /// # Errors
     ///
