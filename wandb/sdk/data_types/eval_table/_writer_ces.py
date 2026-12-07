@@ -127,18 +127,14 @@ def _encode_rows(
     return [
         pb.EvalTableRow(
             input=(
-                pb.EvalTableRowValues(
-                    values=_ordered(row.inputs, input_names)
-                )
+                pb.EvalTableRowValues(values=_ordered(row.inputs, input_names))
                 if row.inputs
                 else None
             ),
             output=(
                 None
                 if row.output is None
-                else pb.EvalTableRowValues(
-                    values=_ordered(row.output, output_names)
-                )
+                else pb.EvalTableRowValues(values=_ordered(row.output, output_names))
             ),
             scores=_ordered(row.scores, scorer_names),
             example_key=(
@@ -587,9 +583,13 @@ class CESWriter:
                 raise UsageError(
                     f"CES EvalTable column {column!r} contains a non-finite number."
                 )
-            return pb.EvalTableValue(number_value=value), pb.EVAL_TABLE_VALUE_TYPE_NUMBER
+            return pb.EvalTableValue(
+                number_value=value
+            ), pb.EVAL_TABLE_VALUE_TYPE_NUMBER
         if isinstance(value, str):
-            return pb.EvalTableValue(string_value=value), pb.EVAL_TABLE_VALUE_TYPE_STRING
+            return pb.EvalTableValue(
+                string_value=value
+            ), pb.EVAL_TABLE_VALUE_TYPE_STRING
 
         raise UsageError(
             f"CES EvalTable column {column!r} contains unsupported value "
