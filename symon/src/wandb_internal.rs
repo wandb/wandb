@@ -665,9 +665,10 @@ pub struct SystemMetricsSample {
     /// wandb-core.
     #[prost(uint64, tag = "12")]
     pub sequence: u64,
-    /// The sampling interval the subscriber asked for. interval_ms is longer
-    /// than this after a late sweep or a stall. It does not span a dropped
-    /// sample: the next sample's interval starts at the dropped sweep.
+    /// The subscriber's requested sampling interval rounded to the nearest
+    /// 100 ms (minimum 100 ms). The shared sweep grid or a late sweep can make
+    /// interval_ms longer. After a drop, the next sample's interval starts at
+    /// the dropped sweep.
     #[prost(uint32, tag = "13")]
     pub sampling_interval_ms: u32,
 }

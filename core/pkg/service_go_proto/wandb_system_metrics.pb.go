@@ -319,9 +319,10 @@ type SystemMetricsSample struct {
 	// samples are counted, so a jump of more than one is a gap. Set by
 	// wandb-core.
 	Sequence uint64 `protobuf:"varint,12,opt,name=sequence,proto3" json:"sequence,omitempty"`
-	// The sampling interval the subscriber asked for. interval_ms is longer
-	// than this after a late sweep or a stall. It does not span a dropped
-	// sample: the next sample's interval starts at the dropped sweep.
+	// The subscriber's requested sampling interval rounded to the nearest
+	// 100 ms (minimum 100 ms). The shared sweep grid or a late sweep can make
+	// interval_ms longer. After a drop, the next sample's interval starts at
+	// the dropped sweep.
 	SamplingIntervalMs uint32 `protobuf:"varint,13,opt,name=sampling_interval_ms,json=samplingIntervalMs,proto3" json:"sampling_interval_ms,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
