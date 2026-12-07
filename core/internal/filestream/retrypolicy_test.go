@@ -826,12 +826,14 @@ func TestResponseOrigin_FeatureOff_StopsOnNotFound(t *testing.T) {
 func TestResponseOrigin_FeaturesLoadedBeforeOutage(t *testing.T) {
 	s := newOriginTestServer(t, markedOK)
 	features := newFeaturesTestServer(t)
+	features.failStartupLoad()
 	opts := defaultOriginOptions()
 	opts.featureProvider = features.provider(t)
 	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
 	require.Eventually(t,
-		func() bool { return features.requestCount() == 1 },
+		fs.featuresCached.Load,
 		5*time.Second, time.Millisecond)
+	require.Equal(t, 2, features.requestCount(), "startup and the prefetch")
 
 	features.setFailStatus(http.StatusNotFound)
 	s.then(unmarkedNotFound, unmarkedNotFound, unmarkedNotFound)
@@ -841,7 +843,33 @@ func TestResponseOrigin_FeaturesLoadedBeforeOutage(t *testing.T) {
 	fs.FinishWithoutExit()
 
 	assert.False(t, fs.isDead())
-	assert.Equal(t, 1, features.requestCount(), "features loaded once")
+	assert.Equal(t, 2, features.requestCount(), "no GraphQL in the outage")
+	assert.Equal(t, 3, s.count(http.StatusNotFound))
+	assert.ElementsMatch(t,
+		[]int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
+		s.acceptedSteps())
+}
+
+// When the startup feature load succeeds, the features are cached before the
+// first upload, and nothing queries GraphQL again. A later outage is still
+// retried.
+func TestResponseOrigin_FeaturesLoadedAtStart(t *testing.T) {
+	s := newOriginTestServer(t, markedOK)
+	features := newFeaturesTestServer(t)
+	opts := defaultOriginOptions()
+	opts.featureProvider = features.provider(t)
+	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
+	require.Equal(t, 1, features.requestCount(), "the startup load")
+
+	features.setFailStatus(http.StatusNotFound)
+	s.then(unmarkedNotFound, unmarkedNotFound, unmarkedNotFound)
+	for step := int64(1); step < 10; step++ {
+		logStep(fs, step)
+	}
+	fs.FinishWithoutExit()
+
+	assert.False(t, fs.isDead())
+	assert.Equal(t, 1, features.requestCount(), "only the startup load")
 	assert.Equal(t, 3, s.count(http.StatusNotFound))
 	assert.ElementsMatch(t,
 		[]int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
