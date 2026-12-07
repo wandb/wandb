@@ -164,6 +164,30 @@ def test_logs_ces_eval_table_from_rows_file(wandb_backend_spy, monkeypatch, mock
     assert os.listdir(os.path.join(run.settings.sync_dir, "tmp", "eval-tables")) == []
 
 
+def test_logs_exact_integers_in_ces_number_columns(wandb_backend_spy):
+    # 2**53 + 1 isn't representable as a float.
+    big_int = 2**53 + 1
+
+    with wandb.init() as run:
+        run.log(
+            {
+                "eval": wandb.EvalTable(
+                    columns=["question", "score"],
+                    data=[["a", big_int], ["b", 0.5]],
+                    input_columns=["question"],
+                    score_columns=["score"],
+                    backend="ces",
+                )
+            }
+        )
+
+    with wandb_backend_spy.freeze() as snapshot:
+        _, columns, rows, _ = snapshot.ces_requests()
+
+    assert columns.body["scorers"] == [{"name": "score", "value_type": "number"}]
+    assert [row["scores"]["score"] for row in rows.body["rows"]] == [big_int, 0.5]
+
+
 def test_logs_ces_eval_table_with_media(wandb_backend_spy, tmp_path):
     image_path = tmp_path / "cat.png"
     PILImage.new("RGB", (2, 2)).save(image_path)

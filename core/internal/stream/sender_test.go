@@ -465,7 +465,7 @@ func TestSendUploadEvalTable_RespondsWithUsageErrorForInvalidTable(t *testing.T)
 	response := sendUploadEvalTable(t, x, &spb.UploadEvalTableRequest{Table: &spb.EvalTableData{
 		Name: "t",
 		DatasetFields: []*spb.EvalTableField{
-			{Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
+			{Name: "a", ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_STRING},
 		},
 	}})
 

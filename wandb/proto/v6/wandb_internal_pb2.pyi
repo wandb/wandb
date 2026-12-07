@@ -2,6 +2,7 @@ from google.protobuf import empty_pb2 as _empty_pb2
 from google.protobuf import struct_pb2 as _struct_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from wandb.proto import wandb_base_pb2 as _wandb_base_pb2
+from wandb.proto import wandb_eval_table_pb2 as _wandb_eval_table_pb2
 from wandb.proto import wandb_system_metrics_pb2 as _wandb_system_metrics_pb2
 from wandb.proto import wandb_telemetry_pb2 as _wandb_telemetry_pb2
 from google.protobuf.internal import containers as _containers
@@ -305,28 +306,8 @@ class RunUpdateResult(_message.Message):
     RUN_FIELD_NUMBER: _ClassVar[int]
     ERROR_FIELD_NUMBER: _ClassVar[int]
     run: RunRecord
-    error: ErrorInfo
-    def __init__(self, run: _Optional[_Union[RunRecord, _Mapping]] = ..., error: _Optional[_Union[ErrorInfo, _Mapping]] = ...) -> None: ...
-
-class ErrorInfo(_message.Message):
-    __slots__ = ("message", "code")
-    class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-        __slots__ = ()
-        UNKNOWN: _ClassVar[ErrorInfo.ErrorCode]
-        COMMUNICATION: _ClassVar[ErrorInfo.ErrorCode]
-        AUTHENTICATION: _ClassVar[ErrorInfo.ErrorCode]
-        USAGE: _ClassVar[ErrorInfo.ErrorCode]
-        UNSUPPORTED: _ClassVar[ErrorInfo.ErrorCode]
-    UNKNOWN: ErrorInfo.ErrorCode
-    COMMUNICATION: ErrorInfo.ErrorCode
-    AUTHENTICATION: ErrorInfo.ErrorCode
-    USAGE: ErrorInfo.ErrorCode
-    UNSUPPORTED: ErrorInfo.ErrorCode
-    MESSAGE_FIELD_NUMBER: _ClassVar[int]
-    CODE_FIELD_NUMBER: _ClassVar[int]
-    message: str
-    code: ErrorInfo.ErrorCode
-    def __init__(self, message: _Optional[str] = ..., code: _Optional[_Union[ErrorInfo.ErrorCode, str]] = ...) -> None: ...
+    error: _wandb_base_pb2.ErrorInfo
+    def __init__(self, run: _Optional[_Union[RunRecord, _Mapping]] = ..., error: _Optional[_Union[_wandb_base_pb2.ErrorInfo, _Mapping]] = ...) -> None: ...
 
 class RunExitRecord(_message.Message):
     __slots__ = ("exit_code", "not_complete", "runtime", "relative_time_ms", "_info")
@@ -910,9 +891,9 @@ class Request(_message.Message):
     wait_for_run_exit_flush: WaitForRunExitFlushRequest
     operations: OperationStatsRequest
     probe_system_info: ProbeSystemInfoRequest
-    upload_eval_table: UploadEvalTableRequest
+    upload_eval_table: _wandb_eval_table_pb2.UploadEvalTableRequest
     test_inject: TestInjectRequest
-    def __init__(self, stop_status: _Optional[_Union[StopStatusRequest, _Mapping]] = ..., network_status: _Optional[_Union[NetworkStatusRequest, _Mapping]] = ..., defer: _Optional[_Union[DeferRequest, _Mapping]] = ..., get_summary: _Optional[_Union[GetSummaryRequest, _Mapping]] = ..., login: _Optional[_Union[LoginRequest, _Mapping]] = ..., pause: _Optional[_Union[PauseRequest, _Mapping]] = ..., resume: _Optional[_Union[ResumeRequest, _Mapping]] = ..., poll_exit: _Optional[_Union[PollExitRequest, _Mapping]] = ..., sampled_history: _Optional[_Union[SampledHistoryRequest, _Mapping]] = ..., partial_history: _Optional[_Union[PartialHistoryRequest, _Mapping]] = ..., history_step: _Optional[_Union[HistoryStepRequest, _Mapping]] = ..., check_version: _Optional[_Union[CheckVersionRequest, _Mapping]] = ..., log_artifact: _Optional[_Union[LogArtifactRequest, _Mapping]] = ..., download_artifact: _Optional[_Union[DownloadArtifactRequest, _Mapping]] = ..., keepalive: _Optional[_Union[KeepaliveRequest, _Mapping]] = ..., run_status: _Optional[_Union[RunStatusRequest, _Mapping]] = ..., cancel: _Optional[_Union[CancelRequest, _Mapping]] = ..., internal_messages: _Optional[_Union[InternalMessagesRequest, _Mapping]] = ..., python_packages: _Optional[_Union[PythonPackagesRequest, _Mapping]] = ..., shutdown: _Optional[_Union[ShutdownRequest, _Mapping]] = ..., attach: _Optional[_Union[AttachRequest, _Mapping]] = ..., status: _Optional[_Union[StatusRequest, _Mapping]] = ..., server_info: _Optional[_Union[ServerInfoRequest, _Mapping]] = ..., sender_mark: _Optional[_Union[SenderMarkRequest, _Mapping]] = ..., sender_read: _Optional[_Union[SenderReadRequest, _Mapping]] = ..., status_report: _Optional[_Union[StatusReportRequest, _Mapping]] = ..., summary_record: _Optional[_Union[SummaryRecordRequest, _Mapping]] = ..., telemetry_record: _Optional[_Union[TelemetryRecordRequest, _Mapping]] = ..., job_info: _Optional[_Union[JobInfoRequest, _Mapping]] = ..., get_system_metrics: _Optional[_Union[GetSystemMetricsRequest, _Mapping]] = ..., job_input: _Optional[_Union[JobInputRequest, _Mapping]] = ..., link_artifact: _Optional[_Union[LinkArtifactRequest, _Mapping]] = ..., sync_finish: _Optional[_Union[SyncFinishRequest, _Mapping]] = ..., wait_for_run_exit_flush: _Optional[_Union[WaitForRunExitFlushRequest, _Mapping]] = ..., operations: _Optional[_Union[OperationStatsRequest, _Mapping]] = ..., probe_system_info: _Optional[_Union[ProbeSystemInfoRequest, _Mapping]] = ..., upload_eval_table: _Optional[_Union[UploadEvalTableRequest, _Mapping]] = ..., test_inject: _Optional[_Union[TestInjectRequest, _Mapping]] = ...) -> None: ...
+    def __init__(self, stop_status: _Optional[_Union[StopStatusRequest, _Mapping]] = ..., network_status: _Optional[_Union[NetworkStatusRequest, _Mapping]] = ..., defer: _Optional[_Union[DeferRequest, _Mapping]] = ..., get_summary: _Optional[_Union[GetSummaryRequest, _Mapping]] = ..., login: _Optional[_Union[LoginRequest, _Mapping]] = ..., pause: _Optional[_Union[PauseRequest, _Mapping]] = ..., resume: _Optional[_Union[ResumeRequest, _Mapping]] = ..., poll_exit: _Optional[_Union[PollExitRequest, _Mapping]] = ..., sampled_history: _Optional[_Union[SampledHistoryRequest, _Mapping]] = ..., partial_history: _Optional[_Union[PartialHistoryRequest, _Mapping]] = ..., history_step: _Optional[_Union[HistoryStepRequest, _Mapping]] = ..., check_version: _Optional[_Union[CheckVersionRequest, _Mapping]] = ..., log_artifact: _Optional[_Union[LogArtifactRequest, _Mapping]] = ..., download_artifact: _Optional[_Union[DownloadArtifactRequest, _Mapping]] = ..., keepalive: _Optional[_Union[KeepaliveRequest, _Mapping]] = ..., run_status: _Optional[_Union[RunStatusRequest, _Mapping]] = ..., cancel: _Optional[_Union[CancelRequest, _Mapping]] = ..., internal_messages: _Optional[_Union[InternalMessagesRequest, _Mapping]] = ..., python_packages: _Optional[_Union[PythonPackagesRequest, _Mapping]] = ..., shutdown: _Optional[_Union[ShutdownRequest, _Mapping]] = ..., attach: _Optional[_Union[AttachRequest, _Mapping]] = ..., status: _Optional[_Union[StatusRequest, _Mapping]] = ..., server_info: _Optional[_Union[ServerInfoRequest, _Mapping]] = ..., sender_mark: _Optional[_Union[SenderMarkRequest, _Mapping]] = ..., sender_read: _Optional[_Union[SenderReadRequest, _Mapping]] = ..., status_report: _Optional[_Union[StatusReportRequest, _Mapping]] = ..., summary_record: _Optional[_Union[SummaryRecordRequest, _Mapping]] = ..., telemetry_record: _Optional[_Union[TelemetryRecordRequest, _Mapping]] = ..., job_info: _Optional[_Union[JobInfoRequest, _Mapping]] = ..., get_system_metrics: _Optional[_Union[GetSystemMetricsRequest, _Mapping]] = ..., job_input: _Optional[_Union[JobInputRequest, _Mapping]] = ..., link_artifact: _Optional[_Union[LinkArtifactRequest, _Mapping]] = ..., sync_finish: _Optional[_Union[SyncFinishRequest, _Mapping]] = ..., wait_for_run_exit_flush: _Optional[_Union[WaitForRunExitFlushRequest, _Mapping]] = ..., operations: _Optional[_Union[OperationStatsRequest, _Mapping]] = ..., probe_system_info: _Optional[_Union[ProbeSystemInfoRequest, _Mapping]] = ..., upload_eval_table: _Optional[_Union[_wandb_eval_table_pb2.UploadEvalTableRequest, _Mapping]] = ..., test_inject: _Optional[_Union[TestInjectRequest, _Mapping]] = ...) -> None: ...
 
 class Response(_message.Message):
     __slots__ = ("keepalive_response", "stop_status_response", "network_status_response", "login_response", "get_summary_response", "poll_exit_response", "sampled_history_response", "history_step_response", "check_version_response", "log_artifact_response", "download_artifact_response", "run_status_response", "cancel_response", "internal_messages_response", "shutdown_response", "attach_response", "status_response", "server_info_response", "job_info_response", "get_system_metrics_response", "link_artifact_response", "sync_response", "wait_for_run_exit_flush_response", "operations_response", "upload_eval_table_response", "test_inject_response")
@@ -966,9 +947,9 @@ class Response(_message.Message):
     sync_response: SyncResponse
     wait_for_run_exit_flush_response: WaitForRunExitFlushResponse
     operations_response: OperationStatsResponse
-    upload_eval_table_response: UploadEvalTableResponse
+    upload_eval_table_response: _wandb_eval_table_pb2.UploadEvalTableResponse
     test_inject_response: TestInjectResponse
-    def __init__(self, keepalive_response: _Optional[_Union[KeepaliveResponse, _Mapping]] = ..., stop_status_response: _Optional[_Union[StopStatusResponse, _Mapping]] = ..., network_status_response: _Optional[_Union[NetworkStatusResponse, _Mapping]] = ..., login_response: _Optional[_Union[LoginResponse, _Mapping]] = ..., get_summary_response: _Optional[_Union[GetSummaryResponse, _Mapping]] = ..., poll_exit_response: _Optional[_Union[PollExitResponse, _Mapping]] = ..., sampled_history_response: _Optional[_Union[SampledHistoryResponse, _Mapping]] = ..., history_step_response: _Optional[_Union[HistoryStepResponse, _Mapping]] = ..., check_version_response: _Optional[_Union[CheckVersionResponse, _Mapping]] = ..., log_artifact_response: _Optional[_Union[LogArtifactResponse, _Mapping]] = ..., download_artifact_response: _Optional[_Union[DownloadArtifactResponse, _Mapping]] = ..., run_status_response: _Optional[_Union[RunStatusResponse, _Mapping]] = ..., cancel_response: _Optional[_Union[CancelResponse, _Mapping]] = ..., internal_messages_response: _Optional[_Union[InternalMessagesResponse, _Mapping]] = ..., shutdown_response: _Optional[_Union[ShutdownResponse, _Mapping]] = ..., attach_response: _Optional[_Union[AttachResponse, _Mapping]] = ..., status_response: _Optional[_Union[StatusResponse, _Mapping]] = ..., server_info_response: _Optional[_Union[ServerInfoResponse, _Mapping]] = ..., job_info_response: _Optional[_Union[JobInfoResponse, _Mapping]] = ..., get_system_metrics_response: _Optional[_Union[GetSystemMetricsResponse, _Mapping]] = ..., link_artifact_response: _Optional[_Union[LinkArtifactResponse, _Mapping]] = ..., sync_response: _Optional[_Union[SyncResponse, _Mapping]] = ..., wait_for_run_exit_flush_response: _Optional[_Union[WaitForRunExitFlushResponse, _Mapping]] = ..., operations_response: _Optional[_Union[OperationStatsResponse, _Mapping]] = ..., upload_eval_table_response: _Optional[_Union[UploadEvalTableResponse, _Mapping]] = ..., test_inject_response: _Optional[_Union[TestInjectResponse, _Mapping]] = ...) -> None: ...
+    def __init__(self, keepalive_response: _Optional[_Union[KeepaliveResponse, _Mapping]] = ..., stop_status_response: _Optional[_Union[StopStatusResponse, _Mapping]] = ..., network_status_response: _Optional[_Union[NetworkStatusResponse, _Mapping]] = ..., login_response: _Optional[_Union[LoginResponse, _Mapping]] = ..., get_summary_response: _Optional[_Union[GetSummaryResponse, _Mapping]] = ..., poll_exit_response: _Optional[_Union[PollExitResponse, _Mapping]] = ..., sampled_history_response: _Optional[_Union[SampledHistoryResponse, _Mapping]] = ..., history_step_response: _Optional[_Union[HistoryStepResponse, _Mapping]] = ..., check_version_response: _Optional[_Union[CheckVersionResponse, _Mapping]] = ..., log_artifact_response: _Optional[_Union[LogArtifactResponse, _Mapping]] = ..., download_artifact_response: _Optional[_Union[DownloadArtifactResponse, _Mapping]] = ..., run_status_response: _Optional[_Union[RunStatusResponse, _Mapping]] = ..., cancel_response: _Optional[_Union[CancelResponse, _Mapping]] = ..., internal_messages_response: _Optional[_Union[InternalMessagesResponse, _Mapping]] = ..., shutdown_response: _Optional[_Union[ShutdownResponse, _Mapping]] = ..., attach_response: _Optional[_Union[AttachResponse, _Mapping]] = ..., status_response: _Optional[_Union[StatusResponse, _Mapping]] = ..., server_info_response: _Optional[_Union[ServerInfoResponse, _Mapping]] = ..., job_info_response: _Optional[_Union[JobInfoResponse, _Mapping]] = ..., get_system_metrics_response: _Optional[_Union[GetSystemMetricsResponse, _Mapping]] = ..., link_artifact_response: _Optional[_Union[LinkArtifactResponse, _Mapping]] = ..., sync_response: _Optional[_Union[SyncResponse, _Mapping]] = ..., wait_for_run_exit_flush_response: _Optional[_Union[WaitForRunExitFlushResponse, _Mapping]] = ..., operations_response: _Optional[_Union[OperationStatsResponse, _Mapping]] = ..., upload_eval_table_response: _Optional[_Union[_wandb_eval_table_pb2.UploadEvalTableResponse, _Mapping]] = ..., test_inject_response: _Optional[_Union[TestInjectResponse, _Mapping]] = ...) -> None: ...
 
 class DeferRequest(_message.Message):
     __slots__ = ("state",)
@@ -1220,8 +1201,8 @@ class SyncResponse(_message.Message):
     URL_FIELD_NUMBER: _ClassVar[int]
     ERROR_FIELD_NUMBER: _ClassVar[int]
     url: str
-    error: ErrorInfo
-    def __init__(self, url: _Optional[str] = ..., error: _Optional[_Union[ErrorInfo, _Mapping]] = ...) -> None: ...
+    error: _wandb_base_pb2.ErrorInfo
+    def __init__(self, url: _Optional[str] = ..., error: _Optional[_Union[_wandb_base_pb2.ErrorInfo, _Mapping]] = ...) -> None: ...
 
 class SenderReadRequest(_message.Message):
     __slots__ = ("start_offset", "final_offset")
@@ -1368,8 +1349,8 @@ class AttachResponse(_message.Message):
     RUN_FIELD_NUMBER: _ClassVar[int]
     ERROR_FIELD_NUMBER: _ClassVar[int]
     run: RunRecord
-    error: ErrorInfo
-    def __init__(self, run: _Optional[_Union[RunRecord, _Mapping]] = ..., error: _Optional[_Union[ErrorInfo, _Mapping]] = ...) -> None: ...
+    error: _wandb_base_pb2.ErrorInfo
+    def __init__(self, run: _Optional[_Union[RunRecord, _Mapping]] = ..., error: _Optional[_Union[_wandb_base_pb2.ErrorInfo, _Mapping]] = ...) -> None: ...
 
 class TestInjectRequest(_message.Message):
     __slots__ = ("handler_exc", "handler_exit", "handler_abort", "sender_exc", "sender_exit", "sender_abort", "req_exc", "req_exit", "req_abort", "resp_exc", "resp_exit", "resp_abort", "msg_drop", "msg_hang", "_info")
@@ -1540,132 +1521,6 @@ class LogArtifactResponse(_message.Message):
     artifact_id: str
     error_message: str
     def __init__(self, artifact_id: _Optional[str] = ..., error_message: _Optional[str] = ...) -> None: ...
-
-class UploadEvalTableRequest(_message.Message):
-    __slots__ = ("table", "_info")
-    TABLE_FIELD_NUMBER: _ClassVar[int]
-    _INFO_FIELD_NUMBER: _ClassVar[int]
-    table: EvalTableData
-    _info: _wandb_base_pb2._RequestInfo
-    def __init__(self, table: _Optional[_Union[EvalTableData, _Mapping]] = ..., _info: _Optional[_Union[_wandb_base_pb2._RequestInfo, _Mapping]] = ...) -> None: ...
-
-class EvalTableData(_message.Message):
-    __slots__ = ("name", "dataset_fields", "scorers", "rows", "wandb_rows_file_path", "upload_media_paths")
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    DATASET_FIELDS_FIELD_NUMBER: _ClassVar[int]
-    SCORERS_FIELD_NUMBER: _ClassVar[int]
-    ROWS_FIELD_NUMBER: _ClassVar[int]
-    WANDB_ROWS_FILE_PATH_FIELD_NUMBER: _ClassVar[int]
-    UPLOAD_MEDIA_PATHS_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    dataset_fields: _containers.RepeatedCompositeFieldContainer[EvalTableField]
-    scorers: _containers.RepeatedCompositeFieldContainer[EvalTableScorer]
-    rows: _containers.RepeatedCompositeFieldContainer[EvalTableRow]
-    wandb_rows_file_path: str
-    upload_media_paths: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, name: _Optional[str] = ..., dataset_fields: _Optional[_Iterable[_Union[EvalTableField, _Mapping]]] = ..., scorers: _Optional[_Iterable[_Union[EvalTableScorer, _Mapping]]] = ..., rows: _Optional[_Iterable[_Union[EvalTableRow, _Mapping]]] = ..., wandb_rows_file_path: _Optional[str] = ..., upload_media_paths: _Optional[_Iterable[str]] = ...) -> None: ...
-
-class EvalTableRow(_message.Message):
-    __slots__ = ("input", "output", "scores", "example_key")
-    INPUT_FIELD_NUMBER: _ClassVar[int]
-    OUTPUT_FIELD_NUMBER: _ClassVar[int]
-    SCORES_FIELD_NUMBER: _ClassVar[int]
-    EXAMPLE_KEY_FIELD_NUMBER: _ClassVar[int]
-    input: EvalTableRowValues
-    output: EvalTableRowValues
-    scores: _containers.RepeatedCompositeFieldContainer[EvalTableValue]
-    example_key: str
-    def __init__(self, input: _Optional[_Union[EvalTableRowValues, _Mapping]] = ..., output: _Optional[_Union[EvalTableRowValues, _Mapping]] = ..., scores: _Optional[_Iterable[_Union[EvalTableValue, _Mapping]]] = ..., example_key: _Optional[str] = ...) -> None: ...
-
-class EvalTableRowValues(_message.Message):
-    __slots__ = ("values",)
-    VALUES_FIELD_NUMBER: _ClassVar[int]
-    values: _containers.RepeatedCompositeFieldContainer[EvalTableValue]
-    def __init__(self, values: _Optional[_Iterable[_Union[EvalTableValue, _Mapping]]] = ...) -> None: ...
-
-class EvalTableValue(_message.Message):
-    __slots__ = ("bool_value", "int_value", "number_value", "string_value", "json_value", "wandb_media_json")
-    BOOL_VALUE_FIELD_NUMBER: _ClassVar[int]
-    INT_VALUE_FIELD_NUMBER: _ClassVar[int]
-    NUMBER_VALUE_FIELD_NUMBER: _ClassVar[int]
-    STRING_VALUE_FIELD_NUMBER: _ClassVar[int]
-    JSON_VALUE_FIELD_NUMBER: _ClassVar[int]
-    WANDB_MEDIA_JSON_FIELD_NUMBER: _ClassVar[int]
-    bool_value: bool
-    int_value: int
-    number_value: float
-    string_value: str
-    json_value: str
-    wandb_media_json: str
-    def __init__(self, bool_value: bool = ..., int_value: _Optional[int] = ..., number_value: _Optional[float] = ..., string_value: _Optional[str] = ..., json_value: _Optional[str] = ..., wandb_media_json: _Optional[str] = ...) -> None: ...
-
-class EvalTableField(_message.Message):
-    __slots__ = ("source", "name", "value_type", "wandb_media_type")
-    class Source(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-        __slots__ = ()
-        SOURCE_UNSPECIFIED: _ClassVar[EvalTableField.Source]
-        SOURCE_INPUT: _ClassVar[EvalTableField.Source]
-        SOURCE_OUTPUT: _ClassVar[EvalTableField.Source]
-    SOURCE_UNSPECIFIED: EvalTableField.Source
-    SOURCE_INPUT: EvalTableField.Source
-    SOURCE_OUTPUT: EvalTableField.Source
-    class ValueType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-        __slots__ = ()
-        VALUE_TYPE_UNSPECIFIED: _ClassVar[EvalTableField.ValueType]
-        VALUE_TYPE_BOOLEAN: _ClassVar[EvalTableField.ValueType]
-        VALUE_TYPE_INTEGER: _ClassVar[EvalTableField.ValueType]
-        VALUE_TYPE_NUMBER: _ClassVar[EvalTableField.ValueType]
-        VALUE_TYPE_STRING: _ClassVar[EvalTableField.ValueType]
-        VALUE_TYPE_JSON: _ClassVar[EvalTableField.ValueType]
-    VALUE_TYPE_UNSPECIFIED: EvalTableField.ValueType
-    VALUE_TYPE_BOOLEAN: EvalTableField.ValueType
-    VALUE_TYPE_INTEGER: EvalTableField.ValueType
-    VALUE_TYPE_NUMBER: EvalTableField.ValueType
-    VALUE_TYPE_STRING: EvalTableField.ValueType
-    VALUE_TYPE_JSON: EvalTableField.ValueType
-    SOURCE_FIELD_NUMBER: _ClassVar[int]
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    VALUE_TYPE_FIELD_NUMBER: _ClassVar[int]
-    WANDB_MEDIA_TYPE_FIELD_NUMBER: _ClassVar[int]
-    source: EvalTableField.Source
-    name: str
-    value_type: EvalTableField.ValueType
-    wandb_media_type: str
-    def __init__(self, source: _Optional[_Union[EvalTableField.Source, str]] = ..., name: _Optional[str] = ..., value_type: _Optional[_Union[EvalTableField.ValueType, str]] = ..., wandb_media_type: _Optional[str] = ...) -> None: ...
-
-class EvalTableScorer(_message.Message):
-    __slots__ = ("name", "value_type")
-    class ValueType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-        __slots__ = ()
-        VALUE_TYPE_UNSPECIFIED: _ClassVar[EvalTableScorer.ValueType]
-        VALUE_TYPE_BOOLEAN: _ClassVar[EvalTableScorer.ValueType]
-        VALUE_TYPE_INTEGER: _ClassVar[EvalTableScorer.ValueType]
-        VALUE_TYPE_NUMBER: _ClassVar[EvalTableScorer.ValueType]
-        VALUE_TYPE_STRING: _ClassVar[EvalTableScorer.ValueType]
-    VALUE_TYPE_UNSPECIFIED: EvalTableScorer.ValueType
-    VALUE_TYPE_BOOLEAN: EvalTableScorer.ValueType
-    VALUE_TYPE_INTEGER: EvalTableScorer.ValueType
-    VALUE_TYPE_NUMBER: EvalTableScorer.ValueType
-    VALUE_TYPE_STRING: EvalTableScorer.ValueType
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    VALUE_TYPE_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    value_type: EvalTableScorer.ValueType
-    def __init__(self, name: _Optional[str] = ..., value_type: _Optional[_Union[EvalTableScorer.ValueType, str]] = ...) -> None: ...
-
-class UploadEvalTableResponse(_message.Message):
-    __slots__ = ("evaluation_id", "evaluation_version_id", "dataset_id", "dataset_version_id", "error")
-    EVALUATION_ID_FIELD_NUMBER: _ClassVar[int]
-    EVALUATION_VERSION_ID_FIELD_NUMBER: _ClassVar[int]
-    DATASET_ID_FIELD_NUMBER: _ClassVar[int]
-    DATASET_VERSION_ID_FIELD_NUMBER: _ClassVar[int]
-    ERROR_FIELD_NUMBER: _ClassVar[int]
-    evaluation_id: str
-    evaluation_version_id: str
-    dataset_id: str
-    dataset_version_id: str
-    error: ErrorInfo
-    def __init__(self, evaluation_id: _Optional[str] = ..., evaluation_version_id: _Optional[str] = ..., dataset_id: _Optional[str] = ..., dataset_version_id: _Optional[str] = ..., error: _Optional[_Union[ErrorInfo, _Mapping]] = ...) -> None: ...
 
 class DownloadArtifactRequest(_message.Message):
     __slots__ = ("artifact_id", "download_root", "allow_missing_references", "skip_cache", "path_prefix", "_info")
