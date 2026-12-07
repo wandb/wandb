@@ -1675,8 +1675,6 @@ pub struct RunRecord {
     pub sweep_id: ::prost::alloc::string::String,
     #[prost(string, tag = "13")]
     pub host: ::prost::alloc::string::String,
-    #[prost(int64, tag = "14")]
-    pub starting_step: i64,
     #[prost(string, tag = "16")]
     pub storage_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "17")]
@@ -1685,12 +1683,8 @@ pub struct RunRecord {
     pub resumed: bool,
     #[prost(message, optional, tag = "19")]
     pub telemetry: ::core::option::Option<TelemetryRecord>,
-    #[prost(int32, tag = "20")]
-    pub runtime: i32,
     #[prost(message, optional, tag = "21")]
     pub git: ::core::option::Option<GitRepoRecord>,
-    #[prost(bool, tag = "22")]
-    pub forked: bool,
     /// Information about the source if this is a fork or rewind of another run.
     #[prost(message, optional, tag = "23")]
     pub branch_point: ::core::option::Option<BranchPoint>,
@@ -4135,6 +4129,12 @@ pub enum ServerFeature {
     /// Indicates that the server supports Project.acceptsSummaryDelta, which says
     /// whether a run's filestream may send its summary as deltas.
     FilestreamSummaryDelta = 43,
+    /// Indicates that the server marks every API response with the
+    /// `X-Wandb-Server: gorilla` header.
+    ///
+    /// A filestream 404 without that header then likely came from something in
+    /// front of the server, like a load balancer, rather than from the server.
+    ResponseOriginHeader = 44,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4214,6 +4214,7 @@ impl ServerFeature {
             }
             Self::TypedSystemMetrics => "TYPED_SYSTEM_METRICS",
             Self::FilestreamSummaryDelta => "FILESTREAM_SUMMARY_DELTA",
+            Self::ResponseOriginHeader => "RESPONSE_ORIGIN_HEADER",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4298,6 +4299,7 @@ impl ServerFeature {
             }
             "TYPED_SYSTEM_METRICS" => Some(Self::TypedSystemMetrics),
             "FILESTREAM_SUMMARY_DELTA" => Some(Self::FilestreamSummaryDelta),
+            "RESPONSE_ORIGIN_HEADER" => Some(Self::ResponseOriginHeader),
             _ => None,
         }
     }
@@ -4393,9 +4395,6 @@ pub struct OpenMetricsFilter {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SubscribeResponse {
-    /// Not set: every system metric is in `sample`.
-    #[prost(message, optional, tag = "1")]
-    pub record: ::core::option::Option<Record>,
     /// System metrics.
     #[prost(message, optional, tag = "3")]
     pub sample: ::core::option::Option<SystemMetricsSample>,

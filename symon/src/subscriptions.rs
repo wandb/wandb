@@ -262,7 +262,6 @@ impl Subscriptions {
             typed.sampling_interval_ms = sub.interval.as_millis() as u32;
             typed.dropped_samples = sub.dropped;
             let response = SubscribeResponse {
-                record: None,
                 sample: Some(typed),
                 processes: if sub.scope.host_details {
                     sample.processes.clone()

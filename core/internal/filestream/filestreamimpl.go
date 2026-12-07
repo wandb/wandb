@@ -14,6 +14,7 @@ import (
 
 	"github.com/hashicorp/go-retryablehttp"
 
+	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/gql"
 	"github.com/wandb/wandb/core/internal/wboperation"
@@ -186,7 +187,7 @@ func (fs *fileStream) send(
 
 	op := fs.trackUploadOperation(data)
 	defer op.Finish()
-	ctx := op.Context(fs.beforeRunEndCtx)
+	ctx := fs.requestContext(op)
 
 	var report filestreamstats.RequestReport
 	req, err := fs.prepareRequest(ctx, data, &report)
@@ -231,6 +232,8 @@ func (fs *fileStream) send(
 		fs.logger.Info("filestream: request sent", "status", resp.Status)
 	}
 
+	fs.recordSuccessOrigin(resp)
+
 	var res map[string]any
 	err = json.NewDecoder(resp.Body).Decode(&res)
 	if err != nil {
@@ -244,6 +247,145 @@ func (fs *fileStream) send(
 	}
 
 	return nil
+}
+
+// requestContext returns the context for a filestream request tracked by op.
+//
+// The context lets RetryPolicy retry 404s that lack the server's
+// response-origin header if shouldRetryUnmarked404s allows it when the first
+// one arrives. Deciding then keeps the server feature lookup, which may query
+// GraphQL, off the path of requests that never get such a 404.
+// prefetchFeatures loads the features ahead of time.
+func (fs *fileStream) requestContext(
+	op *wboperation.WandbOperation,
+) context.Context {
+	return withUnmarked404Retry(
+		op.Context(fs.beforeRunEndCtx),
+		fs.unmarked404RetryDeadline,
+		fs.shouldRetryUnmarked404s,
+		fs.logger,
+	)
+}
+
+// shouldRetryUnmarked404s reports whether a request that got a 404 without
+// the server's response-origin header should retry it.
+//
+// That requires both of:
+//
+//   - a successful request in this run that carried the header, which shows
+//     the header reaches this client
+//   - the RESPONSE_ORIGIN_HEADER server feature, which old servers don't list
+//     and which the server can turn off
+//
+// Otherwise, a 404 stops uploads as before.
+//
+// The request waits for the feature lookup, which queries GraphQL if
+// prefetchFeatures hasn't cached the features. The lookup gives up after
+// featureLookupTimeout, or at the unmarked-404 deadline if that comes first,
+// since RetryPolicy ends ctx there. A lookup that gives up doesn't allow the
+// retry.
+func (fs *fileStream) shouldRetryUnmarked404s(ctx context.Context) bool {
+	if !fs.sawMarkedSuccess.Load() {
+		return false
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, fs.featureLookupTimeout)
+	defer cancel()
+
+	return fs.featureProvider.Enabled(
+		ctx,
+		spb.ServerFeature_RESPONSE_ORIGIN_HEADER,
+	)
+}
+
+// defaultFeatureLookupTimeout is how long shouldRetryUnmarked404s waits for
+// the server features.
+//
+// Without it, a GraphQL failure that the GraphQL client retries, like a 503,
+// could hold the request through the whole GraphQL retry sequence: about 16
+// minutes at api.DefaultRetryMax and api.DefaultRetryWaitMax.
+//
+// The value is a judgment call, like defaultFeaturePrefetchTimeout: a few
+// GraphQL attempts at the default backoff.
+const defaultFeatureLookupTimeout = 30 * time.Second
+
+// recordSuccessOrigin records whether a successful response carried the
+// server's response-origin header.
+//
+// Until the server features are cached, such a response starts
+// prefetchFeatures, unless it is running or failed less than
+// featurePrefetchCooldown ago.
+func (fs *fileStream) recordSuccessOrigin(resp *http.Response) {
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return
+	}
+
+	if !api.HasServerHeader(resp) {
+		return
+	}
+
+	if !fs.sawMarkedSuccess.Swap(true) {
+		fs.logger.Info(
+			"filestream: server marks its responses with the" +
+				" response-origin header")
+	}
+
+	if fs.featuresCached.Load() ||
+		!fs.prefetching.CompareAndSwap(false, true) {
+		return
+	}
+
+	// Checked again after taking prefetching: a prefetch records its result
+	// before it releases prefetching, so one that just failed has already
+	// set the cooldown.
+	if fs.featuresCached.Load() ||
+		time.Now().UnixNano() < fs.nextPrefetch.Load() {
+		fs.prefetching.Store(false)
+		return
+	}
+
+	go fs.prefetchFeatures()
+}
+
+// defaultFeaturePrefetchTimeout is how long prefetchFeatures tries each time.
+//
+// The value is a judgment call: a few GraphQL attempts at the default
+// backoff, while keeping other feature lookups from waiting long on it.
+const defaultFeaturePrefetchTimeout = 30 * time.Second
+
+// defaultFeaturePrefetchCooldown is how long to wait after a failed
+// prefetchFeatures before starting another.
+//
+// The value is a judgment call. Uploads succeed as often as every 15
+// seconds, so without it a GraphQL failure that uploads don't share would
+// get a features query after each one.
+const defaultFeaturePrefetchCooldown = time.Minute
+
+// prefetchFeatures loads the server features while the server is reachable.
+//
+// Server features are cached, so shouldRetryUnmarked404s can then decide
+// without GraphQL, which a load balancer outage would also break.
+//
+// It gives up after featurePrefetchTimeout. Loading holds the feature
+// provider's lock, including through GraphQL retry waits, and other lookups,
+// like the console log format check, wait on that lock. If it gives up,
+// nothing is cached, and a marked success after featurePrefetchCooldown
+// starts it again.
+func (fs *fileStream) prefetchFeatures() {
+	defer fs.prefetching.Store(false)
+
+	ctx, cancel := context.WithTimeout(
+		fs.beforeRunEndCtx,
+		fs.featurePrefetchTimeout,
+	)
+	defer cancel()
+
+	if fs.featureProvider.Load(ctx) {
+		fs.featuresCached.Store(true)
+	} else {
+		fs.nextPrefetch.Store(
+			time.Now().Add(fs.featurePrefetchCooldown).UnixNano())
+	}
 }
 
 // prepareRequest creates the FileStream request.
