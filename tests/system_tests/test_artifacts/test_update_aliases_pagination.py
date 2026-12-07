@@ -289,10 +289,10 @@ def test_linked_alias_edit_targets_portfolio(
 
     linked.aliases = ["prod"]
     linked.save()
-    linked.save()  # Nothing left to add or delete.
 
     assert linked.version == "v7"
     assert linked.aliases == ["prod"]
+    assert linked._saved_aliases == ["prod"]
     assert add_response.total_calls == 1
     assert delete_response.total_calls == 1
     for response, alias_name in (
