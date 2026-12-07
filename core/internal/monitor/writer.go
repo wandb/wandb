@@ -28,24 +28,24 @@ func writerInfo(id sharedmode.ClientID, label string, pid int32) *spb.WriterInfo
 }
 
 // launcherEnv looks up each variable in the process's exec-time environment.
-// If /proc/<pid>/environ is unreadable or lacks the variable, it uses
-// wandb-core's environment.
+// If /proc/<pid>/environ is unreadable or lacks the variable, it falls back
+// to wandb-core's environment only for wandb-core's parent.
 func launcherEnv(pid int32) func(string) (string, bool) {
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
-	if err != nil {
-		return os.LookupEnv
-	}
 	env := make(map[string]string)
-	for entry := range strings.SplitSeq(string(data), "\x00") {
-		if name, value, ok := strings.Cut(entry, "="); ok {
-			env[name] = value
+	if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid)); err == nil {
+		for entry := range strings.SplitSeq(string(data), "\x00") {
+			if name, value, ok := strings.Cut(entry, "="); ok {
+				env[name] = value
+			}
 		}
 	}
+	isParent := int(pid) == os.Getppid()
 	return func(name string) (string, bool) {
-		if value, ok := env[name]; ok {
-			return value, true
+		value, ok := env[name]
+		if !ok && isParent {
+			return os.LookupEnv(name)
 		}
-		return os.LookupEnv(name)
+		return value, ok
 	}
 }
 
