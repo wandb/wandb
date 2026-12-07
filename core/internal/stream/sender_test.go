@@ -630,11 +630,8 @@ func TestSendTypedSystemMetricsWithoutFeatureUsesLegacyJSON(t *testing.T) {
 	assert.JSONEq(t,
 		`{"_runtime":5.25,"_timestamp":5.25,"_wandb":true,"system.cpu.avg_temp/l:worker":50}`,
 		events.Content[0])
-	want, err := json.Marshal(filestream.FileStreamRequestJSON{
-		Files: map[string]filestream.OffsetAndContent{
-			filestream.EventsFileName: {Offset: 0, Content: events.Content},
-		},
-	})
+	line, err := json.Marshal(events.Content[0])
 	require.NoError(t, err)
-	assert.Equal(t, want, requests[0].Body)
+	want := `{"files":{"wandb-events.jsonl":{"offset":0,"content":[` + string(line) + `]}}}`
+	assert.Equal(t, want, string(requests[0].Body))
 }

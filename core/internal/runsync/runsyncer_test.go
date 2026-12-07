@@ -1,6 +1,7 @@
 package runsync_test
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/wandb/wandb/core/internal/apitest"
 	"github.com/wandb/wandb/core/internal/featurechecker"
+	"github.com/wandb/wandb/core/internal/filestream"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/gqlmock"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
@@ -20,6 +22,7 @@ import (
 	"github.com/wandb/wandb/core/internal/runsyncstate"
 	"github.com/wandb/wandb/core/internal/runupsertertest"
 	"github.com/wandb/wandb/core/internal/runwork"
+	"github.com/wandb/wandb/core/internal/systemmetrics"
 	"github.com/wandb/wandb/core/internal/transactionlogtest"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -45,17 +48,21 @@ func TestSyncPreservesTypedSystemMetrics(t *testing.T) {
 			Host:               &spb.HostMetrics{UptimeS: proto.Float64(31)},
 		},
 	}
-	path := transactionlogtest.WandbFile(t,
-		&spb.Record{RecordType: &spb.Record_Run{Run: &spb.RunRecord{
+	records := []*spb.Record{
+		{RecordType: &spb.Record_Run{Run: &spb.RunRecord{
 			Entity:    "entity",
 			Project:   "project",
 			RunId:     "run",
 			StartTime: timestamppb.New(time.Unix(90, 0)),
 		}}},
-		&spb.Record{RecordType: &spb.Record_Stats{Stats: &spb.StatsRecord{Sample: samples[0]}}},
-		&spb.Record{RecordType: &spb.Record_Stats{Stats: &spb.StatsRecord{Sample: samples[1]}}},
-		exitRecord(0),
-	)
+	}
+	for _, sample := range samples {
+		stats := systemmetrics.StatsRecord(sample)
+		stats.Sample = sample
+		records = append(records, &spb.Record{RecordType: &spb.Record_Stats{Stats: stats}})
+	}
+	records = append(records, exitRecord(0))
+	path := transactionlogtest.WandbFile(t, records...)
 	settings := runsync.MakeSyncSettings(&spb.Settings{
 		BaseUrl:            wrapperspb.String("https://api.wandb.test"),
 		ApiKey:             wrapperspb.String("test-api-key"),
@@ -98,14 +105,21 @@ func TestSyncPreservesTypedSystemMetrics(t *testing.T) {
 
 	var uploaded []*spb.SystemMetricsSample
 	for _, request := range client.GetRequests() {
-		assert.Equal(t, "application/vnd.wandb.filestream.proto+v1",
-			request.Header.Get("Content-Type"))
-		var upload filestreamv1.FileStreamUpload
-		require.NoError(t, proto.Unmarshal(request.Body, &upload))
-		chunk := upload.GetSystemMetrics()
-		if chunk == nil {
+		contentType := request.Header.Get("Content-Type")
+		if contentType == "application/json" {
+			var upload filestream.FileStreamRequestJSON
+			require.NoError(t, json.Unmarshal(request.Body, &upload))
+			assert.NotContains(t, upload.Files, filestream.EventsFileName)
 			continue
 		}
+		require.Equal(t, "application/vnd.wandb.filestream.proto+v1", contentType)
+		var upload filestreamv1.FileStreamUpload
+		require.NoError(t, proto.Unmarshal(request.Body, &upload))
+		for _, file := range upload.Files {
+			assert.NotEqual(t, filestream.EventsFileName, file.Name)
+		}
+		chunk := upload.GetSystemMetrics()
+		require.NotNil(t, chunk)
 		assert.EqualValues(t, len(uploaded), chunk.Offset)
 		assert.True(t, proto.Equal(writer, chunk.Writer))
 		for _, sample := range chunk.Records {

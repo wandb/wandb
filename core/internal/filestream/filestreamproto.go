@@ -14,8 +14,8 @@ import (
 
 const protoContentType = "application/vnd.wandb.filestream.proto+v1"
 
-func (fs *fileStream) marshalRequest(data *FileStreamRequestJSON) ([]byte, string, error) {
-	if fs.useProto() {
+func marshalRequest(data *FileStreamRequestJSON) ([]byte, string, error) {
+	if data.SystemMetrics != nil {
 		body, err := proto.Marshal(data.toProto())
 		if err != nil {
 			return nil, "", fmt.Errorf("filestream: protobuf marshal error in send(): %v", err)
@@ -33,10 +33,11 @@ func (fs *fileStream) marshalRequest(data *FileStreamRequestJSON) ([]byte, strin
 // toProto builds the wire body without modifying records from the transaction log.
 func (r *FileStreamRequestJSON) toProto() *filestreamv1.FileStreamUpload {
 	upload := &filestreamv1.FileStreamUpload{
-		Uploaded:   r.Uploaded,
-		Preempting: r.Preempting,
-		Complete:   r.Complete,
-		ExitCode:   r.ExitCode,
+		Uploaded:     r.Uploaded,
+		Preempting:   r.Preempting,
+		SummaryDelta: r.SummaryDelta,
+		Complete:     r.Complete,
+		ExitCode:     r.ExitCode,
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Files)) {
 		chunk := r.Files[name]

@@ -83,6 +83,7 @@ func TestRecordRequest_ReportsBothBodySizes(t *testing.T) {
 	stats, proxy := newStats(t)
 
 	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
+		WireEncoding:      filestreamstats.WireEncodingProtoV1,
 		UncompressedBytes: 8192,
 		CompressedBytes:   1024,
 		Compressed:        true,
@@ -91,7 +92,7 @@ func TestRecordRequest_ReportsBothBodySizes(t *testing.T) {
 
 	count, ok := proxy.FindMetricWith(
 		filestreamstats.MetricRequestCount,
-		map[string]string{},
+		map[string]string{"wire_encoding": filestreamstats.WireEncodingProtoV1},
 	)
 	require.True(t, ok)
 	assert.Equal(t, int64(1), count.Value)
@@ -101,6 +102,7 @@ func TestRecordRequest_ReportsBothBodySizes(t *testing.T) {
 		map[string]string{"content_encoding": filestreamstats.ContentEncodingGzip},
 	)
 	require.True(t, ok)
+	assert.Equal(t, filestreamstats.WireEncodingProtoV1, gzipped.Attributes["wire_encoding"])
 	assert.InDelta(t, 1024.0, gzipped.HistogramSum, 1)
 
 	raw, ok := proxy.FindMetricWith(
@@ -108,6 +110,7 @@ func TestRecordRequest_ReportsBothBodySizes(t *testing.T) {
 		map[string]string{"content_encoding": filestreamstats.ContentEncodingRaw},
 	)
 	require.True(t, ok)
+	assert.Equal(t, filestreamstats.WireEncodingProtoV1, raw.Attributes["wire_encoding"])
 	assert.InDelta(t, 8192.0, raw.HistogramSum, 1)
 }
 

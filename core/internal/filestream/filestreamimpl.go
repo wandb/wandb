@@ -41,7 +41,7 @@ func (fs *fileStream) startProcessingUpdates(
 				},
 
 				Settings: fs.settings,
-				UseProto: fs.useProto(),
+				UseProto: fs.useProto,
 
 				Logger:  fs.logger,
 				Printer: fs.printer,
@@ -298,8 +298,8 @@ func (fs *fileStream) shouldRetryUnmarked404s(ctx context.Context) bool {
 	)
 }
 
-// defaultFeatureLookupTimeout is how long shouldRetryUnmarked404s waits for
-// the server features.
+// defaultFeatureLookupTimeout bounds feature queries for typed system metrics
+// and unmarked 404 retries.
 //
 // Without it, a GraphQL failure that the GraphQL client retries, like a 503,
 // could hold the request through the whole GraphQL retry sequence: about 16
@@ -400,6 +400,12 @@ func (fs *fileStream) prepareRequest(
 	if err != nil {
 		return nil, err
 	}
+	if contentType == protoContentType {
+		report.WireEncoding = filestreamstats.WireEncodingProtoV1
+	} else {
+		report.WireEncoding = filestreamstats.WireEncodingJSONL
+		fs.logger.Debug("filestream: post request", "request", string(body))
+	}
 
 	useGzip := fs.settings.IsFileStreamGzipEnabled() &&
 		fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_GZIP)
@@ -443,12 +449,9 @@ func (fs *fileStream) marshalTimed(
 ) (body []byte, contentType string, err error) {
 	marshalStart := time.Now()
 
-	body, contentType, err = fs.marshalRequest(data)
+	body, contentType, err = marshalRequest(data)
 	if err != nil {
 		return nil, "", err
-	}
-	if contentType == "application/json" {
-		fs.logger.Debug("filestream: post request", "request", string(body))
 	}
 
 	fs.stats.RecordSegment(

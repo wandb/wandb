@@ -6,6 +6,7 @@
 package filestreamstats
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"sync/atomic"
@@ -295,6 +296,9 @@ func (s *Stats) SetTxLogBytes(offset int64) {
 
 // RequestReport is one filestream request's measurements.
 type RequestReport struct {
+	// WireEncoding overrides the run's wire encoding for this request.
+	WireEncoding string
+
 	// UncompressedBytes and CompressedBytes are the body size before and
 	// after compression. They are equal when the body was not compressed.
 	UncompressedBytes int
@@ -316,7 +320,7 @@ func (s *Stats) RecordRequest(ctx context.Context, report RequestReport) {
 	s.requests.Add(1)
 	s.requestBytes.Add(int64(report.CompressedBytes))
 
-	wireEncoding := s.WireEncoding()
+	wireEncoding := cmp.Or(report.WireEncoding, s.WireEncoding())
 	contentEncoding := ContentEncodingRaw
 	if report.Compressed {
 		contentEncoding = ContentEncodingGzip

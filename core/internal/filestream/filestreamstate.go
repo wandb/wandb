@@ -174,11 +174,11 @@ func (s *FileStreamState) popEvents(
 	builder *requestJSONBuilder,
 	request *FileStreamRequest,
 ) {
-	// Legacy lines and typed records do not mix within a stream.
+	// Send legacy events lines and typed samples in separate requests.
 	if len(request.EventsLines) > 0 {
 		s.popEventsLines(builder, request)
 		builder.HasMore = builder.HasMore || len(request.SystemMetrics) > 0
-	} else {
+	} else if len(request.SystemMetrics) > 0 {
 		s.popSystemMetrics(builder, request)
 	}
 }

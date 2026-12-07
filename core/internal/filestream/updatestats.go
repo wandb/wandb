@@ -17,7 +17,7 @@ type StatsUpdate struct {
 }
 
 func (u *StatsUpdate) Apply(ctx UpdateContext) error {
-	if sample := u.Record.GetSample(); ctx.UseProto && sample != nil {
+	if sample := u.Record.GetSample(); sample != nil && ctx.UseProto() {
 		ctx.MakeRequest(&FileStreamRequest{
 			SystemMetrics:          []*spb.SystemMetricsSample{sample},
 			SystemMetricsSizeBytes: proto.Size(sample),

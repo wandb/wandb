@@ -134,7 +134,7 @@ type fileStream struct {
 	// featureProvider indicates which features the server supports.
 	featureProvider *featurechecker.FeatureProvider
 
-	// useProto resolves the upload format once, off the connection's request loop.
+	// useProto checks support for typed system metrics once per stream.
 	useProto func() bool
 
 	// graphqlClient is used to ask whether the backend accepts
@@ -249,9 +249,9 @@ func (f *FileStreamFactory) New(
 		settings:        f.Settings,
 		featureProvider: f.FeatureProvider,
 		useProto: sync.OnceValue(func() bool {
-			return f.FeatureProvider.Enabled(
-				beforeRunEndCtx, spb.ServerFeature_TYPED_SYSTEM_METRICS,
-			)
+			ctx, cancel := context.WithTimeout(beforeRunEndCtx, defaultFeatureLookupTimeout)
+			defer cancel()
+			return f.FeatureProvider.Enabled(ctx, spb.ServerFeature_TYPED_SYSTEM_METRICS)
 		}),
 		graphqlClient: f.GraphqlClient,
 		logger:        f.Logger,

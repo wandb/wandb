@@ -18,8 +18,8 @@ type UpdateContext struct {
 
 	Settings *settings.Settings
 
-	// UseProto is fixed for the stream by the TYPED_SYSTEM_METRICS feature.
-	UseProto bool
+	// UseProto reports whether the server accepts typed system metrics.
+	UseProto func() bool
 
 	Logger  *observability.CoreLogger
 	Printer *observability.Printer

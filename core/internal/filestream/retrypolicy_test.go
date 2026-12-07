@@ -597,8 +597,6 @@ func startOriginTestFileStream(
 		rate.NewLimiter(rate.Inf, 1),
 	).(*fileStream)
 	fs.unmarked404RetryDeadline = opts.deadline
-	// Keeps the upload format check from loading features.
-	fs.useProto = func() bool { return false }
 	if opts.featurePrefetchTimeout > 0 {
 		fs.featurePrefetchTimeout = opts.featurePrefetchTimeout
 	}
