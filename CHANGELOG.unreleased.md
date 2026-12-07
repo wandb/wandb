@@ -14,29 +14,26 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ## Unreleased
 
+### Added
+
+- The `Settings.clone()` method for safely deep-copying `wandb.Settings`. It can also be cloned with `copy.deepcopy()` (@timoffex in https://github.com/wandb/wandb/pull/13520)
+
 ### Changed
 
-- Hardened how the launch agent prepares a job's files: the job's Dockerfile, build context, dependency files and notebook entrypoint must stay inside the job's source directory, and jobs that point them elsewhere fail with a clear error. Files the agent generates are always written as regular files (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13486)
-- `wandb.setup()` and the first `wandb.init()` in a process return about 180 ms sooner (@dmitryduev in https://github.com/wandb/wandb/pull/13508)
-- `wandb.Api().artifact(...)` now defers fetching an artifact's collection membership aliases until `Artifact.aliases` is accessed, then fetches them in 1,000-alias pages (@ibindlish in https://github.com/wandb/wandb/pull/13183)
 - `Artifact.link()` now defers fetching the linked artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13250)
 - `Artifact.save()` now defers fetching the updated artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13258)
-- `wandb.init()` collects the list of installed packages about 3 times faster, saving about 80 ms per run in an environment with 340 packages (@dmitryduev in https://github.com/wandb/wandb/pull/13509)
-- Launch now accepts only positive integer values for `docker.user_id` when building job images, and rejects other values before the build starts (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13487)
-- `Artifact.add_file()` and `Artifact.add_dir()` hash files faster on macOS, where adding 5,000 small files now takes about 1 second instead of 24 (@dmitryduev in https://github.com/wandb/wandb/pull/13512)
 
-### Fixed
+### Deprecated
 
-- The launch agent removes a job's temporary build context once the image is built or the build fails, instead of leaving it on disk (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13490)
+- The `Run.start_time` property is deprecated and will be removed in a future version (@timoffex in https://github.com/wandb/wandb/pull/13533)
 
 ### Removed
 
-- Removed the private `x_server_side_derived_summary` setting (@timoffex in https://github.com/wandb/wandb/pull/13466)
+- The `Run.starting_step` property, which was private, is removed. You can instead read `Run.step` immediately after `wandb.init()` (@timoffex in https://github.com/wandb/wandb/pull/13533)
 
 ### Fixed
 
-- The Launch agent frees a job's slot even when reporting the job's failure to W&B errors, so it keeps picking up new jobs (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13331)
-- Fixed `import wandb` failing when `typing_extensions` 4.8 or 4.9 is installed; `wandb` now requires `typing_extensions>=4.10` (@dmitryduev in https://github.com/wandb/wandb/pull/13503)
-- Fixed system metrics collection hanging and leaving an unkillable process behind when a mounted file system other than the monitored ones stops responding (@dmitryduev in https://github.com/wandb/wandb/pull/13496)
-- Fixed `wandb.setup()` hanging instead of raising an error when the W&B service fails to start (@dmitryduev in https://github.com/wandb/wandb/pull/13502)
-- Launch reports a clear error when a job's Python version is malformed, before it generates the job's Dockerfile (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13488)
+- Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
+- Fixed `run.log()` modifying dicts nested in the logged dict: nested media and DataFrames were replaced with their serialized form, and nested custom charts were removed (@dmitryduev in https://github.com/wandb/wandb/pull/13517)
+- `Registry.save()` no longer saves other staged changes when a rename is rejected, such as when the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
+- A live run keeps attempting to upload run data during temporary W&B server outages. This feature requires server version >=0.88.0 (@guanw in https://github.com/wandb/wandb/pull/13461)

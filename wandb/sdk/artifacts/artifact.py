@@ -353,7 +353,7 @@ class Artifact:
         if self._service_api is None:
             from wandb.apis.public.service_api import ServiceApi
 
-            settings = wandb_setup.singleton().settings.model_copy()
+            settings = wandb_setup.singleton().settings.clone()
             entity = self._source_entity or self._entity
             if entity:
                 settings.entity = entity
