@@ -5,9 +5,9 @@ use std::time::Duration;
 use prost::Message;
 
 use crate::wandb_internal::{
-    AcceleratorMetrics, AcceleratorType, CpuMetrics, CpuSocketMetrics, DiskIoMetrics, HostMetrics,
-    NetworkMetrics, NvidiaMetrics, ProcessMetrics, ProcessStats, SdkMetrics, SubscribeRequest,
-    SystemMetricsSample, accelerator_metrics::Vendor,
+    AcceleratorMetrics, AcceleratorType, DiskIoMetrics, HostMetrics, NetworkMetrics, NvidiaMetrics,
+    ProcessMetrics, ProcessStats, SdkMetrics, SubscribeRequest, SystemMetricsSample,
+    accelerator_metrics::Vendor,
 };
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -194,8 +194,21 @@ impl Field {
             Field::NetworkSent => network(record).sent_bytes = Some(count),
             Field::NetworkRecv => network(record).recv_bytes = Some(count),
             Field::NetworkTcpRetransmits => network(record).tcp_retransmits = Some(count),
-            Field::CpuSocketUser(index) => socket(record, *index).user_time_s = Some(value),
-            Field::CpuSocketSystem(index) => socket(record, *index).system_time_s = Some(value),
+            Field::CpuSocketUser(index) | Field::CpuSocketSystem(index) => {
+                let Some(socket) = record
+                    .host
+                    .as_mut()
+                    .and_then(|host| host.cpu.as_mut())
+                    .and_then(|cpu| cpu.sockets.iter_mut().find(|socket| socket.index == *index))
+                else {
+                    return;
+                };
+                if matches!(self, Field::CpuSocketUser(_)) {
+                    socket.user_time_s = Some(value);
+                } else {
+                    socket.system_time_s = Some(value);
+                }
+            }
             Field::Nvidia(source, index, rate) => rate.set(nvidia(record, source, *index), value),
         }
     }
@@ -240,27 +253,6 @@ fn nvidia<'a>(
         Some(Vendor::Nvidia(nvidia)) => nvidia,
         _ => unreachable!(),
     }
-}
-
-/// The CPU package with `index`, added if missing.
-fn socket(record: &mut SystemMetricsSample, index: u32) -> &mut CpuSocketMetrics {
-    let sockets = &mut record
-        .host
-        .get_or_insert_with(HostMetrics::default)
-        .cpu
-        .get_or_insert_with(CpuMetrics::default)
-        .sockets;
-    let position = match sockets.iter().position(|socket| socket.index == index) {
-        Some(position) => position,
-        None => {
-            sockets.push(CpuSocketMetrics {
-                index,
-                ..Default::default()
-            });
-            sockets.len() - 1
-        }
-    };
-    &mut sockets[position]
 }
 
 fn network(record: &mut SystemMetricsSample) -> &mut NetworkMetrics {

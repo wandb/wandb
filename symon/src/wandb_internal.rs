@@ -859,13 +859,16 @@ pub struct ProcessMetrics {
     pub cpu_user_ratio: ::core::option::Option<f64>,
     #[prost(double, optional, tag = "8")]
     pub cpu_system_ratio: ::core::option::Option<f64>,
-    /// The CPUs the cgroup may use: the lower of cpu.max's quota and the
-    /// cpuset, when either limits the process. Linux only.
+    /// CPU capacity used for process CPU ratios on Linux with cgroup v2.
+    /// A finite leaf cpu.max quota or a restricted process affinity supplies
+    /// the limit in CPUs. When both apply, the smaller limit is used.
     #[prost(double, optional, tag = "9")]
-    pub cgroup_cpu_limit: ::core::option::Option<f64>,
-    /// CPU seconds of the tree in user and system mode since the first sample.
-    /// Summed from each process's own times, so a process that exits keeps
-    /// what it used. Not on Windows.
+    pub cpu_limit: ::core::option::Option<f64>,
+    /// User and system CPU seconds since the first sample on Linux and macOS.
+    /// Each sweep counts the monitored process and, when x_stats_track_process_tree
+    /// is enabled, its descendants. Each process contributes through its last
+    /// observed sweep. The counters can decrease on resume if another subscription
+    /// kept sampling a different process set during the pause.
     #[prost(double, optional, tag = "10")]
     pub cpu_user_time_s: ::core::option::Option<f64>,
     #[prost(double, optional, tag = "11")]

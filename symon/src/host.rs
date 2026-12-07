@@ -190,12 +190,24 @@ impl Host {
             },
             ..Default::default()
         };
+        sample
+            .record
+            .host
+            .get_or_insert_with(HostMetrics::default)
+            .cpu
+            .get_or_insert_with(CpuMetrics::default)
+            .sockets = self.sockets.clone();
+        for (index, (user, system)) in read_socket_times(&self.package_of) {
+            sample.counters.push((Field::CpuSocketUser(index), user));
+            sample
+                .counters
+                .push((Field::CpuSocketSystem(index), system));
+        }
         let details = if host_details {
             host_details_metrics(system, swap)
         } else {
             HostMetrics::default()
         };
-        let socket_times = read_socket_times(&self.package_of);
         let mut next_cgroups = HashMap::new();
         let mut next_cpu_stat = HashMap::new();
         let mut trees: HashMap<Tree, TreeReading> = HashMap::new();
@@ -232,19 +244,8 @@ impl Host {
                         .record
                         .process
                         .get_or_insert_with(ProcessMetrics::default)
-                        .cgroup_cpu_limit = Some(cgroup.cpu_limit);
+                        .cpu_limit = Some(cgroup.cpu_limit);
                 }
-            }
-            readings
-                .record
-                .host
-                .get_or_insert_with(HostMetrics::default)
-                .cpu
-                .get_or_insert_with(CpuMetrics::default)
-                .sockets = self.sockets.clone();
-            for (&index, &(user, system)) in &socket_times {
-                readings.counter(Field::CpuSocketUser(index), user);
-                readings.counter(Field::CpuSocketSystem(index), system);
             }
             process_readings(
                 scope,
@@ -1381,6 +1382,16 @@ mod tests {
         let cpu = Field::ProcessCpu;
         let first = host.sweep(std::slice::from_ref(&scope));
         let readings = &first.scoped[&scope];
+        let mut sockets = host.sockets.clone();
+        let index = sockets[0].index;
+        let values = [
+            (Field::CpuSocketUser(index), 2.0),
+            (Field::CpuSocketSystem(index), 1.0),
+        ];
+        let record = crate::record::typed_record(&first, Some(readings), &values, &[], &[]);
+        sockets[0].user_time_s = Some(2.0);
+        sockets[0].system_time_s = Some(1.0);
+        assert_eq!(record.host.unwrap().cpu.unwrap().sockets, sockets);
         assert!(readings.record.process.as_ref().unwrap().rss_bytes.unwrap() > 0);
         let host_metrics = readings.record.host.as_ref().unwrap();
         let ratio = host_metrics.memory.as_ref().unwrap().used_ratio.unwrap();
