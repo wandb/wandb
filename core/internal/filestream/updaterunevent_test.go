@@ -22,6 +22,8 @@ import (
 	. "github.com/wandb/wandb/core/internal/filestream"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
+	"github.com/wandb/wandb/core/internal/pathtree"
+	"github.com/wandb/wandb/core/internal/runsummary"
 	"github.com/wandb/wandb/core/internal/settings"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -120,6 +122,45 @@ func TestRunEvents_MergeAndSplit(t *testing.T) {
 	chunk, more := pop(t, state, request)
 	assert.False(t, more)
 	assert.Empty(t, chunk.RunEvents)
+}
+
+func TestRunEvents_WithSummaryDelta(t *testing.T) {
+	state := &FileStreamState{
+		MaxRequestSizeBytes:  1,
+		MaxFileLineSize:      99,
+		IncrementalSummaries: true,
+	}
+	request := &FileStreamRequest{
+		RunEvents: []string{`{"event_id":"first"}`},
+		SummaryUpdates: runsummary.NoUpdates().
+			Set(pathtree.PathOf("set"), 1).
+			SetFromHistory(pathtree.PathOf("logged"), 2),
+	}
+	request.Merge(&FileStreamRequest{
+		RunEvents: []string{`{"event_id":"second"}`},
+		Complete:  true,
+	})
+
+	first, more := pop(t, state, request)
+	require.True(t, more)
+	assert.Equal(t, []string{`{"event_id":"first"}`}, first.RunEvents)
+	assert.False(t, first.SummaryDelta)
+	assert.Nil(t, first.Complete)
+
+	second, more := pop(t, state, request)
+	require.True(t, more)
+	assert.Equal(t, []string{`{"event_id":"second"}`}, second.RunEvents)
+	assert.False(t, second.SummaryDelta)
+	assert.Nil(t, second.Complete)
+
+	last, more := pop(t, state, request)
+	require.False(t, more)
+	assert.Empty(t, last.RunEvents)
+	assert.Equal(t, []string{`{"set":1}`}, last.Files[SummaryFileName].Content)
+	assert.True(t, last.SummaryDelta)
+	require.NotNil(t, last.Complete)
+	assert.True(t, *last.Complete)
+	assert.Nil(t, state.RunSummary)
 }
 
 func TestRunEvents_QuotedSize(t *testing.T) {

@@ -657,8 +657,6 @@ pub struct SystemMetricsSample {
     pub trainium_host: ::core::option::Option<TrainiumHostMetrics>,
     #[prost(message, repeated, tag = "11")]
     pub generic: ::prost::alloc::vec::Vec<GenericMetric>,
-    #[prost(message, optional, tag = "200")]
-    pub info: ::core::option::Option<RecordInfo>,
 }
 /// The process that wrote a sample, and where it ran.
 #[allow(clippy::all)]
@@ -1612,8 +1610,6 @@ pub struct RunRecord {
     pub sweep_id: ::prost::alloc::string::String,
     #[prost(string, tag = "13")]
     pub host: ::prost::alloc::string::String,
-    #[prost(int64, tag = "14")]
-    pub starting_step: i64,
     #[prost(string, tag = "16")]
     pub storage_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "17")]
@@ -1622,12 +1618,8 @@ pub struct RunRecord {
     pub resumed: bool,
     #[prost(message, optional, tag = "19")]
     pub telemetry: ::core::option::Option<TelemetryRecord>,
-    #[prost(int32, tag = "20")]
-    pub runtime: i32,
     #[prost(message, optional, tag = "21")]
     pub git: ::core::option::Option<GitRepoRecord>,
-    #[prost(bool, tag = "22")]
-    pub forked: bool,
     /// Information about the source if this is a fork or rewind of another run.
     #[prost(message, optional, tag = "23")]
     pub branch_point: ::core::option::Option<BranchPoint>,
@@ -2154,6 +2146,12 @@ pub struct SummaryItem {
     pub nested_key: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, tag = "16")]
     pub value_json: ::prost::alloc::string::String,
+    /// Whether this is exactly the key's latest history value.
+    ///
+    /// This is false for `define_metric(..., summary="last")` because the value
+    /// in this case is the JSON `{"last": X}` instead of `X` itself.
+    #[prost(bool, tag = "3")]
+    pub latest_from_history: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2284,7 +2282,7 @@ pub struct StatsRecord {
     /// The legacy string-keyed form of the sample.
     #[prost(message, repeated, tag = "3")]
     pub item: ::prost::alloc::vec::Vec<StatsItem>,
-    /// The typed form of the same sample. A record has `item`, `sample` or both.
+    /// The typed form of the same sample, stored when x_stats_typed is on.
     #[prost(message, optional, tag = "4")]
     pub sample: ::core::option::Option<SystemMetricsSample>,
     #[prost(message, optional, tag = "200")]
@@ -4165,8 +4163,17 @@ pub enum ServerFeature {
     ArtifactMembershipAliasesPagination = 41,
     /// Indicates that the server accepts typed system metrics
     TypedSystemMetrics = 42,
+    /// Indicates that the server supports Project.acceptsSummaryDelta, which says
+    /// whether a run's filestream may send its summary as deltas.
+    FilestreamSummaryDelta = 43,
+    /// Indicates that the server marks every API response with the
+    /// `X-Wandb-Server: gorilla` header.
+    ///
+    /// A filestream 404 without that header then likely came from something in
+    /// front of the server, like a load balancer, rather than from the server.
+    ResponseOriginHeader = 44,
     /// Indicates that the server accepts run events over filestream.
-    RunEvents = 43,
+    RunEvents = 45,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4245,6 +4252,8 @@ impl ServerFeature {
                 "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION"
             }
             Self::TypedSystemMetrics => "TYPED_SYSTEM_METRICS",
+            Self::FilestreamSummaryDelta => "FILESTREAM_SUMMARY_DELTA",
+            Self::ResponseOriginHeader => "RESPONSE_ORIGIN_HEADER",
             Self::RunEvents => "RUN_EVENTS",
         }
     }
@@ -4329,6 +4338,8 @@ impl ServerFeature {
                 Some(Self::ArtifactMembershipAliasesPagination)
             }
             "TYPED_SYSTEM_METRICS" => Some(Self::TypedSystemMetrics),
+            "FILESTREAM_SUMMARY_DELTA" => Some(Self::FilestreamSummaryDelta),
+            "RESPONSE_ORIGIN_HEADER" => Some(Self::ResponseOriginHeader),
             "RUN_EVENTS" => Some(Self::RunEvents),
             _ => None,
         }

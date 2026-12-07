@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/wandb/wandb/core/internal/filestreamstats"
+	"github.com/wandb/wandb/core/internal/gqlmock"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 	"github.com/wandb/wandb/core/internal/runhandle"
@@ -777,24 +778,24 @@ func TestHandleEventAnchor(t *testing.T) {
 					XShared: wrapperspb.Bool(tc.shared),
 				},
 			)
+			params := runupserter.RunUpserterParams{Settings: testSettings}
+			if tc.startingStep > 0 {
+				testSettings.Proto.Resume = wrapperspb.String("allow")
+				client := gqlmock.NewMockClient()
+				runupsertertest.StubRunResumeStatusWithStep(t, client, tc.startingStep-1)
+				runupsertertest.StubUpsertBucket(t, client)
+				params.GraphqlClientOrNil = client
+			}
+			upserter := runupsertertest.NewTestUpserterFromRun(t, &spb.RunRecord{
+				Entity:  "entity",
+				Project: "project",
+				RunId:   "run",
+			}, params)
+			defer upserter.Finish()
 			handle := runhandle.New()
 			finishInit := handle.WillInit()
 			defer finishInit()
-			require.NoError(
-				t,
-				handle.Init(
-					runupsertertest.NewTestUpserterFromRun(
-						t,
-						&spb.RunRecord{
-							Entity:       "entity",
-							Project:      "project",
-							RunId:        "run",
-							StartingStep: tc.startingStep,
-						},
-						runupserter.RunUpserterParams{Settings: testSettings},
-					),
-				),
-			)
+			require.NoError(t, handle.Init(upserter))
 			printer := observability.NewPrinter(0)
 			defer printer.Close()
 			handler := (&stream.HandlerFactory{Logger: observabilitytest.NewTestLogger(t), Settings: testSettings, TerminalPrinter: printer, RunHandle: handle}).New(

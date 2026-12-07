@@ -232,8 +232,6 @@ class InterfaceBase(abc.ABC):
             proto_run.tags.extend(run._settings.run_tags)
         if run._start_time is not None:
             proto_run.start_time.FromMicroseconds(int(run._start_time * 1e6))
-        if run._starting_step is not None:
-            proto_run.starting_step = run._starting_step
         if run._settings.git_remote_url is not None:
             proto_run.git.remote_url = run._settings.git_remote_url
         if run._settings.git_commit is not None:
@@ -255,15 +253,11 @@ class InterfaceBase(abc.ABC):
             proto_run.branch_point.run = run_moment.run
             proto_run.branch_point.metric = run_moment.metric
             proto_run.branch_point.value = run_moment.value
-        if run._forked:
-            proto_run.forked = run._forked
         if run._config is not None:
             config_dict = run._config._as_dict()  # type: ignore
             self._make_config(data=config_dict, obj=proto_run.config)
         if run._telemetry_obj:
             proto_run.telemetry.MergeFrom(run._telemetry_obj)
-        if run._start_runtime:
-            proto_run.runtime = run._start_runtime
         return proto_run
 
     def publish_run(self, run: Run) -> None:
