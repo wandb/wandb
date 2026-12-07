@@ -208,27 +208,29 @@ def test_run_publish_history(mock_run, parse_records, record_q):
     ],
 )
 def test_log_event_warns_and_drops_invalid_input(
-    mock_run, record_q, monkeypatch, kwargs, reason
+    mock_run, record_q, monkeypatch, capsys, kwargs, reason
 ):
     run = mock_run()
-    warnings = []
-    monkeypatch.setattr(wandb, "termwarn", lambda message: warnings.append(message))
+    monkeypatch.setattr("wandb.errors.term._printed_messages", set())
     for _ in range(2):
         assert run.log_event(**({"name": "checkpoint"} | kwargs)) is None
     assert record_q.empty()
-    assert len(warnings) == 1
-    assert reason in warnings[0]
+    warnings = capsys.readouterr().err
+    assert warnings.count("run.log_event() dropped an event") == 1
+    assert reason in warnings
 
 
-def test_log_event_warning_reasons_are_per_run(mock_run, monkeypatch):
-    warnings = []
-    monkeypatch.setattr(wandb, "termwarn", lambda message: warnings.append(message))
+def test_log_event_warning_reasons_are_deduplicated(mock_run, monkeypatch, capsys):
+    monkeypatch.setattr("wandb.errors.term._printed_messages", set())
     for _ in range(2):
         run = mock_run()
         for _ in range(2):
             run.log_event("")
             run.log_event("checkpoint", level="bad")
-    assert len(warnings) == 4
+    warnings = capsys.readouterr().err
+    assert warnings.count("run.log_event() dropped an event") == 2
+    assert "invalid name" in warnings
+    assert "invalid level" in warnings
 
 
 @pytest.mark.parametrize("level", ["debug", "iNfO", "WARN", "error", "FaTaL"])
@@ -302,14 +304,15 @@ def test_log_event_preserves_datetime_precision(mock_run, record_q, monkeypatch)
         time.tzset()
 
 
-def test_log_event_deduplicates_encoding_warning(mock_run, record_q, monkeypatch):
-    warnings = []
-    monkeypatch.setattr(wandb, "termwarn", lambda message: warnings.append(message))
+def test_log_event_deduplicates_encoding_warning(
+    mock_run, record_q, monkeypatch, capsys
+):
+    monkeypatch.setattr("wandb.errors.term._printed_messages", set())
     run = mock_run()
     for value in [2**63, 2**64]:
         run.log_event("checkpoint", attributes={"count": value})
     assert record_q.empty()
-    assert len(warnings) == 1
+    assert capsys.readouterr().err.count("run.log_event() dropped an event") == 1
 
 
 def test_log_event_publishes_typed_record(mock_run, record_q, monkeypatch):
@@ -377,14 +380,15 @@ def test_log_event_shared_mode_accepts_nonstep_anchors(mock_run, record_q, at):
     assert record_q.get_nowait().event.WhichOneof("anchor") != "step"
 
 
-def test_log_event_rejects_step_in_shared_mode(mock_run, record_q, monkeypatch):
-    warnings = []
-    monkeypatch.setattr(wandb, "termwarn", lambda message: warnings.append(message))
+def test_log_event_rejects_step_in_shared_mode(mock_run, record_q, monkeypatch, capsys):
+    monkeypatch.setattr("wandb.errors.term._printed_messages", set())
     run = mock_run(settings={"mode": "shared"})
     for step in [0, 12000]:
         run.log_event("checkpoint", at={"_step": step})
     assert record_q.empty()
-    assert len(warnings) == 1 and "shared" in warnings[0]
+    warnings = capsys.readouterr().err
+    assert warnings.count("run.log_event() dropped an event") == 1
+    assert "shared" in warnings
 
 
 def test_log_event_rejects_finished_run(mock_run):

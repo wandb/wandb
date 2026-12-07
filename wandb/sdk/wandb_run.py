@@ -588,8 +588,6 @@ class Run:
         # "attached" runs (run objects shared through multiprocessing).
         self._local_step = 0
 
-        self._event_warnings: set[str] = set()
-
         # TODO: eventually would be nice to make this configurable using self._settings._start_time
         #  need to test (jhr): if you set start time to 2 days ago and run a test for 15 minutes,
         #  does the total time get calculated right (not as 2 days and 15 minutes)?
@@ -3808,9 +3806,8 @@ class Run:
             reason = f"invalid {error['loc'][0]} ({error['type']})"
         except (ValueError, TypeError, OverflowError, UnicodeError):
             reason = reason or "event cannot be represented by the run event protocol"
-        if reason and reason not in self._event_warnings:
-            self._event_warnings.add(reason)
-            wandb.termwarn(f"run.log_event() dropped an event: {reason}")
+        if reason:
+            wandb.termwarn(f"run.log_event() dropped an event: {reason}", repeat=False)
 
     def __enter__(self) -> Run:
         return self
