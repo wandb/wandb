@@ -41,7 +41,6 @@ REFERENCE_ATTRIBUTES = set(
         "save",
         "settings",
         "start_time",
-        "starting_step",
         "status",
         "step",
         "summary",
