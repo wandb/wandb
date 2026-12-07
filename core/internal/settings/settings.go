@@ -654,6 +654,12 @@ func (s *Settings) GetStatsTrackProcessTree() bool {
 	return s.Proto.XStatsTrackProcessTree.GetValue()
 }
 
+// IsStatsTyped reports whether to store the typed form of each system
+// metrics sample in the transaction log, next to the legacy items.
+func (s *Settings) IsStatsTyped() bool {
+	return s.Proto.XStatsTyped.GetValue()
+}
+
 // Whether to skip cgroup resource limits for system metric percentages.
 func (s *Settings) GetStatsNoCgroup() bool {
 	return s.Proto.XStatsNoCgroup.GetValue()
