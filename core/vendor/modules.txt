@@ -377,7 +377,7 @@ github.com/charmbracelet/x/ansi/parser
 # github.com/charmbracelet/x/exp/golden v0.1.0
 ## explicit; go 1.24.0
 github.com/charmbracelet/x/exp/golden
-# github.com/charmbracelet/x/exp/teatest/v2 v2.0.0-20261204065325-e2f5afe308ce
+# github.com/charmbracelet/x/exp/teatest/v2 v2.0.0-20261206002344-4cc49e817cf1
 ## explicit; go 1.24.2
 github.com/charmbracelet/x/exp/teatest/v2
 # github.com/charmbracelet/x/term v0.2.2
@@ -580,10 +580,6 @@ github.com/klauspost/compress/internal/regmask
 github.com/klauspost/compress/internal/snapref
 github.com/klauspost/compress/zstd
 github.com/klauspost/compress/zstd/internal/xxhash
-# github.com/klauspost/cpuid/v2 v2.4.2
-## explicit; go 1.24.0
-github.com/klauspost/cpuid/v2
-github.com/klauspost/cpuid/v2/topology
 # github.com/kr/text v0.2.0
 ## explicit
 # github.com/kylelemons/godebug v1.1.0
@@ -680,26 +676,27 @@ github.com/wandb/simplejsonext
 # github.com/xo/terminfo v1.3.1
 ## explicit; go 1.25
 github.com/xo/terminfo
-# github.com/zeebo/xxh3 v1.1.0
+# github.com/zeebo/xxh3 v1.2.0
 ## explicit; go 1.22
 github.com/zeebo/xxh3
 # go.opentelemetry.io/auto/sdk v1.2.2
 ## explicit; go 1.25.0
 go.opentelemetry.io/auto/sdk
 go.opentelemetry.io/auto/sdk/internal/telemetry
-# go.opentelemetry.io/contrib/detectors/gcp v1.47.0
+# go.opentelemetry.io/contrib/detectors/gcp v1.48.0
 ## explicit; go 1.26.0
 go.opentelemetry.io/contrib/detectors/gcp
 go.opentelemetry.io/contrib/detectors/gcp/internal
-# go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0
+# go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.73.0
 ## explicit; go 1.26.0
 go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc
 go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc/internal
-# go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0
+# go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
 ## explicit; go 1.26.0
 go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp
 go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/internal/request
 go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/internal/semconv
+go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp/internal/x
 # go.opentelemetry.io/otel v1.48.0
 ## explicit; go 1.26.0
 go.opentelemetry.io/otel
@@ -716,12 +713,10 @@ go.opentelemetry.io/otel/propagation/internal/hextable
 go.opentelemetry.io/otel/semconv/internal/metricpool
 go.opentelemetry.io/otel/semconv/v1.26.0
 go.opentelemetry.io/otel/semconv/v1.37.0
-go.opentelemetry.io/otel/semconv/v1.37.0/rpcconv
-go.opentelemetry.io/otel/semconv/v1.43.0
-go.opentelemetry.io/otel/semconv/v1.43.0/httpconv
-go.opentelemetry.io/otel/semconv/v1.43.0/rpcconv
 go.opentelemetry.io/otel/semconv/v1.45.0
+go.opentelemetry.io/otel/semconv/v1.45.0/httpconv
 go.opentelemetry.io/otel/semconv/v1.45.0/otelconv
+go.opentelemetry.io/otel/semconv/v1.45.0/rpcconv
 # go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp v0.24.0
 ## explicit; go 1.26.0
 go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp
@@ -804,7 +799,7 @@ go.uber.org/mock/gomock
 # go.yaml.in/yaml/v3 v3.0.6
 ## explicit; go 1.16
 go.yaml.in/yaml/v3
-# gocloud.dev v0.49.0
+# gocloud.dev v0.50.0
 ## explicit; go 1.26.0
 gocloud.dev/aws
 gocloud.dev/blob
@@ -821,7 +816,7 @@ gocloud.dev/internal/openurl
 gocloud.dev/internal/otel
 gocloud.dev/internal/retry
 gocloud.dev/internal/useragent
-# golang.org/x/crypto v0.59.0
+# golang.org/x/crypto v0.60.0
 ## explicit; go 1.26.0
 golang.org/x/crypto/chacha20
 golang.org/x/crypto/chacha20poly1305
@@ -832,7 +827,7 @@ golang.org/x/crypto/internal/alias
 golang.org/x/crypto/internal/poly1305
 golang.org/x/crypto/pkcs12
 golang.org/x/crypto/pkcs12/internal/rc2
-# golang.org/x/exp v0.0.0-20261201173642-769317750722
+# golang.org/x/exp v0.0.0-20261206190424-7640f1e0f9bf
 ## explicit; go 1.26.0
 golang.org/x/exp/constraints
 # golang.org/x/image v0.48.0
