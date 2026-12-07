@@ -198,7 +198,7 @@ func TestSendEventFeatureLookupRetry(t *testing.T) {
 		wantWarnings int
 	}{
 		{false, nil, 1},
-		{true, []string{"pending", "later"}, 0},
+		{true, []string{"pending", "during-outage", "later"}, 0},
 	} {
 		t.Run(fmt.Sprintf("enabled=%v", tc.enabled), func(t *testing.T) {
 			client := gqlmock.NewMockClient()
@@ -216,8 +216,10 @@ func TestSendEventFeatureLookupRetry(t *testing.T) {
 			fileStream := filestreamtest.NewFakeFileStream()
 			printer := observability.NewPrinter(10)
 			defer printer.Close()
+			now := time.Unix(0, 0)
 			x := makeSenderWithFileStream(t, client, fileStream,
 				func(factory *stream.SenderFactory) {
+					factory.GetNow = func() time.Time { return now }
 					factory.RunHandle = runhandle.New()
 					factory.Printer = printer
 					factory.FeatureProvider = featurechecker.New(client, factory.Logger)
@@ -229,6 +231,12 @@ func TestSendEventFeatureLookupRetry(t *testing.T) {
 			assert.Empty(t, printer.Read())
 
 			x.Sender.SendRecord(&spb.Record{
+				RecordType: &spb.Record_Event{Event: &spb.EventRecord{EventId: "during-outage"}},
+			}, nil)
+			assert.Empty(t, fileStream.GetUpdates())
+			assert.Len(t, client.AllRequests(), 1)
+			now = now.Add(30 * time.Second)
+			x.Sender.SendRecord(&spb.Record{
 				RecordType: &spb.Record_Event{Event: &spb.EventRecord{EventId: "later"}},
 			}, nil)
 
@@ -238,31 +246,86 @@ func TestSendEventFeatureLookupRetry(t *testing.T) {
 			}
 			assert.Equal(t, tc.wantIDs, ids)
 			assert.Len(t, printer.Read(), tc.wantWarnings)
+			assert.Len(t, client.AllRequests(), 2)
 		})
 	}
 }
 
-func TestSendPendingEventOnExit(t *testing.T) {
+func TestSendEventFeatureLookupBackoff(t *testing.T) {
+	client := gqlmock.NewMockClient()
+	for range 7 {
+		client.StubMatchWithError(
+			gqlmock.WithOpName("ServerFeaturesQuery"),
+			fmt.Errorf("server unreachable"),
+		)
+	}
+	now := time.Unix(0, 0)
+	x := makeSenderWithFileStream(t, client, filestreamtest.NewFakeFileStream(),
+		func(factory *stream.SenderFactory) {
+			factory.GetNow = func() time.Time { return now }
+			factory.FeatureProvider = featurechecker.New(client, factory.Logger)
+		})
+	event := &spb.Record{RecordType: &spb.Record_Event{Event: &spb.EventRecord{EventId: "pending"}}}
+	x.Sender.SendRecord(event, nil)
+	for i, window := range []time.Duration{
+		30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 5 * time.Minute, 5 * time.Minute,
+	} {
+		now = now.Add(window - time.Nanosecond)
+		for range 20 {
+			x.Sender.SendRecord(event, nil)
+		}
+		require.Len(t, client.AllRequests(), i+1)
+		now = now.Add(time.Nanosecond)
+		x.Sender.SendRecord(event, nil)
+		require.Len(t, client.AllRequests(), i+2)
+	}
+}
+
+func TestSendPendingEventsCap(t *testing.T) {
 	client := gqlmock.NewMockClient()
 	client.StubMatchWithError(
 		gqlmock.WithOpName("ServerFeaturesQuery"),
-		fmt.Errorf("temporary feature lookup failure"),
+		fmt.Errorf("server unreachable"),
 	)
-	client.StubMatchOnce(
-		gqlmock.WithOpName("ServerFeaturesQuery"),
-		`{"serverInfo":{"features":[{"name":"RUN_EVENTS","isEnabled":true}]}}`,
-	)
+	client.StubMatchOnce(gqlmock.WithOpName("ServerFeaturesQuery"),
+		`{"serverInfo":{"features":[{"name":"RUN_EVENTS","isEnabled":true}]}}`)
+	now := time.Unix(0, 0)
 	fileStream := filestreamtest.NewFakeFileStream()
+	printer := observability.NewPrinter(10)
 	x := makeSenderWithFileStream(t, client, fileStream,
 		func(factory *stream.SenderFactory) {
+			factory.GetNow = func() time.Time { return now }
 			factory.RunHandle = runhandle.New()
+			factory.Printer = printer
 			factory.FeatureProvider = featurechecker.New(client, factory.Logger)
 		})
-	x.Sender.SendRecord(&spb.Record{
-		RecordType: &spb.Record_Event{Event: &spb.EventRecord{EventId: "pending"}},
-	}, nil)
+	for i := range 1001 {
+		x.Sender.SendRecord(&spb.Record{
+			RecordType: &spb.Record_Event{Event: &spb.EventRecord{EventId: fmt.Sprint(i)}},
+		}, nil)
+	}
+	assert.Equal(t, []observability.PrinterMessage{{
+		Severity: observability.Warning,
+		Content:  "run events are being dropped because the W&B server could not be reached",
+	}}, printer.Read())
+	for i := 1001; i < 1005; i++ {
+		x.Sender.SendRecord(&spb.Record{
+			RecordType: &spb.Record_Event{Event: &spb.EventRecord{EventId: fmt.Sprint(i)}},
+		}, nil)
+	}
+	assert.Empty(t, printer.Read())
 	assert.Empty(t, fileStream.GetUpdates())
-
+	assert.Len(t, client.AllRequests(), 1)
+	now = now.Add(30 * time.Second)
+	x.Sender.SendRecord(&spb.Record{
+		RecordType: &spb.Record_Event{Event: &spb.EventRecord{EventId: "1005"}},
+	}, nil)
+	updates := fileStream.GetUpdates()
+	require.Len(t, updates, 1000)
+	for i, update := range updates {
+		assert.Equal(t, fmt.Sprint(i+6), update.(*filestream.RunEventUpdate).Record.EventId)
+	}
+	assert.Empty(t, printer.Read())
 	request, responses := runworktest.SimpleRequest(t, "exit")
 	x.Sender.SendRecord(&spb.Record{
 		RecordType: &spb.Record_Exit{Exit: &spb.RunExitRecord{}},
@@ -272,10 +335,66 @@ func TestSendPendingEventOnExit(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("shutdown did not finish")
 	}
+	assert.Contains(t, x.Logs.String(), `"droppedRunEvents":6`)
+	assert.Len(t, client.AllRequests(), 2)
+}
 
-	updates := fileStream.GetUpdates()
-	require.Len(t, updates, 1)
-	assert.Equal(t, "pending", updates[0].(*filestream.RunEventUpdate).Record.EventId)
+func TestSendPendingEventOnExit(t *testing.T) {
+	for _, recovered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("recovered=%v", recovered), func(t *testing.T) {
+			client := gqlmock.NewMockClient()
+			client.StubMatchWithError(
+				gqlmock.WithOpName("ServerFeaturesQuery"),
+				fmt.Errorf("temporary feature lookup failure"),
+			)
+			var wantIDs []string
+			if recovered {
+				client.StubMatchOnce(
+					gqlmock.WithOpName("ServerFeaturesQuery"),
+					`{"serverInfo":{"features":[{"name":"RUN_EVENTS","isEnabled":true}]}}`,
+				)
+				wantIDs = []string{"first", "second", "third"}
+			} else {
+				client.StubMatchWithError(
+					gqlmock.WithOpName(
+						"ServerFeaturesQuery",
+					),
+					fmt.Errorf("server still unreachable"),
+				)
+			}
+			fileStream := filestreamtest.NewFakeFileStream()
+			x := makeSenderWithFileStream(t, client, fileStream,
+				func(factory *stream.SenderFactory) {
+					factory.GetNow = func() time.Time { return time.Unix(0, 0) }
+					factory.RunHandle = runhandle.New()
+					factory.FeatureProvider = featurechecker.New(client, factory.Logger)
+				})
+			for _, id := range []string{"first", "second", "third"} {
+				x.Sender.SendRecord(&spb.Record{
+					RecordType: &spb.Record_Event{Event: &spb.EventRecord{EventId: id}},
+				}, nil)
+			}
+			assert.Empty(t, fileStream.GetUpdates())
+			assert.Len(t, client.AllRequests(), 1)
+
+			request, responses := runworktest.SimpleRequest(t, "exit")
+			x.Sender.SendRecord(&spb.Record{
+				RecordType: &spb.Record_Exit{Exit: &spb.RunExitRecord{}},
+			}, request)
+			select {
+			case <-responses:
+			case <-time.After(5 * time.Second):
+				t.Fatal("shutdown did not finish")
+			}
+			var ids []string
+			for _, update := range fileStream.GetUpdates() {
+				ids = append(ids, update.(*filestream.RunEventUpdate).Record.EventId)
+			}
+			assert.Equal(t, wantIDs, ids)
+			assert.Len(t, client.AllRequests(), 2)
+			assert.True(t, client.AllStubsUsed())
+		})
+	}
 }
 
 func TestSendEventAfterExit(t *testing.T) {
