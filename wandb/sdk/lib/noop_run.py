@@ -69,7 +69,6 @@ class NoopRun(wandb_run.Run):
         self.summary = SummaryDisabled()  # type: ignore
 
         self._start_time = time.time()
-        self._starting_step = 0
         self._step = 0
         self._attach_id = None
         self._interface = None
