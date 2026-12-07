@@ -919,6 +919,8 @@ pub struct AcceleratorMetrics {
     /// For a partition of a physical device, such as a MIG instance: the uuid
     /// of the physical device, the partition's profile, such as "3g.40gb", and
     /// its share of the physical device, such as 3/7 of the compute slices.
+    /// The sample includes the physical device with its own readings and binding,
+    /// so readers count only its partitions toward GPU time.
     /// Partitions have no legacy keys.
     #[prost(string, tag = "9")]
     pub parent_uuid: ::prost::alloc::string::String,
