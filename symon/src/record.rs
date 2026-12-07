@@ -4,7 +4,7 @@
 //! GPUs it asked for, each with its binding to the client's process: PROCESS
 //! for the GPUs the process uses, and what its job says for the others.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crate::job::Job;
 use crate::metrics::{self, Field, Readings, Sample};
@@ -36,43 +36,19 @@ pub fn typed_record(
         );
         !gpu || gpu_device_ids.is_empty() || gpu_device_ids.contains(&(device.index as i32))
     });
-    // DCGM knows a GPU by its index. Its entry takes the identity NVML has
-    // for that GPU, so a reader can tell that the two are one device.
-    let identities: HashMap<u32, (String, String, String)> = record
-        .accelerators
-        .iter()
-        .filter(|device| device.source == "nvml" && device.parent_uuid.is_empty())
-        .map(|device| {
-            let identity = (
-                device.uuid.clone(),
-                device.model.clone(),
-                device.pci_bus_id.clone(),
-            );
-            (device.index, identity)
-        })
-        .collect();
     for device in &mut record.accelerators {
         if device.source == "dcgm" {
-            if let Some((uuid, model, pci_bus_id)) = identities.get(&device.index) {
-                device.uuid.clone_from(uuid);
-                device.model.clone_from(model);
-                device.pci_bus_id.clone_from(pci_bus_id);
-            }
+            // DCGM numbers GPUs in the host engine's view.
             continue;
         }
-        // Only NVML lists the processes on a device.
-        if device.source == "nvml"
-            && let Some(users) = sample.gpu_pids.get(&device.uuid)
-        {
-            device.process_count = Some(users.len() as u32);
-        }
-        device.set_binding(if gpus_in_use.contains(device.uuid.as_str()) {
+        let binding = if device.source == "nvml" && gpus_in_use.contains(device.uuid.as_str()) {
             Binding::Process
         } else {
             job.binding(device)
-        });
+        };
+        device.set_binding(binding);
     }
-    // After the device filter, which does not apply to scoped readings.
+    // Scoped devices bypass the device filter and keep their collector's binding.
     if let Some(readings) = scoped {
         metrics::merge(&mut record, &readings.record);
     }
@@ -96,28 +72,30 @@ mod tests {
     use crate::wandb_internal::AcceleratorMetrics;
 
     #[test]
-    fn binds_gpus_to_the_process_then_the_job_and_counts_their_processes() {
-        let gpu = |index, source: &str| AcceleratorMetrics {
+    fn binds_gpus_and_preserves_the_nvml_compute_count() {
+        let gpu = |index, source: &str, uuid: &str, process_count| AcceleratorMetrics {
             r#type: AcceleratorType::NvidiaGpu as i32,
             index,
-            uuid: if source == "nvml" {
-                format!("GPU-{index}")
-            } else {
-                String::new()
-            },
+            uuid: uuid.to_string(),
             source: source.to_string(),
+            process_count,
             ..Default::default()
         };
         let sample = Sample {
             record: SystemMetricsSample {
-                accelerators: vec![gpu(0, "nvml"), gpu(1, "nvml"), gpu(1, "dcgm")],
+                accelerators: vec![
+                    gpu(0, "nvml", "", None),
+                    gpu(1, "nvml", "GPU-1", Some(1)),
+                    gpu(1, "dcgm", "", None),
+                    AcceleratorMetrics {
+                        r#type: AcceleratorType::AmdGpu as i32,
+                        source: "rocm-smi".to_string(),
+                        ..Default::default()
+                    },
+                ],
                 ..Default::default()
             },
-            gpu_pids: [
-                ("GPU-0".to_string(), vec![42]),
-                ("GPU-1".to_string(), vec![7, 8]),
-            ]
-            .into(),
+            gpu_pids: [(String::new(), vec![42]), ("GPU-1".to_string(), vec![7, 8])].into(),
             ..Default::default()
         };
 
@@ -131,9 +109,10 @@ mod tests {
         assert_eq!(
             bound,
             [
-                ("GPU-0", Binding::Process, Some(1)),
-                ("GPU-1", Binding::Visible, Some(2)),
-                ("GPU-1", Binding::Unspecified, None),
+                ("", Binding::Process, None),
+                ("GPU-1", Binding::Visible, Some(1)),
+                ("", Binding::Unspecified, None),
+                ("", Binding::Visible, None),
             ]
         );
     }

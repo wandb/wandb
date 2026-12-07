@@ -39,8 +39,9 @@ const (
 	Binding_VISIBLE_DEVICES Binding = 2
 	// A process of the monitored tree is on the device.
 	Binding_PROCESS Binding = 3
-	// The monitored process runs in a Kubernetes pod, which sees only the
-	// devices assigned to it.
+	// Device assignment inferred from a Kubernetes pod outside a Slurm job.
+	// A privileged pod or one exposing all GPUs without an allocation can
+	// see devices assigned to other jobs.
 	Binding_SCHEDULER Binding = 4
 )
 
@@ -1525,12 +1526,15 @@ type AcceleratorMetrics struct {
 	// For a partition of a physical device, such as a MIG instance: the uuid
 	// of the physical device, the partition's profile, such as "3g.40gb", and
 	// its share of the physical device, such as 3/7 of the compute slices.
+	// For a parent with partitions in the sample, use the partitions' bindings
+	// and shares to count the job's allocation on that device.
 	// Partitions have no legacy keys.
 	ParentUuid string   `protobuf:"bytes,9,opt,name=parent_uuid,json=parentUuid,proto3" json:"parent_uuid,omitempty"`
 	Profile    string   `protobuf:"bytes,10,opt,name=profile,proto3" json:"profile,omitempty"`
 	Share      *float64 `protobuf:"fixed64,11,opt,name=share,proto3,oneof" json:"share,omitempty"`
 	// Compute processes the driver lists on the device, whoever owns them.
-	// Unset when the collector has no process list.
+	// Zero when the compute query succeeds with an empty list, unset when
+	// the collector has no compute process list.
 	ProcessCount *uint32 `protobuf:"varint,12,opt,name=process_count,json=processCount,proto3,oneof" json:"process_count,omitempty"`
 	// Fraction of time the compute units were busy, as each vendor defines it.
 	UtilizationRatio *float64 `protobuf:"fixed64,20,opt,name=utilization_ratio,json=utilizationRatio,proto3,oneof" json:"utilization_ratio,omitempty"`

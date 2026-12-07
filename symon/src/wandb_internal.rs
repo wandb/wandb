@@ -919,6 +919,8 @@ pub struct AcceleratorMetrics {
     /// For a partition of a physical device, such as a MIG instance: the uuid
     /// of the physical device, the partition's profile, such as "3g.40gb", and
     /// its share of the physical device, such as 3/7 of the compute slices.
+    /// For a parent with partitions in the sample, use the partitions' bindings
+    /// and shares to count the job's allocation on that device.
     /// Partitions have no legacy keys.
     #[prost(string, tag = "9")]
     pub parent_uuid: ::prost::alloc::string::String,
@@ -927,7 +929,8 @@ pub struct AcceleratorMetrics {
     #[prost(double, optional, tag = "11")]
     pub share: ::core::option::Option<f64>,
     /// Compute processes the driver lists on the device, whoever owns them.
-    /// Unset when the collector has no process list.
+    /// Zero when the compute query succeeds with an empty list, unset when
+    /// the collector has no compute process list.
     #[prost(uint32, optional, tag = "12")]
     pub process_count: ::core::option::Option<u32>,
     /// Fraction of time the compute units were busy, as each vendor defines it.
@@ -1351,8 +1354,9 @@ pub enum Binding {
     VisibleDevices = 2,
     /// A process of the monitored tree is on the device.
     Process = 3,
-    /// The monitored process runs in a Kubernetes pod, which sees only the
-    /// devices assigned to it.
+    /// Device assignment inferred from a Kubernetes pod outside a Slurm job.
+    /// A privileged pod or one exposing all GPUs without an allocation can
+    /// see devices assigned to other jobs.
     Scheduler = 4,
 }
 impl Binding {
