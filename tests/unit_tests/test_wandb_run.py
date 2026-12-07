@@ -41,7 +41,6 @@ REFERENCE_ATTRIBUTES = set(
         "save",
         "settings",
         "start_time",
-        "starting_step",
         "status",
         "step",
         "summary",
@@ -70,9 +69,11 @@ def test_run_step_property():
 
 def test_log_avoids_mutation():
     with wandb.init(mode="offline") as run:
-        d = dict(this=1)
+        image = wandb.Image(np.zeros((2, 2, 3), dtype=np.uint8))
+        chart = wandb.plot.line(wandb.Table(["x", "y"], [[1, 2]]), "x", "y")
+        d = dict(this=1, nested=dict(image=image, chart=chart))
         run.log(d)
-        assert d == dict(this=1)
+        assert d == dict(this=1, nested=dict(image=image, chart=chart))
 
 
 def test_display():
