@@ -146,7 +146,7 @@ func validateColumns(
 		switch _, valueTypeOK := cesScorerValueTypes[scorer.GetValueType()]; {
 		case !valueTypeOK:
 			return fmt.Errorf(
-				"scorer %q has unknown value type %v",
+				"scorer %q has unsupported value type %v",
 				scorer.GetName(), scorer.GetValueType())
 		case scorers[scorer.GetName()]:
 			return fmt.Errorf("duplicate scorer %q", scorer.GetName())
