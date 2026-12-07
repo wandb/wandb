@@ -158,6 +158,8 @@ message BranchPoint {
 // updated (like `entity` and `project`, which are determined through a query
 // if not given).
 message RunRecord {
+  reserved 14, 20, 22;
+
   // A unique ID for this run segment.
   //
   // This is essentially a unique ID for a transaction log. If a run consists
@@ -178,15 +180,12 @@ message RunRecord {
   SettingsRecord settings = 11;
   string sweep_id = 12;
   string host = 13;
-  int64 starting_step = 14;
 
   string storage_id = 16;
   google.protobuf.Timestamp start_time = 17;
   bool resumed = 18;
   TelemetryRecord telemetry = 19;
-  int32 runtime = 20;
   GitRepoRecord git = 21;
-  bool forked = 22;
 
   // Information about the source if this is a fork or rewind of another run.
   BranchPoint branch_point = 23;
@@ -1790,4 +1789,11 @@ enum ServerFeature {
   // Indicates that the server supports Project.acceptsSummaryDelta, which says
   // whether a run's filestream may send its summary as deltas.
   FILESTREAM_SUMMARY_DELTA = 43;
+
+  // Indicates that the server marks every API response with the
+  // `X-Wandb-Server: gorilla` header.
+  //
+  // A filestream 404 without that header then likely came from something in
+  // front of the server, like a load balancer, rather than from the server.
+  RESPONSE_ORIGIN_HEADER = 44;
 }
