@@ -11,13 +11,14 @@ import socket
 import sys
 import traceback
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import quote, unquote
 
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int32Value, StringValue
 from pydantic import BaseModel, ConfigDict, Field
-from typing_extensions import Self
+from typing_extensions import Self, override
 
 import wandb
 from wandb import env, util
@@ -57,6 +58,40 @@ CLIENT_ONLY_SETTINGS = (
     "x_sync_dir_suffix",
 )
 """Python-only keys that are not fields on the settings proto."""
+
+_DEEP_COPY_SETTINGS = (
+    "azure_account_url_to_access_key",
+    "config_paths",
+    "capture_loggers",
+    "fork_from",
+    "ignore_globs",
+    "resume_from",
+    "x_extra_http_headers",
+    "x_proxies",
+    "x_stats_open_metrics_endpoints",
+    "x_stats_open_metrics_filters",
+    "x_stats_open_metrics_http_headers",
+    "x_stats_disk_paths",
+    "x_stats_gpu_device_ids",
+)
+"""Settings that must be deep-copied when cloning a Settings instance.
+
+All of these must be safe to deep-copy, meaning they should essentially be
+collections of primitive types. Settings of primitive types like 'str' should
+not be in this list because they're immutable and thus safe to shallow-copy.
+"""
+
+_SHALLOW_COPY_SETTINGS = (
+    "anonymous",
+    "stop_fn",
+    "backup_sync_dir_fn",
+)
+"""Settings that can be shallow-copied when cloning.
+
+This is used for types that can't be deep-copied safely and aren't obviously
+immutable. For example, `deepcopy(threading.Event().set)` raises an error,
+so a Callable can't be deep-copied.
+"""
 
 HISTORY_VALUE_ENCODING_JSON = "json"
 HISTORY_VALUE_ENCODING_TYPED = "typed"
@@ -657,6 +692,20 @@ class Settings(BaseModel, validate_assignment=True):
     x_extra_http_headers: dict[str, str] | None = None
     """Additional headers to add to all outgoing HTTP requests."""
 
+    x_application: str = ""
+    """The W&B-provided application or feature being used.
+
+    If not set, then `wandb sync` uses the default value "wandb-sync", and
+    `wandb.init()` in Python uses the default value "wandb-init".
+
+    SDKs or applications that wrap the W&B SDK can provide a different value
+    for telemetry purposes.
+
+    This is set as the X-Wandb-Application request header where appropriate.
+
+    <!-- lazydoc-ignore -->
+    """
+
     x_file_stream_max_bytes: int | None = None
     """An approximate maximum request size for the filestream API.
 
@@ -1023,6 +1072,13 @@ class Settings(BaseModel, validate_assignment=True):
 
     Adds the `wandb.cpu` and `wandb.memory.rssMB` system metrics. On by default
     in development and release-candidate versions, off in releases.
+    """
+
+    x_stats_typed: bool = False
+    """Store the typed form of each system metrics sample in the transaction log.
+
+    The typed sample is stored next to the legacy items, which are always
+    written.
     """
 
     x_sync: bool = False
@@ -2123,6 +2179,27 @@ class Settings(BaseModel, validate_assignment=True):
             self.update_from_dict(d)
 
     # Helper methods.
+
+    def clone(self) -> Settings:
+        """Returns a deep copy of self.
+
+        This should be used instead of Pydantic's `model_copy()`, which is
+        shallow, or `model_copy(deep=True)`, which breaks when certain settings
+        are set to values that cannot be deep-copied.
+        """
+        return deepcopy(self)
+
+    @override
+    def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Self:
+        # "test_deepcopy_settings" checks that every field is either immutable,
+        # marked safe to shallow copy, or marked safe to deep copy.
+        return self.model_copy(
+            update={
+                key: deepcopy(getattr(self, key), memo=memo)
+                for key in _DEEP_COPY_SETTINGS
+                if key in self.model_fields_set
+            }
+        )
 
     def to_proto(self) -> wandb_settings_pb2.Settings:
         """Generate a protobuf representation of the settings.

@@ -16,7 +16,7 @@ dependencies = [
     "protobuf>=5,!=5.28.0,!=5.29.0,<8",
     "PyYAML",
     "platformdirs",
-    "typing_extensions>=4.8,<5",
+    "typing_extensions>=4.10,<5",
     "pydantic>=2.6,<3",
     "packaging",
     "opentelemetry-api>=1.43.0",
