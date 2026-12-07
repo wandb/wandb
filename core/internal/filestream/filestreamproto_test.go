@@ -75,8 +75,12 @@ func TestProtobufBody(t *testing.T) {
 	data, more := state.Pop(request, observability.NewNoOpLogger(), observability.NewPrinter(0))
 	require.False(t, more)
 	beforeSend := time.Now()
-	upload := data.toProto()
+	body, contentType, err := marshalRequest(data)
 	afterSend := time.Now()
+	require.NoError(t, err)
+	require.Equal(t, "application/vnd.wandb.filestream.proto+v1", contentType)
+	var upload filestreamv1.FileStreamUpload
+	require.NoError(t, proto.Unmarshal(body, &upload))
 
 	files := make(map[string]*filestreamv1.FileStreamChunk)
 	for _, file := range upload.Files {
@@ -128,7 +132,10 @@ func TestLegacyStatsUseJSON(t *testing.T) {
 			Item:      []*spb.StatsItem{{Key: "cpu", ValueJson: "25"}},
 		},
 	}).Apply(UpdateContext{
-		UseProto:    func() bool { return true },
+		UseProto: func() bool {
+			t.Error("UseProto called for a record without a sample")
+			return true
+		},
 		MakeRequest: request.Merge,
 		Settings:    settings.New(),
 		Logger:      logger,

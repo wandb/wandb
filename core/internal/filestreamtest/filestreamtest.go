@@ -43,6 +43,7 @@ func (fs *FakeFileStream) GetRequest(
 			Settings: s,
 			Logger:   observability.NewNoOpLogger(),
 			Printer:  observability.NewPrinter(0),
+			UseProto: func() bool { return false },
 		})
 	}
 
