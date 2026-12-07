@@ -99,6 +99,9 @@ type Handler struct {
 	// when not running in shared mode.
 	partialHistoryStep int64
 
+	// lastHistoryStep is nil until a committed step is known.
+	lastHistoryStep *int64
+
 	// pollExitLogRateLimit limits log messages when handling PollExit requests
 	pollExitLogRateLimit *rate.Limiter
 
@@ -269,8 +272,8 @@ func (h *Handler) handleRecord(record *spb.Record, request *runwork.Request) {
 			if h.partialHistory == nil {
 				h.initializePartialHistory()
 			}
-			if h.partialHistoryStep > 0 {
-				x.Event.Anchor = &spb.EventRecord_Step{Step: h.partialHistoryStep - 1}
+			if h.lastHistoryStep != nil {
+				x.Event.Anchor = &spb.EventRecord_Step{Step: *h.lastHistoryStep}
 			}
 		}
 	case *spb.Record_Exit:
@@ -1105,12 +1108,7 @@ func (h *Handler) handlePartialHistorySync(request *spb.PartialHistoryRequest) {
 func (h *Handler) initializePartialHistory() {
 	h.partialHistory = runhistory.New()
 
-	// TODO: Remove this when we don't need steps in the transaction log.
-	//
-	// This sets up the initial step for resumed/forked/rewound runs.
-	// It assumes that no records are sent until the initial RunRecord
-	// gets a response. This is true for now, but will be false when
-	// `wandb.init()` becomes async.
+	// Resume metadata is available before any history records arrive.
 	upserter, err := h.runHandle.Upserter()
 	if err != nil {
 		h.logger.CaptureError("stream", errors.New("handler: got history before run initialized"))
@@ -1118,6 +1116,10 @@ func (h *Handler) initializePartialHistory() {
 		return
 	}
 	h.partialHistoryStep = upserter.StartingStep()
+	if h.partialHistoryStep > 0 {
+		lastStep := h.partialHistoryStep - 1
+		h.lastHistoryStep = &lastStep
+	}
 }
 
 // flushPartialHistory finalizes and resets the accumulated run history.
@@ -1203,6 +1205,7 @@ func (h *Handler) flushPartialHistory(useStep bool, nextStep int64) {
 	}
 	if useStep {
 		historyRecord.Step = &spb.HistoryStep{Num: currentStep}
+		h.lastHistoryStep = &currentStep
 	}
 	h.fwdRecord(&spb.Record{
 		RecordType: &spb.Record_History{

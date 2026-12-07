@@ -758,18 +758,22 @@ func TestHandleEventAnchor(t *testing.T) {
 		name         string
 		shared       bool
 		startingStep int64
-		commit       bool
+		history      []data
 		anchor       *spb.EventRecord
 		want         *spb.EventRecord
 	}{
 		{name: "before first commit", anchor: &spb.EventRecord{}, want: &spb.EventRecord{}},
-		{name: "last committed step", commit: true, anchor: &spb.EventRecord{}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 7}}},
-		{name: "shared", shared: true, commit: true, anchor: &spb.EventRecord{}, want: &spb.EventRecord{}},
+		{name: "last committed step", history: []data{{step: 7, flush: true}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 7}}},
+		{name: "shared", shared: true, history: []data{{step: 7, flush: true}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{}},
 		{name: "resumed", startingStep: 20, anchor: &spb.EventRecord{}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 19}}},
-		{name: "explicit zero", commit: true, anchor: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 0}}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 0}}},
+		{name: "skipped uncommitted step", history: []data{{step: 0, flush: true}, {step: 10}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 0}}},
+		{name: "first high uncommitted step", history: []data{{step: 10}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{}},
+		{name: "resumed uncommitted step", startingStep: 20, history: []data{{step: 30}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 19}}},
+		{name: "consecutive commits", history: []data{{stepNil: true, flush: true}, {stepNil: true, flush: true}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 1}}},
+		{name: "explicit zero", history: []data{{step: 7, flush: true}}, anchor: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 0}}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 0}}},
 		{name: "explicit step", anchor: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 12000}}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 12000}}},
-		{name: "metric", commit: true, anchor: &spb.EventRecord{Anchor: &spb.EventRecord_Metric{Metric: &spb.EventMetricAnchor{Name: "tokens", Value: 42}}}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Metric{Metric: &spb.EventMetricAnchor{Name: "tokens", Value: 42}}}},
-		{name: "time", commit: true, anchor: &spb.EventRecord{Anchor: &spb.EventRecord_Time{Time: timestamppb.New(time.UnixMilli(1234))}}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Time{Time: timestamppb.New(time.UnixMilli(1234))}}},
+		{name: "metric", history: []data{{step: 7, flush: true}}, anchor: &spb.EventRecord{Anchor: &spb.EventRecord_Metric{Metric: &spb.EventMetricAnchor{Name: "tokens", Value: 42}}}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Metric{Metric: &spb.EventMetricAnchor{Name: "tokens", Value: 42}}}},
+		{name: "time", history: []data{{step: 7, flush: true}}, anchor: &spb.EventRecord{Anchor: &spb.EventRecord_Time{Time: timestamppb.New(time.UnixMilli(1234))}}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Time{Time: timestamppb.New(time.UnixMilli(1234))}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := make(chan runwork.Work, stream.BufferSize)
@@ -807,14 +811,15 @@ func TestHandleEventAnchor(t *testing.T) {
 				for range handler.OutChan() {
 				}
 			}()
-			if tc.commit {
-				in <- runwork.NoRequest(runwork.WorkRecord{Record: makePartialHistoryRecord(data{items: map[string]string{"metric": "1.0"}, step: 7, flush: true})})
-				for (<-handler.OutChan()).WorkImpl.(runwork.WorkRecord).Record.GetHistory() == nil {
-				}
+			for _, history := range tc.history {
+				history.items = map[string]string{"metric": "1.0"}
+				in <- runwork.NoRequest(runwork.WorkRecord{Record: makePartialHistoryRecord(history)})
 			}
 			in <- runwork.NoRequest(runwork.WorkRecord{Record: &spb.Record{RecordType: &spb.Record_Event{Event: tc.anchor}}})
 			record := (<-handler.OutChan()).WorkImpl.(runwork.WorkRecord).Record
-			require.NotNil(t, record.GetEvent())
+			for record.GetEvent() == nil {
+				record = (<-handler.OutChan()).WorkImpl.(runwork.WorkRecord).Record
+			}
 			assert.True(
 				t,
 				proto.Equal(tc.want, record.GetEvent()),
