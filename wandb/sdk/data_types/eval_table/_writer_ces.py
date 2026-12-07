@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Container, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -10,7 +10,7 @@ import wandb
 from wandb.analytics import get_telemetry_recorder
 from wandb.analytics.opentelemetry.opentelemetry_proxy import LowCardinalityAttributes
 from wandb.errors import UsageError
-from wandb.proto import wandb_internal_pb2 as pb
+from wandb.proto import wandb_eval_table_pb2 as pb
 from wandb.sdk.data_types.base_types.media import Media
 from wandb.sdk.data_types.base_types.wb_value import WBValue
 from wandb.sdk.data_types.eval_table import _media_ces
@@ -36,37 +36,26 @@ _MAX_SCORER_NAME_LENGTH = 256
 _MIN_INT64 = -(2**63)
 _MAX_INT64 = 2**63 - 1
 
-PrimitiveValueType = Literal["boolean", "integer", "number", "string"]
+_ValueType = pb.EvalTableValueType.ValueType
 _CESFieldSource = Literal["input", "output"]
 
 _PROTO_FIELD_SOURCES: dict[_CESFieldSource, pb.EvalTableField.Source.ValueType] = {
     "input": pb.EvalTableField.SOURCE_INPUT,
     "output": pb.EvalTableField.SOURCE_OUTPUT,
 }
-_PROTO_FIELD_VALUE_TYPES: dict[
-    PrimitiveValueType | Literal["json"], pb.EvalTableField.ValueType.ValueType
-] = {
-    "boolean": pb.EvalTableField.VALUE_TYPE_BOOLEAN,
-    "integer": pb.EvalTableField.VALUE_TYPE_INTEGER,
-    "number": pb.EvalTableField.VALUE_TYPE_NUMBER,
-    "string": pb.EvalTableField.VALUE_TYPE_STRING,
-    "json": pb.EvalTableField.VALUE_TYPE_JSON,
-}
-_PROTO_SCORER_VALUE_TYPES: dict[
-    PrimitiveValueType, pb.EvalTableScorer.ValueType.ValueType
-] = {
-    "boolean": pb.EvalTableScorer.VALUE_TYPE_BOOLEAN,
-    "integer": pb.EvalTableScorer.VALUE_TYPE_INTEGER,
-    "number": pb.EvalTableScorer.VALUE_TYPE_NUMBER,
-    "string": pb.EvalTableScorer.VALUE_TYPE_STRING,
-}
+
+
+def _type_name(value_type: _ValueType) -> str:
+    """Return a value type's name for messages, like "number"."""
+    name = pb.EvalTableValueType.Name(value_type)
+    return name.removeprefix("EVAL_TABLE_VALUE_TYPE_").lower()
 
 
 @dataclass(frozen=True)
 class _CESFieldType:
     """Track a column's value schema and build its CES field declaration."""
 
-    value_type: PrimitiveValueType | Literal["json"]
+    value_type: _ValueType
     media_type: _media_ces.MediaType | None = None
 
     def declaration(self, source: _CESFieldSource, name: str) -> pb.EvalTableField:
@@ -74,7 +63,7 @@ class _CESFieldType:
         result = pb.EvalTableField(
             source=_PROTO_FIELD_SOURCES[source],
             name=name,
-            value_type=_PROTO_FIELD_VALUE_TYPES[self.value_type],
+            value_type=self.value_type,
         )
         if self.media_type is not None:
             result.wandb_media_type = self.media_type
@@ -119,31 +108,11 @@ def _encode_rows(
         if field.source == pb.EvalTableField.SOURCE_OUTPUT
     ]
     scorer_names = [scorer.name for scorer in scorers]
-    # We need to convert int values to number values if there are any floating
-    # point numbers in the column, so we need to get the list of number columns
-    # so that _ordered can convert as needed before sending them out.
-    input_numbers = {
-        field.name
-        for field in dataset_fields
-        if field.source == pb.EvalTableField.SOURCE_INPUT
-        and field.value_type == pb.EvalTableField.VALUE_TYPE_NUMBER
-    }
-    output_numbers = {
-        field.name
-        for field in dataset_fields
-        if field.source == pb.EvalTableField.SOURCE_OUTPUT
-        and field.value_type == pb.EvalTableField.VALUE_TYPE_NUMBER
-    }
-    scorer_numbers = {
-        scorer.name
-        for scorer in scorers
-        if scorer.value_type == pb.EvalTableScorer.VALUE_TYPE_NUMBER
-    }
     return [
         pb.EvalTableRow(
             input=(
                 pb.EvalTableRowValues(
-                    values=_ordered(row.inputs, input_names, input_numbers)
+                    values=_ordered(row.inputs, input_names)
                 )
                 if row.inputs
                 else None
@@ -152,10 +121,10 @@ def _encode_rows(
                 None
                 if row.output is None
                 else pb.EvalTableRowValues(
-                    values=_ordered(row.output, output_names, output_numbers)
+                    values=_ordered(row.output, output_names)
                 )
             ),
-            scores=_ordered(row.scores, scorer_names, scorer_numbers),
+            scores=_ordered(row.scores, scorer_names),
             example_key="" if row.inputs else str(row_index + 1),
         )
         for row_index, row in enumerate(rows)
@@ -165,20 +134,9 @@ def _encode_rows(
 def _ordered(
     values: Mapping[ColumnKey, pb.EvalTableValue],
     names: Sequence[str],
-    number_names: Container[str],
 ) -> list[pb.EvalTableValue]:
-    """Return a row's values for the named columns, null where missing.
-
-    A cell's value must match its column's type exactly, so integers in
-    number columns become number values.
-    """
-    ordered = []
-    for name in names:
-        value = values.get(name, pb.EvalTableValue())
-        if name in number_names and value.WhichOneof("value") == "int_value":
-            value = pb.EvalTableValue(number_value=float(value.int_value))
-        ordered.append(value)
-    return ordered
+    """Return a row's values for the named columns, null where missing."""
+    return [values.get(name, pb.EvalTableValue()) for name in names]
 
 
 class CESWriter:
@@ -277,7 +235,7 @@ class CESWriter:
         bound_run = self._require_bound()
         dataset_field_types: dict[tuple[_CESFieldSource, str], _CESFieldType] = {}
         dataset_field_order: dict[tuple[_CESFieldSource, str], None] = {}
-        scorer_types: dict[str, PrimitiveValueType] = {}
+        scorer_types: dict[str, _ValueType] = {}
         scorer_order: dict[str, None] = {}
         normalized_rows: list[WriteRow] = []
         media_cells_examined = 0
@@ -351,7 +309,7 @@ class CESWriter:
         scorers = [
             pb.EvalTableScorer(
                 name=column_name,
-                value_type=_PROTO_SCORER_VALUE_TYPES[scorer_types[column_name]],
+                value_type=scorer_types[column_name],
             )
             for column_name in scorer_order
         ]
@@ -423,7 +381,7 @@ class CESWriter:
         self,
         values: Mapping[ColumnKey, Any],
         *,
-        types: dict[str, PrimitiveValueType],
+        types: dict[str, _ValueType],
         order: dict[str, None],
     ) -> dict[str, pb.EvalTableValue]:
         """Normalize one score mapping and accumulate its inferred types."""
@@ -480,19 +438,22 @@ class CESWriter:
             return (
                 pb.EvalTableValue(),
                 _CESFieldType(
-                    value_type="json",
+                    value_type=pb.EVAL_TABLE_VALUE_TYPE_JSON,
                     media_type=_media_ces.media_type(value),
                 ),
             )
         upload_media_paths.update(dict.fromkeys(media_cell.run_files))
-        field_type = _CESFieldType(value_type="json", media_type=media_cell.media_type)
+        field_type = _CESFieldType(
+            value_type=pb.EVAL_TABLE_VALUE_TYPE_JSON,
+            media_type=media_cell.media_type,
+        )
         return pb.EvalTableValue(wandb_media_json=media_cell.media_json), field_type
 
     def _normalize_primitive(
         self,
         value: Any,
         column: ColumnKey,
-    ) -> tuple[pb.EvalTableValue, PrimitiveValueType | None]:
+    ) -> tuple[pb.EvalTableValue, _ValueType | None]:
         """Return a value's typed cell and its observed CES primitive type."""
         if isinstance(value, WBValue):
             value = self._normalize_wandb_value(value, column)
@@ -505,25 +466,25 @@ class CESWriter:
         if value is None:
             return pb.EvalTableValue(), None
         if isinstance(value, bool):
-            return pb.EvalTableValue(bool_value=value), "boolean"
+            return pb.EvalTableValue(bool_value=value), pb.EVAL_TABLE_VALUE_TYPE_BOOLEAN
         if isinstance(value, int):
             if not _MIN_INT64 <= value <= _MAX_INT64:
                 raise UsageError(
                     f"CES EvalTable column {column!r} contains an integer outside "
                     "the 64-bit range."
                 )
-            return pb.EvalTableValue(int_value=value), "integer"
+            return pb.EvalTableValue(int_value=value), pb.EVAL_TABLE_VALUE_TYPE_INTEGER
         if isinstance(value, float):
             if math.isnan(value):
                 # JSON has no NaN literal; send null while retaining numeric schema.
-                return pb.EvalTableValue(), "number"
+                return pb.EvalTableValue(), pb.EVAL_TABLE_VALUE_TYPE_NUMBER
             if not math.isfinite(value):
                 raise UsageError(
                     f"CES EvalTable column {column!r} contains a non-finite number."
                 )
-            return pb.EvalTableValue(number_value=value), "number"
+            return pb.EvalTableValue(number_value=value), pb.EVAL_TABLE_VALUE_TYPE_NUMBER
         if isinstance(value, str):
-            return pb.EvalTableValue(string_value=value), "string"
+            return pb.EvalTableValue(string_value=value), pb.EVAL_TABLE_VALUE_TYPE_STRING
 
         raise UsageError(
             f"CES EvalTable column {column!r} contains unsupported value "
@@ -567,18 +528,21 @@ class CESWriter:
     def _merge_type(
         self,
         column: ColumnKey,
-        existing: PrimitiveValueType | None,
-        observed: PrimitiveValueType,
-    ) -> PrimitiveValueType:
+        existing: _ValueType | None,
+        observed: _ValueType,
+    ) -> _ValueType:
         """Merge observed types, widening integer and number columns to number."""
         if existing is None or existing == observed:
             return observed
-        if {existing, observed} == {"integer", "number"}:
-            return "number"
+        if {existing, observed} == {
+            pb.EVAL_TABLE_VALUE_TYPE_INTEGER,
+            pb.EVAL_TABLE_VALUE_TYPE_NUMBER,
+        }:
+            return pb.EVAL_TABLE_VALUE_TYPE_NUMBER
         # An explicit permissive dtype can bypass Table's usual type check.
         raise UsageError(
-            f"CES EvalTable column {column!r} mixes {existing!r} and "
-            f"{observed!r} values."
+            f"CES EvalTable column {column!r} mixes {_type_name(existing)!r} and "
+            f"{_type_name(observed)!r} values."
         )
 
     def _merge_field_type(
@@ -592,8 +556,8 @@ class CESWriter:
         if (
             existing.media_type is None
             and observed.media_type is None
-            and existing.value_type != "json"
-            and observed.value_type != "json"
+            and existing.value_type != pb.EVAL_TABLE_VALUE_TYPE_JSON
+            and observed.value_type != pb.EVAL_TABLE_VALUE_TYPE_JSON
         ):
             return _CESFieldType(
                 self._merge_type(
@@ -602,8 +566,8 @@ class CESWriter:
                     observed.value_type,
                 )
             )
-        existing_type = existing.media_type or existing.value_type
-        observed_type = observed.media_type or observed.value_type
+        existing_type = existing.media_type or _type_name(existing.value_type)
+        observed_type = observed.media_type or _type_name(observed.value_type)
         raise UsageError(
             f"EvalTable column {column!r} mixes {existing_type!r} and "
             f"{observed_type!r} values."
