@@ -97,7 +97,9 @@ type Sender struct {
 	settings *settings.Settings
 
 	// acceptsRunEvents checks server support and warns once if unavailable.
-	acceptsRunEvents func() bool
+	acceptsRunEvents func() (enabled, loaded bool)
+
+	pendingRunEvents []*spb.EventRecord
 
 	// graphqlClient makes GraphQL requests to the backend.
 	//
@@ -207,15 +209,21 @@ func (f *SenderFactory) NewWithFileStream(
 	// SenderFactory.New runs synchronously in that loop (via handleInformInit),
 	// so querying features here would block the loop on a network round-trip.
 	featureCtx := runWork.BeforeEndCtx()
-	acceptsRunEvents := sync.OnceValue(func() bool {
-		enabled := f.FeatureProvider.Enabled(featureCtx, spb.ServerFeature_RUN_EVENTS)
-		if !enabled {
-			f.Printer.Warnf(
-				"this W&B server does not accept run events; run.log_event() events will not be uploaded",
-			)
+	var warnRunEvents sync.Once
+	acceptsRunEvents := func() (enabled, loaded bool) {
+		if !f.FeatureProvider.Load(featureCtx) {
+			return false, false
 		}
-		return enabled
-	})
+		enabled = f.FeatureProvider.Enabled(featureCtx, spb.ServerFeature_RUN_EVENTS)
+		if !enabled {
+			warnRunEvents.Do(func() {
+				f.Printer.Warnf(
+					"this W&B server does not accept run events; run.log_event() events will not be uploaded",
+				)
+			})
+		}
+		return enabled, true
+	}
 	structuredConsoleLogs := sync.OnceValue(func() bool {
 		return f.FeatureProvider.Enabled(
 			featureCtx,
@@ -392,12 +400,11 @@ func (s *Sender) sendRecord(record *spb.Record, request *runwork.Request) {
 	case *spb.Record_Alert:
 		s.sendAlert(record, x.Alert)
 	case *spb.Record_Event:
-		if s.receivedExit() {
+		if s.receivedExit() || s.fileStream == nil {
 			return
 		}
-		if s.fileStream != nil && s.acceptsRunEvents() {
-			s.fileStream.StreamUpdate(&fs.RunEventUpdate{Record: x.Event})
-		}
+		s.pendingRunEvents = append(s.pendingRunEvents, x.Event)
+		s.sendRunEvents()
 	case *spb.Record_Metric:
 		s.sendMetric(record, x.Metric)
 	case *spb.Record_Files:
@@ -492,6 +499,22 @@ func (s *Sender) sendRequest(
 			fmt.Errorf("sender: sendRequest: unexpected type %T", x),
 		)
 	}
+}
+
+func (s *Sender) sendRunEvents() {
+	if len(s.pendingRunEvents) == 0 {
+		return
+	}
+	enabled, loaded := s.acceptsRunEvents()
+	if !loaded {
+		return
+	}
+	if enabled {
+		for _, event := range s.pendingRunEvents {
+			s.fileStream.StreamUpdate(&fs.RunEventUpdate{Record: event})
+		}
+	}
+	s.pendingRunEvents = nil
 }
 
 // startFileStreamAfterRunInit schedules a goroutine that waits for the run
@@ -734,6 +757,9 @@ func (s *Sender) finishRunSync(
 
 	// Mark the run finished, after the FileStream has started.
 	s.fileStreamStart.Wait()
+	s.mu.Lock()
+	s.sendRunEvents()
+	s.mu.Unlock()
 	if s.fileStream != nil {
 		if exitRecord.NotComplete || !s.settings.ShouldUpdateFinishState() {
 			s.fileStream.FinishWithoutExit()
