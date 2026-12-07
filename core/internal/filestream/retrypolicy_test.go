@@ -53,6 +53,7 @@ func withRule(t *testing.T, deadline time.Duration) context.Context {
 		deadline,
 		func(context.Context) bool { return true },
 		observabilitytest.NewTestLogger(t),
+		&deferredTelemetry{},
 	)
 }
 
@@ -122,6 +123,7 @@ func TestRetryPolicy_ChecksAllowedOnlyAtUnmarkedNotFound(t *testing.T) {
 		time.Hour,
 		func(context.Context) bool { checks++; return true },
 		observabilitytest.NewTestLogger(t),
+		&deferredTelemetry{},
 	)
 
 	for _, resp := range []*http.Response{
@@ -148,6 +150,7 @@ func TestRetryPolicy_NotAllowed_SameAsRetryMostFailures(t *testing.T) {
 		time.Hour,
 		func(context.Context) bool { return false },
 		observabilitytest.NewTestLogger(t),
+		&deferredTelemetry{},
 	)
 	resp := response(404, false)
 
@@ -170,6 +173,7 @@ func TestRetryPolicy_DeadlineIncludesCheck(t *testing.T) {
 				return true
 			},
 			observabilitytest.NewTestLogger(t),
+			&deferredTelemetry{},
 		)
 
 		first, _ := RetryPolicy(ctx, response(404, false), nil)
@@ -190,6 +194,7 @@ func TestRetryPolicy_CheckEndsAtDeadline(t *testing.T) {
 			time.Hour,
 			func(ctx context.Context) bool { <-ctx.Done(); return true },
 			observabilitytest.NewTestLogger(t),
+			&deferredTelemetry{},
 		)
 
 		start := time.Now()
@@ -539,6 +544,9 @@ type originTestOptions struct {
 
 	// retryPolicy replaces RetryPolicy if set.
 	retryPolicy func(context.Context, *http.Response, error) (bool, error)
+
+	// logger is the filestream's logger, or nil for a test logger.
+	logger *observability.CoreLogger
 }
 
 // startOriginTestFileStream starts a filestream that talks to the server
@@ -577,11 +585,16 @@ func startOriginTestFileStream(
 		featureProvider = featurechecker.NewPreloaded(features)
 	}
 
+	logger := opts.logger
+	if logger == nil {
+		logger = observabilitytest.NewTestLogger(t)
+	}
+
 	printer := observability.NewPrinter(10)
 	factory := &FileStreamFactory{
 		BaseURL:         baseURL,
 		FeatureProvider: featureProvider,
-		Logger:          observabilitytest.NewTestLogger(t),
+		Logger:          logger,
 		Printer:         printer,
 		// Gzip is off by default in the Python SDK. Keeping it off here
 		// also keeps the gzip feature check from loading features.

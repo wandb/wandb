@@ -263,6 +263,7 @@ func (fs *fileStream) requestContext(
 		fs.unmarked404RetryDeadline,
 		fs.shouldRetryUnmarked404s,
 		fs.logger,
+		&fs.deferredTelemetry,
 	)
 }
 

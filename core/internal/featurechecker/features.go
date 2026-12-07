@@ -143,8 +143,17 @@ func (fp *FeatureProvider) verifyResponseOriginHeader(
 			" response lacked the header; treating the feature as off",
 		"header", api.ServerHeader,
 	)
+	// Counts clients behind something, like a proxy, that strips the header.
+	fp.logger.RecordTelemetry(
+		eventResponseOriginHeaderUnverified,
+		map[string]string{"header": api.ServerHeader},
+	)
 	return false
 }
+
+// eventResponseOriginHeaderUnverified is a telemetry event for a server that
+// lists RESPONSE_ORIGIN_HEADER whose features response lacked the header.
+const eventResponseOriginHeaderUnverified = "featurechecker_response_origin_header_unverified"
 
 // Load loads the features unless they are cached, and reports whether they
 // are cached afterward.
