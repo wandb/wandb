@@ -1789,4 +1789,11 @@ enum ServerFeature {
   // Indicates that the server supports Project.acceptsSummaryDelta, which says
   // whether a run's filestream may send its summary as deltas.
   FILESTREAM_SUMMARY_DELTA = 43;
+
+  // Indicates that the server marks every API response with the
+  // `X-Wandb-Server: gorilla` header.
+  //
+  // A filestream 404 without that header then likely came from something in
+  // front of the server, like a load balancer, rather than from the server.
+  RESPONSE_ORIGIN_HEADER = 44;
 }
