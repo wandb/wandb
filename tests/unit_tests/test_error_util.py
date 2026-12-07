@@ -1,7 +1,7 @@
 import pytest
 from wandb.errors import Error
 from wandb.errors.util import ProtobufErrorHandler
-from wandb.proto import wandb_internal_pb2 as pb
+from wandb.proto import wandb_base_pb2 as pb
 
 
 @pytest.mark.parametrize(
