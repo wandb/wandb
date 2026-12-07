@@ -2620,13 +2620,13 @@ pub mod event_attribute_value {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Value {
         #[prost(string, tag = "1")]
-        StringValue(::prost::alloc::string::String),
+        Text(::prost::alloc::string::String),
         #[prost(int64, tag = "2")]
-        IntValue(i64),
+        Integer(i64),
         #[prost(double, tag = "3")]
-        DoubleValue(f64),
+        Number(f64),
         #[prost(bool, tag = "4")]
-        BoolValue(bool),
+        Boolean(bool),
     }
 }
 /// Runtime communication that's not part of a run's transaction log.

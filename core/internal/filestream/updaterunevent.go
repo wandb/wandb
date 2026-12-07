@@ -10,31 +10,29 @@ import (
 )
 
 // RunEventUpdate contains a structured run event.
-type RunEventUpdate struct {
-	Record *spb.EventRecord
-}
+type RunEventUpdate string
 
 type eventAttribute struct {
 	Type  string `json:"type"`
 	Value string `json:"value"`
 }
 
-func (u *RunEventUpdate) Apply(ctx UpdateContext) error {
-	event := u.Record
+// NewRunEventUpdate encodes an event for the filestream.
+func NewRunEventUpdate(event *spb.EventRecord) (RunEventUpdate, error) {
 	attributes := make(map[string]eventAttribute, len(event.GetAttributes()))
 	for name, attribute := range event.GetAttributes() {
 		switch v := attribute.GetValue().(type) {
-		case *spb.EventAttributeValue_StringValue:
-			attributes[name] = eventAttribute{"string", v.StringValue}
-		case *spb.EventAttributeValue_IntValue:
-			attributes[name] = eventAttribute{"int64", strconv.FormatInt(v.IntValue, 10)}
-		case *spb.EventAttributeValue_DoubleValue:
+		case *spb.EventAttributeValue_Text:
+			attributes[name] = eventAttribute{"string", v.Text}
+		case *spb.EventAttributeValue_Integer:
+			attributes[name] = eventAttribute{"int64", strconv.FormatInt(v.Integer, 10)}
+		case *spb.EventAttributeValue_Number:
 			attributes[name] = eventAttribute{
 				"float64",
-				strconv.FormatFloat(v.DoubleValue, 'g', -1, 64),
+				strconv.FormatFloat(v.Number, 'g', -1, 64),
 			}
-		case *spb.EventAttributeValue_BoolValue:
-			attributes[name] = eventAttribute{"bool", strconv.FormatBool(v.BoolValue)}
+		case *spb.EventAttributeValue_Boolean:
+			attributes[name] = eventAttribute{"bool", strconv.FormatBool(v.Boolean)}
 		}
 	}
 	body := struct {
@@ -66,8 +64,12 @@ func (u *RunEventUpdate) Apply(ctx UpdateContext) error {
 	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
-		return fmt.Errorf("filestream: failed to serialize event: %v", err)
+		return "", fmt.Errorf("filestream: failed to serialize event: %v", err)
 	}
-	ctx.MakeRequest(&FileStreamRequest{RunEvents: []string{string(encoded)}})
+	return RunEventUpdate(encoded), nil
+}
+
+func (u RunEventUpdate) Apply(ctx UpdateContext) error {
+	ctx.MakeRequest(&FileStreamRequest{RunEvents: []string{string(u)}})
 	return nil
 }

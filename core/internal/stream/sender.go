@@ -44,7 +44,12 @@ import (
 
 var stepMetric = pathtree.PathOf("_step")
 
-const maxPendingRunEvents = 1000
+type runEventsCapability struct {
+	ready   chan struct{}
+	enabled bool
+}
+
+const maxPendingRunEventBytes = 16 << 20
 
 var SenderProviders = wire.NewSet(
 	wire.Struct(new(SenderFactory), "*"),
@@ -70,7 +75,7 @@ type SenderFactory struct {
 	RunHandle               *runhandle.RunHandle
 	Mailbox                 *mailbox.Mailbox
 	Stats                   *filestreamstats.Stats
-	GetNow                  func() time.Time `wire:"-"`
+	After                   func(time.Duration) <-chan time.Time `wire:"-"`
 }
 
 // Sender performs blocking operations to process Work, such as uploading data.
@@ -99,14 +104,15 @@ type Sender struct {
 	// settings is the settings for the sender
 	settings *settings.Settings
 
-	// acceptsRunEvents checks server support and warns once if unavailable.
-	acceptsRunEvents func() (enabled, loaded bool)
-
-	pendingRunEvents    []*spb.EventRecord
-	droppedRunEvents    uint64
-	runEventsRetryAfter time.Time
-	runEventsRetryDelay time.Duration
-	getNow              func() time.Time
+	pendingRunEvents     []fs.RunEventUpdate
+	pendingRunEventBytes int
+	droppedRunEvents     uint64
+	runEventsCapability  *runEventsCapability
+	runEventsKnown       bool
+	warnRunEvents        sync.Once
+	cancelRunEvents      context.CancelFunc
+	lookupRunEvents      func(context.Context, *runEventsCapability)
+	after                func(time.Duration) <-chan time.Time
 
 	// graphqlClient makes GraphQL requests to the backend.
 	//
@@ -202,9 +208,9 @@ func (f *SenderFactory) NewWithFileStream(
 	runWork runwork.RunWork,
 	fileStream fs.FileStream,
 ) *Sender {
-	getNow := f.GetNow
-	if getNow == nil {
-		getNow = time.Now
+	after := f.After
+	if after == nil {
+		after = time.After
 	}
 	var runfilesUploader runfiles.Uploader
 	if !f.Settings.IsOffline() {
@@ -220,21 +226,6 @@ func (f *SenderFactory) NewWithFileStream(
 	// SenderFactory.New runs synchronously in that loop (via handleInformInit),
 	// so querying features here would block the loop on a network round-trip.
 	featureCtx := runWork.BeforeEndCtx()
-	var warnRunEvents sync.Once
-	acceptsRunEvents := func() (enabled, loaded bool) {
-		if !f.FeatureProvider.Load(featureCtx) {
-			return false, false
-		}
-		enabled = f.FeatureProvider.Enabled(featureCtx, spb.ServerFeature_RUN_EVENTS)
-		if !enabled {
-			warnRunEvents.Do(func() {
-				f.Printer.Warnf(
-					"this W&B server does not accept run events; run.log_event() events will not be uploaded",
-				)
-			})
-		}
-		return enabled, true
-	}
 	structuredConsoleLogs := sync.OnceValue(func() bool {
 		return f.FeatureProvider.Enabled(
 			featureCtx,
@@ -286,10 +277,26 @@ func (f *SenderFactory) NewWithFileStream(
 			useArtifactProjectEntityInfo,
 			serverProvidesArtifactDigestAlgorithm,
 		),
-		networkPeeker:     f.Peeker,
-		printer:           f.Printer,
-		acceptsRunEvents:  acceptsRunEvents,
-		getNow:            getNow,
+		networkPeeker: f.Peeker,
+		printer:       f.Printer,
+		lookupRunEvents: func(ctx context.Context, capability *runEventsCapability) {
+			delay := 30 * time.Second
+			for !f.FeatureProvider.Load(ctx) {
+				select {
+				case <-ctx.Done():
+					return
+				case <-after(delay):
+				}
+				delay = min(2*delay, 5*time.Minute)
+			}
+			enabled := f.FeatureProvider.Enabled(ctx, spb.ServerFeature_RUN_EVENTS)
+			if ctx.Err() != nil {
+				return
+			}
+			capability.enabled = enabled
+			close(capability.ready)
+		},
+		after:             after,
 		graphqlClient:     f.GraphqlClient,
 		mailbox:           f.Mailbox,
 		runHandle:         f.RunHandle,
@@ -400,6 +407,9 @@ func (s *Sender) SendRecord(record *spb.Record, request *runwork.Request) {
 //
 //gocyclo:ignore
 func (s *Sender) sendRecord(record *spb.Record, request *runwork.Request) {
+	if !s.receivedExit() {
+		s.sendRunEvents(false)
+	}
 	switch x := record.RecordType.(type) {
 	case *spb.Record_Header:
 		// no-op
@@ -415,17 +425,29 @@ func (s *Sender) sendRecord(record *spb.Record, request *runwork.Request) {
 		if s.receivedExit() || s.fileStream == nil {
 			return
 		}
-		if len(s.pendingRunEvents) == maxPendingRunEvents {
-			copy(s.pendingRunEvents, s.pendingRunEvents[1:])
-			s.pendingRunEvents[len(s.pendingRunEvents)-1] = x.Event
+		event, err := fs.NewRunEventUpdate(x.Event)
+		if err != nil {
+			s.logger.CaptureError("stream", err)
+			return
+		}
+		if s.runEventsCapability == nil {
+			ctx, cancel := context.WithCancel(s.runWork.BeforeEndCtx())
+			s.cancelRunEvents = cancel
+			s.runEventsCapability = &runEventsCapability{ready: make(chan struct{})}
+			go s.lookupRunEvents(ctx, s.runEventsCapability)
+		}
+		s.pendingRunEvents = append(s.pendingRunEvents, event)
+		s.pendingRunEventBytes += len(event)
+		for !s.runEventsKnown && s.pendingRunEventBytes > maxPendingRunEventBytes {
+			s.pendingRunEventBytes -= len(s.pendingRunEvents[0])
+			s.pendingRunEvents[0] = ""
+			s.pendingRunEvents = s.pendingRunEvents[1:]
 			s.droppedRunEvents++
 			if s.droppedRunEvents == 1 {
 				s.printer.Warnf(
 					"run events are being dropped because the W&B server could not be reached",
 				)
 			}
-		} else {
-			s.pendingRunEvents = append(s.pendingRunEvents, x.Event)
 		}
 		s.sendRunEvents(false)
 	case *spb.Record_Metric:
@@ -525,25 +547,45 @@ func (s *Sender) sendRequest(
 }
 
 func (s *Sender) sendRunEvents(final bool) {
-	if len(s.pendingRunEvents) == 0 {
+	if s.runEventsCapability == nil {
 		return
 	}
-	if !final && s.getNow().Before(s.runEventsRetryAfter) {
-		return
+	if final {
+		defer s.cancelRunEvents()
+		select {
+		case <-s.runEventsCapability.ready:
+		case <-s.after(2 * time.Second):
+		case <-s.runWork.BeforeEndCtx().Done():
+		}
 	}
-	enabled, loaded := s.acceptsRunEvents()
-	if !loaded {
-		s.runEventsRetryDelay = min(max(30*time.Second, 2*s.runEventsRetryDelay), 5*time.Minute)
-		s.runEventsRetryAfter = s.getNow().Add(s.runEventsRetryDelay)
-		return
-	}
-	s.runEventsRetryAfter = time.Time{}
-	if enabled {
-		for _, event := range s.pendingRunEvents {
-			s.fileStream.StreamUpdate(&fs.RunEventUpdate{Record: event})
+	select {
+	case <-s.runEventsCapability.ready:
+		s.runEventsKnown = true
+		if s.runEventsCapability.enabled {
+			for _, event := range s.pendingRunEvents {
+				s.fileStream.StreamUpdate(event)
+			}
+		} else {
+			s.warnRunEvents.Do(func() {
+				s.printer.Warnf(
+					"this W&B server does not accept run events; run.log_event() events will not be uploaded",
+				)
+			})
+		}
+	default:
+		if !final {
+			return
+		}
+		if len(s.pendingRunEvents) > 0 {
+			s.printer.Warnf(
+				"dropping %d run events because W&B server support could not be determined before the run finished",
+				len(s.pendingRunEvents),
+			)
+			s.droppedRunEvents += uint64(len(s.pendingRunEvents))
 		}
 	}
 	s.pendingRunEvents = nil
+	s.pendingRunEventBytes = 0
 }
 
 // startFileStreamAfterRunInit schedules a goroutine that waits for the run
@@ -787,7 +829,6 @@ func (s *Sender) finishRunSync(
 	// Mark the run finished, after the FileStream has started.
 	s.fileStreamStart.Wait()
 	s.mu.Lock()
-	s.sendRunEvents(true)
 	if s.droppedRunEvents > 0 {
 		s.logger.Warn("sender: run events dropped while the server could not be reached",
 			"droppedRunEvents", s.droppedRunEvents)
@@ -1299,6 +1340,7 @@ func (s *Sender) sendExit(
 	}
 
 	close(s.receivedExitCh)
+	s.sendRunEvents(true)
 	s.startFinishRun(record, request)
 }
 

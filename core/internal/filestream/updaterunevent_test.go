@@ -48,7 +48,9 @@ func TestRunEventUpdate_JSON(t *testing.T) {
 			event.Name = "checkpoint"
 			event.Level = spb.EventLevel_EVENT_LEVEL_WARN
 			var request *FileStreamRequest
-			require.NoError(t, (&RunEventUpdate{Record: event}).Apply(UpdateContext{
+			update, err := NewRunEventUpdate(event)
+			require.NoError(t, err)
+			require.NoError(t, update.Apply(UpdateContext{
 				MakeRequest: func(r *FileStreamRequest) { request = r },
 			}))
 			require.Len(t, request.RunEvents, 1)
@@ -71,17 +73,25 @@ func TestRunEventUpdate_JSON(t *testing.T) {
 
 func TestRunEventUpdate_Attributes(t *testing.T) {
 	var request *FileStreamRequest
-	require.NoError(t, (&RunEventUpdate{Record: &spb.EventRecord{
-		EventId: "id", Name: "checkpoint", Message: proto.String("Saved"), Level: spb.EventLevel_EVENT_LEVEL_INFO,
+	update, err := NewRunEventUpdate(&spb.EventRecord{
+		EventId:  "id",
+		Name:     "checkpoint",
+		Message:  proto.String("Saved"),
+		Level:    spb.EventLevel_EVENT_LEVEL_INFO,
 		LoggedAt: timestamppb.New(time.UnixMilli(1234)),
 		Attributes: map[string]*spb.EventAttributeValue{
-			"text":          {Value: &spb.EventAttributeValue_StringValue{StringValue: "model"}},
-			"count":         {Value: &spb.EventAttributeValue_IntValue{IntValue: math.MinInt64}},
-			"score":         {Value: &spb.EventAttributeValue_DoubleValue{DoubleValue: 4.2e9}},
-			"negative_zero": {Value: &spb.EventAttributeValue_DoubleValue{DoubleValue: math.Copysign(0, -1)}},
-			"saved":         {Value: &spb.EventAttributeValue_BoolValue{BoolValue: false}},
+			"text":          {Value: &spb.EventAttributeValue_Text{Text: "model"}},
+			"count":         {Value: &spb.EventAttributeValue_Integer{Integer: math.MinInt64}},
+			"score":         {Value: &spb.EventAttributeValue_Number{Number: 4.2e9}},
+			"negative_zero": {Value: &spb.EventAttributeValue_Number{Number: math.Copysign(0, -1)}},
+			"saved":         {Value: &spb.EventAttributeValue_Boolean{Boolean: false}},
 		},
-	}}).Apply(UpdateContext{MakeRequest: func(r *FileStreamRequest) { request = r }}))
+	})
+	require.NoError(t, err)
+	require.NoError(
+		t,
+		update.Apply(UpdateContext{MakeRequest: func(r *FileStreamRequest) { request = r }}),
+	)
 	assert.Equal(
 		t,
 		`{"event_id":"id","logged_at_ms":1234,"name":"checkpoint","level":"INFO","message":"Saved","attributes":{"count":{"type":"int64","value":"-9223372036854775808"},"negative_zero":{"type":"float64","value":"-0"},"saved":{"type":"bool","value":"false"},"score":{"type":"float64","value":"4.2e+09"},"text":{"type":"string","value":"model"}}}`,
@@ -204,8 +214,11 @@ func TestRunEvents_BeforeStartAndRetry(t *testing.T) {
 	fs := factory.New(api.NewClient(api.ClientOptions{
 		RetryMax: 1, RetryWaitMin: time.Nanosecond, RetryWaitMax: time.Nanosecond,
 	}), ctx, time.Hour, rate.NewLimiter(rate.Inf, 1))
-	fs.StreamUpdate(&RunEventUpdate{Record: &spb.EventRecord{EventId: "first"}})
-	fs.StreamUpdate(&RunEventUpdate{Record: &spb.EventRecord{EventId: "second"}})
+	for _, id := range []string{"first", "second"} {
+		update, err := NewRunEventUpdate(&spb.EventRecord{EventId: id})
+		require.NoError(t, err)
+		fs.StreamUpdate(update)
+	}
 	fs.Start("entity", "project", "run", "", nil)
 	fs.FinishWithoutExit()
 

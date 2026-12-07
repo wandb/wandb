@@ -755,10 +755,10 @@ message EventRecord {
 
 message EventAttributeValue {
   oneof value {
-    string string_value = 1;
-    int64 int_value = 2;
-    double double_value = 3;
-    bool bool_value = 4;
+    string text = 1;
+    int64 integer = 2;
+    double number = 3;
+    bool boolean = 4;
   }
 }
 

@@ -970,13 +970,13 @@ class InterfaceBase(abc.ABC):
             attribute = event.attributes[key]
             match value:
                 case bool():
-                    attribute.bool_value = value
+                    attribute.boolean = value
                 case int():
-                    attribute.int_value = value
+                    attribute.integer = value
                 case float():
-                    attribute.double_value = value
+                    attribute.number = value
                 case str():
-                    attribute.string_value = value
+                    attribute.text = value
         self._publish_event(event)
 
     @abc.abstractmethod

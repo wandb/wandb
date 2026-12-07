@@ -5357,10 +5357,10 @@ type EventAttributeValue struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Value:
 	//
-	//	*EventAttributeValue_StringValue
-	//	*EventAttributeValue_IntValue
-	//	*EventAttributeValue_DoubleValue
-	//	*EventAttributeValue_BoolValue
+	//	*EventAttributeValue_Text
+	//	*EventAttributeValue_Integer
+	//	*EventAttributeValue_Number
+	//	*EventAttributeValue_Boolean
 	Value         isEventAttributeValue_Value `protobuf_oneof:"value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5403,37 +5403,37 @@ func (x *EventAttributeValue) GetValue() isEventAttributeValue_Value {
 	return nil
 }
 
-func (x *EventAttributeValue) GetStringValue() string {
+func (x *EventAttributeValue) GetText() string {
 	if x != nil {
-		if x, ok := x.Value.(*EventAttributeValue_StringValue); ok {
-			return x.StringValue
+		if x, ok := x.Value.(*EventAttributeValue_Text); ok {
+			return x.Text
 		}
 	}
 	return ""
 }
 
-func (x *EventAttributeValue) GetIntValue() int64 {
+func (x *EventAttributeValue) GetInteger() int64 {
 	if x != nil {
-		if x, ok := x.Value.(*EventAttributeValue_IntValue); ok {
-			return x.IntValue
+		if x, ok := x.Value.(*EventAttributeValue_Integer); ok {
+			return x.Integer
 		}
 	}
 	return 0
 }
 
-func (x *EventAttributeValue) GetDoubleValue() float64 {
+func (x *EventAttributeValue) GetNumber() float64 {
 	if x != nil {
-		if x, ok := x.Value.(*EventAttributeValue_DoubleValue); ok {
-			return x.DoubleValue
+		if x, ok := x.Value.(*EventAttributeValue_Number); ok {
+			return x.Number
 		}
 	}
 	return 0
 }
 
-func (x *EventAttributeValue) GetBoolValue() bool {
+func (x *EventAttributeValue) GetBoolean() bool {
 	if x != nil {
-		if x, ok := x.Value.(*EventAttributeValue_BoolValue); ok {
-			return x.BoolValue
+		if x, ok := x.Value.(*EventAttributeValue_Boolean); ok {
+			return x.Boolean
 		}
 	}
 	return false
@@ -5443,29 +5443,29 @@ type isEventAttributeValue_Value interface {
 	isEventAttributeValue_Value()
 }
 
-type EventAttributeValue_StringValue struct {
-	StringValue string `protobuf:"bytes,1,opt,name=string_value,json=stringValue,proto3,oneof"`
+type EventAttributeValue_Text struct {
+	Text string `protobuf:"bytes,1,opt,name=text,proto3,oneof"`
 }
 
-type EventAttributeValue_IntValue struct {
-	IntValue int64 `protobuf:"varint,2,opt,name=int_value,json=intValue,proto3,oneof"`
+type EventAttributeValue_Integer struct {
+	Integer int64 `protobuf:"varint,2,opt,name=integer,proto3,oneof"`
 }
 
-type EventAttributeValue_DoubleValue struct {
-	DoubleValue float64 `protobuf:"fixed64,3,opt,name=double_value,json=doubleValue,proto3,oneof"`
+type EventAttributeValue_Number struct {
+	Number float64 `protobuf:"fixed64,3,opt,name=number,proto3,oneof"`
 }
 
-type EventAttributeValue_BoolValue struct {
-	BoolValue bool `protobuf:"varint,4,opt,name=bool_value,json=boolValue,proto3,oneof"`
+type EventAttributeValue_Boolean struct {
+	Boolean bool `protobuf:"varint,4,opt,name=boolean,proto3,oneof"`
 }
 
-func (*EventAttributeValue_StringValue) isEventAttributeValue_Value() {}
+func (*EventAttributeValue_Text) isEventAttributeValue_Value() {}
 
-func (*EventAttributeValue_IntValue) isEventAttributeValue_Value() {}
+func (*EventAttributeValue_Integer) isEventAttributeValue_Value() {}
 
-func (*EventAttributeValue_DoubleValue) isEventAttributeValue_Value() {}
+func (*EventAttributeValue_Number) isEventAttributeValue_Value() {}
 
-func (*EventAttributeValue_BoolValue) isEventAttributeValue_Value() {}
+func (*EventAttributeValue_Boolean) isEventAttributeValue_Value() {}
 
 // Runtime communication that's not part of a run's transaction log.
 //
@@ -12872,13 +12872,12 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2#.wandb_internal.EventAttributeValueR\x05value:\x028\x01B\b\n" +
 	"\x06anchorB\n" +
 	"\n" +
-	"\b_message\"\xa8\x01\n" +
-	"\x13EventAttributeValue\x12#\n" +
-	"\fstring_value\x18\x01 \x01(\tH\x00R\vstringValue\x12\x1d\n" +
-	"\tint_value\x18\x02 \x01(\x03H\x00R\bintValue\x12#\n" +
-	"\fdouble_value\x18\x03 \x01(\x01H\x00R\vdoubleValue\x12\x1f\n" +
-	"\n" +
-	"bool_value\x18\x04 \x01(\bH\x00R\tboolValueB\a\n" +
+	"\b_message\"\x86\x01\n" +
+	"\x13EventAttributeValue\x12\x14\n" +
+	"\x04text\x18\x01 \x01(\tH\x00R\x04text\x12\x1a\n" +
+	"\ainteger\x18\x02 \x01(\x03H\x00R\ainteger\x12\x18\n" +
+	"\x06number\x18\x03 \x01(\x01H\x00R\x06number\x12\x1a\n" +
+	"\aboolean\x18\x04 \x01(\bH\x00R\abooleanB\a\n" +
 	"\x05value\"\xa0\x15\n" +
 	"\aRequest\x12D\n" +
 	"\vstop_status\x18\x01 \x01(\v2!.wandb_internal.StopStatusRequestH\x00R\n" +
@@ -13979,10 +13978,10 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		(*EventRecord_Time)(nil),
 	}
 	file_wandb_proto_wandb_internal_proto_msgTypes[58].OneofWrappers = []any{
-		(*EventAttributeValue_StringValue)(nil),
-		(*EventAttributeValue_IntValue)(nil),
-		(*EventAttributeValue_DoubleValue)(nil),
-		(*EventAttributeValue_BoolValue)(nil),
+		(*EventAttributeValue_Text)(nil),
+		(*EventAttributeValue_Integer)(nil),
+		(*EventAttributeValue_Number)(nil),
+		(*EventAttributeValue_Boolean)(nil),
 	}
 	file_wandb_proto_wandb_internal_proto_msgTypes[59].OneofWrappers = []any{
 		(*Request_StopStatus)(nil),

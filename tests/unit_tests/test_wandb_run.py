@@ -273,14 +273,14 @@ def test_log_event_anchor(mock_run, record_q, at, anchor, value):
 @pytest.mark.parametrize(
     "value, field, expected",
     [
-        (np.int64(5), "int_value", 5),
-        (np.int64(-(2**63)), "int_value", -(2**63)),
-        (np.uint64(2**63 - 1), "int_value", 2**63 - 1),
-        (np.float32(0.5), "double_value", 0.5),
-        (np.float64(1.5), "double_value", 1.5),
-        (Fraction(3, 2), "double_value", 1.5),
-        (True, "bool_value", True),
-        ("1", "string_value", "1"),
+        (np.int64(5), "integer", 5),
+        (np.int64(-(2**63)), "integer", -(2**63)),
+        (np.uint64(2**63 - 1), "integer", 2**63 - 1),
+        (np.float32(0.5), "number", 0.5),
+        (np.float64(1.5), "number", 1.5),
+        (Fraction(3, 2), "number", 1.5),
+        (True, "boolean", True),
+        ("1", "text", "1"),
     ],
 )
 def test_log_event_numeric_attributes(mock_run, record_q, value, field, expected):
@@ -341,12 +341,12 @@ def test_log_event_publishes_typed_record(mock_run, record_q, monkeypatch):
     assert event.logged_at.seconds == 1_700_000_000
     assert event.logged_at.nanos == 123_456_789
     assert set(event.attributes) == {"text", "count", "rate", "ok"}
-    assert event.attributes["text"].string_value == "é" * 4097
-    assert event.attributes["count"].WhichOneof("value") == "int_value"
-    assert event.attributes["count"].int_value == 0
-    assert event.attributes["rate"].double_value == 0.5
-    assert event.attributes["ok"].WhichOneof("value") == "bool_value"
-    assert not event.attributes["ok"].bool_value
+    assert event.attributes["text"].text == "é" * 4097
+    assert event.attributes["count"].WhichOneof("value") == "integer"
+    assert event.attributes["count"].integer == 0
+    assert event.attributes["rate"].number == 0.5
+    assert event.attributes["ok"].WhichOneof("value") == "boolean"
+    assert not event.attributes["ok"].boolean
 
 
 def test_log_event_leaves_server_policy_to_server(mock_run, record_q):
