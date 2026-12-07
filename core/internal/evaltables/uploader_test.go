@@ -371,7 +371,7 @@ func TestEncode_RejectsRowsThatDontFitColumns(t *testing.T) {
 			field: &spb.EvalTableField{
 				Source:         spb.EvalTableField_SOURCE_INPUT,
 				Name:           "a",
-				ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
+				ValueType:      spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
 				WandbMediaType: "image-file",
 			},
 			row:     &spb.EvalTableRow{Input: values(jsonValue(`{}`))},
@@ -433,7 +433,7 @@ func TestEncode_ConvertsMedia(t *testing.T) {
 			{
 				Source:         spb.EvalTableField_SOURCE_OUTPUT,
 				Name:           "image",
-				ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
+				ValueType:      spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
 				WandbMediaType: "image-file",
 			},
 		},
@@ -475,13 +475,13 @@ func TestEncode_KeepsNullMedia(t *testing.T) {
 			{
 				Source:         spb.EvalTableField_SOURCE_INPUT,
 				Name:           "image",
-				ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
+				ValueType:      spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
 				WandbMediaType: "image-file",
 			},
 			{
 				Source:         spb.EvalTableField_SOURCE_OUTPUT,
 				Name:           "image",
-				ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
+				ValueType:      spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
 				WandbMediaType: "image-file",
 			},
 		},
@@ -527,7 +527,7 @@ func TestEncode_RejectsInvalidMedia(t *testing.T) {
 				DatasetFields: []*spb.EvalTableField{{
 					Source:         spb.EvalTableField_SOURCE_OUTPUT,
 					Name:           "media",
-					ValueType:      spb.EvalTableField_VALUE_TYPE_JSON,
+					ValueType:      spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
 					WandbMediaType: tc.mediaType,
 				}},
 				Rows: []*spb.EvalTableRow{{Output: values(mediaValue(tc.media))}},
