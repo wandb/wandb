@@ -97,8 +97,7 @@ message OpenMetricsFilter {
 }
 
 message SubscribeResponse {
-  // Not set: every system metric is in `sample`.
-  Record record = 1;
+  reserved 1;
 
   // System metrics.
   SystemMetricsSample sample = 3;
