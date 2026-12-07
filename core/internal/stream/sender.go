@@ -495,10 +495,8 @@ func (s *Sender) startFileStreamAfterRunInit() {
 
 		upserter, err := s.runHandle.Upserter()
 		if err != nil {
-			s.logger.CaptureError(
-				"stream",
-				fmt.Errorf("sender: startFileStreamAfterRunInit: %v", err),
-			)
+			s.logger.Error(
+				fmt.Sprintf("sender: startFileStreamAfterRunInit: %v", err))
 			return
 		}
 

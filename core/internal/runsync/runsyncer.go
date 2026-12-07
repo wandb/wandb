@@ -194,7 +194,7 @@ func (rs *RunSyncer) markSynced() {
 func (rs *RunSyncer) printRunURL() {
 	upserter, err := rs.runHandle.Upserter()
 	if err != nil {
-		rs.logger.CaptureError("runsync", fmt.Errorf("runsync: printRunURL: %v", err))
+		rs.logger.Error(fmt.Sprintf("runsync: printRunURL: %v", err))
 		return
 	}
 
