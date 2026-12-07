@@ -198,7 +198,8 @@ impl Collector for AppleGpuMonitor {
         let stats = self.sampler.get_metrics().await?;
         let soc_info = self.sampler.get_soc_info().await?;
         Ok(Sample {
-            metrics: self.sampler.metrics_to_vec(stats, soc_info),
+            record: self.sampler.record(&stats),
+            metrics: self.sampler.metadata_metrics(stats, soc_info),
             ..Default::default()
         })
     }
@@ -316,8 +317,8 @@ impl Collector for DcgmGpuMonitor {
             .await?
             .into_iter()
             .filter_map(|(key, value)| match value {
-                metrics::MetricValue::Float(value) => Some((key, value)),
-                metrics::MetricValue::Int(value) => Some((key, value as f64)),
+                metrics::MetricValue::Float(value) => Some((key.into(), value)),
+                metrics::MetricValue::Int(value) => Some((key.into(), value as f64)),
                 metrics::MetricValue::String(_) => None,
             })
             .collect();
