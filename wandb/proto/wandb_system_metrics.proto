@@ -37,12 +37,12 @@ message SystemMetricsSample {
   // collection finished.
   google.protobuf.Timestamp timestamp = 1;
 
-  // The time since the subscriber's previous sample, which is what the
-  // sample's averages cover. 0 for a subscriber's first sample.
+  // Milliseconds since the previous sweep that was due for this subscriber.
+  // Zero for the first such sweep.
   uint32 interval_ms = 2;
 
   // Samples dropped before this one because the subscriber did not read
-  // them. Each one is a gap of one sampling interval.
+  // them.
   uint32 dropped_samples = 3;
 
   // Who wrote the sample. Set by wandb-core.

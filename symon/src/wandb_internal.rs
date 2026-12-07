@@ -633,12 +633,12 @@ pub struct SystemMetricsSample {
     /// collection finished.
     #[prost(message, optional, tag = "1")]
     pub timestamp: ::core::option::Option<::prost_types::Timestamp>,
-    /// The time since the subscriber's previous sample, which is what the
-    /// sample's averages cover. 0 for a subscriber's first sample.
+    /// Milliseconds since the previous sweep that was due for this subscriber.
+    /// Zero for the first such sweep.
     #[prost(uint32, tag = "2")]
     pub interval_ms: u32,
     /// Samples dropped before this one because the subscriber did not read
-    /// them. Each one is a gap of one sampling interval.
+    /// them.
     #[prost(uint32, tag = "3")]
     pub dropped_samples: u32,
     /// Who wrote the sample. Set by wandb-core.
