@@ -16,6 +16,7 @@ fn main() -> Result<()> {
         "wandb_base.proto",
         "wandb_telemetry.proto",
         "wandb_system_metrics.proto",
+        "wandb_eval_table.proto",
         "wandb_internal.proto",
         "wandb_system_monitor.proto",
     ];
