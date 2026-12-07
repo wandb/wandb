@@ -1390,6 +1390,8 @@ type AcceleratorMetrics struct {
 	// For a partition of a physical device, such as a MIG instance: the uuid
 	// of the physical device, the partition's profile, such as "3g.40gb", and
 	// its share of the physical device, such as 3/7 of the compute slices.
+	// The sample includes the physical device with its own readings and binding,
+	// so readers count only its partitions toward GPU time.
 	// Partitions have no legacy keys.
 	ParentUuid string   `protobuf:"bytes,9,opt,name=parent_uuid,json=parentUuid,proto3" json:"parent_uuid,omitempty"`
 	Profile    string   `protobuf:"bytes,10,opt,name=profile,proto3" json:"profile,omitempty"`
