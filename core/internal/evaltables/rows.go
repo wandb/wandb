@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -18,8 +19,7 @@ type rowColumn struct {
 	// such as `"expected":` for a column named expected.
 	key []byte
 
-	// valueType is the column's CES value type.
-	valueType string
+	valueType spb.EvalTableValueType
 
 	// mediaType is the column's W&B media type, or empty if it isn't a
 	// media column.
@@ -42,7 +42,7 @@ func newRowEncoder(
 	for _, field := range data.GetDatasetFields() {
 		column, err := newRowColumn(
 			field.GetName(),
-			string(cesFieldValueTypes[field.GetValueType()]),
+			field.GetValueType(),
 			field.GetWandbMediaType())
 		if err != nil {
 			return nil, err
@@ -62,7 +62,7 @@ func newRowEncoder(
 	for _, scorer := range data.GetScorers() {
 		column, err := newRowColumn(
 			scorer.GetName(),
-			string(cesScorerValueTypes[scorer.GetValueType()]),
+			scorer.GetValueType(),
 			"")
 		if err != nil {
 			return nil, err
@@ -73,7 +73,11 @@ func newRowEncoder(
 	return e, nil
 }
 
-func newRowColumn(name, valueType, mediaType string) (rowColumn, error) {
+func newRowColumn(
+	name string,
+	valueType spb.EvalTableValueType,
+	mediaType string,
+) (rowColumn, error) {
 	key, err := appendJSON(nil, name)
 	if err != nil {
 		return rowColumn{}, fmt.Errorf("column %q: %v", name, err)
@@ -229,15 +233,16 @@ func (c rowColumn) fits(value *spb.EvalTableValue) bool {
 	case nil:
 		return true
 	case *spb.EvalTableValue_BoolValue:
-		return c.valueType == "boolean"
+		return c.valueType == spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_BOOLEAN
 	case *spb.EvalTableValue_IntValue:
-		return c.valueType == "integer"
+		return c.valueType == spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_INTEGER ||
+			c.valueType == spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_NUMBER
 	case *spb.EvalTableValue_NumberValue:
-		return c.valueType == "number"
+		return c.valueType == spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_NUMBER
 	case *spb.EvalTableValue_StringValue:
-		return c.valueType == "string"
+		return c.valueType == spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_STRING
 	case *spb.EvalTableValue_JsonValue:
-		return c.valueType == "json"
+		return c.valueType == spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON
 	default:
 		return false
 	}
@@ -266,7 +271,8 @@ func columnKind(column rowColumn) string {
 	if column.mediaType != "" {
 		return column.mediaType + " column"
 	}
-	return fmt.Sprintf("%q column", column.valueType)
+	name := strings.TrimPrefix(column.valueType.String(), "EVAL_TABLE_VALUE_TYPE_")
+	return fmt.Sprintf("%q column", strings.ToLower(name))
 }
 
 // appendJSON appends v as JSON without HTML escaping, which only matters for
