@@ -4328,9 +4328,6 @@ pub struct OpenMetricsFilter {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SubscribeResponse {
-    /// Not set: every system metric is in `sample`.
-    #[prost(message, optional, tag = "1")]
-    pub record: ::core::option::Option<Record>,
     /// System metrics.
     #[prost(message, optional, tag = "3")]
     pub sample: ::core::option::Option<SystemMetricsSample>,
