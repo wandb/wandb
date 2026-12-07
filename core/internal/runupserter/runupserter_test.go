@@ -289,11 +289,8 @@ func TestInitRun_ReusesSyncStartState(t *testing.T) {
 	require.NoError(t, err)
 	defer upserter.Finish()
 
-	run := &spb.RunRecord{}
-	upserter.FillRunRecord(run)
 	// The values in the syncstate file take precedence over the loaded values.
-	assert.EqualValues(t, 6, run.StartingStep)
-	assert.EqualValues(t, 5, run.Runtime)
+	assert.EqualValues(t, 6, upserter.StartingStep())
 	assert.Equal(t, 5*time.Second, upserter.StartRuntime())
 }
 

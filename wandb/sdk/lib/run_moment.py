@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from urllib import parse
 
 
-@dataclass
+@dataclass(frozen=True)
 class RunMoment:
     """A moment in a run.
 
