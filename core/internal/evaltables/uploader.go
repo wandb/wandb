@@ -726,9 +726,11 @@ type idempotencyKeys struct {
 //
 // Keying on the version's random ID makes retries within the upload, and a
 // repeated `wandb sync` of an offline run, reuse the CES resources already
-// created, while separate tables never collide. Uploads can't key on where
-// the table is logged: in shared mode, writers to the same run can log the
-// same key at the same step.
+// created, while separate tables never collide. A retry must send the ID
+// under the same key: CES rejects a known ID under a new key, rather than
+// returning the existing table. Uploads can't key on where the table is
+// logged: in shared mode, writers to the same run can log the same key at
+// the same step.
 //
 // CES replays a create, row append, or version request with the same key,
 // and rejects one with the same key but a different body. Repeating an

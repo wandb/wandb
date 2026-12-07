@@ -422,7 +422,8 @@ func TestUpload_NamesFirstVersionWithUUIDv7(t *testing.T) {
 	requests := ces.Requests()
 	require.Len(t, requests, 8)
 	var supplied []string
-	for _, request := range []cesRequest{requests[0], requests[4]} {
+	for _, uploadRequests := range [][]cesRequest{requests[:4], requests[4:]} {
+		request := uploadRequests[0]
 		require.Equal(t, tablePath, request.Path)
 		assert.NotContains(t, request.Body, "evaluation_id")
 		id := bodyField(t, request, "evaluation_version_id")
@@ -431,6 +432,11 @@ func TestUpload_NamesFirstVersionWithUUIDv7(t *testing.T) {
 		assert.Equal(t, uuid.Version(7), parsed.Version())
 		assert.Equal(t, parsed.String(), id)
 		supplied = append(supplied, id)
+
+		// The ID and its keys go together, so a retry reuses both.
+		for _, r := range uploadRequests {
+			assert.Contains(t, r.IdempotencyKey, id, r.Path)
+		}
 	}
 	assert.NotEqual(t, supplied[0], supplied[1])
 }
