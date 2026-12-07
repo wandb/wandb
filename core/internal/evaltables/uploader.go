@@ -44,6 +44,13 @@ const (
 	rowBatchPrefix = `{"rows":[`
 	rowBatchSuffix = `]}`
 
+	// idempotencyKeyVersion is part of every idempotency key.
+	//
+	// Changing it, or how requests are encoded (including where row batches
+	// split), breaks syncing an offline run that an older client partly
+	// uploaded: CES rejects the table's version ID under a new key with 409
+	// already_exists, and a changed body under the same key with 409
+	// idempotency_key_reuse.
 	idempotencyKeyVersion = "v3"
 )
 
