@@ -27,11 +27,9 @@ func writerInfo(id sharedmode.ClientID, label string, pid int32) *spb.WriterInfo
 	return writer
 }
 
-// launcherEnv looks up variables in the environment the process with the
-// given PID started with.
-//
-// One wandb-core can serve several processes, each with its own rank, so its
-// own environment is only the fallback where another's cannot be read.
+// launcherEnv looks up each variable in the process's exec-time environment.
+// If /proc/<pid>/environ is unreadable or lacks the variable, it uses
+// wandb-core's environment.
 func launcherEnv(pid int32) func(string) (string, bool) {
 	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
 	if err != nil {
@@ -44,13 +42,16 @@ func launcherEnv(pid int32) func(string) (string, bool) {
 		}
 	}
 	return func(name string) (string, bool) {
-		value, ok := env[name]
-		return value, ok
+		if value, ok := env[name]; ok {
+			return value, true
+		}
+		return os.LookupEnv(name)
 	}
 }
 
-// schedulerJob names the scheduler's job: the Slurm job and step, or the
-// Kubernetes pod, whose name is its hostname.
+// schedulerJob returns the Slurm job and optional step, or the Kubernetes
+// pod's namespace and hostname. The namespace is empty if the service
+// account namespace file cannot be read.
 func schedulerJob(env func(string) (string, bool), hostname string) string {
 	if job, _ := env("SLURM_JOB_ID"); job != "" {
 		if step, _ := env("SLURM_STEP_ID"); step != "" {
