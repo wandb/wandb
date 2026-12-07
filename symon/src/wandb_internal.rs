@@ -633,12 +633,12 @@ pub struct SystemMetricsSample {
     /// collection finished.
     #[prost(message, optional, tag = "1")]
     pub timestamp: ::core::option::Option<::prost_types::Timestamp>,
-    /// The time since the subscriber's previous sample, which is what the
-    /// sample's averages cover. 0 for a subscriber's first sample.
+    /// Milliseconds since the previous sweep that was due for this subscriber.
+    /// Zero for the first such sweep.
     #[prost(uint32, tag = "2")]
     pub interval_ms: u32,
     /// Samples dropped before this one because the subscriber did not read
-    /// them. Each one is a gap of one sampling interval.
+    /// them.
     #[prost(uint32, tag = "3")]
     pub dropped_samples: u32,
     /// Who wrote the sample. Set by wandb-core.
@@ -873,13 +873,16 @@ pub struct ProcessMetrics {
     pub cpu_user_ratio: ::core::option::Option<f64>,
     #[prost(double, optional, tag = "8")]
     pub cpu_system_ratio: ::core::option::Option<f64>,
-    /// The CPUs the cgroup may use: the lower of cpu.max's quota and the
-    /// cpuset, when either limits the process. Linux only.
+    /// CPU capacity used for process CPU ratios on Linux with cgroup v2.
+    /// A finite leaf cpu.max quota or a restricted process affinity supplies
+    /// the limit in CPUs. When both apply, the smaller limit is used.
     #[prost(double, optional, tag = "9")]
-    pub cgroup_cpu_limit: ::core::option::Option<f64>,
-    /// CPU seconds of the tree in user and system mode since the first sample.
-    /// Summed from each process's own times, so a process that exits keeps
-    /// what it used. Not on Windows.
+    pub cpu_limit: ::core::option::Option<f64>,
+    /// User and system CPU seconds since the first sample on Linux and macOS.
+    /// Each sweep counts the monitored process and, when x_stats_track_process_tree
+    /// is enabled, its descendants. Each process contributes through its last
+    /// observed sweep. The counters can decrease on resume if another subscription
+    /// kept sampling a different process set during the pause.
     #[prost(double, optional, tag = "10")]
     pub cpu_user_time_s: ::core::option::Option<f64>,
     #[prost(double, optional, tag = "11")]
@@ -930,6 +933,8 @@ pub struct AcceleratorMetrics {
     /// For a partition of a physical device, such as a MIG instance: the uuid
     /// of the physical device, the partition's profile, such as "3g.40gb", and
     /// its share of the physical device, such as 3/7 of the compute slices.
+    /// The sample includes the physical device with its own readings and binding,
+    /// so readers count only its partitions toward GPU time.
     /// Partitions have no legacy keys.
     #[prost(string, tag = "9")]
     pub parent_uuid: ::prost::alloc::string::String,
@@ -938,7 +943,8 @@ pub struct AcceleratorMetrics {
     #[prost(double, optional, tag = "11")]
     pub share: ::core::option::Option<f64>,
     /// Compute processes the driver lists on the device, whoever owns them.
-    /// Unset when the collector has no process list.
+    /// Zero when the compute query succeeds with an empty list, unset when
+    /// the collector has no compute process list.
     #[prost(uint32, optional, tag = "12")]
     pub process_count: ::core::option::Option<u32>,
     /// Fraction of time the compute units were busy, as each vendor defines it.
@@ -1362,8 +1368,9 @@ pub enum Binding {
     VisibleDevices = 2,
     /// A process of the monitored tree is on the device.
     Process = 3,
-    /// The monitored process runs in a Kubernetes pod, which sees only the
-    /// devices assigned to it.
+    /// Device assignment inferred from a Kubernetes pod outside a Slurm job.
+    /// A privileged pod or one exposing all GPUs without an allocation can
+    /// see devices assigned to other jobs.
     Scheduler = 4,
 }
 impl Binding {

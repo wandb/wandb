@@ -23,12 +23,12 @@ func TestPublish_AddsTypedSample(t *testing.T) {
 		sm := (&SystemMonitorFactory{
 			Logger: observabilitytest.NewTestLogger(t),
 			Settings: settings.From(&spb.Settings{
-				XDisableStats: wrapperspb.Bool(true),
-				XStatsTyped:   wrapperspb.Bool(typed),
+				XStatsTyped: wrapperspb.Bool(typed),
 			}),
 			SymonResourceManager: NewSymonResourceManager(false),
 			WriterID:             "writer-1",
 		}).New(work)
+		t.Cleanup(sm.Finish)
 
 		sm.publish(context.Background(), &spb.SubscribeResponse{
 			Sample: &spb.SystemMetricsSample{Host: &spb.HostMetrics{

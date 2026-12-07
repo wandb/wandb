@@ -19,7 +19,7 @@ use tokio::process::{Child, Command};
 use crate::metrics::{MetricValue, Readings, Sample, Scope};
 use crate::monitors::Collector;
 use crate::wandb_internal::{
-    AcceleratorMetrics, AcceleratorType, EnvironmentRecord, SystemMetricsSample,
+    AcceleratorMetrics, AcceleratorType, Binding, EnvironmentRecord, SystemMetricsSample,
     TrainiumHostMetrics, TrainiumInfo, TrainiumMetrics, accelerator_metrics::Vendor,
 };
 
@@ -263,6 +263,7 @@ fn neuroncore<'a>(
         r#type: AcceleratorType::AwsTrainium as i32,
         index,
         source: "neuron-monitor".to_string(),
+        binding: Binding::Process as i32,
         vendor: Some(Vendor::Trainium(TrainiumMetrics::default())),
         ..Default::default()
     }))
@@ -321,6 +322,7 @@ mod tests {
         let [core] = record.accelerators.as_slice() else {
             panic!("expected one NeuronCore");
         };
+        assert_eq!(core.binding(), Binding::Process);
         assert_eq!(core.utilization_ratio, Some(1.3631567613356375 / 100.0));
         let Some(Vendor::Trainium(memory)) = &core.vendor else {
             panic!("no Trainium fields");

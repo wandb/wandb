@@ -4,8 +4,6 @@
 //! GPUs it asked for, each with its binding to the client's process: PROCESS
 //! for the GPUs the process uses, and what its job says for the others.
 
-use std::collections::{HashMap, HashSet};
-
 use crate::job::Job;
 use crate::metrics::{self, Field, Readings, Sample};
 use crate::wandb_internal::{AcceleratorType, Binding, SystemMetricsSample};
@@ -24,7 +22,6 @@ pub fn typed_record(
     job: &Job,
     gpu_device_ids: &[i32],
 ) -> SystemMetricsSample {
-    let gpus_in_use = gpus_in_use(sample, pids);
     let mut record = sample.record.clone();
     for (field, value) in values {
         field.set(&mut record, *value);
@@ -36,57 +33,28 @@ pub fn typed_record(
         );
         !gpu || gpu_device_ids.is_empty() || gpu_device_ids.contains(&(device.index as i32))
     });
-    // DCGM knows a GPU by its index. Its entry takes the identity NVML has
-    // for that GPU, so a reader can tell that the two are one device.
-    let identities: HashMap<u32, (String, String, String)> = record
-        .accelerators
-        .iter()
-        .filter(|device| device.source == "nvml" && device.parent_uuid.is_empty())
-        .map(|device| {
-            let identity = (
-                device.uuid.clone(),
-                device.model.clone(),
-                device.pci_bus_id.clone(),
-            );
-            (device.index, identity)
-        })
-        .collect();
     for device in &mut record.accelerators {
         if device.source == "dcgm" {
-            if let Some((uuid, model, pci_bus_id)) = identities.get(&device.index) {
-                device.uuid.clone_from(uuid);
-                device.model.clone_from(model);
-                device.pci_bus_id.clone_from(pci_bus_id);
-            }
+            // DCGM numbers GPUs in the host engine's view.
             continue;
         }
-        // Only NVML lists the processes on a device.
-        if device.source == "nvml"
-            && let Some(users) = sample.gpu_pids.get(&device.uuid)
+        let binding = if device.source == "nvml"
+            && sample
+                .gpu_pids
+                .get(&(device.index, device.uuid.clone()))
+                .is_some_and(|users| users.iter().any(|pid| pids.contains(pid)))
         {
-            device.process_count = Some(users.len() as u32);
-        }
-        device.set_binding(if gpus_in_use.contains(device.uuid.as_str()) {
             Binding::Process
         } else {
             job.binding(device)
-        });
+        };
+        device.set_binding(binding);
     }
-    // After the device filter, which does not apply to scoped readings.
+    // Scoped devices bypass the device filter and keep their collector's binding.
     if let Some(readings) = scoped {
         metrics::merge(&mut record, &readings.record);
     }
     record
-}
-
-/// The uuids of the GPUs any of the processes in `pids` use.
-fn gpus_in_use<'a>(sample: &'a Sample, pids: &[u32]) -> HashSet<&'a str> {
-    sample
-        .gpu_pids
-        .iter()
-        .filter(|(_, users)| users.iter().any(|pid| pids.contains(pid)))
-        .map(|(uuid, _)| uuid.as_str())
-        .collect()
 }
 
 #[cfg(test)]
@@ -96,26 +64,32 @@ mod tests {
     use crate::wandb_internal::AcceleratorMetrics;
 
     #[test]
-    fn binds_gpus_to_the_process_then_the_job_and_counts_their_processes() {
-        let gpu = |index, source: &str| AcceleratorMetrics {
+    fn binds_gpus_and_preserves_the_nvml_compute_count() {
+        let gpu = |index, source: &str, uuid: &str, process_count| AcceleratorMetrics {
             r#type: AcceleratorType::NvidiaGpu as i32,
             index,
-            uuid: if source == "nvml" {
-                format!("GPU-{index}")
-            } else {
-                String::new()
-            },
+            uuid: uuid.to_string(),
             source: source.to_string(),
+            process_count,
             ..Default::default()
         };
         let sample = Sample {
             record: SystemMetricsSample {
-                accelerators: vec![gpu(0, "nvml"), gpu(1, "nvml"), gpu(1, "dcgm")],
+                accelerators: vec![
+                    gpu(0, "nvml", "", None),
+                    gpu(1, "nvml", "GPU-1", Some(1)),
+                    gpu(1, "dcgm", "", None),
+                    AcceleratorMetrics {
+                        r#type: AcceleratorType::AmdGpu as i32,
+                        source: "rocm-smi".to_string(),
+                        ..Default::default()
+                    },
+                ],
                 ..Default::default()
             },
             gpu_pids: [
-                ("GPU-0".to_string(), vec![42]),
-                ("GPU-1".to_string(), vec![7, 8]),
+                ((0, String::new()), vec![42]),
+                ((1, "GPU-1".to_string()), vec![7, 8]),
             ]
             .into(),
             ..Default::default()
@@ -131,9 +105,10 @@ mod tests {
         assert_eq!(
             bound,
             [
-                ("GPU-0", Binding::Process, Some(1)),
-                ("GPU-1", Binding::Visible, Some(2)),
-                ("GPU-1", Binding::Unspecified, None),
+                ("", Binding::Process, None),
+                ("GPU-1", Binding::Visible, Some(1)),
+                ("", Binding::Unspecified, None),
+                ("", Binding::Visible, None),
             ]
         );
     }
@@ -143,7 +118,6 @@ mod tests {
         let gpu = |index| AcceleratorMetrics {
             r#type: AcceleratorType::NvidiaGpu as i32,
             index,
-            uuid: format!("GPU-{index}"),
             source: "nvml".to_string(),
             ..Default::default()
         };
@@ -153,8 +127,8 @@ mod tests {
                 ..Default::default()
             },
             gpu_pids: [
-                ("GPU-0".to_string(), vec![42]),
-                ("GPU-1".to_string(), vec![7]),
+                ((0, String::new()), vec![42]),
+                ((1, String::new()), vec![7]),
             ]
             .into(),
             ..Default::default()
@@ -164,13 +138,13 @@ mod tests {
             (Field::Nvidia("nvml", 1, NvidiaRate::SmActive), 0.51),
         ];
 
-        let record = typed_record(&sample, None, &values, &[42], &Job::default(), &[0]);
+        let record = typed_record(&sample, None, &values, &[7], &Job::default(), &[0]);
 
         let [device] = record.accelerators.as_slice() else {
             panic!("expected one GPU: {:?}", record.accelerators);
         };
         assert_eq!(device.index, 0);
-        assert_eq!(device.binding(), Binding::Process);
+        assert_eq!(device.binding(), Binding::Visible);
         let Some(crate::wandb_internal::accelerator_metrics::Vendor::Nvidia(nvidia)) =
             &device.vendor
         else {

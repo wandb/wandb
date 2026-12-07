@@ -227,7 +227,7 @@ class AppleHostMetrics(_message.Message):
     def __init__(self, memory_used_bytes: _Optional[int] = ..., memory_used_ratio: _Optional[float] = ..., ecpu_utilization_ratio: _Optional[float] = ..., ecpu_frequency_hz: _Optional[float] = ..., pcpu_utilization_ratio: _Optional[float] = ..., pcpu_frequency_hz: _Optional[float] = ..., cpu_power_w: _Optional[float] = ..., system_power_w: _Optional[float] = ...) -> None: ...
 
 class ProcessMetrics(_message.Message):
-    __slots__ = ("cpu_ratio", "rss_bytes", "memory_ratio", "threads", "cgroup_cpu_throttled_ratio", "cgroup_oom_kills", "cpu_user_ratio", "cpu_system_ratio", "cgroup_cpu_limit", "cpu_user_time_s", "cpu_system_time_s")
+    __slots__ = ("cpu_ratio", "rss_bytes", "memory_ratio", "threads", "cgroup_cpu_throttled_ratio", "cgroup_oom_kills", "cpu_user_ratio", "cpu_system_ratio", "cpu_limit", "cpu_user_time_s", "cpu_system_time_s")
     CPU_RATIO_FIELD_NUMBER: _ClassVar[int]
     RSS_BYTES_FIELD_NUMBER: _ClassVar[int]
     MEMORY_RATIO_FIELD_NUMBER: _ClassVar[int]
@@ -236,7 +236,7 @@ class ProcessMetrics(_message.Message):
     CGROUP_OOM_KILLS_FIELD_NUMBER: _ClassVar[int]
     CPU_USER_RATIO_FIELD_NUMBER: _ClassVar[int]
     CPU_SYSTEM_RATIO_FIELD_NUMBER: _ClassVar[int]
-    CGROUP_CPU_LIMIT_FIELD_NUMBER: _ClassVar[int]
+    CPU_LIMIT_FIELD_NUMBER: _ClassVar[int]
     CPU_USER_TIME_S_FIELD_NUMBER: _ClassVar[int]
     CPU_SYSTEM_TIME_S_FIELD_NUMBER: _ClassVar[int]
     cpu_ratio: float
@@ -247,10 +247,10 @@ class ProcessMetrics(_message.Message):
     cgroup_oom_kills: int
     cpu_user_ratio: float
     cpu_system_ratio: float
-    cgroup_cpu_limit: float
+    cpu_limit: float
     cpu_user_time_s: float
     cpu_system_time_s: float
-    def __init__(self, cpu_ratio: _Optional[float] = ..., rss_bytes: _Optional[int] = ..., memory_ratio: _Optional[float] = ..., threads: _Optional[int] = ..., cgroup_cpu_throttled_ratio: _Optional[float] = ..., cgroup_oom_kills: _Optional[int] = ..., cpu_user_ratio: _Optional[float] = ..., cpu_system_ratio: _Optional[float] = ..., cgroup_cpu_limit: _Optional[float] = ..., cpu_user_time_s: _Optional[float] = ..., cpu_system_time_s: _Optional[float] = ...) -> None: ...
+    def __init__(self, cpu_ratio: _Optional[float] = ..., rss_bytes: _Optional[int] = ..., memory_ratio: _Optional[float] = ..., threads: _Optional[int] = ..., cgroup_cpu_throttled_ratio: _Optional[float] = ..., cgroup_oom_kills: _Optional[int] = ..., cpu_user_ratio: _Optional[float] = ..., cpu_system_ratio: _Optional[float] = ..., cpu_limit: _Optional[float] = ..., cpu_user_time_s: _Optional[float] = ..., cpu_system_time_s: _Optional[float] = ...) -> None: ...
 
 class SdkMetrics(_message.Message):
     __slots__ = ("cpu_ratio", "rss_bytes", "cpu_user_ratio", "cpu_system_ratio")
