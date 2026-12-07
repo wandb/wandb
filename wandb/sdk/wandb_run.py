@@ -20,7 +20,7 @@ from enum import IntEnum
 from types import TracebackType
 from typing import TYPE_CHECKING, Concatenate, Literal, TextIO, TypeVar
 
-from typing_extensions import Any, NamedTuple, ParamSpec
+from typing_extensions import Any, NamedTuple, ParamSpec, deprecated
 
 import wandb
 import wandb.env
@@ -484,8 +484,6 @@ class Run:
     _is_finished: bool
     _settings: Settings
 
-    _forked: bool
-
     _launch_artifacts: dict[str, Any] | None
     _printer: printer.Printer
 
@@ -542,12 +540,10 @@ class Run:
         # namespacing filenames when logging media (for example, an image logged
         # at step 5 will include "5" in its filename).
         #
-        # It is incorrect in shared mode or for "attached" runs (run objects
-        # shared through multiprocessing).
+        # It is incorrect for resumed / forked runs, for shared mode, and for
+        # "attached" runs (run objects shared through multiprocessing).
         self._local_step = 0
 
-        self._starting_step = 0
-        self._start_runtime = 0
         # TODO: eventually would be nice to make this configurable using self._settings._start_time
         #  need to test (jhr): if you set start time to 2 days ago and run a test for 15 minutes,
         #  does the total time get calculated right (not as 2 days and 15 minutes)?
@@ -630,7 +626,6 @@ class Run:
         self._is_finished = False
 
         self._attach_pid = os.getpid()
-        self._forked = False
         # for now, use runid as attach id, this could/should be versioned in the future
         self._attach_id = self._settings.run_id
 
@@ -891,19 +886,10 @@ class Run:
     @property
     @_log_to_run
     @_attach
+    @deprecated("start_time be removed in a future version")
     def start_time(self) -> float:
-        """Unix timestamp (in seconds) of when the run started."""
+        """Unix timestamp (in seconds) of when `wandb.init()` was called."""
         return self._start_time
-
-    @property
-    @_log_to_run
-    @_attach
-    def starting_step(self) -> int:
-        """The first step of the run.
-
-        <!-- lazydoc-ignore -->
-        """
-        return self._starting_step
 
     @property
     @_log_to_run
@@ -1529,16 +1515,6 @@ class Run:
         self._teardown_hooks = hooks
 
     def _set_run_obj(self, run_obj: RunRecord) -> None:  # noqa: C901
-        if run_obj.starting_step:
-            self._starting_step = run_obj.starting_step
-            self._local_step = run_obj.starting_step
-
-        if run_obj.start_time:
-            self._start_time = run_obj.start_time.ToMicroseconds() / 1e6
-
-        if run_obj.runtime:
-            self._start_runtime = run_obj.runtime
-
         # Grab the config from resuming
         if run_obj.config:
             c_dict = config_util.dict_no_value_from_proto_list(run_obj.config.update)
@@ -1580,9 +1556,6 @@ class Run:
                 self._settings.git_remote_url = run_obj.git.remote_url
             if run_obj.git.commit:
                 self._settings.git_commit = run_obj.git.commit
-
-        if run_obj.forked:
-            self._forked = run_obj.forked
 
     def _populate_git_info(self) -> None:
         from .lib.gitlib import GitRepo
