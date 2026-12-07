@@ -182,7 +182,7 @@ func (s *unmarked404Retry) shouldRetry(
 
 	if !isUnmarked404 {
 		s.endStreak()
-		s.recordOutcome(resp)
+		s.recordOutcome(ctx, resp)
 		return false
 	}
 
@@ -246,8 +246,15 @@ func (s *unmarked404Retry) endStreak() {
 // A success or a 404 from the server ends the request. A nil response is a
 // transport error, and other statuses are left to the default policy, which
 // retries or stops without an outcome here.
-func (s *unmarked404Retry) recordOutcome(resp *http.Response) {
-	if s.firstRetryAt.IsZero() || resp == nil {
+//
+// A request whose context has ended records nothing: the default policy
+// checks the context first and fails the request with its error, even if
+// resp is a success.
+func (s *unmarked404Retry) recordOutcome(
+	ctx context.Context,
+	resp *http.Response,
+) {
+	if s.firstRetryAt.IsZero() || resp == nil || ctx.Err() != nil {
 		return
 	}
 

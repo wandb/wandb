@@ -227,6 +227,44 @@ func TestTelemetry_MarkedNotFound_RecordsStoppedByServer(t *testing.T) {
 	assert.Equal(t, "1", logs[eventUnmarked404StoppedByServer].Attributes["unmarked_404s"])
 }
 
+// A request canceled as its response arrives fails with the context's error,
+// not the response, so it records no outcome, even for a success or a 404
+// from the server.
+func TestTelemetry_CanceledRequest_RecordsNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		resp *http.Response
+	}{
+		{"success", response(http.StatusOK, true)},
+		{"marked 404", response(http.StatusNotFound, true)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, proxy := newTelemetryLogger(t)
+			deferred := &deferredTelemetry{}
+			parent, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ctx := withUnmarked404Retry(
+				parent,
+				time.Hour,
+				func(context.Context) bool { return true },
+				logger,
+				deferred,
+			)
+
+			first, _ := RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
+			require.True(t, first)
+			cancel()
+			retry, err := RetryPolicy(ctx, tc.resp, nil)
+			deferred.flush(logger)
+
+			counts, _ := recordedEvents(t, proxy)
+			assert.False(t, retry)
+			assert.ErrorIs(t, err, context.Canceled)
+			assert.Empty(t, counts)
+		})
+	}
+}
+
 // A 503 or connection error in between restarts the deadline, but the
 // request is still one request: one outcome, counting all of its
 // header-less 404s.
