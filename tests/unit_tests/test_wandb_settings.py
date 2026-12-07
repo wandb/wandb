@@ -1,4 +1,5 @@
 import copy
+import dataclasses
 import json
 import os
 import pathlib
@@ -7,15 +8,100 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+import types
+import typing
+from collections.abc import Sequence
 from unittest import mock
 
 import pytest
 import wandb
 from wandb import Settings
 from wandb.errors import UsageError
+from wandb.sdk import wandb_settings
 from wandb.sdk.lib.run_moment import RunMoment
 
 from tests.fixtures.mock_wandb_log import MockWandbLog
+
+
+def _is_immutable_type(t: type) -> bool:
+    """Returns True if the type is immutable in Python."""
+    if t in (str, bool, int, float, types.NoneType):
+        return True
+
+    if typing.get_origin(t) is typing.Literal:
+        return True
+
+    # Interestingly, api_key is types.UnionType and job_source is typing.Union.
+    # Some Pydantic quirk!
+    if typing.get_origin(t) in (typing.Union, types.UnionType, tuple, frozenset):
+        # Ellipsis is used in the 'tuple[str, ...]' syntax.
+        return all(
+            x is Ellipsis or _is_immutable_type(x)  #
+            for x in typing.get_args(t)
+        )
+
+    return False
+
+
+def _is_deepcopy_safe(t: type) -> bool:
+    """Returns True for types considered safe to deepcopy."""
+    if _is_immutable_type(t):
+        return True
+
+    # Someone could create a weird subclass of one of these,
+    # but that's on them!
+    if typing.get_origin(t) in (
+        set,
+        dict,
+        list,
+        Sequence,
+        typing.Union,
+        types.UnionType,
+        tuple,
+        frozenset,
+    ):
+        return all(_is_deepcopy_safe(x) for x in typing.get_args(t))
+
+    if dataclasses.is_dataclass(t):
+        return all(_is_deepcopy_safe(x) for x in typing.get_type_hints(t).values())
+
+    return False
+
+
+def test_deepcopy_settings():
+    for name, info in Settings.model_fields.items():
+        t = info.annotation
+        assert t, name  # Every field should be annotated.
+
+        if name in wandb_settings._SHALLOW_COPY_SETTINGS:
+            continue
+
+        elif name in wandb_settings._DEEP_COPY_SETTINGS:
+            assert _is_deepcopy_safe(t), name
+
+        else:
+            assert _is_immutable_type(t), name
+
+
+def test_clone__selectively_deep_copies():
+    # Prereqs to make sure the test is testing stuff.
+    assert "x_extra_http_headers" in wandb_settings._DEEP_COPY_SETTINGS
+    assert "stop_fn" in wandb_settings._SHALLOW_COPY_SETTINGS
+    with pytest.raises(TypeError):
+        copy.deepcopy(threading.Event().set)
+
+    s1 = wandb.Settings()
+    s1.entity = "entity"  # should shallow copy / doesn't matter
+    s1.stop_fn = threading.Event().set  # unsafe to deepcopy
+    s1.x_extra_http_headers = {"header": "value"}  # must deepcopy
+
+    s2 = s1.clone()
+    s1.x_extra_http_headers["new"] = "xyz"
+
+    assert s2.entity == "entity"
+    assert s2.x_extra_http_headers == {"header": "value"}
+    assert s2.stop_fn is s1.stop_fn
 
 
 def test_unexpected_arguments():
