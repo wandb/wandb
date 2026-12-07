@@ -152,22 +152,21 @@ class FakeBrowser:
         self.consent_query = dict(
             urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query)
         )
-        redirect_uri = urllib.parse.urlsplit(self.consent_query["redirect_uri"])
 
         for callback in self.callbacks:
-            query = {"state": self.consent_query["state"], **callback}
-            connection = http.client.HTTPConnection(
-                "127.0.0.1",
-                redirect_uri.port,
-                timeout=10,
+            self.redirect(
+                self.consent_query["redirect_uri"],
+                {"state": self.consent_query["state"], **callback},
             )
-            connection.request(
-                "GET",
-                f"{redirect_uri.path}?{urllib.parse.urlencode(query)}",
-            )
-            self.connections.append(connection)
 
         return True
+
+    def redirect(self, redirect_uri: str, query: dict[str, str]) -> None:
+        """Sends a redirect to the loopback server without waiting for its reply."""
+        url = urllib.parse.urlsplit(redirect_uri)
+        connection = http.client.HTTPConnection("127.0.0.1", url.port, timeout=10)
+        connection.request("GET", f"{url.path}?{urllib.parse.urlencode(query)}")
+        self.connections.append(connection)
 
     def replies(self) -> list[tuple[int, str | None]]:
         """Returns the status and Location of each redirect's reply."""
@@ -330,53 +329,40 @@ def test_login_ignores_a_callback_with_the_wrong_state(
     assert [request["code"] for request in oauth_server.received] == ["auth-code"]
 
 
-def test_login_is_not_stalled_by_an_idle_connection(
-    monkeypatch: pytest.MonkeyPatch,
-    oauth_server: FakeOAuthServer,
-    browser: FakeBrowser,
-):
-    monkeypatch.setattr(browser_login._CallbackHandler, "timeout", 0.1)
-    idle_connections: list[socket.socket] = []
+def test_callback_server_is_not_stalled_by_an_idle_connection(browser: FakeBrowser):
+    def exchange(params: dict[str, list[str]]) -> browser_login.TokenSet:
+        return make_token_set()
 
-    def connect_and_stay_silent(url: str) -> bool:
-        query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
-        port = urllib.parse.urlsplit(query["redirect_uri"]).port
-        idle_connections.append(socket.create_connection(("127.0.0.1", port)))
-        return browser.open(url)
+    with browser_login._CallbackServer(
+        HOST, "s", exchange, request_timeout=0.1
+    ) as server:
+        with socket.create_connection(server.server_address):
+            browser.redirect(server.redirect_uri, {"state": "s", "code": "auth-code"})
+            tokens = browser_login._wait_for_login(server, timeout=10)
 
-    monkeypatch.setattr(browser_login, "_open_browser", connect_and_stay_silent)
-
-    try:
-        tokens = browser_login.login(host=oauth_server.host, timeout=10)
-    finally:
-        for connection in idle_connections:
-            connection.close()
-
-    assert tokens.refresh_token == "wb_rt_new"
+    assert tokens == make_token_set()
 
 
-def test_login_timeout_bounds_an_idle_connection(monkeypatch: pytest.MonkeyPatch):
-    # Without the bound, the idle connection would hold the login this long.
-    monkeypatch.setattr(browser_login._CallbackHandler, "timeout", 60.0)
-    idle_connections: list[socket.socket] = []
+# The idle connection would hold the login past this test's timeout
+# if the login's deadline did not bound it.
+@pytest.mark.timeout(10)
+def test_login_deadline_bounds_an_idle_connection():
+    with browser_login._CallbackServer(
+        HOST, "s", _unused_exchange, request_timeout=600
+    ) as server:
+        with socket.create_connection(server.server_address):
+            with pytest.raises(TimeoutError):
+                browser_login._wait_for_login(server, timeout=0.3)
 
-    def connect_and_stay_silent(url: str) -> bool:
-        query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
-        port = urllib.parse.urlsplit(query["redirect_uri"]).port
-        idle_connections.append(socket.create_connection(("127.0.0.1", port)))
-        return True
 
-    monkeypatch.setattr(browser_login, "_open_browser", connect_and_stay_silent)
-
-    start = time.monotonic()
-    try:
-        with pytest.raises(TimeoutError):
-            browser_login.login(host=HOST, timeout=0.3)
-    finally:
-        for connection in idle_connections:
-            connection.close()
-
-    assert time.monotonic() - start < 30
+def exchange_code(host: HostUrl, verify: bool | str = True) -> browser_login.TokenSet:
+    return browser_login._exchange_code(
+        host,
+        code="auth-code",
+        redirect_uri="http://127.0.0.1/callback",
+        verifier="verifier",
+        verify=verify,
+    )
 
 
 @pytest.mark.parametrize(
@@ -398,33 +384,26 @@ def test_login_timeout_bounds_an_idle_connection(monkeypatch: pytest.MonkeyPatch
         ),
     ],
 )
-def test_login_rejects_an_incomplete_token_response(
+def test_exchange_rejects_an_incomplete_token_response(
     oauth_server: FakeOAuthServer,
-    browser: FakeBrowser,
     body: dict[str, object],
 ):
     oauth_server.body = body
 
     with pytest.raises(AuthenticationError, match="incomplete token response"):
-        browser_login.login(host=oauth_server.host, timeout=10)
+        exchange_code(oauth_server.host)
 
 
 @pytest.mark.filterwarnings("ignore::urllib3.exceptions.InsecureRequestWarning")
-def test_login_honors_disabled_tls_verification(
-    tls_oauth_server: FakeOAuthServer,
-    browser: FakeBrowser,
-):
-    tokens = browser_login.login(host=tls_oauth_server.host, timeout=10, verify=False)
+def test_exchange_honors_disabled_tls_verification(tls_oauth_server: FakeOAuthServer):
+    tokens = exchange_code(tls_oauth_server.host, verify=False)
 
     assert tokens.refresh_token == "wb_rt_new"
 
 
-def test_login_verifies_tls_by_default(
-    tls_oauth_server: FakeOAuthServer,
-    browser: FakeBrowser,
-):
+def test_exchange_verifies_tls_by_default(tls_oauth_server: FakeOAuthServer):
     with pytest.raises(AuthenticationError, match="Could not reach"):
-        browser_login.login(host=tls_oauth_server.host, timeout=10)
+        exchange_code(tls_oauth_server.host)
 
     assert tls_oauth_server.received == []
 

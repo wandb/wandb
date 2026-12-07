@@ -41,6 +41,7 @@ _CALLBACK_PATH = "/callback"
 
 LOGIN_TIMEOUT_SECONDS = 300.0
 _EXCHANGE_TIMEOUT_SECONDS = 30.0
+_REQUEST_TIMEOUT_SECONDS = 5.0
 
 _CONSENT_PATH = "/cli-login"
 _SUCCESS_PATH = "/cli-login-success"
@@ -398,10 +399,6 @@ def _open_browser(url: str) -> bool:
 class _CallbackHandler(http.server.BaseHTTPRequestHandler):
     """Receives the authorization server's redirect."""
 
-    # StreamRequestHandler.setup() makes this the socket timeout, so an idle
-    # connection, like a browser preconnect, can't stall the login.
-    timeout = 5.0
-
     @property
     def _login_server(self) -> _CallbackServer:
         return cast("_CallbackServer", self.server)
@@ -410,10 +407,10 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
     def setup(self) -> None:
         super().setup()
 
-        # One connection must not hold the server past the login's deadline.
-        limit = self._login_server.remaining()
-        if self.timeout is not None:
-            limit = min(limit, self.timeout)
+        # An idle connection, like a browser preconnect, must not stall the
+        # login, and no connection may hold the server past its deadline.
+        server = self._login_server
+        limit = min(server.request_timeout, server.remaining())
         # A timeout of zero would make the socket non-blocking instead.
         self.connection.settimeout(max(limit, 0.001))
 
@@ -462,10 +459,13 @@ class _CallbackServer(http.server.HTTPServer):
         host: HostUrl,
         state: str,
         exchange: Callable[[dict[str, list[str]]], TokenSet],
+        *,
+        request_timeout: float = _REQUEST_TIMEOUT_SECONDS,
     ) -> None:
         super().__init__(("127.0.0.1", 0), _CallbackHandler)
         self.state = state
         self.exchange = exchange
+        self.request_timeout = request_timeout
         self.redirect_uri = f"http://127.0.0.1:{self.server_port}{_CALLBACK_PATH}"
         self.success_url = _page_url(host, _SUCCESS_PATH)
         self.cancelled_url = _page_url(host, _CANCELLED_PATH)
@@ -480,6 +480,7 @@ class _CallbackServer(http.server.HTTPServer):
     def server_bind(self) -> None:
         # HTTPServer.server_bind() calls socket.getfqdn(), whose reverse DNS
         # lookup can block for over 30 seconds, as on some macOS machines.
+        # https://github.com/actions/runner-images/issues/14409
         socketserver.TCPServer.server_bind(self)
         host, port = self.server_address[:2]
         self.server_name = str(host)
