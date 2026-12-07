@@ -99,11 +99,13 @@ if TYPE_CHECKING:
     import torch  # type: ignore [import-not-found]
 
     from wandb.apis.public import Api as PublicApi
+    from wandb.proto.wandb_eval_table_pb2 import (
+        UploadEvalTableRequest,
+        UploadEvalTableResponse,
+    )
     from wandb.proto.wandb_internal_pb2 import (
         GetSummaryResponse,
         SampledHistoryResponse,
-        UploadEvalTableRequest,
-        UploadEvalTableResponse,
     )
 
     from .artifacts.artifact import Artifact

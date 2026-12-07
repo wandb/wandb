@@ -15,6 +15,8 @@ import wandb
 from google.protobuf.descriptor import FieldDescriptor
 from google.protobuf.message import Message
 from wandb.errors import Error, UnsupportedError, UsageError
+from wandb.proto import wandb_base_pb2 as bpb
+from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk.data_types._dtypes import AnyType
 from wandb.sdk.data_types.eval_table import _writer_ces as ces
@@ -33,12 +35,12 @@ def default_eval_table_server_feature_enabled(monkeypatch):
     )
 
 
-def _sent(deliver: MagicMock) -> list[pb.EvalTableData]:
+def _sent(deliver: MagicMock) -> list[etpb.EvalTableData]:
     """Return the tables sent to wandb-core."""
     return [call.args[0].table for call in deliver.call_args_list]
 
 
-def _value(value: pb.EvalTableValue) -> Any:
+def _value(value: etpb.EvalTableValue) -> Any:
     """Decode a typed value, parsing W&B media JSON."""
     kind = value.WhichOneof("value")
     if kind is None:
@@ -54,21 +56,21 @@ def _value(value: pb.EvalTableValue) -> Any:
     return json.loads(value.wandb_media_json)
 
 
-def _named(names: list[str], values: Iterable[pb.EvalTableValue]) -> dict[str, Any]:
+def _named(names: list[str], values: Iterable[etpb.EvalTableValue]) -> dict[str, Any]:
     return dict(zip(names, map(_value, values), strict=True))
 
 
-def _rows(request: pb.EvalTableData) -> list[dict[str, Any]]:
+def _rows(request: etpb.EvalTableData) -> list[dict[str, Any]]:
     """Decode the request's typed rows into dicts keyed by column name."""
     inputs = [
         field.name
         for field in request.dataset_fields
-        if field.source == pb.EvalTableField.SOURCE_INPUT
+        if field.source == etpb.EvalTableField.SOURCE_INPUT
     ]
     outputs = [
         field.name
         for field in request.dataset_fields
-        if field.source == pb.EvalTableField.SOURCE_OUTPUT
+        if field.source == etpb.EvalTableField.SOURCE_OUTPUT
     ]
     scorers = [scorer.name for scorer in request.scorers]
 
@@ -85,7 +87,7 @@ def _rows(request: pb.EvalTableData) -> list[dict[str, Any]]:
     return rows
 
 
-def _read_rows_file(path: str) -> list[pb.EvalTableRow]:
+def _read_rows_file(path: str) -> list[etpb.EvalTableRow]:
     """Read a gzipped file of rows, each preceded by its size as a varint."""
     with gzip.open(path) as file:
         data = file.read()
@@ -101,17 +103,17 @@ def _read_rows_file(path: str) -> list[pb.EvalTableRow]:
             shift += ces._VARINT_PAYLOAD_BITS
             if not byte & ces._VARINT_CONTINUATION_BIT:
                 break
-        rows.append(pb.EvalTableRow.FromString(data[position : position + size]))
+        rows.append(etpb.EvalTableRow.FromString(data[position : position + size]))
         position += size
     return rows
 
 
-def _upload_error(code: pb.ErrorInfo.ErrorCode, message: str) -> pb.Result:
+def _upload_error(code: bpb.ErrorInfo.ErrorCode, message: str) -> pb.Result:
     """Return wandb-core's result for an EvalTable upload that failed."""
     return pb.Result(
         response=pb.Response(
-            upload_eval_table_response=pb.UploadEvalTableResponse(
-                error=pb.ErrorInfo(code=code, message=message)
+            upload_eval_table_response=etpb.UploadEvalTableResponse(
+                error=bpb.ErrorInfo(code=code, message=message)
             )
         )
     )
@@ -132,7 +134,7 @@ def _ces_value(field: FieldDescriptor, value: Any) -> Any:
     if field.enum_type is None:
         return value
     name = field.enum_type.values_by_number[value].name
-    return name.removeprefix("SOURCE_").removeprefix("VALUE_TYPE_").lower()
+    return name.removeprefix("SOURCE_").removeprefix("EVAL_TABLE_VALUE_TYPE_").lower()
 
 
 def test_ces_eval_table_writes_columns_rows_and_version(
@@ -209,7 +211,7 @@ def test_ces_eval_table_sends_large_tables_in_a_rows_file(
 
     file_rows = []
 
-    def read_rows_file(request: pb.UploadEvalTableRequest) -> Any:
+    def read_rows_file(request: etpb.UploadEvalTableRequest) -> Any:
         file_rows.extend(_read_rows_file(request.table.wandb_rows_file_path))
         return DEFAULT
 
@@ -240,7 +242,7 @@ def test_ces_eval_table_sends_rows_in_a_file_only_over_the_threshold(
     run,
     monkeypatch,
 ):
-    def log(key: str) -> pb.EvalTableData:
+    def log(key: str) -> etpb.EvalTableData:
         run.log(
             {
                 key: wandb.EvalTable(
@@ -298,7 +300,7 @@ def test_ces_eval_table_deletes_rows_file_after_failed_upload(
 ):
     monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
     deliver_upload_eval_table.return_value.wait_or.return_value = _upload_error(
-        pb.ErrorInfo.UNKNOWN, "failed"
+        bpb.ErrorInfo.UNKNOWN, "failed"
     )
     et = wandb.EvalTable(
         columns=["value"],
@@ -325,10 +327,10 @@ def test_ces_eval_table_logs_failure_to_remove_rows_file(
     logger = MagicMock()
     monkeypatch.setattr(ces, "_logger", logger)
     deliver_upload_eval_table.return_value.wait_or.return_value = _upload_error(
-        pb.ErrorInfo.UNKNOWN, "failed"
+        bpb.ErrorInfo.UNKNOWN, "failed"
     )
 
-    def remove_rows_file(request: pb.UploadEvalTableRequest) -> Any:
+    def remove_rows_file(request: etpb.UploadEvalTableRequest) -> Any:
         os.remove(request.table.wandb_rows_file_path)
         return DEFAULT
 
@@ -652,8 +654,8 @@ def test_ces_eval_table_sends_values_as_typed_cells(
         (
             ["string_value"],
             ["bool_value", "int_value", "number_value", None],
-            # The grade column widens to number, so its integer is a number.
-            ["number_value"],
+            # The grade column widens to number but keeps its integer.
+            ["int_value"],
         ),
         (
             ["string_value"],
@@ -903,9 +905,9 @@ def test_ces_error_uses_original_integer_column(deliver_upload_eval_table, run):
 @pytest.mark.parametrize(
     ("code", "error_type", "message"),
     [
-        (pb.ErrorInfo.USAGE, UsageError, "^failed$"),
-        (pb.ErrorInfo.UNSUPPORTED, UnsupportedError, "^failed$"),
-        (pb.ErrorInfo.UNKNOWN, Error, "^failed$"),
+        (bpb.ErrorInfo.USAGE, UsageError, "^failed$"),
+        (bpb.ErrorInfo.UNSUPPORTED, UnsupportedError, "^failed$"),
+        (bpb.ErrorInfo.UNKNOWN, Error, "^failed$"),
     ],
 )
 def test_ces_eval_table_upload_error_allows_retry(
