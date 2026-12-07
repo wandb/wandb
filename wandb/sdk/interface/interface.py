@@ -15,6 +15,7 @@ from wandb.analytics import (
     TelemetryRecorder,
     get_telemetry_recorder,
 )
+from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.proto import wandb_telemetry_pb2 as tpb
 from wandb.sdk.lib import json_util as json
@@ -683,14 +684,14 @@ class InterfaceBase(abc.ABC):
 
     def deliver_upload_eval_table(
         self,
-        upload_eval_table: pb.UploadEvalTableRequest,
+        upload_eval_table: etpb.UploadEvalTableRequest,
     ) -> MailboxHandle[pb.Result]:
         return self._deliver_upload_eval_table(upload_eval_table)
 
     @abc.abstractmethod
     def _deliver_upload_eval_table(
         self,
-        upload_eval_table: pb.UploadEvalTableRequest,
+        upload_eval_table: etpb.UploadEvalTableRequest,
     ) -> MailboxHandle[pb.Result]:
         raise NotImplementedError
 

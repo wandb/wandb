@@ -6,6 +6,7 @@ from queue import Queue
 import pytest
 import wandb
 from hypothesis import settings
+from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk.interface.interface import InterfaceBase
 
@@ -37,7 +38,7 @@ def deliver_upload_eval_table(monkeypatch) -> unittest.mock.MagicMock:
     deliver = unittest.mock.MagicMock()
     deliver.return_value.wait_or.return_value = pb.Result(
         response=pb.Response(
-            upload_eval_table_response=pb.UploadEvalTableResponse(
+            upload_eval_table_response=etpb.UploadEvalTableResponse(
                 evaluation_id="evaluation-1",
                 evaluation_version_id="evaluation-version-1",
                 dataset_id="dataset-1",
