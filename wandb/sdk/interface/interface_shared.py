@@ -6,6 +6,7 @@ from typing import Any, cast
 
 from typing_extensions import override
 
+from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.proto import wandb_telemetry_pb2 as tpb
 from wandb.sdk.mailbox import MailboxHandle
@@ -403,7 +404,7 @@ class InterfaceShared(InterfaceBase, abc.ABC):
     @override
     def _deliver_upload_eval_table(
         self,
-        upload_eval_table: pb.UploadEvalTableRequest,
+        upload_eval_table: etpb.UploadEvalTableRequest,
     ) -> MailboxHandle[pb.Result]:
         # Copy the table into the record only once, since it can be large.
         record = pb.Record()

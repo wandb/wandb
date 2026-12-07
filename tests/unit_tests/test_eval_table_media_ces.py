@@ -11,6 +11,8 @@ import pytest
 import wandb
 from PIL import Image as PILImage
 from wandb.errors import UsageError
+from wandb.proto import wandb_base_pb2 as bpb
+from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk.data_types.eval_table import _media_ces, _writer, _writer_ces
 
@@ -438,10 +440,10 @@ def test_external_reference_media_is_null_by_default(
 
     assert prepared.rows[0].input.values[0].WhichOneof("value") is None
     assert prepared.dataset_fields == [
-        pb.EvalTableField(
-            source=pb.EvalTableField.SOURCE_INPUT,
+        etpb.EvalTableField(
+            source=etpb.EvalTableField.SOURCE_INPUT,
             name=column,
-            value_type=pb.EvalTableField.VALUE_TYPE_JSON,
+            value_type=etpb.EVAL_TABLE_VALUE_TYPE_JSON,
             wandb_media_type=media_type,
         )
     ]
@@ -766,8 +768,8 @@ def test_retry_after_failed_upload_resends_placed_media(
     wait_or = deliver_upload_eval_table.return_value.wait_or
     invalid = pb.Result(
         response=pb.Response(
-            upload_eval_table_response=pb.UploadEvalTableResponse(
-                error=pb.ErrorInfo(code=pb.ErrorInfo.USAGE, message="invalid")
+            upload_eval_table_response=etpb.UploadEvalTableResponse(
+                error=bpb.ErrorInfo(code=bpb.ErrorInfo.USAGE, message="invalid")
             )
         )
     )
