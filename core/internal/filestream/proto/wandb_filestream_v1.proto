@@ -45,6 +45,10 @@ message FileStreamUpload {
   // "wandb-events.jsonl", the server rejects the request with a bad request
   // (400) error.
   SystemMetricsChunk system_metrics = 7;
+
+  // The summary line in `files` holds only the keys that changed since the
+  // previous one. Same as `summary_delta` in the JSON body.
+  bool summary_delta = 8;
 }
 
 // A range of system metrics samples.
@@ -59,7 +63,7 @@ message SystemMetricsChunk {
   // it for that record.
   wandb_internal.WriterInfo writer = 2;
 
-  // The client's clock when it sent the chunk.
+  // The client's clock when it built the request. A retry resends the same value.
   google.protobuf.Timestamp sent_at = 3;
 
   // The samples, in the order the writer produced them.

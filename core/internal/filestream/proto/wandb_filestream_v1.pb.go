@@ -120,6 +120,9 @@ type FileStreamUpload struct {
 	// "wandb-events.jsonl", the server rejects the request with a bad request
 	// (400) error.
 	SystemMetrics *SystemMetricsChunk `protobuf:"bytes,7,opt,name=system_metrics,json=systemMetrics,proto3" json:"system_metrics,omitempty"`
+	// The summary line in `files` holds only the keys that changed since the
+	// previous one. Same as `summary_delta` in the JSON body.
+	SummaryDelta  bool `protobuf:"varint,8,opt,name=summary_delta,json=summaryDelta,proto3" json:"summary_delta,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -203,6 +206,13 @@ func (x *FileStreamUpload) GetSystemMetrics() *SystemMetricsChunk {
 	return nil
 }
 
+func (x *FileStreamUpload) GetSummaryDelta() bool {
+	if x != nil {
+		return x.SummaryDelta
+	}
+	return false
+}
+
 // A range of system metrics samples.
 //
 // One record is one line of "wandb-events.jsonl", so offsets stay in that
@@ -214,7 +224,7 @@ type SystemMetricsChunk struct {
 	// The writer of the records. A record's own `writer`, when set, replaces
 	// it for that record.
 	Writer *service_go_proto.WriterInfo `protobuf:"bytes,2,opt,name=writer,proto3" json:"writer,omitempty"`
-	// The client's clock when it sent the chunk.
+	// The client's clock when it built the request. A retry resends the same value.
 	SentAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=sent_at,json=sentAt,proto3" json:"sent_at,omitempty"`
 	// The samples, in the order the writer produced them.
 	Records []*service_go_proto.SystemMetricsSample `protobuf:"bytes,4,rep,name=records,proto3" json:"records,omitempty"`
@@ -620,7 +630,7 @@ var File_core_internal_filestream_proto_wandb_filestream_v1_proto protoreflect.F
 
 const file_core_internal_filestream_proto_wandb_filestream_v1_proto_rawDesc = "" +
 	"\n" +
-	"8core/internal/filestream/proto/wandb_filestream_v1.proto\x12\x13wandb.filestream.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a&wandb/proto/wandb_system_metrics.proto\"\x8e\x03\n" +
+	"8core/internal/filestream/proto/wandb_filestream_v1.proto\x12\x13wandb.filestream.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a&wandb/proto/wandb_system_metrics.proto\"\xb3\x03\n" +
 	"\x10FileStreamUpload\x12:\n" +
 	"\x05files\x18\x01 \x03(\v2$.wandb.filestream.v1.FileStreamChunkR\x05files\x12@\n" +
 	"\ahistory\x18\x02 \x01(\v2&.wandb.filestream.v1.MetricsBatchChunkR\ahistory\x12\x1a\n" +
@@ -630,7 +640,8 @@ const file_core_internal_filestream_proto_wandb_filestream_v1_proto_rawDesc = ""
 	"preempting\x88\x01\x01\x12\x1f\n" +
 	"\bcomplete\x18\x05 \x01(\bH\x01R\bcomplete\x88\x01\x01\x12 \n" +
 	"\texit_code\x18\x06 \x01(\x05H\x02R\bexitCode\x88\x01\x01\x12N\n" +
-	"\x0esystem_metrics\x18\a \x01(\v2'.wandb.filestream.v1.SystemMetricsChunkR\rsystemMetricsB\r\n" +
+	"\x0esystem_metrics\x18\a \x01(\v2'.wandb.filestream.v1.SystemMetricsChunkR\rsystemMetrics\x12#\n" +
+	"\rsummary_delta\x18\b \x01(\bR\fsummaryDeltaB\r\n" +
 	"\v_preemptingB\v\n" +
 	"\t_completeB\f\n" +
 	"\n" +
