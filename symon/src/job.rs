@@ -9,8 +9,9 @@ use crate::wandb_internal::{AcceleratorMetrics, AcceleratorType, Binding};
 pub struct Job {
     /// The entries of CUDA_VISIBLE_DEVICES, when the launcher set it.
     visible_devices: Option<Vec<String>>,
-    /// Whether the process runs in a Kubernetes pod, which sees only the
-    /// devices assigned to it.
+    /// Whether to infer device assignment from a Kubernetes pod. A pod may
+    /// see all node GPUs if it is privileged or its image asks for all GPUs
+    /// without a scheduler allocation.
     pod: bool,
 }
 
@@ -35,12 +36,8 @@ impl Job {
         }
     }
 
-    /// How `device` relates to the job when none of its processes is on it.
+    /// How a local `device` relates to the job when none of its processes is on it.
     pub fn binding(&self, device: &AcceleratorMetrics) -> Binding {
-        if !device.host.is_empty() {
-            // Another machine's device, as DCGM exporter reports them.
-            return Binding::Unspecified;
-        }
         if device.r#type() == AcceleratorType::NvidiaGpu && self.names(device) {
             return Binding::VisibleDevices;
         }
@@ -81,7 +78,9 @@ fn environment(pid: u32) -> HashMap<String, String> {
             .collect();
     }
     let _ = pid;
-    std::env::vars().collect()
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -115,11 +114,6 @@ mod tests {
 
         let pod = job(&[("KUBERNETES_SERVICE_HOST", "10.0.0.1")]);
         assert_eq!(pod.binding(&gpu(2, "GPU-dd")), Binding::Scheduler);
-        let remote = AcceleratorMetrics {
-            host: "node-9".to_string(),
-            ..gpu(2, "GPU-dd")
-        };
-        assert_eq!(pod.binding(&remote), Binding::Unspecified);
 
         let slurm_node = job(&[
             ("KUBERNETES_SERVICE_HOST", "10.0.0.1"),

@@ -137,14 +137,14 @@ func (f *SystemMonitorFactory) New(extraWork runwork.ExtraWork) *SystemMonitor {
 		writerID:         f.WriterID,
 	}
 
-	if sm.settings.IsStatsTyped() {
-		sm.writer = writerInfo(
-			sm.writerID, sm.settings.GetLabel(), sm.settings.GetStatsPid())
-	}
-
 	if sm.settings.IsDisableStats() || sm.settings.IsDisableMachineInfo() {
 		sm.logger.Debug("monitor: disabled")
 		return sm
+	}
+
+	if sm.settings.IsStatsTyped() {
+		sm.writer = writerInfo(
+			sm.writerID, sm.settings.GetLabel(), sm.settings.GetStatsPid())
 	}
 
 	bufferSize := sm.settings.GetStatsBufferSize()

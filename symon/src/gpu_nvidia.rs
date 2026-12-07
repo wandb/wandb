@@ -264,16 +264,19 @@ impl NvidiaGpu {
     ) -> Vec<(AcceleratorMetrics, Vec<u32>)> {
         let slots = device.mig_device_count().unwrap_or(0);
         (0..slots)
-            .filter_map(|slot| device.mig_device_by_index(slot).ok())
-            .map(|mig| {
+            .filter_map(|slot| {
+                let mig = device.mig_device_by_index(slot).ok()?;
+                let uuid = mig.uuid().ok().filter(|uuid| !uuid.is_empty())?;
+                let (pids, process_count) = Self::device_pids(&mig);
                 let mut instance = AcceleratorMetrics {
                     r#type: AcceleratorType::NvidiaGpu as i32,
                     index,
-                    uuid: mig.uuid().unwrap_or_default(),
+                    uuid,
                     source: NVML.to_string(),
                     pci_bus_id: info.pci_bus_id.clone(),
                     model: info.name.clone(),
                     parent_uuid: info.uuid.clone(),
+                    process_count,
                     ..Default::default()
                 };
                 if let Ok(attributes) = mig.attributes() {
@@ -293,20 +296,22 @@ impl NvidiaGpu {
                     instance.memory_used_bytes = Some(memory.used);
                     instance.memory_used_ratio = Some(memory.used as f64 / memory.total as f64);
                 }
-                (instance, Self::device_pids(&mig))
+                Some((instance, pids))
             })
             .collect()
     }
 
-    /// The PIDs of the processes running on a GPU.
-    fn device_pids(device: &Device) -> Vec<u32> {
-        device
-            .running_compute_processes()
+    /// The compute and graphics PIDs on a GPU and its compute process count.
+    fn device_pids(device: &Device) -> (Vec<u32>, Option<u32>) {
+        let compute = device.running_compute_processes().ok();
+        let process_count = compute.as_ref().map(|processes| processes.len() as u32);
+        let pids = compute
             .unwrap_or_default()
             .into_iter()
             .chain(device.running_graphics_processes().unwrap_or_default())
             .map(|p| p.pid)
-            .collect()
+            .collect();
+        (pids, process_count)
     }
 
     /// Samples every GPU through NVML: a typed accelerator per device, the
@@ -374,9 +379,8 @@ impl NvidiaGpu {
                 ));
             }
 
-            sample
-                .gpu_pids
-                .insert(info.uuid.clone(), Self::device_pids(&device));
+            let (pids, process_count) = Self::device_pids(&device);
+            sample.gpu_pids.insert((di, info.uuid.clone()), pids);
 
             let mut gpu = AcceleratorMetrics {
                 r#type: AcceleratorType::NvidiaGpu as i32,
@@ -385,6 +389,7 @@ impl NvidiaGpu {
                 source: NVML.to_string(),
                 pci_bus_id: info.pci_bus_id.clone(),
                 model: info.name.clone(),
+                process_count,
                 ..Default::default()
             };
             let mut nvidia = NvidiaMetrics::default();
@@ -541,12 +546,12 @@ impl NvidiaGpu {
             gpu.vendor = Some(Vendor::Nvidia(nvidia));
             sample.record.accelerators.push(gpu);
 
-            if availability.mig {
+            if availability.mig && !info.uuid.is_empty() {
                 match device.mig_mode() {
                     Ok(mode) if mode.current == NVML_DEVICE_MIG_ENABLE => {
                         let instances = Self::mig_instances(&device, di, info);
                         for (instance, pids) in instances {
-                            sample.gpu_pids.insert(instance.uuid.clone(), pids);
+                            sample.gpu_pids.insert((di, instance.uuid.clone()), pids);
                             sample.record.accelerators.push(instance);
                         }
                     }

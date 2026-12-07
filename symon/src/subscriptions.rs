@@ -332,10 +332,6 @@ fn gcd(a: u64, b: u64) -> u64 {
 }
 
 /// The wall-clock time of the sweep scheduled for `at`.
-///
-/// Samples carry it instead of the time their collection finished, so a
-/// subscriber's samples are exactly its interval apart however long the
-/// collectors take.
 fn wall_clock_time(at: Instant) -> Timestamp {
     let time = chrono::Utc::now() - Instant::now().saturating_duration_since(at);
     Timestamp {
