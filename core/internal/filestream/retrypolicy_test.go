@@ -406,6 +406,10 @@ type featuresTestServer struct {
 	// failStatus, if nonzero, is the status it fails with.
 	failStatus int
 
+	// failFirst, if nonzero, is the status the first request fails with,
+	// in place of failStatus.
+	failFirst int
+
 	requests int
 
 	server *httptest.Server
@@ -424,6 +428,9 @@ func (s *featuresTestServer) handle(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	s.requests++
 	failStatus := s.failStatus
+	if s.requests == 1 && s.failFirst != 0 {
+		failStatus = s.failFirst
+	}
 	s.mu.Unlock()
 
 	if failStatus != 0 {
@@ -443,6 +450,20 @@ func (s *featuresTestServer) setFailStatus(status int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failStatus = status
+}
+
+// failStartupLoad makes the feature load that filestream makes when it
+// starts fail at once, so that the features stay uncached.
+//
+// Filestream loads the features at start to check for summary deltas, and
+// Start waits for that load. A 404 fails it without retries, whereas a
+// retried failure would hold Start for summaryDeltaQueryTimeout.
+//
+// It must be called before the filestream starts.
+func (s *featuresTestServer) failStartupLoad() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failFirst = http.StatusNotFound
 }
 
 func (s *featuresTestServer) requestCount() int {
@@ -505,6 +526,10 @@ type originTestOptions struct {
 	// featurePrefetchCooldown replaces the cooldown after a failed feature
 	// prefetch if set.
 	featurePrefetchCooldown time.Duration
+
+	// featureLookupTimeout replaces the timeout of the feature lookup on a
+	// header-less 404 if set.
+	featureLookupTimeout time.Duration
 
 	// deadline is the unmarked-404 deadline.
 	deadline time.Duration
@@ -577,6 +602,9 @@ func startOriginTestFileStream(
 	}
 	if opts.featurePrefetchCooldown > 0 {
 		fs.featurePrefetchCooldown = opts.featurePrefetchCooldown
+	}
+	if opts.featureLookupTimeout > 0 {
+		fs.featureLookupTimeout = opts.featureLookupTimeout
 	}
 	fs.Start("entity", "project", "run", "", nil)
 
@@ -827,6 +855,7 @@ func TestResponseOrigin_FeaturesLoadedBeforeOutage(t *testing.T) {
 func TestResponseOrigin_FeaturePrefetchGivesUp(t *testing.T) {
 	s := newOriginTestServer(t, markedOK)
 	features := newFeaturesTestServer(t)
+	features.failStartupLoad()
 	features.setFailStatus(http.StatusServiceUnavailable)
 	provider := features.providerRetryingHourly(t)
 	opts := defaultOriginOptions()
@@ -834,7 +863,7 @@ func TestResponseOrigin_FeaturePrefetchGivesUp(t *testing.T) {
 	opts.featurePrefetchTimeout = 100 * time.Millisecond
 	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
 	require.Eventually(t,
-		func() bool { return features.requestCount() == 1 },
+		func() bool { return features.requestCount() == 2 },
 		5*time.Second, time.Millisecond)
 
 	// GraphQL recovers while the prefetch waits to retry.
@@ -845,7 +874,7 @@ func TestResponseOrigin_FeaturePrefetchGivesUp(t *testing.T) {
 	fs.FinishWithoutExit()
 
 	assert.True(t, enabled, "loaded once the prefetch gave up")
-	assert.Equal(t, 2, features.requestCount())
+	assert.Equal(t, 3, features.requestCount(), "startup, prefetch, then the lookup above")
 }
 
 // A prefetch that gives up is started again by a later marked upload, so a
@@ -855,6 +884,7 @@ func TestResponseOrigin_FeaturePrefetchGivesUp(t *testing.T) {
 func TestResponseOrigin_FailedPrefetchRetriedOnNextSuccess(t *testing.T) {
 	s := newOriginTestServer(t, markedOK)
 	features := newFeaturesTestServer(t)
+	features.failStartupLoad()
 	features.setFailStatus(http.StatusServiceUnavailable)
 	opts := defaultOriginOptions()
 	opts.featureProvider = features.providerRetryingHourly(t)
@@ -863,7 +893,7 @@ func TestResponseOrigin_FailedPrefetchRetriedOnNextSuccess(t *testing.T) {
 	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
 	require.Eventually(t,
 		func() bool {
-			return features.requestCount() == 1 && !fs.prefetching.Load()
+			return features.requestCount() == 2 && !fs.prefetching.Load()
 		},
 		5*time.Second, time.Millisecond)
 
@@ -881,7 +911,7 @@ func TestResponseOrigin_FailedPrefetchRetriedOnNextSuccess(t *testing.T) {
 	fs.FinishWithoutExit()
 
 	assert.False(t, fs.isDead())
-	assert.Equal(t, 2, features.requestCount())
+	assert.Equal(t, 3, features.requestCount(), "startup and two prefetches")
 	assert.Equal(t, 3, s.count(http.StatusNotFound))
 	assert.ElementsMatch(t,
 		[]int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
@@ -901,7 +931,7 @@ func TestResponseOrigin_FailedPrefetchWaitsForCooldown(t *testing.T) {
 	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
 	require.Eventually(t,
 		func() bool {
-			return features.requestCount() == 1 && !fs.prefetching.Load()
+			return features.requestCount() == 2 && !fs.prefetching.Load()
 		},
 		5*time.Second, time.Millisecond)
 
@@ -913,7 +943,8 @@ func TestResponseOrigin_FailedPrefetchWaitsForCooldown(t *testing.T) {
 	}
 	fs.FinishWithoutExit()
 
-	assert.Equal(t, 1, features.requestCount(), "no prefetch in the cooldown")
+	assert.Equal(t, 2, features.requestCount(),
+		"startup and one prefetch, none in the cooldown")
 	assert.False(t, fs.featuresCached.Load())
 }
 
@@ -922,6 +953,7 @@ func TestResponseOrigin_FailedPrefetchWaitsForCooldown(t *testing.T) {
 func TestResponseOrigin_FeatureLookupEndsAtDeadline(t *testing.T) {
 	s := newOriginTestServer(t, markedOK)
 	features := newFeaturesTestServer(t)
+	features.failStartupLoad()
 	features.setFailStatus(http.StatusServiceUnavailable)
 	opts := defaultOriginOptions()
 	opts.featureProvider = features.providerRetryingHourly(t)
@@ -930,7 +962,7 @@ func TestResponseOrigin_FeatureLookupEndsAtDeadline(t *testing.T) {
 	fs, printer := startWithMarkedSuccess(t, t.Context(), s, opts)
 	require.Eventually(t,
 		func() bool {
-			return features.requestCount() == 1 && !fs.prefetching.Load()
+			return features.requestCount() == 2 && !fs.prefetching.Load()
 		},
 		5*time.Second, time.Millisecond)
 
@@ -941,7 +973,41 @@ func TestResponseOrigin_FeatureLookupEndsAtDeadline(t *testing.T) {
 	fs.FinishWithoutExit()
 
 	assert.GreaterOrEqual(t, time.Since(start), opts.deadline)
-	assert.Equal(t, 2, features.requestCount(), "the lookup queried GraphQL")
+	assert.Equal(t, 3, features.requestCount(), "the lookup queried GraphQL")
+	assert.Equal(t, 1, s.count(http.StatusNotFound))
+	assert.Equal(t, []int64{0}, s.acceptedSteps())
+	assertFatalErrorPrinted(t, printer)
+}
+
+// The feature lookup on a header-less 404 also gives up after its own
+// timeout, well before a long deadline. Otherwise GraphQL retries could hold
+// the request for their whole retry sequence.
+func TestResponseOrigin_FeatureLookupTimesOut(t *testing.T) {
+	s := newOriginTestServer(t, markedOK)
+	features := newFeaturesTestServer(t)
+	features.failStartupLoad()
+	features.setFailStatus(http.StatusServiceUnavailable)
+	opts := defaultOriginOptions()
+	opts.featureProvider = features.providerRetryingHourly(t)
+	opts.featurePrefetchTimeout = 100 * time.Millisecond
+	opts.featureLookupTimeout = 200 * time.Millisecond
+	fs, printer := startWithMarkedSuccess(t, t.Context(), s, opts)
+	require.Eventually(t,
+		func() bool {
+			return features.requestCount() == 2 && !fs.prefetching.Load()
+		},
+		5*time.Second, time.Millisecond)
+
+	s.then(unmarkedNotFound)
+	start := time.Now()
+	logStep(fs, 1)
+	requireDead(t, fs)
+	fs.FinishWithoutExit()
+
+	elapsed := time.Since(start)
+	assert.GreaterOrEqual(t, elapsed, opts.featureLookupTimeout)
+	assert.Less(t, elapsed, opts.deadline)
+	assert.Equal(t, 3, features.requestCount(), "the lookup queried GraphQL")
 	assert.Equal(t, 1, s.count(http.StatusNotFound))
 	assert.Equal(t, []int64{0}, s.acceptedSteps())
 	assertFatalErrorPrinted(t, printer)

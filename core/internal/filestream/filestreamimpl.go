@@ -278,15 +278,35 @@ func (fs *fileStream) requestContext(
 //
 // Otherwise, a 404 stops uploads as before.
 //
-// The feature lookup uses ctx, which RetryPolicy ends at the unmarked-404
-// deadline, so a slow lookup can't keep the request past it.
+// The request waits for the feature lookup, which queries GraphQL if
+// prefetchFeatures hasn't cached the features. The lookup gives up after
+// featureLookupTimeout, or at the unmarked-404 deadline if that comes first,
+// since RetryPolicy ends ctx there. A lookup that gives up doesn't allow the
+// retry.
 func (fs *fileStream) shouldRetryUnmarked404s(ctx context.Context) bool {
-	return fs.sawMarkedSuccess.Load() &&
-		fs.featureProvider.Enabled(
-			ctx,
-			spb.ServerFeature_RESPONSE_ORIGIN_HEADER,
-		)
+	if !fs.sawMarkedSuccess.Load() {
+		return false
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, fs.featureLookupTimeout)
+	defer cancel()
+
+	return fs.featureProvider.Enabled(
+		ctx,
+		spb.ServerFeature_RESPONSE_ORIGIN_HEADER,
+	)
 }
+
+// defaultFeatureLookupTimeout is how long shouldRetryUnmarked404s waits for
+// the server features.
+//
+// Without it, a GraphQL failure that the GraphQL client retries, like a 503,
+// could hold the request through the whole GraphQL retry sequence: about 16
+// minutes at api.DefaultRetryMax and api.DefaultRetryWaitMax.
+//
+// The value is a judgment call, like defaultFeaturePrefetchTimeout: a few
+// GraphQL attempts at the default backoff.
+const defaultFeatureLookupTimeout = 30 * time.Second
 
 // recordSuccessOrigin records whether a successful response carried the
 // server's response-origin header.

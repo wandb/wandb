@@ -183,6 +183,12 @@ type fileStream struct {
 	// It is defaultFeaturePrefetchTimeout; tests shorten it.
 	featurePrefetchTimeout time.Duration
 
+	// featureLookupTimeout bounds the server feature lookup that a 404
+	// without the response-origin header starts. See shouldRetryUnmarked404s.
+	//
+	// It is defaultFeatureLookupTimeout; tests shorten it.
+	featureLookupTimeout time.Duration
+
 	// featuresCached is whether prefetchFeatures has loaded the server
 	// features. After that, it doesn't run again.
 	featuresCached atomic.Bool
@@ -252,6 +258,7 @@ func (f *FileStreamFactory) New(
 
 		unmarked404RetryDeadline: DefaultUnmarked404RetryDeadline,
 		featurePrefetchTimeout:   defaultFeaturePrefetchTimeout,
+		featureLookupTimeout:     defaultFeatureLookupTimeout,
 		featurePrefetchCooldown:  defaultFeaturePrefetchCooldown,
 	}
 
