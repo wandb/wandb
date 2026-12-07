@@ -299,11 +299,11 @@ type SystemMetricsSample struct {
 	// When the sweep that produced the sample was scheduled, not when its
 	// collection finished.
 	Timestamp *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
-	// The time since the subscriber's previous sample, which is what the
-	// sample's averages cover. 0 for a subscriber's first sample.
+	// Milliseconds since the previous sweep that was due for this subscriber.
+	// Zero for the first such sweep.
 	IntervalMs uint32 `protobuf:"varint,2,opt,name=interval_ms,json=intervalMs,proto3" json:"interval_ms,omitempty"`
 	// Samples dropped before this one because the subscriber did not read
-	// them. Each one is a gap of one sampling interval.
+	// them.
 	DroppedSamples uint32 `protobuf:"varint,3,opt,name=dropped_samples,json=droppedSamples,proto3" json:"dropped_samples,omitempty"`
 	// Who wrote the sample. Set by wandb-core.
 	Writer *WriterInfo  `protobuf:"bytes,4,opt,name=writer,proto3" json:"writer,omitempty"`
@@ -1315,12 +1315,15 @@ type ProcessMetrics struct {
 	// User and system CPU time over the same capacity. Not on Windows.
 	CpuUserRatio   *float64 `protobuf:"fixed64,7,opt,name=cpu_user_ratio,json=cpuUserRatio,proto3,oneof" json:"cpu_user_ratio,omitempty"`
 	CpuSystemRatio *float64 `protobuf:"fixed64,8,opt,name=cpu_system_ratio,json=cpuSystemRatio,proto3,oneof" json:"cpu_system_ratio,omitempty"`
-	// The CPUs the cgroup may use: the lower of cpu.max's quota and the
-	// cpuset, when either limits the process. Linux only.
-	CgroupCpuLimit *float64 `protobuf:"fixed64,9,opt,name=cgroup_cpu_limit,json=cgroupCpuLimit,proto3,oneof" json:"cgroup_cpu_limit,omitempty"`
-	// CPU seconds of the tree in user and system mode since the first sample.
-	// Summed from each process's own times, so a process that exits keeps
-	// what it used. Not on Windows.
+	// CPU capacity used for process CPU ratios on Linux with cgroup v2.
+	// A finite leaf cpu.max quota or a restricted process affinity supplies
+	// the limit in CPUs. When both apply, the smaller limit is used.
+	CpuLimit *float64 `protobuf:"fixed64,9,opt,name=cpu_limit,json=cpuLimit,proto3,oneof" json:"cpu_limit,omitempty"`
+	// User and system CPU seconds since the first sample on Linux and macOS.
+	// Each sweep counts the monitored process and, when x_stats_track_process_tree
+	// is enabled, its descendants. Each process contributes through its last
+	// observed sweep. The counters can decrease on resume if another subscription
+	// kept sampling a different process set during the pause.
 	CpuUserTimeS   *float64 `protobuf:"fixed64,10,opt,name=cpu_user_time_s,json=cpuUserTimeS,proto3,oneof" json:"cpu_user_time_s,omitempty"`
 	CpuSystemTimeS *float64 `protobuf:"fixed64,11,opt,name=cpu_system_time_s,json=cpuSystemTimeS,proto3,oneof" json:"cpu_system_time_s,omitempty"`
 	unknownFields  protoimpl.UnknownFields
@@ -1413,9 +1416,9 @@ func (x *ProcessMetrics) GetCpuSystemRatio() float64 {
 	return 0
 }
 
-func (x *ProcessMetrics) GetCgroupCpuLimit() float64 {
-	if x != nil && x.CgroupCpuLimit != nil {
-		return *x.CgroupCpuLimit
+func (x *ProcessMetrics) GetCpuLimit() float64 {
+	if x != nil && x.CpuLimit != nil {
+		return *x.CpuLimit
 	}
 	return 0
 }
@@ -1526,8 +1529,8 @@ type AcceleratorMetrics struct {
 	// For a partition of a physical device, such as a MIG instance: the uuid
 	// of the physical device, the partition's profile, such as "3g.40gb", and
 	// its share of the physical device, such as 3/7 of the compute slices.
-	// For a parent with partitions in the sample, use the partitions' bindings
-	// and shares to count the job's allocation on that device.
+	// The sample includes the physical device with its own readings and binding,
+	// so readers count only its partitions toward GPU time.
 	// Partitions have no legacy keys.
 	ParentUuid string   `protobuf:"bytes,9,opt,name=parent_uuid,json=parentUuid,proto3" json:"parent_uuid,omitempty"`
 	Profile    string   `protobuf:"bytes,10,opt,name=profile,proto3" json:"profile,omitempty"`
@@ -3152,7 +3155,7 @@ const file_wandb_proto_wandb_system_metrics_proto_rawDesc = "" +
 	"\x17_pcpu_utilization_ratioB\x14\n" +
 	"\x12_pcpu_frequency_hzB\x0e\n" +
 	"\f_cpu_power_wB\x11\n" +
-	"\x0f_system_power_w\"\x81\r\n" +
+	"\x0f_system_power_w\"\xeb\f\n" +
 	"\x0eProcessMetrics\x12u\n" +
 	"\tcpu_ratio\x18\x01 \x01(\x01BSʲ\x1cO\n" +
 	"\x011\x12\x17Process CPU Utilization\"\b\x1a\x03cpu\"\x01%B'\x12%com.coreweave.process.cpu.utilizationH\x00R\bcpuRatio\x88\x01\x01\x12t\n" +
@@ -3171,9 +3174,9 @@ const file_wandb_proto_wandb_system_metrics_proto_rawDesc = "" +
 	"\bcpu.mode\x12\x04userH\x06R\fcpuUserRatio\x88\x01\x01\x12\x87\x01\n" +
 	"\x10cpu_system_ratio\x18\b \x01(\x01BXʲ\x1cT\n" +
 	"\x011\x12 Process CPU Utilization (System)B-\x12\x17process.cpu.utilization\x1a\x12\n" +
-	"\bcpu.mode\x12\x06systemH\aR\x0ecpuSystemRatio\x88\x01\x01\x12j\n" +
-	"\x10cgroup_cpu_limit\x18\t \x01(\x01B;ʲ\x1c7\n" +
-	"\x05{cpu}\x12\tCPU LimitB#\x12!com.coreweave.container.cpu.limitH\bR\x0ecgroupCpuLimit\x88\x01\x01\x12t\n" +
+	"\bcpu.mode\x12\x06systemH\aR\x0ecpuSystemRatio\x88\x01\x01\x12[\n" +
+	"\tcpu_limit\x18\t \x01(\x01B9ʲ\x1c5\n" +
+	"\x05{cpu}\x12\tCPU LimitB!\x12\x1fcom.coreweave.process.cpu.limitH\bR\bcpuLimit\x88\x01\x01\x12t\n" +
 	"\x0fcpu_user_time_s\x18\n" +
 	" \x01(\x01BHʲ\x1cD\n" +
 	"\x01s\x12\x17Process CPU Time (User)\x18\x02B$\x12\x10process.cpu.time\x1a\x10\n" +
@@ -3192,8 +3195,9 @@ const file_wandb_proto_wandb_system_metrics_proto_rawDesc = "" +
 	"\x1b_cgroup_cpu_throttled_ratioB\x13\n" +
 	"\x11_cgroup_oom_killsB\x11\n" +
 	"\x0f_cpu_user_ratioB\x13\n" +
-	"\x11_cpu_system_ratioB\x13\n" +
-	"\x11_cgroup_cpu_limitB\x12\n" +
+	"\x11_cpu_system_ratioB\f\n" +
+	"\n" +
+	"_cpu_limitB\x12\n" +
 	"\x10_cpu_user_time_sB\x14\n" +
 	"\x12_cpu_system_time_s\"\xce\x05\n" +
 	"\n" +
