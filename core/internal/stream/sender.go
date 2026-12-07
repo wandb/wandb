@@ -495,10 +495,8 @@ func (s *Sender) startFileStreamAfterRunInit() {
 
 		upserter, err := s.runHandle.Upserter()
 		if err != nil {
-			s.logger.CaptureError(
-				"stream",
-				fmt.Errorf("sender: startFileStreamAfterRunInit: %v", err),
-			)
+			s.logger.Error(
+				fmt.Sprintf("sender: startFileStreamAfterRunInit: %v", err))
 			return
 		}
 
@@ -943,8 +941,11 @@ func (s *Sender) sendHistory(record *spb.HistoryRecord) {
 	}
 
 	if !s.settings.IsSharedMode() {
-		step := s.stepTracker.ApplyHistoryStep(upserter, history)
-		summaryUpdates.Set(stepMetric, step)
+		step := s.stepTracker.ApplyHistoryStep(
+			upserter.StartingStep(),
+			history,
+		)
+		summaryUpdates.SetFromHistory(stepMetric, step)
 	}
 
 	if s.fileStream != nil {
