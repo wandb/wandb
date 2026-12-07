@@ -886,7 +886,7 @@ func TestHandleUploadEvalTable_OfflineRecordsTable(t *testing.T) {
 			{
 				Source:    spb.EvalTableField_SOURCE_OUTPUT,
 				Name:      "x",
-				ValueType: spb.EvalTableField_VALUE_TYPE_STRING,
+				ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_STRING,
 			},
 		},
 		Rows: []*spb.EvalTableRow{{
@@ -917,7 +917,7 @@ func TestHandleUploadEvalTable_OfflineRejectsInvalidTable(t *testing.T) {
 	work, outputs := uploadEvalTableWork(t, &spb.EvalTableData{
 		Name: "t",
 		DatasetFields: []*spb.EvalTableField{
-			{Name: "a", ValueType: spb.EvalTableField_VALUE_TYPE_STRING},
+			{Name: "a", ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_STRING},
 		},
 	})
 

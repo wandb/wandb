@@ -254,61 +254,6 @@ func (ServerFeature) EnumDescriptor() ([]byte, []int) {
 	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{0}
 }
 
-type ErrorInfo_ErrorCode int32
-
-const (
-	ErrorInfo_UNKNOWN        ErrorInfo_ErrorCode = 0
-	ErrorInfo_COMMUNICATION  ErrorInfo_ErrorCode = 1
-	ErrorInfo_AUTHENTICATION ErrorInfo_ErrorCode = 2
-	ErrorInfo_USAGE          ErrorInfo_ErrorCode = 3
-	ErrorInfo_UNSUPPORTED    ErrorInfo_ErrorCode = 4
-)
-
-// Enum value maps for ErrorInfo_ErrorCode.
-var (
-	ErrorInfo_ErrorCode_name = map[int32]string{
-		0: "UNKNOWN",
-		1: "COMMUNICATION",
-		2: "AUTHENTICATION",
-		3: "USAGE",
-		4: "UNSUPPORTED",
-	}
-	ErrorInfo_ErrorCode_value = map[string]int32{
-		"UNKNOWN":        0,
-		"COMMUNICATION":  1,
-		"AUTHENTICATION": 2,
-		"USAGE":          3,
-		"UNSUPPORTED":    4,
-	}
-)
-
-func (x ErrorInfo_ErrorCode) Enum() *ErrorInfo_ErrorCode {
-	p := new(ErrorInfo_ErrorCode)
-	*p = x
-	return p
-}
-
-func (x ErrorInfo_ErrorCode) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (ErrorInfo_ErrorCode) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[1].Descriptor()
-}
-
-func (ErrorInfo_ErrorCode) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[1]
-}
-
-func (x ErrorInfo_ErrorCode) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use ErrorInfo_ErrorCode.Descriptor instead.
-func (ErrorInfo_ErrorCode) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{11, 0}
-}
-
 type OutputRecord_OutputType int32
 
 const (
@@ -339,11 +284,11 @@ func (x OutputRecord_OutputType) String() string {
 }
 
 func (OutputRecord_OutputType) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[2].Descriptor()
+	return file_wandb_proto_wandb_internal_proto_enumTypes[1].Descriptor()
 }
 
 func (OutputRecord_OutputType) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[2]
+	return &file_wandb_proto_wandb_internal_proto_enumTypes[1]
 }
 
 func (x OutputRecord_OutputType) Number() protoreflect.EnumNumber {
@@ -352,7 +297,7 @@ func (x OutputRecord_OutputType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use OutputRecord_OutputType.Descriptor instead.
 func (OutputRecord_OutputType) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{22, 0}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{21, 0}
 }
 
 type OutputRawRecord_OutputType int32
@@ -385,11 +330,11 @@ func (x OutputRawRecord_OutputType) String() string {
 }
 
 func (OutputRawRecord_OutputType) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[3].Descriptor()
+	return file_wandb_proto_wandb_internal_proto_enumTypes[2].Descriptor()
 }
 
 func (OutputRawRecord_OutputType) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[3]
+	return &file_wandb_proto_wandb_internal_proto_enumTypes[2]
 }
 
 func (x OutputRawRecord_OutputType) Number() protoreflect.EnumNumber {
@@ -398,7 +343,7 @@ func (x OutputRawRecord_OutputType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use OutputRawRecord_OutputType.Descriptor instead.
 func (OutputRawRecord_OutputType) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{24, 0}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{23, 0}
 }
 
 type MetricRecord_MetricGoal int32
@@ -434,11 +379,11 @@ func (x MetricRecord_MetricGoal) String() string {
 }
 
 func (MetricRecord_MetricGoal) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[4].Descriptor()
+	return file_wandb_proto_wandb_internal_proto_enumTypes[3].Descriptor()
 }
 
 func (MetricRecord_MetricGoal) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[4]
+	return &file_wandb_proto_wandb_internal_proto_enumTypes[3]
 }
 
 func (x MetricRecord_MetricGoal) Number() protoreflect.EnumNumber {
@@ -447,7 +392,7 @@ func (x MetricRecord_MetricGoal) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use MetricRecord_MetricGoal.Descriptor instead.
 func (MetricRecord_MetricGoal) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{27, 0}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{26, 0}
 }
 
 type FilesItem_PolicyType int32
@@ -486,11 +431,11 @@ func (x FilesItem_PolicyType) String() string {
 }
 
 func (FilesItem_PolicyType) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[5].Descriptor()
+	return file_wandb_proto_wandb_internal_proto_enumTypes[4].Descriptor()
 }
 
 func (FilesItem_PolicyType) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[5]
+	return &file_wandb_proto_wandb_internal_proto_enumTypes[4]
 }
 
 func (x FilesItem_PolicyType) Number() protoreflect.EnumNumber {
@@ -499,7 +444,7 @@ func (x FilesItem_PolicyType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FilesItem_PolicyType.Descriptor instead.
 func (FilesItem_PolicyType) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{39, 0}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{38, 0}
 }
 
 type FilesItem_FileType int32
@@ -538,11 +483,11 @@ func (x FilesItem_FileType) String() string {
 }
 
 func (FilesItem_FileType) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[6].Descriptor()
+	return file_wandb_proto_wandb_internal_proto_enumTypes[5].Descriptor()
 }
 
 func (FilesItem_FileType) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[6]
+	return &file_wandb_proto_wandb_internal_proto_enumTypes[5]
 }
 
 func (x FilesItem_FileType) Number() protoreflect.EnumNumber {
@@ -551,7 +496,7 @@ func (x FilesItem_FileType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FilesItem_FileType.Descriptor instead.
 func (FilesItem_FileType) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{39, 1}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{38, 1}
 }
 
 type StatsRecord_StatsType int32
@@ -581,11 +526,11 @@ func (x StatsRecord_StatsType) String() string {
 }
 
 func (StatsRecord_StatsType) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[7].Descriptor()
+	return file_wandb_proto_wandb_internal_proto_enumTypes[6].Descriptor()
 }
 
 func (StatsRecord_StatsType) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[7]
+	return &file_wandb_proto_wandb_internal_proto_enumTypes[6]
 }
 
 func (x StatsRecord_StatsType) Number() protoreflect.EnumNumber {
@@ -594,7 +539,7 @@ func (x StatsRecord_StatsType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StatsRecord_StatsType.Descriptor instead.
 func (StatsRecord_StatsType) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{41, 0}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{40, 0}
 }
 
 type DeferRequest_DeferState int32
@@ -666,11 +611,11 @@ func (x DeferRequest_DeferState) String() string {
 }
 
 func (DeferRequest_DeferState) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[8].Descriptor()
+	return file_wandb_proto_wandb_internal_proto_enumTypes[7].Descriptor()
 }
 
 func (DeferRequest_DeferState) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[8]
+	return &file_wandb_proto_wandb_internal_proto_enumTypes[7]
 }
 
 func (x DeferRequest_DeferState) Number() protoreflect.EnumNumber {
@@ -679,7 +624,7 @@ func (x DeferRequest_DeferState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DeferRequest_DeferState.Descriptor instead.
 func (DeferRequest_DeferState) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{58, 0}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{57, 0}
 }
 
 type FileTransferInfoRequest_TransferType int32
@@ -712,11 +657,11 @@ func (x FileTransferInfoRequest_TransferType) String() string {
 }
 
 func (FileTransferInfoRequest_TransferType) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[9].Descriptor()
+	return file_wandb_proto_wandb_internal_proto_enumTypes[8].Descriptor()
 }
 
 func (FileTransferInfoRequest_TransferType) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[9]
+	return &file_wandb_proto_wandb_internal_proto_enumTypes[8]
 }
 
 func (x FileTransferInfoRequest_TransferType) Number() protoreflect.EnumNumber {
@@ -725,178 +670,7 @@ func (x FileTransferInfoRequest_TransferType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FileTransferInfoRequest_TransferType.Descriptor instead.
 func (FileTransferInfoRequest_TransferType) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{101, 0}
-}
-
-// Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsSource in the CES
-// SDK (github.com/wandb/cwevals-go). Keep it in sync when updating the
-// CES SDK.
-type EvalTableField_Source int32
-
-const (
-	EvalTableField_SOURCE_UNSPECIFIED EvalTableField_Source = 0
-	EvalTableField_SOURCE_INPUT       EvalTableField_Source = 1
-	EvalTableField_SOURCE_OUTPUT      EvalTableField_Source = 2
-)
-
-// Enum value maps for EvalTableField_Source.
-var (
-	EvalTableField_Source_name = map[int32]string{
-		0: "SOURCE_UNSPECIFIED",
-		1: "SOURCE_INPUT",
-		2: "SOURCE_OUTPUT",
-	}
-	EvalTableField_Source_value = map[string]int32{
-		"SOURCE_UNSPECIFIED": 0,
-		"SOURCE_INPUT":       1,
-		"SOURCE_OUTPUT":      2,
-	}
-)
-
-func (x EvalTableField_Source) Enum() *EvalTableField_Source {
-	p := new(EvalTableField_Source)
-	*p = x
-	return p
-}
-
-func (x EvalTableField_Source) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (EvalTableField_Source) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[10].Descriptor()
-}
-
-func (EvalTableField_Source) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[10]
-}
-
-func (x EvalTableField_Source) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use EvalTableField_Source.Descriptor instead.
-func (EvalTableField_Source) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{132, 0}
-}
-
-// Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsValueType in the
-// CES SDK (github.com/wandb/cwevals-go). Keep it in sync when updating
-// the CES SDK.
-type EvalTableField_ValueType int32
-
-const (
-	EvalTableField_VALUE_TYPE_UNSPECIFIED EvalTableField_ValueType = 0
-	EvalTableField_VALUE_TYPE_BOOLEAN     EvalTableField_ValueType = 1
-	EvalTableField_VALUE_TYPE_INTEGER     EvalTableField_ValueType = 2
-	EvalTableField_VALUE_TYPE_NUMBER      EvalTableField_ValueType = 3
-	EvalTableField_VALUE_TYPE_STRING      EvalTableField_ValueType = 4
-	EvalTableField_VALUE_TYPE_JSON        EvalTableField_ValueType = 5
-)
-
-// Enum value maps for EvalTableField_ValueType.
-var (
-	EvalTableField_ValueType_name = map[int32]string{
-		0: "VALUE_TYPE_UNSPECIFIED",
-		1: "VALUE_TYPE_BOOLEAN",
-		2: "VALUE_TYPE_INTEGER",
-		3: "VALUE_TYPE_NUMBER",
-		4: "VALUE_TYPE_STRING",
-		5: "VALUE_TYPE_JSON",
-	}
-	EvalTableField_ValueType_value = map[string]int32{
-		"VALUE_TYPE_UNSPECIFIED": 0,
-		"VALUE_TYPE_BOOLEAN":     1,
-		"VALUE_TYPE_INTEGER":     2,
-		"VALUE_TYPE_NUMBER":      3,
-		"VALUE_TYPE_STRING":      4,
-		"VALUE_TYPE_JSON":        5,
-	}
-)
-
-func (x EvalTableField_ValueType) Enum() *EvalTableField_ValueType {
-	p := new(EvalTableField_ValueType)
-	*p = x
-	return p
-}
-
-func (x EvalTableField_ValueType) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (EvalTableField_ValueType) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[11].Descriptor()
-}
-
-func (EvalTableField_ValueType) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[11]
-}
-
-func (x EvalTableField_ValueType) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use EvalTableField_ValueType.Descriptor instead.
-func (EvalTableField_ValueType) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{132, 1}
-}
-
-// Mirrors cwevals.EvalTableColumnNewParamsScorersValueType in the CES
-// SDK (github.com/wandb/cwevals-go). Keep it in sync when updating the
-// CES SDK.
-type EvalTableScorer_ValueType int32
-
-const (
-	EvalTableScorer_VALUE_TYPE_UNSPECIFIED EvalTableScorer_ValueType = 0
-	EvalTableScorer_VALUE_TYPE_BOOLEAN     EvalTableScorer_ValueType = 1
-	EvalTableScorer_VALUE_TYPE_INTEGER     EvalTableScorer_ValueType = 2
-	EvalTableScorer_VALUE_TYPE_NUMBER      EvalTableScorer_ValueType = 3
-	EvalTableScorer_VALUE_TYPE_STRING      EvalTableScorer_ValueType = 4
-)
-
-// Enum value maps for EvalTableScorer_ValueType.
-var (
-	EvalTableScorer_ValueType_name = map[int32]string{
-		0: "VALUE_TYPE_UNSPECIFIED",
-		1: "VALUE_TYPE_BOOLEAN",
-		2: "VALUE_TYPE_INTEGER",
-		3: "VALUE_TYPE_NUMBER",
-		4: "VALUE_TYPE_STRING",
-	}
-	EvalTableScorer_ValueType_value = map[string]int32{
-		"VALUE_TYPE_UNSPECIFIED": 0,
-		"VALUE_TYPE_BOOLEAN":     1,
-		"VALUE_TYPE_INTEGER":     2,
-		"VALUE_TYPE_NUMBER":      3,
-		"VALUE_TYPE_STRING":      4,
-	}
-)
-
-func (x EvalTableScorer_ValueType) Enum() *EvalTableScorer_ValueType {
-	p := new(EvalTableScorer_ValueType)
-	*p = x
-	return p
-}
-
-func (x EvalTableScorer_ValueType) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (EvalTableScorer_ValueType) Descriptor() protoreflect.EnumDescriptor {
-	return file_wandb_proto_wandb_internal_proto_enumTypes[12].Descriptor()
-}
-
-func (EvalTableScorer_ValueType) Type() protoreflect.EnumType {
-	return &file_wandb_proto_wandb_internal_proto_enumTypes[12]
-}
-
-func (x EvalTableScorer_ValueType) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use EvalTableScorer_ValueType.Descriptor instead.
-func (EvalTableScorer_ValueType) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{133, 0}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{100, 0}
 }
 
 // A sequence of Records fully defines a run.
@@ -2266,58 +2040,6 @@ func (x *RunUpdateResult) GetError() *ErrorInfo {
 	return nil
 }
 
-type ErrorInfo struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Message       string                 `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
-	Code          ErrorInfo_ErrorCode    `protobuf:"varint,2,opt,name=code,proto3,enum=wandb_internal.ErrorInfo_ErrorCode" json:"code,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ErrorInfo) Reset() {
-	*x = ErrorInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ErrorInfo) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ErrorInfo) ProtoMessage() {}
-
-func (x *ErrorInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ErrorInfo.ProtoReflect.Descriptor instead.
-func (*ErrorInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{11}
-}
-
-func (x *ErrorInfo) GetMessage() string {
-	if x != nil {
-		return x.Message
-	}
-	return ""
-}
-
-func (x *ErrorInfo) GetCode() ErrorInfo_ErrorCode {
-	if x != nil {
-		return x.Code
-	}
-	return ErrorInfo_UNKNOWN
-}
-
 // Complete the run and wait for it to upload.
 //
 // This record is special because it is written to the transaction log
@@ -2367,7 +2089,7 @@ type RunExitRecord struct {
 
 func (x *RunExitRecord) Reset() {
 	*x = RunExitRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[12]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2379,7 +2101,7 @@ func (x *RunExitRecord) String() string {
 func (*RunExitRecord) ProtoMessage() {}
 
 func (x *RunExitRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[12]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2392,7 +2114,7 @@ func (x *RunExitRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunExitRecord.ProtoReflect.Descriptor instead.
 func (*RunExitRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{12}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *RunExitRecord) GetExitCode() int32 {
@@ -2445,7 +2167,7 @@ type RunExitResult struct {
 
 func (x *RunExitResult) Reset() {
 	*x = RunExitResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[13]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2457,7 +2179,7 @@ func (x *RunExitResult) String() string {
 func (*RunExitResult) ProtoMessage() {}
 
 func (x *RunExitResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[13]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2470,7 +2192,7 @@ func (x *RunExitResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunExitResult.ProtoReflect.Descriptor instead.
 func (*RunExitResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{13}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RunExitResult) GetTimedOut() bool {
@@ -2490,7 +2212,7 @@ type RunPreemptingRecord struct {
 
 func (x *RunPreemptingRecord) Reset() {
 	*x = RunPreemptingRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[14]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2502,7 +2224,7 @@ func (x *RunPreemptingRecord) String() string {
 func (*RunPreemptingRecord) ProtoMessage() {}
 
 func (x *RunPreemptingRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[14]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2515,7 +2237,7 @@ func (x *RunPreemptingRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunPreemptingRecord.ProtoReflect.Descriptor instead.
 func (*RunPreemptingRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{14}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RunPreemptingRecord) GetXInfo() *XRecordInfo {
@@ -2533,7 +2255,7 @@ type RunPreemptingResult struct {
 
 func (x *RunPreemptingResult) Reset() {
 	*x = RunPreemptingResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[15]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2545,7 +2267,7 @@ func (x *RunPreemptingResult) String() string {
 func (*RunPreemptingResult) ProtoMessage() {}
 
 func (x *RunPreemptingResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[15]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2558,7 +2280,7 @@ func (x *RunPreemptingResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunPreemptingResult.ProtoReflect.Descriptor instead.
 func (*RunPreemptingResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{15}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{14}
 }
 
 // SettingsRecord: wandb/sdk/wandb_settings/Settings
@@ -2572,7 +2294,7 @@ type SettingsRecord struct {
 
 func (x *SettingsRecord) Reset() {
 	*x = SettingsRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[16]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2584,7 +2306,7 @@ func (x *SettingsRecord) String() string {
 func (*SettingsRecord) ProtoMessage() {}
 
 func (x *SettingsRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[16]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2597,7 +2319,7 @@ func (x *SettingsRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettingsRecord.ProtoReflect.Descriptor instead.
 func (*SettingsRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{16}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SettingsRecord) GetItem() []*SettingsItem {
@@ -2624,7 +2346,7 @@ type SettingsItem struct {
 
 func (x *SettingsItem) Reset() {
 	*x = SettingsItem{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[17]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2636,7 +2358,7 @@ func (x *SettingsItem) String() string {
 func (*SettingsItem) ProtoMessage() {}
 
 func (x *SettingsItem) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[17]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2649,7 +2371,7 @@ func (x *SettingsItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettingsItem.ProtoReflect.Descriptor instead.
 func (*SettingsItem) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{17}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SettingsItem) GetKey() string {
@@ -2676,7 +2398,7 @@ type HistoryStep struct {
 
 func (x *HistoryStep) Reset() {
 	*x = HistoryStep{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[18]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2688,7 +2410,7 @@ func (x *HistoryStep) String() string {
 func (*HistoryStep) ProtoMessage() {}
 
 func (x *HistoryStep) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[18]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2701,7 +2423,7 @@ func (x *HistoryStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryStep.ProtoReflect.Descriptor instead.
 func (*HistoryStep) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{18}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *HistoryStep) GetNum() int64 {
@@ -2728,7 +2450,7 @@ type HistoryRecord struct {
 
 func (x *HistoryRecord) Reset() {
 	*x = HistoryRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[19]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2740,7 +2462,7 @@ func (x *HistoryRecord) String() string {
 func (*HistoryRecord) ProtoMessage() {}
 
 func (x *HistoryRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[19]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2753,7 +2475,7 @@ func (x *HistoryRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryRecord.ProtoReflect.Descriptor instead.
 func (*HistoryRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{19}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *HistoryRecord) GetItem() []*HistoryItem {
@@ -2812,7 +2534,7 @@ type HistoryItem struct {
 
 func (x *HistoryItem) Reset() {
 	*x = HistoryItem{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[20]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2824,7 +2546,7 @@ func (x *HistoryItem) String() string {
 func (*HistoryItem) ProtoMessage() {}
 
 func (x *HistoryItem) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[20]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2837,7 +2559,7 @@ func (x *HistoryItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryItem.ProtoReflect.Descriptor instead.
 func (*HistoryItem) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{20}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *HistoryItem) GetKey() string {
@@ -2970,7 +2692,7 @@ type HistoryResult struct {
 
 func (x *HistoryResult) Reset() {
 	*x = HistoryResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[21]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2982,7 +2704,7 @@ func (x *HistoryResult) String() string {
 func (*HistoryResult) ProtoMessage() {}
 
 func (x *HistoryResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[21]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2995,7 +2717,7 @@ func (x *HistoryResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryResult.ProtoReflect.Descriptor instead.
 func (*HistoryResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{21}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{20}
 }
 
 // OutputRecord: console output
@@ -3011,7 +2733,7 @@ type OutputRecord struct {
 
 func (x *OutputRecord) Reset() {
 	*x = OutputRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[22]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3023,7 +2745,7 @@ func (x *OutputRecord) String() string {
 func (*OutputRecord) ProtoMessage() {}
 
 func (x *OutputRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[22]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3036,7 +2758,7 @@ func (x *OutputRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputRecord.ProtoReflect.Descriptor instead.
 func (*OutputRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{22}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *OutputRecord) GetOutputType() OutputRecord_OutputType {
@@ -3075,7 +2797,7 @@ type OutputResult struct {
 
 func (x *OutputResult) Reset() {
 	*x = OutputResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[23]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3087,7 +2809,7 @@ func (x *OutputResult) String() string {
 func (*OutputResult) ProtoMessage() {}
 
 func (x *OutputResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[23]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3100,7 +2822,7 @@ func (x *OutputResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputResult.ProtoReflect.Descriptor instead.
 func (*OutputResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{23}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{22}
 }
 
 // OutputRawRecord: raw console output from stderr and stout.
@@ -3116,7 +2838,7 @@ type OutputRawRecord struct {
 
 func (x *OutputRawRecord) Reset() {
 	*x = OutputRawRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[24]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3128,7 +2850,7 @@ func (x *OutputRawRecord) String() string {
 func (*OutputRawRecord) ProtoMessage() {}
 
 func (x *OutputRawRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[24]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3141,7 +2863,7 @@ func (x *OutputRawRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputRawRecord.ProtoReflect.Descriptor instead.
 func (*OutputRawRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{24}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *OutputRawRecord) GetOutputType() OutputRawRecord_OutputType {
@@ -3180,7 +2902,7 @@ type OutputRawResult struct {
 
 func (x *OutputRawResult) Reset() {
 	*x = OutputRawResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[25]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3192,7 +2914,7 @@ func (x *OutputRawResult) String() string {
 func (*OutputRawResult) ProtoMessage() {}
 
 func (x *OutputRawResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[25]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3205,7 +2927,7 @@ func (x *OutputRawResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputRawResult.ProtoReflect.Descriptor instead.
 func (*OutputRawResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{25}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{24}
 }
 
 // OutputLoggerRecord: log output from run.write_logs for the Logs tab.
@@ -3218,7 +2940,7 @@ type OutputLoggerRecord struct {
 
 func (x *OutputLoggerRecord) Reset() {
 	*x = OutputLoggerRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[26]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3230,7 +2952,7 @@ func (x *OutputLoggerRecord) String() string {
 func (*OutputLoggerRecord) ProtoMessage() {}
 
 func (x *OutputLoggerRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[26]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3243,7 +2965,7 @@ func (x *OutputLoggerRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutputLoggerRecord.ProtoReflect.Descriptor instead.
 func (*OutputLoggerRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{26}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *OutputLoggerRecord) GetLine() string {
@@ -3275,7 +2997,7 @@ type MetricRecord struct {
 
 func (x *MetricRecord) Reset() {
 	*x = MetricRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[27]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3287,7 +3009,7 @@ func (x *MetricRecord) String() string {
 func (*MetricRecord) ProtoMessage() {}
 
 func (x *MetricRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[27]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3300,7 +3022,7 @@ func (x *MetricRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MetricRecord.ProtoReflect.Descriptor instead.
 func (*MetricRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{27}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *MetricRecord) GetName() string {
@@ -3381,7 +3103,7 @@ type MetricResult struct {
 
 func (x *MetricResult) Reset() {
 	*x = MetricResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[28]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3393,7 +3115,7 @@ func (x *MetricResult) String() string {
 func (*MetricResult) ProtoMessage() {}
 
 func (x *MetricResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[28]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3406,7 +3128,7 @@ func (x *MetricResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MetricResult.ProtoReflect.Descriptor instead.
 func (*MetricResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{28}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{27}
 }
 
 type MetricOptions struct {
@@ -3420,7 +3142,7 @@ type MetricOptions struct {
 
 func (x *MetricOptions) Reset() {
 	*x = MetricOptions{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[29]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3432,7 +3154,7 @@ func (x *MetricOptions) String() string {
 func (*MetricOptions) ProtoMessage() {}
 
 func (x *MetricOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[29]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3445,7 +3167,7 @@ func (x *MetricOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MetricOptions.ProtoReflect.Descriptor instead.
 func (*MetricOptions) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{29}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *MetricOptions) GetStepSync() bool {
@@ -3478,7 +3200,7 @@ type MetricControl struct {
 
 func (x *MetricControl) Reset() {
 	*x = MetricControl{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[30]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3490,7 +3212,7 @@ func (x *MetricControl) String() string {
 func (*MetricControl) ProtoMessage() {}
 
 func (x *MetricControl) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[30]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3503,7 +3225,7 @@ func (x *MetricControl) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MetricControl.ProtoReflect.Descriptor instead.
 func (*MetricControl) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{30}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *MetricControl) GetOverwrite() bool {
@@ -3529,7 +3251,7 @@ type MetricSummary struct {
 
 func (x *MetricSummary) Reset() {
 	*x = MetricSummary{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[31]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3541,7 +3263,7 @@ func (x *MetricSummary) String() string {
 func (*MetricSummary) ProtoMessage() {}
 
 func (x *MetricSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[31]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3554,7 +3276,7 @@ func (x *MetricSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MetricSummary.ProtoReflect.Descriptor instead.
 func (*MetricSummary) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{31}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *MetricSummary) GetMin() bool {
@@ -3625,7 +3347,7 @@ type ConfigRecord struct {
 
 func (x *ConfigRecord) Reset() {
 	*x = ConfigRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[32]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3637,7 +3359,7 @@ func (x *ConfigRecord) String() string {
 func (*ConfigRecord) ProtoMessage() {}
 
 func (x *ConfigRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[32]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3650,7 +3372,7 @@ func (x *ConfigRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigRecord.ProtoReflect.Descriptor instead.
 func (*ConfigRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{32}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ConfigRecord) GetUpdate() []*ConfigItem {
@@ -3690,7 +3412,7 @@ type ConfigItem struct {
 
 func (x *ConfigItem) Reset() {
 	*x = ConfigItem{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[33]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3702,7 +3424,7 @@ func (x *ConfigItem) String() string {
 func (*ConfigItem) ProtoMessage() {}
 
 func (x *ConfigItem) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[33]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3715,7 +3437,7 @@ func (x *ConfigItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigItem.ProtoReflect.Descriptor instead.
 func (*ConfigItem) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{33}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ConfigItem) GetKey() string {
@@ -3747,7 +3469,7 @@ type ConfigResult struct {
 
 func (x *ConfigResult) Reset() {
 	*x = ConfigResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[34]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3759,7 +3481,7 @@ func (x *ConfigResult) String() string {
 func (*ConfigResult) ProtoMessage() {}
 
 func (x *ConfigResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[34]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3772,7 +3494,7 @@ func (x *ConfigResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigResult.ProtoReflect.Descriptor instead.
 func (*ConfigResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{34}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{33}
 }
 
 // SummaryRecord: wandb/sdk/wandb_summary/Summary
@@ -3787,7 +3509,7 @@ type SummaryRecord struct {
 
 func (x *SummaryRecord) Reset() {
 	*x = SummaryRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[35]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3799,7 +3521,7 @@ func (x *SummaryRecord) String() string {
 func (*SummaryRecord) ProtoMessage() {}
 
 func (x *SummaryRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[35]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3812,7 +3534,7 @@ func (x *SummaryRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SummaryRecord.ProtoReflect.Descriptor instead.
 func (*SummaryRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{35}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *SummaryRecord) GetUpdate() []*SummaryItem {
@@ -3857,7 +3579,7 @@ type SummaryItem struct {
 
 func (x *SummaryItem) Reset() {
 	*x = SummaryItem{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[36]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3869,7 +3591,7 @@ func (x *SummaryItem) String() string {
 func (*SummaryItem) ProtoMessage() {}
 
 func (x *SummaryItem) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[36]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3882,7 +3604,7 @@ func (x *SummaryItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SummaryItem.ProtoReflect.Descriptor instead.
 func (*SummaryItem) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{36}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *SummaryItem) GetKey() string {
@@ -3921,7 +3643,7 @@ type SummaryResult struct {
 
 func (x *SummaryResult) Reset() {
 	*x = SummaryResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[37]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3933,7 +3655,7 @@ func (x *SummaryResult) String() string {
 func (*SummaryResult) ProtoMessage() {}
 
 func (x *SummaryResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[37]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3946,7 +3668,7 @@ func (x *SummaryResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SummaryResult.ProtoReflect.Descriptor instead.
 func (*SummaryResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{37}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{36}
 }
 
 // Files added to a run, such as through run.save().
@@ -3960,7 +3682,7 @@ type FilesRecord struct {
 
 func (x *FilesRecord) Reset() {
 	*x = FilesRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[38]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3972,7 +3694,7 @@ func (x *FilesRecord) String() string {
 func (*FilesRecord) ProtoMessage() {}
 
 func (x *FilesRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[38]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3985,7 +3707,7 @@ func (x *FilesRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilesRecord.ProtoReflect.Descriptor instead.
 func (*FilesRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{38}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *FilesRecord) GetFiles() []*FilesItem {
@@ -4017,7 +3739,7 @@ type FilesItem struct {
 
 func (x *FilesItem) Reset() {
 	*x = FilesItem{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[39]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4029,7 +3751,7 @@ func (x *FilesItem) String() string {
 func (*FilesItem) ProtoMessage() {}
 
 func (x *FilesItem) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[39]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4042,7 +3764,7 @@ func (x *FilesItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilesItem.ProtoReflect.Descriptor instead.
 func (*FilesItem) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{39}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *FilesItem) GetPath() string {
@@ -4074,7 +3796,7 @@ type FilesResult struct {
 
 func (x *FilesResult) Reset() {
 	*x = FilesResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[40]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4086,7 +3808,7 @@ func (x *FilesResult) String() string {
 func (*FilesResult) ProtoMessage() {}
 
 func (x *FilesResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[40]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4099,7 +3821,7 @@ func (x *FilesResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilesResult.ProtoReflect.Descriptor instead.
 func (*FilesResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{40}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{39}
 }
 
 // StatsRecord: system metrics
@@ -4118,7 +3840,7 @@ type StatsRecord struct {
 
 func (x *StatsRecord) Reset() {
 	*x = StatsRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[41]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4130,7 +3852,7 @@ func (x *StatsRecord) String() string {
 func (*StatsRecord) ProtoMessage() {}
 
 func (x *StatsRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[41]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4143,7 +3865,7 @@ func (x *StatsRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatsRecord.ProtoReflect.Descriptor instead.
 func (*StatsRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{41}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *StatsRecord) GetStatsType() StatsRecord_StatsType {
@@ -4191,7 +3913,7 @@ type StatsItem struct {
 
 func (x *StatsItem) Reset() {
 	*x = StatsItem{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[42]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4203,7 +3925,7 @@ func (x *StatsItem) String() string {
 func (*StatsItem) ProtoMessage() {}
 
 func (x *StatsItem) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[42]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4216,7 +3938,7 @@ func (x *StatsItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatsItem.ProtoReflect.Descriptor instead.
 func (*StatsItem) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{42}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *StatsItem) GetKey() string {
@@ -4264,7 +3986,7 @@ type ArtifactRecord struct {
 
 func (x *ArtifactRecord) Reset() {
 	*x = ArtifactRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[43]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4276,7 +3998,7 @@ func (x *ArtifactRecord) String() string {
 func (*ArtifactRecord) ProtoMessage() {}
 
 func (x *ArtifactRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[43]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4289,7 +4011,7 @@ func (x *ArtifactRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactRecord.ProtoReflect.Descriptor instead.
 func (*ArtifactRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{43}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ArtifactRecord) GetRunId() string {
@@ -4462,7 +4184,7 @@ type ArtifactManifest struct {
 
 func (x *ArtifactManifest) Reset() {
 	*x = ArtifactManifest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[44]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4474,7 +4196,7 @@ func (x *ArtifactManifest) String() string {
 func (*ArtifactManifest) ProtoMessage() {}
 
 func (x *ArtifactManifest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[44]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4487,7 +4209,7 @@ func (x *ArtifactManifest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactManifest.ProtoReflect.Descriptor instead.
 func (*ArtifactManifest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{44}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ArtifactManifest) GetVersion() int32 {
@@ -4543,7 +4265,7 @@ type ArtifactManifestEntry struct {
 
 func (x *ArtifactManifestEntry) Reset() {
 	*x = ArtifactManifestEntry{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[45]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4555,7 +4277,7 @@ func (x *ArtifactManifestEntry) String() string {
 func (*ArtifactManifestEntry) ProtoMessage() {}
 
 func (x *ArtifactManifestEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[45]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4568,7 +4290,7 @@ func (x *ArtifactManifestEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactManifestEntry.ProtoReflect.Descriptor instead.
 func (*ArtifactManifestEntry) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{45}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ArtifactManifestEntry) GetPath() string {
@@ -4644,7 +4366,7 @@ type ExtraItem struct {
 
 func (x *ExtraItem) Reset() {
 	*x = ExtraItem{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[46]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4656,7 +4378,7 @@ func (x *ExtraItem) String() string {
 func (*ExtraItem) ProtoMessage() {}
 
 func (x *ExtraItem) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[46]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4669,7 +4391,7 @@ func (x *ExtraItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExtraItem.ProtoReflect.Descriptor instead.
 func (*ExtraItem) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{46}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ExtraItem) GetKey() string {
@@ -4696,7 +4418,7 @@ type StoragePolicyConfigItem struct {
 
 func (x *StoragePolicyConfigItem) Reset() {
 	*x = StoragePolicyConfigItem{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[47]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4708,7 +4430,7 @@ func (x *StoragePolicyConfigItem) String() string {
 func (*StoragePolicyConfigItem) ProtoMessage() {}
 
 func (x *StoragePolicyConfigItem) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[47]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4721,7 +4443,7 @@ func (x *StoragePolicyConfigItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoragePolicyConfigItem.ProtoReflect.Descriptor instead.
 func (*StoragePolicyConfigItem) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{47}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *StoragePolicyConfigItem) GetKey() string {
@@ -4746,7 +4468,7 @@ type ArtifactResult struct {
 
 func (x *ArtifactResult) Reset() {
 	*x = ArtifactResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[48]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4758,7 +4480,7 @@ func (x *ArtifactResult) String() string {
 func (*ArtifactResult) ProtoMessage() {}
 
 func (x *ArtifactResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[48]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4771,7 +4493,7 @@ func (x *ArtifactResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactResult.ProtoReflect.Descriptor instead.
 func (*ArtifactResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{48}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{47}
 }
 
 type LinkArtifactResult struct {
@@ -4782,7 +4504,7 @@ type LinkArtifactResult struct {
 
 func (x *LinkArtifactResult) Reset() {
 	*x = LinkArtifactResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[49]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4794,7 +4516,7 @@ func (x *LinkArtifactResult) String() string {
 func (*LinkArtifactResult) ProtoMessage() {}
 
 func (x *LinkArtifactResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[49]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4807,7 +4529,7 @@ func (x *LinkArtifactResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkArtifactResult.ProtoReflect.Descriptor instead.
 func (*LinkArtifactResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{49}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{48}
 }
 
 // LinkArtifactRequest: link artifact to portfolio
@@ -4827,7 +4549,7 @@ type LinkArtifactRequest struct {
 
 func (x *LinkArtifactRequest) Reset() {
 	*x = LinkArtifactRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[50]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4839,7 +4561,7 @@ func (x *LinkArtifactRequest) String() string {
 func (*LinkArtifactRequest) ProtoMessage() {}
 
 func (x *LinkArtifactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[50]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4852,7 +4574,7 @@ func (x *LinkArtifactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkArtifactRequest.ProtoReflect.Descriptor instead.
 func (*LinkArtifactRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{50}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *LinkArtifactRequest) GetClientId() string {
@@ -4921,7 +4643,7 @@ type LinkArtifactResponse struct {
 
 func (x *LinkArtifactResponse) Reset() {
 	*x = LinkArtifactResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[51]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4933,7 +4655,7 @@ func (x *LinkArtifactResponse) String() string {
 func (*LinkArtifactResponse) ProtoMessage() {}
 
 func (x *LinkArtifactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[51]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4946,7 +4668,7 @@ func (x *LinkArtifactResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkArtifactResponse.ProtoReflect.Descriptor instead.
 func (*LinkArtifactResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{51}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *LinkArtifactResponse) GetErrorMessage() string {
@@ -5031,7 +4753,7 @@ type TBRecord struct {
 
 func (x *TBRecord) Reset() {
 	*x = TBRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[52]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5043,7 +4765,7 @@ func (x *TBRecord) String() string {
 func (*TBRecord) ProtoMessage() {}
 
 func (x *TBRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[52]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5056,7 +4778,7 @@ func (x *TBRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TBRecord.ProtoReflect.Descriptor instead.
 func (*TBRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{52}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *TBRecord) GetXInfo() *XRecordInfo {
@@ -5123,7 +4845,7 @@ type TBResult struct {
 
 func (x *TBResult) Reset() {
 	*x = TBResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[53]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5135,7 +4857,7 @@ func (x *TBResult) String() string {
 func (*TBResult) ProtoMessage() {}
 
 func (x *TBResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[53]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5148,7 +4870,7 @@ func (x *TBResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TBResult.ProtoReflect.Descriptor instead.
 func (*TBResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{53}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{52}
 }
 
 // AlertRecord: store alert notifications
@@ -5165,7 +4887,7 @@ type AlertRecord struct {
 
 func (x *AlertRecord) Reset() {
 	*x = AlertRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[54]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5177,7 +4899,7 @@ func (x *AlertRecord) String() string {
 func (*AlertRecord) ProtoMessage() {}
 
 func (x *AlertRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[54]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5190,7 +4912,7 @@ func (x *AlertRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertRecord.ProtoReflect.Descriptor instead.
 func (*AlertRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{54}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *AlertRecord) GetTitle() string {
@@ -5236,7 +4958,7 @@ type AlertResult struct {
 
 func (x *AlertResult) Reset() {
 	*x = AlertResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[55]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5248,7 +4970,7 @@ func (x *AlertResult) String() string {
 func (*AlertResult) ProtoMessage() {}
 
 func (x *AlertResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[55]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5261,7 +4983,7 @@ func (x *AlertResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AlertResult.ProtoReflect.Descriptor instead.
 func (*AlertResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{55}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{54}
 }
 
 // Runtime communication that's not part of a run's transaction log.
@@ -5323,7 +5045,7 @@ type Request struct {
 
 func (x *Request) Reset() {
 	*x = Request{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[56]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5335,7 +5057,7 @@ func (x *Request) String() string {
 func (*Request) ProtoMessage() {}
 
 func (x *Request) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[56]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5348,7 +5070,7 @@ func (x *Request) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Request.ProtoReflect.Descriptor instead.
 func (*Request) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{56}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *Request) GetRequestType() isRequest_RequestType {
@@ -5975,7 +5697,7 @@ type Response struct {
 
 func (x *Response) Reset() {
 	*x = Response{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[57]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5987,7 +5709,7 @@ func (x *Response) String() string {
 func (*Response) ProtoMessage() {}
 
 func (x *Response) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[57]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6000,7 +5722,7 @@ func (x *Response) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Response.ProtoReflect.Descriptor instead.
 func (*Response) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{57}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *Response) GetResponseType() isResponse_ResponseType {
@@ -6414,7 +6136,7 @@ type DeferRequest struct {
 
 func (x *DeferRequest) Reset() {
 	*x = DeferRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[58]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6426,7 +6148,7 @@ func (x *DeferRequest) String() string {
 func (*DeferRequest) ProtoMessage() {}
 
 func (x *DeferRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[58]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6439,7 +6161,7 @@ func (x *DeferRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeferRequest.ProtoReflect.Descriptor instead.
 func (*DeferRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{58}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *DeferRequest) GetState() DeferRequest_DeferState {
@@ -6459,7 +6181,7 @@ type PauseRequest struct {
 
 func (x *PauseRequest) Reset() {
 	*x = PauseRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[59]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6471,7 +6193,7 @@ func (x *PauseRequest) String() string {
 func (*PauseRequest) ProtoMessage() {}
 
 func (x *PauseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[59]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6484,7 +6206,7 @@ func (x *PauseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PauseRequest.ProtoReflect.Descriptor instead.
 func (*PauseRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{59}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *PauseRequest) GetXInfo() *XRequestInfo {
@@ -6502,7 +6224,7 @@ type PauseResponse struct {
 
 func (x *PauseResponse) Reset() {
 	*x = PauseResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[60]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6514,7 +6236,7 @@ func (x *PauseResponse) String() string {
 func (*PauseResponse) ProtoMessage() {}
 
 func (x *PauseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[60]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6527,7 +6249,7 @@ func (x *PauseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PauseResponse.ProtoReflect.Descriptor instead.
 func (*PauseResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{60}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{59}
 }
 
 // ResumeRequest: internal message to resume the heartbeat
@@ -6540,7 +6262,7 @@ type ResumeRequest struct {
 
 func (x *ResumeRequest) Reset() {
 	*x = ResumeRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[61]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6552,7 +6274,7 @@ func (x *ResumeRequest) String() string {
 func (*ResumeRequest) ProtoMessage() {}
 
 func (x *ResumeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[61]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6565,7 +6287,7 @@ func (x *ResumeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeRequest.ProtoReflect.Descriptor instead.
 func (*ResumeRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{61}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ResumeRequest) GetXInfo() *XRequestInfo {
@@ -6583,7 +6305,7 @@ type ResumeResponse struct {
 
 func (x *ResumeResponse) Reset() {
 	*x = ResumeResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[62]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6595,7 +6317,7 @@ func (x *ResumeResponse) String() string {
 func (*ResumeResponse) ProtoMessage() {}
 
 func (x *ResumeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[62]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6608,7 +6330,7 @@ func (x *ResumeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeResponse.ProtoReflect.Descriptor instead.
 func (*ResumeResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{62}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{61}
 }
 
 // Old request, no longer used for logging in (if it ever was).
@@ -6622,7 +6344,7 @@ type LoginRequest struct {
 
 func (x *LoginRequest) Reset() {
 	*x = LoginRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[63]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6634,7 +6356,7 @@ func (x *LoginRequest) String() string {
 func (*LoginRequest) ProtoMessage() {}
 
 func (x *LoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[63]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6647,7 +6369,7 @@ func (x *LoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginRequest.ProtoReflect.Descriptor instead.
 func (*LoginRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{63}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *LoginRequest) GetApiKey() string {
@@ -6673,7 +6395,7 @@ type LoginResponse struct {
 
 func (x *LoginResponse) Reset() {
 	*x = LoginResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[64]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6685,7 +6407,7 @@ func (x *LoginResponse) String() string {
 func (*LoginResponse) ProtoMessage() {}
 
 func (x *LoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[64]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6698,7 +6420,7 @@ func (x *LoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginResponse.ProtoReflect.Descriptor instead.
 func (*LoginResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{64}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *LoginResponse) GetActiveEntity() string {
@@ -6718,7 +6440,7 @@ type GetSummaryRequest struct {
 
 func (x *GetSummaryRequest) Reset() {
 	*x = GetSummaryRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[65]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6730,7 +6452,7 @@ func (x *GetSummaryRequest) String() string {
 func (*GetSummaryRequest) ProtoMessage() {}
 
 func (x *GetSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[65]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6743,7 +6465,7 @@ func (x *GetSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{65}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *GetSummaryRequest) GetXInfo() *XRequestInfo {
@@ -6762,7 +6484,7 @@ type GetSummaryResponse struct {
 
 func (x *GetSummaryResponse) Reset() {
 	*x = GetSummaryResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[66]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6774,7 +6496,7 @@ func (x *GetSummaryResponse) String() string {
 func (*GetSummaryResponse) ProtoMessage() {}
 
 func (x *GetSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[66]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6787,7 +6509,7 @@ func (x *GetSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{66}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *GetSummaryResponse) GetItem() []*SummaryItem {
@@ -6807,7 +6529,7 @@ type GetSystemMetricsRequest struct {
 
 func (x *GetSystemMetricsRequest) Reset() {
 	*x = GetSystemMetricsRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[67]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6819,7 +6541,7 @@ func (x *GetSystemMetricsRequest) String() string {
 func (*GetSystemMetricsRequest) ProtoMessage() {}
 
 func (x *GetSystemMetricsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[67]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6832,7 +6554,7 @@ func (x *GetSystemMetricsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSystemMetricsRequest.ProtoReflect.Descriptor instead.
 func (*GetSystemMetricsRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{67}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *GetSystemMetricsRequest) GetXInfo() *XRequestInfo {
@@ -6852,7 +6574,7 @@ type SystemMetricSample struct {
 
 func (x *SystemMetricSample) Reset() {
 	*x = SystemMetricSample{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[68]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6864,7 +6586,7 @@ func (x *SystemMetricSample) String() string {
 func (*SystemMetricSample) ProtoMessage() {}
 
 func (x *SystemMetricSample) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[68]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6877,7 +6599,7 @@ func (x *SystemMetricSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SystemMetricSample.ProtoReflect.Descriptor instead.
 func (*SystemMetricSample) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{68}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *SystemMetricSample) GetTimestamp() *timestamppb.Timestamp {
@@ -6903,7 +6625,7 @@ type SystemMetricsBuffer struct {
 
 func (x *SystemMetricsBuffer) Reset() {
 	*x = SystemMetricsBuffer{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[69]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6915,7 +6637,7 @@ func (x *SystemMetricsBuffer) String() string {
 func (*SystemMetricsBuffer) ProtoMessage() {}
 
 func (x *SystemMetricsBuffer) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[69]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6928,7 +6650,7 @@ func (x *SystemMetricsBuffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SystemMetricsBuffer.ProtoReflect.Descriptor instead.
 func (*SystemMetricsBuffer) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{69}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *SystemMetricsBuffer) GetRecord() []*SystemMetricSample {
@@ -6947,7 +6669,7 @@ type GetSystemMetricsResponse struct {
 
 func (x *GetSystemMetricsResponse) Reset() {
 	*x = GetSystemMetricsResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[70]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6959,7 +6681,7 @@ func (x *GetSystemMetricsResponse) String() string {
 func (*GetSystemMetricsResponse) ProtoMessage() {}
 
 func (x *GetSystemMetricsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[70]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6972,7 +6694,7 @@ func (x *GetSystemMetricsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSystemMetricsResponse.ProtoReflect.Descriptor instead.
 func (*GetSystemMetricsResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{70}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *GetSystemMetricsResponse) GetSystemMetrics() map[string]*SystemMetricsBuffer {
@@ -6992,7 +6714,7 @@ type StatusRequest struct {
 
 func (x *StatusRequest) Reset() {
 	*x = StatusRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[71]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7004,7 +6726,7 @@ func (x *StatusRequest) String() string {
 func (*StatusRequest) ProtoMessage() {}
 
 func (x *StatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[71]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7017,7 +6739,7 @@ func (x *StatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusRequest.ProtoReflect.Descriptor instead.
 func (*StatusRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{71}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *StatusRequest) GetXInfo() *XRequestInfo {
@@ -7036,7 +6758,7 @@ type StatusResponse struct {
 
 func (x *StatusResponse) Reset() {
 	*x = StatusResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[72]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7048,7 +6770,7 @@ func (x *StatusResponse) String() string {
 func (*StatusResponse) ProtoMessage() {}
 
 func (x *StatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[72]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7061,7 +6783,7 @@ func (x *StatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusResponse.ProtoReflect.Descriptor instead.
 func (*StatusResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{72}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *StatusResponse) GetRunShouldStop() bool {
@@ -7080,7 +6802,7 @@ type StopStatusRequest struct {
 
 func (x *StopStatusRequest) Reset() {
 	*x = StopStatusRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[73]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7092,7 +6814,7 @@ func (x *StopStatusRequest) String() string {
 func (*StopStatusRequest) ProtoMessage() {}
 
 func (x *StopStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[73]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7105,7 +6827,7 @@ func (x *StopStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopStatusRequest.ProtoReflect.Descriptor instead.
 func (*StopStatusRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{73}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *StopStatusRequest) GetXInfo() *XRequestInfo {
@@ -7124,7 +6846,7 @@ type StopStatusResponse struct {
 
 func (x *StopStatusResponse) Reset() {
 	*x = StopStatusResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[74]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7136,7 +6858,7 @@ func (x *StopStatusResponse) String() string {
 func (*StopStatusResponse) ProtoMessage() {}
 
 func (x *StopStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[74]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7149,7 +6871,7 @@ func (x *StopStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopStatusResponse.ProtoReflect.Descriptor instead.
 func (*StopStatusResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{74}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *StopStatusResponse) GetRunShouldStop() bool {
@@ -7168,7 +6890,7 @@ type NetworkStatusRequest struct {
 
 func (x *NetworkStatusRequest) Reset() {
 	*x = NetworkStatusRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[75]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7180,7 +6902,7 @@ func (x *NetworkStatusRequest) String() string {
 func (*NetworkStatusRequest) ProtoMessage() {}
 
 func (x *NetworkStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[75]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7193,7 +6915,7 @@ func (x *NetworkStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkStatusRequest.ProtoReflect.Descriptor instead.
 func (*NetworkStatusRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{75}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *NetworkStatusRequest) GetXInfo() *XRequestInfo {
@@ -7212,7 +6934,7 @@ type NetworkStatusResponse struct {
 
 func (x *NetworkStatusResponse) Reset() {
 	*x = NetworkStatusResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[76]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7224,7 +6946,7 @@ func (x *NetworkStatusResponse) String() string {
 func (*NetworkStatusResponse) ProtoMessage() {}
 
 func (x *NetworkStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[76]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7237,7 +6959,7 @@ func (x *NetworkStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkStatusResponse.ProtoReflect.Descriptor instead.
 func (*NetworkStatusResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{76}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *NetworkStatusResponse) GetNetworkResponses() []*HttpResponse {
@@ -7257,7 +6979,7 @@ type HttpResponse struct {
 
 func (x *HttpResponse) Reset() {
 	*x = HttpResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[77]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7269,7 +6991,7 @@ func (x *HttpResponse) String() string {
 func (*HttpResponse) ProtoMessage() {}
 
 func (x *HttpResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[77]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7282,7 +7004,7 @@ func (x *HttpResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpResponse.ProtoReflect.Descriptor instead.
 func (*HttpResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{77}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *HttpResponse) GetHttpStatusCode() int32 {
@@ -7315,7 +7037,7 @@ type InternalMessagesRequest struct {
 
 func (x *InternalMessagesRequest) Reset() {
 	*x = InternalMessagesRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[78]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7327,7 +7049,7 @@ func (x *InternalMessagesRequest) String() string {
 func (*InternalMessagesRequest) ProtoMessage() {}
 
 func (x *InternalMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[78]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7340,7 +7062,7 @@ func (x *InternalMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InternalMessagesRequest.ProtoReflect.Descriptor instead.
 func (*InternalMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{78}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *InternalMessagesRequest) GetWait() bool {
@@ -7366,7 +7088,7 @@ type InternalMessagesResponse struct {
 
 func (x *InternalMessagesResponse) Reset() {
 	*x = InternalMessagesResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[79]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7378,7 +7100,7 @@ func (x *InternalMessagesResponse) String() string {
 func (*InternalMessagesResponse) ProtoMessage() {}
 
 func (x *InternalMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[79]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7391,7 +7113,7 @@ func (x *InternalMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InternalMessagesResponse.ProtoReflect.Descriptor instead.
 func (*InternalMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{79}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *InternalMessagesResponse) GetMessages() *InternalMessages {
@@ -7410,7 +7132,7 @@ type InternalMessages struct {
 
 func (x *InternalMessages) Reset() {
 	*x = InternalMessages{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[80]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7422,7 +7144,7 @@ func (x *InternalMessages) String() string {
 func (*InternalMessages) ProtoMessage() {}
 
 func (x *InternalMessages) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[80]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7435,7 +7157,7 @@ func (x *InternalMessages) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InternalMessages.ProtoReflect.Descriptor instead.
 func (*InternalMessages) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{80}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *InternalMessages) GetWarning() []string {
@@ -7455,7 +7177,7 @@ type PollExitRequest struct {
 
 func (x *PollExitRequest) Reset() {
 	*x = PollExitRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[81]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7467,7 +7189,7 @@ func (x *PollExitRequest) String() string {
 func (*PollExitRequest) ProtoMessage() {}
 
 func (x *PollExitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[81]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7480,7 +7202,7 @@ func (x *PollExitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollExitRequest.ProtoReflect.Descriptor instead.
 func (*PollExitRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{81}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *PollExitRequest) GetXInfo() *XRequestInfo {
@@ -7503,7 +7225,7 @@ type PollExitResponse struct {
 
 func (x *PollExitResponse) Reset() {
 	*x = PollExitResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[82]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7515,7 +7237,7 @@ func (x *PollExitResponse) String() string {
 func (*PollExitResponse) ProtoMessage() {}
 
 func (x *PollExitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[82]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7528,7 +7250,7 @@ func (x *PollExitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollExitResponse.ProtoReflect.Descriptor instead.
 func (*PollExitResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{82}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *PollExitResponse) GetDone() bool {
@@ -7575,7 +7297,7 @@ type OperationStatsRequest struct {
 
 func (x *OperationStatsRequest) Reset() {
 	*x = OperationStatsRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[83]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7587,7 +7309,7 @@ func (x *OperationStatsRequest) String() string {
 func (*OperationStatsRequest) ProtoMessage() {}
 
 func (x *OperationStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[83]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7600,7 +7322,7 @@ func (x *OperationStatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperationStatsRequest.ProtoReflect.Descriptor instead.
 func (*OperationStatsRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{83}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *OperationStatsRequest) GetXInfo() *XRequestInfo {
@@ -7619,7 +7341,7 @@ type OperationStatsResponse struct {
 
 func (x *OperationStatsResponse) Reset() {
 	*x = OperationStatsResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[84]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7631,7 +7353,7 @@ func (x *OperationStatsResponse) String() string {
 func (*OperationStatsResponse) ProtoMessage() {}
 
 func (x *OperationStatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[84]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7644,7 +7366,7 @@ func (x *OperationStatsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperationStatsResponse.ProtoReflect.Descriptor instead.
 func (*OperationStatsResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{84}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *OperationStatsResponse) GetOperationStats() *OperationStats {
@@ -7694,7 +7416,7 @@ type OperationStats struct {
 
 func (x *OperationStats) Reset() {
 	*x = OperationStats{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[85]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7706,7 +7428,7 @@ func (x *OperationStats) String() string {
 func (*OperationStats) ProtoMessage() {}
 
 func (x *OperationStats) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[85]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7719,7 +7441,7 @@ func (x *OperationStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperationStats.ProtoReflect.Descriptor instead.
 func (*OperationStats) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{85}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *OperationStats) GetLabel() string {
@@ -7778,7 +7500,7 @@ type Operation struct {
 
 func (x *Operation) Reset() {
 	*x = Operation{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[86]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7790,7 +7512,7 @@ func (x *Operation) String() string {
 func (*Operation) ProtoMessage() {}
 
 func (x *Operation) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[86]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7803,7 +7525,7 @@ func (x *Operation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Operation.ProtoReflect.Descriptor instead.
 func (*Operation) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{86}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *Operation) GetDesc() string {
@@ -7849,7 +7571,7 @@ type SenderMarkRequest struct {
 
 func (x *SenderMarkRequest) Reset() {
 	*x = SenderMarkRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[87]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7861,7 +7583,7 @@ func (x *SenderMarkRequest) String() string {
 func (*SenderMarkRequest) ProtoMessage() {}
 
 func (x *SenderMarkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[87]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7874,7 +7596,7 @@ func (x *SenderMarkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SenderMarkRequest.ProtoReflect.Descriptor instead.
 func (*SenderMarkRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{87}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{86}
 }
 
 type SyncFinishRequest struct {
@@ -7885,7 +7607,7 @@ type SyncFinishRequest struct {
 
 func (x *SyncFinishRequest) Reset() {
 	*x = SyncFinishRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[88]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7897,7 +7619,7 @@ func (x *SyncFinishRequest) String() string {
 func (*SyncFinishRequest) ProtoMessage() {}
 
 func (x *SyncFinishRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[88]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7910,7 +7632,7 @@ func (x *SyncFinishRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncFinishRequest.ProtoReflect.Descriptor instead.
 func (*SyncFinishRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{88}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{87}
 }
 
 type SyncResponse struct {
@@ -7923,7 +7645,7 @@ type SyncResponse struct {
 
 func (x *SyncResponse) Reset() {
 	*x = SyncResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[89]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7935,7 +7657,7 @@ func (x *SyncResponse) String() string {
 func (*SyncResponse) ProtoMessage() {}
 
 func (x *SyncResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[89]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7948,7 +7670,7 @@ func (x *SyncResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncResponse.ProtoReflect.Descriptor instead.
 func (*SyncResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{89}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *SyncResponse) GetUrl() string {
@@ -7975,7 +7697,7 @@ type SenderReadRequest struct {
 
 func (x *SenderReadRequest) Reset() {
 	*x = SenderReadRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[90]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7987,7 +7709,7 @@ func (x *SenderReadRequest) String() string {
 func (*SenderReadRequest) ProtoMessage() {}
 
 func (x *SenderReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[90]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8000,7 +7722,7 @@ func (x *SenderReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SenderReadRequest.ProtoReflect.Descriptor instead.
 func (*SenderReadRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{90}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *SenderReadRequest) GetStartOffset() int64 {
@@ -8028,7 +7750,7 @@ type StatusReportRequest struct {
 
 func (x *StatusReportRequest) Reset() {
 	*x = StatusReportRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[91]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8040,7 +7762,7 @@ func (x *StatusReportRequest) String() string {
 func (*StatusReportRequest) ProtoMessage() {}
 
 func (x *StatusReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[91]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8053,7 +7775,7 @@ func (x *StatusReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatusReportRequest.ProtoReflect.Descriptor instead.
 func (*StatusReportRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{91}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *StatusReportRequest) GetRecordNum() int64 {
@@ -8087,7 +7809,7 @@ type SummaryRecordRequest struct {
 
 func (x *SummaryRecordRequest) Reset() {
 	*x = SummaryRecordRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[92]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8099,7 +7821,7 @@ func (x *SummaryRecordRequest) String() string {
 func (*SummaryRecordRequest) ProtoMessage() {}
 
 func (x *SummaryRecordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[92]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8112,7 +7834,7 @@ func (x *SummaryRecordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SummaryRecordRequest.ProtoReflect.Descriptor instead.
 func (*SummaryRecordRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{92}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *SummaryRecordRequest) GetSummary() *SummaryRecord {
@@ -8131,7 +7853,7 @@ type TelemetryRecordRequest struct {
 
 func (x *TelemetryRecordRequest) Reset() {
 	*x = TelemetryRecordRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[93]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8143,7 +7865,7 @@ func (x *TelemetryRecordRequest) String() string {
 func (*TelemetryRecordRequest) ProtoMessage() {}
 
 func (x *TelemetryRecordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[93]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8156,7 +7878,7 @@ func (x *TelemetryRecordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryRecordRequest.ProtoReflect.Descriptor instead.
 func (*TelemetryRecordRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{93}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *TelemetryRecordRequest) GetTelemetry() *TelemetryRecord {
@@ -8176,7 +7898,7 @@ type ServerInfoRequest struct {
 
 func (x *ServerInfoRequest) Reset() {
 	*x = ServerInfoRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[94]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8188,7 +7910,7 @@ func (x *ServerInfoRequest) String() string {
 func (*ServerInfoRequest) ProtoMessage() {}
 
 func (x *ServerInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[94]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8201,7 +7923,7 @@ func (x *ServerInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerInfoRequest.ProtoReflect.Descriptor instead.
 func (*ServerInfoRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{94}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *ServerInfoRequest) GetXInfo() *XRequestInfo {
@@ -8221,7 +7943,7 @@ type ServerInfoResponse struct {
 
 func (x *ServerInfoResponse) Reset() {
 	*x = ServerInfoResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[95]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8233,7 +7955,7 @@ func (x *ServerInfoResponse) String() string {
 func (*ServerInfoResponse) ProtoMessage() {}
 
 func (x *ServerInfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[95]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8246,7 +7968,7 @@ func (x *ServerInfoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerInfoResponse.ProtoReflect.Descriptor instead.
 func (*ServerInfoResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{95}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *ServerInfoResponse) GetLocalInfo() *LocalInfo {
@@ -8272,7 +7994,7 @@ type ServerMessages struct {
 
 func (x *ServerMessages) Reset() {
 	*x = ServerMessages{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[96]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8284,7 +8006,7 @@ func (x *ServerMessages) String() string {
 func (*ServerMessages) ProtoMessage() {}
 
 func (x *ServerMessages) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[96]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8297,7 +8019,7 @@ func (x *ServerMessages) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessages.ProtoReflect.Descriptor instead.
 func (*ServerMessages) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{96}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *ServerMessages) GetItem() []*ServerMessage {
@@ -8320,7 +8042,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[97]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8332,7 +8054,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[97]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8345,7 +8067,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{97}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *ServerMessage) GetPlainText() string {
@@ -8395,7 +8117,7 @@ type FileCounts struct {
 
 func (x *FileCounts) Reset() {
 	*x = FileCounts{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[98]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8407,7 +8129,7 @@ func (x *FileCounts) String() string {
 func (*FileCounts) ProtoMessage() {}
 
 func (x *FileCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[98]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8420,7 +8142,7 @@ func (x *FileCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileCounts.ProtoReflect.Descriptor instead.
 func (*FileCounts) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{98}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *FileCounts) GetWandbCount() int32 {
@@ -8462,7 +8184,7 @@ type FilePusherStats struct {
 
 func (x *FilePusherStats) Reset() {
 	*x = FilePusherStats{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[99]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8474,7 +8196,7 @@ func (x *FilePusherStats) String() string {
 func (*FilePusherStats) ProtoMessage() {}
 
 func (x *FilePusherStats) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[99]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8487,7 +8209,7 @@ func (x *FilePusherStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilePusherStats.ProtoReflect.Descriptor instead.
 func (*FilePusherStats) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{99}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *FilePusherStats) GetUploadedBytes() int64 {
@@ -8520,7 +8242,7 @@ type FilesUploaded struct {
 
 func (x *FilesUploaded) Reset() {
 	*x = FilesUploaded{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[100]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8532,7 +8254,7 @@ func (x *FilesUploaded) String() string {
 func (*FilesUploaded) ProtoMessage() {}
 
 func (x *FilesUploaded) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[100]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8545,7 +8267,7 @@ func (x *FilesUploaded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilesUploaded.ProtoReflect.Descriptor instead.
 func (*FilesUploaded) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{100}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *FilesUploaded) GetFiles() []string {
@@ -8569,7 +8291,7 @@ type FileTransferInfoRequest struct {
 
 func (x *FileTransferInfoRequest) Reset() {
 	*x = FileTransferInfoRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[101]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8581,7 +8303,7 @@ func (x *FileTransferInfoRequest) String() string {
 func (*FileTransferInfoRequest) ProtoMessage() {}
 
 func (x *FileTransferInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[101]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8594,7 +8316,7 @@ func (x *FileTransferInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileTransferInfoRequest.ProtoReflect.Descriptor instead.
 func (*FileTransferInfoRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{101}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *FileTransferInfoRequest) GetType() FileTransferInfoRequest_TransferType {
@@ -8649,7 +8371,7 @@ type LocalInfo struct {
 
 func (x *LocalInfo) Reset() {
 	*x = LocalInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[102]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8661,7 +8383,7 @@ func (x *LocalInfo) String() string {
 func (*LocalInfo) ProtoMessage() {}
 
 func (x *LocalInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[102]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8674,7 +8396,7 @@ func (x *LocalInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalInfo.ProtoReflect.Descriptor instead.
 func (*LocalInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{102}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *LocalInfo) GetVersion() string {
@@ -8701,7 +8423,7 @@ type ShutdownRequest struct {
 
 func (x *ShutdownRequest) Reset() {
 	*x = ShutdownRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[103]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8713,7 +8435,7 @@ func (x *ShutdownRequest) String() string {
 func (*ShutdownRequest) ProtoMessage() {}
 
 func (x *ShutdownRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[103]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8726,7 +8448,7 @@ func (x *ShutdownRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShutdownRequest.ProtoReflect.Descriptor instead.
 func (*ShutdownRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{103}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *ShutdownRequest) GetXInfo() *XRequestInfo {
@@ -8744,7 +8466,7 @@ type ShutdownResponse struct {
 
 func (x *ShutdownResponse) Reset() {
 	*x = ShutdownResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[104]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8756,7 +8478,7 @@ func (x *ShutdownResponse) String() string {
 func (*ShutdownResponse) ProtoMessage() {}
 
 func (x *ShutdownResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[104]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8769,7 +8491,7 @@ func (x *ShutdownResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShutdownResponse.ProtoReflect.Descriptor instead.
 func (*ShutdownResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{104}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{103}
 }
 
 // AttachRequest:
@@ -8783,7 +8505,7 @@ type AttachRequest struct {
 
 func (x *AttachRequest) Reset() {
 	*x = AttachRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[105]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8795,7 +8517,7 @@ func (x *AttachRequest) String() string {
 func (*AttachRequest) ProtoMessage() {}
 
 func (x *AttachRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[105]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8808,7 +8530,7 @@ func (x *AttachRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachRequest.ProtoReflect.Descriptor instead.
 func (*AttachRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{105}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *AttachRequest) GetAttachId() string {
@@ -8835,7 +8557,7 @@ type AttachResponse struct {
 
 func (x *AttachResponse) Reset() {
 	*x = AttachResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[106]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8847,7 +8569,7 @@ func (x *AttachResponse) String() string {
 func (*AttachResponse) ProtoMessage() {}
 
 func (x *AttachResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[106]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8860,7 +8582,7 @@ func (x *AttachResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachResponse.ProtoReflect.Descriptor instead.
 func (*AttachResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{106}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *AttachResponse) GetRun() *RunRecord {
@@ -8901,7 +8623,7 @@ type TestInjectRequest struct {
 
 func (x *TestInjectRequest) Reset() {
 	*x = TestInjectRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[107]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8913,7 +8635,7 @@ func (x *TestInjectRequest) String() string {
 func (*TestInjectRequest) ProtoMessage() {}
 
 func (x *TestInjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[107]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8926,7 +8648,7 @@ func (x *TestInjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestInjectRequest.ProtoReflect.Descriptor instead.
 func (*TestInjectRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{107}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *TestInjectRequest) GetHandlerExc() bool {
@@ -9042,7 +8764,7 @@ type TestInjectResponse struct {
 
 func (x *TestInjectResponse) Reset() {
 	*x = TestInjectResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[108]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9054,7 +8776,7 @@ func (x *TestInjectResponse) String() string {
 func (*TestInjectResponse) ProtoMessage() {}
 
 func (x *TestInjectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[108]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9067,7 +8789,7 @@ func (x *TestInjectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestInjectResponse.ProtoReflect.Descriptor instead.
 func (*TestInjectResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{108}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{107}
 }
 
 // PartialHistoryRequest:
@@ -9080,7 +8802,7 @@ type HistoryAction struct {
 
 func (x *HistoryAction) Reset() {
 	*x = HistoryAction{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[109]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9092,7 +8814,7 @@ func (x *HistoryAction) String() string {
 func (*HistoryAction) ProtoMessage() {}
 
 func (x *HistoryAction) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[109]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9105,7 +8827,7 @@ func (x *HistoryAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryAction.ProtoReflect.Descriptor instead.
 func (*HistoryAction) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{109}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *HistoryAction) GetFlush() bool {
@@ -9127,7 +8849,7 @@ type PartialHistoryRequest struct {
 
 func (x *PartialHistoryRequest) Reset() {
 	*x = PartialHistoryRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[110]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9139,7 +8861,7 @@ func (x *PartialHistoryRequest) String() string {
 func (*PartialHistoryRequest) ProtoMessage() {}
 
 func (x *PartialHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[110]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9152,7 +8874,7 @@ func (x *PartialHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PartialHistoryRequest.ProtoReflect.Descriptor instead.
 func (*PartialHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{110}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *PartialHistoryRequest) GetItem() []*HistoryItem {
@@ -9191,7 +8913,7 @@ type PartialHistoryResponse struct {
 
 func (x *PartialHistoryResponse) Reset() {
 	*x = PartialHistoryResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[111]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9203,7 +8925,7 @@ func (x *PartialHistoryResponse) String() string {
 func (*PartialHistoryResponse) ProtoMessage() {}
 
 func (x *PartialHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[111]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9216,7 +8938,7 @@ func (x *PartialHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PartialHistoryResponse.ProtoReflect.Descriptor instead.
 func (*PartialHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{111}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{110}
 }
 
 // Get the run's current W&B step number (the step of the next `log()` call).
@@ -9230,7 +8952,7 @@ type HistoryStepRequest struct {
 
 func (x *HistoryStepRequest) Reset() {
 	*x = HistoryStepRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[112]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9242,7 +8964,7 @@ func (x *HistoryStepRequest) String() string {
 func (*HistoryStepRequest) ProtoMessage() {}
 
 func (x *HistoryStepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[112]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9255,7 +8977,7 @@ func (x *HistoryStepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryStepRequest.ProtoReflect.Descriptor instead.
 func (*HistoryStepRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{112}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{111}
 }
 
 type HistoryStepResponse struct {
@@ -9271,7 +8993,7 @@ type HistoryStepResponse struct {
 
 func (x *HistoryStepResponse) Reset() {
 	*x = HistoryStepResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[113]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9283,7 +9005,7 @@ func (x *HistoryStepResponse) String() string {
 func (*HistoryStepResponse) ProtoMessage() {}
 
 func (x *HistoryStepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[113]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9296,7 +9018,7 @@ func (x *HistoryStepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryStepResponse.ProtoReflect.Descriptor instead.
 func (*HistoryStepResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{113}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *HistoryStepResponse) GetStep() int64 {
@@ -9316,7 +9038,7 @@ type SampledHistoryRequest struct {
 
 func (x *SampledHistoryRequest) Reset() {
 	*x = SampledHistoryRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[114]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9328,7 +9050,7 @@ func (x *SampledHistoryRequest) String() string {
 func (*SampledHistoryRequest) ProtoMessage() {}
 
 func (x *SampledHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[114]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9341,7 +9063,7 @@ func (x *SampledHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SampledHistoryRequest.ProtoReflect.Descriptor instead.
 func (*SampledHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{114}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *SampledHistoryRequest) GetXInfo() *XRequestInfo {
@@ -9368,7 +9090,7 @@ type SampledHistoryItem struct {
 
 func (x *SampledHistoryItem) Reset() {
 	*x = SampledHistoryItem{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[115]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9380,7 +9102,7 @@ func (x *SampledHistoryItem) String() string {
 func (*SampledHistoryItem) ProtoMessage() {}
 
 func (x *SampledHistoryItem) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[115]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9393,7 +9115,7 @@ func (x *SampledHistoryItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SampledHistoryItem.ProtoReflect.Descriptor instead.
 func (*SampledHistoryItem) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{115}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *SampledHistoryItem) GetKey() string {
@@ -9433,7 +9155,7 @@ type SampledHistoryResponse struct {
 
 func (x *SampledHistoryResponse) Reset() {
 	*x = SampledHistoryResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[116]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9445,7 +9167,7 @@ func (x *SampledHistoryResponse) String() string {
 func (*SampledHistoryResponse) ProtoMessage() {}
 
 func (x *SampledHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[116]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9458,7 +9180,7 @@ func (x *SampledHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SampledHistoryResponse.ProtoReflect.Descriptor instead.
 func (*SampledHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{116}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *SampledHistoryResponse) GetItem() []*SampledHistoryItem {
@@ -9478,7 +9200,7 @@ type RunStatusRequest struct {
 
 func (x *RunStatusRequest) Reset() {
 	*x = RunStatusRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[117]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9490,7 +9212,7 @@ func (x *RunStatusRequest) String() string {
 func (*RunStatusRequest) ProtoMessage() {}
 
 func (x *RunStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[117]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9503,7 +9225,7 @@ func (x *RunStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunStatusRequest.ProtoReflect.Descriptor instead.
 func (*RunStatusRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{117}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *RunStatusRequest) GetXInfo() *XRequestInfo {
@@ -9524,7 +9246,7 @@ type RunStatusResponse struct {
 
 func (x *RunStatusResponse) Reset() {
 	*x = RunStatusResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[118]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9536,7 +9258,7 @@ func (x *RunStatusResponse) String() string {
 func (*RunStatusResponse) ProtoMessage() {}
 
 func (x *RunStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[118]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9549,7 +9271,7 @@ func (x *RunStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunStatusResponse.ProtoReflect.Descriptor instead.
 func (*RunStatusResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{118}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *RunStatusResponse) GetSyncItemsTotal() int64 {
@@ -9586,7 +9308,7 @@ type WaitForRunExitFlushRequest struct {
 
 func (x *WaitForRunExitFlushRequest) Reset() {
 	*x = WaitForRunExitFlushRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[119]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9598,7 +9320,7 @@ func (x *WaitForRunExitFlushRequest) String() string {
 func (*WaitForRunExitFlushRequest) ProtoMessage() {}
 
 func (x *WaitForRunExitFlushRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[119]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9611,7 +9333,7 @@ func (x *WaitForRunExitFlushRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WaitForRunExitFlushRequest.ProtoReflect.Descriptor instead.
 func (*WaitForRunExitFlushRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{119}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{118}
 }
 
 // Indicates the transaction log was successfully flushed.
@@ -9623,7 +9345,7 @@ type WaitForRunExitFlushResponse struct {
 
 func (x *WaitForRunExitFlushResponse) Reset() {
 	*x = WaitForRunExitFlushResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[120]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9635,7 +9357,7 @@ func (x *WaitForRunExitFlushResponse) String() string {
 func (*WaitForRunExitFlushResponse) ProtoMessage() {}
 
 func (x *WaitForRunExitFlushResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[120]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9648,7 +9370,7 @@ func (x *WaitForRunExitFlushResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WaitForRunExitFlushResponse.ProtoReflect.Descriptor instead.
 func (*WaitForRunExitFlushResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{120}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{119}
 }
 
 // CheckVersion:
@@ -9662,7 +9384,7 @@ type CheckVersionRequest struct {
 
 func (x *CheckVersionRequest) Reset() {
 	*x = CheckVersionRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[121]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9674,7 +9396,7 @@ func (x *CheckVersionRequest) String() string {
 func (*CheckVersionRequest) ProtoMessage() {}
 
 func (x *CheckVersionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[121]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9687,7 +9409,7 @@ func (x *CheckVersionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckVersionRequest.ProtoReflect.Descriptor instead.
 func (*CheckVersionRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{121}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *CheckVersionRequest) GetCurrentVersion() string {
@@ -9715,7 +9437,7 @@ type CheckVersionResponse struct {
 
 func (x *CheckVersionResponse) Reset() {
 	*x = CheckVersionResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[122]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9727,7 +9449,7 @@ func (x *CheckVersionResponse) String() string {
 func (*CheckVersionResponse) ProtoMessage() {}
 
 func (x *CheckVersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[122]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9740,7 +9462,7 @@ func (x *CheckVersionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckVersionResponse.ProtoReflect.Descriptor instead.
 func (*CheckVersionResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{122}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *CheckVersionResponse) GetUpgradeMessage() string {
@@ -9774,7 +9496,7 @@ type JobInfoRequest struct {
 
 func (x *JobInfoRequest) Reset() {
 	*x = JobInfoRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[123]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9786,7 +9508,7 @@ func (x *JobInfoRequest) String() string {
 func (*JobInfoRequest) ProtoMessage() {}
 
 func (x *JobInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[123]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9799,7 +9521,7 @@ func (x *JobInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobInfoRequest.ProtoReflect.Descriptor instead.
 func (*JobInfoRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{123}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *JobInfoRequest) GetXInfo() *XRequestInfo {
@@ -9819,7 +9541,7 @@ type JobInfoResponse struct {
 
 func (x *JobInfoResponse) Reset() {
 	*x = JobInfoResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[124]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9831,7 +9553,7 @@ func (x *JobInfoResponse) String() string {
 func (*JobInfoResponse) ProtoMessage() {}
 
 func (x *JobInfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[124]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9844,7 +9566,7 @@ func (x *JobInfoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobInfoResponse.ProtoReflect.Descriptor instead.
 func (*JobInfoResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{124}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *JobInfoResponse) GetSequenceId() string {
@@ -9874,7 +9596,7 @@ type LogArtifactRequest struct {
 
 func (x *LogArtifactRequest) Reset() {
 	*x = LogArtifactRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[125]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9886,7 +9608,7 @@ func (x *LogArtifactRequest) String() string {
 func (*LogArtifactRequest) ProtoMessage() {}
 
 func (x *LogArtifactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[125]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9899,7 +9621,7 @@ func (x *LogArtifactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogArtifactRequest.ProtoReflect.Descriptor instead.
 func (*LogArtifactRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{125}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *LogArtifactRequest) GetArtifact() *ArtifactRecord {
@@ -9940,7 +9662,7 @@ type LogArtifactResponse struct {
 
 func (x *LogArtifactResponse) Reset() {
 	*x = LogArtifactResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[126]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9952,7 +9674,7 @@ func (x *LogArtifactResponse) String() string {
 func (*LogArtifactResponse) ProtoMessage() {}
 
 func (x *LogArtifactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[126]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9965,7 +9687,7 @@ func (x *LogArtifactResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogArtifactResponse.ProtoReflect.Descriptor instead.
 func (*LogArtifactResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{126}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *LogArtifactResponse) GetArtifactId() string {
@@ -9980,709 +9702,6 @@ func (x *LogArtifactResponse) GetErrorMessage() string {
 		return x.ErrorMessage
 	}
 	return ""
-}
-
-// UploadEvalTable:
-//
-// Uploads an EvalTable to the CoreWeave Evaluation Service (CES).
-type UploadEvalTableRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Table         *EvalTableData         `protobuf:"bytes,1,opt,name=table,proto3" json:"table,omitempty"`
-	XInfo         *XRequestInfo          `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UploadEvalTableRequest) Reset() {
-	*x = UploadEvalTableRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[127]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UploadEvalTableRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UploadEvalTableRequest) ProtoMessage() {}
-
-func (x *UploadEvalTableRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[127]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UploadEvalTableRequest.ProtoReflect.Descriptor instead.
-func (*UploadEvalTableRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{127}
-}
-
-func (x *UploadEvalTableRequest) GetTable() *EvalTableData {
-	if x != nil {
-		return x.Table
-	}
-	return nil
-}
-
-func (x *UploadEvalTableRequest) GetXInfo() *XRequestInfo {
-	if x != nil {
-		return x.XInfo
-	}
-	return nil
-}
-
-type EvalTableData struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	DatasetFields []*EvalTableField      `protobuf:"bytes,2,rep,name=dataset_fields,json=datasetFields,proto3" json:"dataset_fields,omitempty"`
-	Scorers       []*EvalTableScorer     `protobuf:"bytes,3,rep,name=scorers,proto3" json:"scorers,omitempty"`
-	// The table's rows in order.
-	//
-	// At most one of {rows, wandb_rows_file_path} may be set.
-	Rows []*EvalTableRow `protobuf:"bytes,4,rep,name=rows,proto3" json:"rows,omitempty"`
-	// A W&B rows file: a gzipped file of the table's rows as EvalTableRow
-	// messages, each preceded by its size as a varint.
-	//
-	// It is used for tables too large to send inline. The client owns the
-	// file and deletes it after the response; wandb-core only reads it, and
-	// may write temporary files in the same directory.
-	WandbRowsFilePath string `protobuf:"bytes,5,opt,name=wandb_rows_file_path,json=wandbRowsFilePath,proto3" json:"wandb_rows_file_path,omitempty"`
-	// Run files that the table's media cells reference, relative to the run's
-	// files directory, for wandb-core to upload. Cells get their CES URIs
-	// from their media JSON, not from this list.
-	UploadMediaPaths []string `protobuf:"bytes,6,rep,name=upload_media_paths,json=uploadMediaPaths,proto3" json:"upload_media_paths,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *EvalTableData) Reset() {
-	*x = EvalTableData{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[128]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvalTableData) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvalTableData) ProtoMessage() {}
-
-func (x *EvalTableData) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[128]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvalTableData.ProtoReflect.Descriptor instead.
-func (*EvalTableData) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{128}
-}
-
-func (x *EvalTableData) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *EvalTableData) GetDatasetFields() []*EvalTableField {
-	if x != nil {
-		return x.DatasetFields
-	}
-	return nil
-}
-
-func (x *EvalTableData) GetScorers() []*EvalTableScorer {
-	if x != nil {
-		return x.Scorers
-	}
-	return nil
-}
-
-func (x *EvalTableData) GetRows() []*EvalTableRow {
-	if x != nil {
-		return x.Rows
-	}
-	return nil
-}
-
-func (x *EvalTableData) GetWandbRowsFilePath() string {
-	if x != nil {
-		return x.WandbRowsFilePath
-	}
-	return ""
-}
-
-func (x *EvalTableData) GetUploadMediaPaths() []string {
-	if x != nil {
-		return x.UploadMediaPaths
-	}
-	return nil
-}
-
-type EvalTableRow struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Values of the "input" dataset fields, in their order in dataset_fields.
-	// Unset if the row has no inputs.
-	Input *EvalTableRowValues `protobuf:"bytes,1,opt,name=input,proto3" json:"input,omitempty"`
-	// Values of the "output" dataset fields, in their order in dataset_fields.
-	// Unset if the row has no outputs.
-	Output *EvalTableRowValues `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
-	// Values of the scorers, in their order in scorers.
-	Scores []*EvalTableValue `protobuf:"bytes,3,rep,name=scores,proto3" json:"scores,omitempty"`
-	// Identifies the row's example, for matching rows across evaluations.
-	// If unset, CES derives it from the row's inputs.
-	ExampleKey    string `protobuf:"bytes,4,opt,name=example_key,json=exampleKey,proto3" json:"example_key,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvalTableRow) Reset() {
-	*x = EvalTableRow{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[129]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvalTableRow) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvalTableRow) ProtoMessage() {}
-
-func (x *EvalTableRow) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[129]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvalTableRow.ProtoReflect.Descriptor instead.
-func (*EvalTableRow) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{129}
-}
-
-func (x *EvalTableRow) GetInput() *EvalTableRowValues {
-	if x != nil {
-		return x.Input
-	}
-	return nil
-}
-
-func (x *EvalTableRow) GetOutput() *EvalTableRowValues {
-	if x != nil {
-		return x.Output
-	}
-	return nil
-}
-
-func (x *EvalTableRow) GetScores() []*EvalTableValue {
-	if x != nil {
-		return x.Scores
-	}
-	return nil
-}
-
-func (x *EvalTableRow) GetExampleKey() string {
-	if x != nil {
-		return x.ExampleKey
-	}
-	return ""
-}
-
-type EvalTableRowValues struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Values        []*EvalTableValue      `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvalTableRowValues) Reset() {
-	*x = EvalTableRowValues{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[130]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvalTableRowValues) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvalTableRowValues) ProtoMessage() {}
-
-func (x *EvalTableRowValues) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[130]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvalTableRowValues.ProtoReflect.Descriptor instead.
-func (*EvalTableRowValues) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{130}
-}
-
-func (x *EvalTableRowValues) GetValues() []*EvalTableValue {
-	if x != nil {
-		return x.Values
-	}
-	return nil
-}
-
-// A cell's value, which must match its column's declared type exactly: for
-// example, a VALUE_TYPE_NUMBER column takes number_value, not int_value.
-// An unset value is null.
-type EvalTableValue struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Types that are valid to be assigned to Value:
-	//
-	//	*EvalTableValue_BoolValue
-	//	*EvalTableValue_IntValue
-	//	*EvalTableValue_NumberValue
-	//	*EvalTableValue_StringValue
-	//	*EvalTableValue_JsonValue
-	//	*EvalTableValue_WandbMediaJson
-	Value         isEvalTableValue_Value `protobuf_oneof:"value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvalTableValue) Reset() {
-	*x = EvalTableValue{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[131]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvalTableValue) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvalTableValue) ProtoMessage() {}
-
-func (x *EvalTableValue) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[131]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvalTableValue.ProtoReflect.Descriptor instead.
-func (*EvalTableValue) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{131}
-}
-
-func (x *EvalTableValue) GetValue() isEvalTableValue_Value {
-	if x != nil {
-		return x.Value
-	}
-	return nil
-}
-
-func (x *EvalTableValue) GetBoolValue() bool {
-	if x != nil {
-		if x, ok := x.Value.(*EvalTableValue_BoolValue); ok {
-			return x.BoolValue
-		}
-	}
-	return false
-}
-
-func (x *EvalTableValue) GetIntValue() int64 {
-	if x != nil {
-		if x, ok := x.Value.(*EvalTableValue_IntValue); ok {
-			return x.IntValue
-		}
-	}
-	return 0
-}
-
-func (x *EvalTableValue) GetNumberValue() float64 {
-	if x != nil {
-		if x, ok := x.Value.(*EvalTableValue_NumberValue); ok {
-			return x.NumberValue
-		}
-	}
-	return 0
-}
-
-func (x *EvalTableValue) GetStringValue() string {
-	if x != nil {
-		if x, ok := x.Value.(*EvalTableValue_StringValue); ok {
-			return x.StringValue
-		}
-	}
-	return ""
-}
-
-func (x *EvalTableValue) GetJsonValue() string {
-	if x != nil {
-		if x, ok := x.Value.(*EvalTableValue_JsonValue); ok {
-			return x.JsonValue
-		}
-	}
-	return ""
-}
-
-func (x *EvalTableValue) GetWandbMediaJson() string {
-	if x != nil {
-		if x, ok := x.Value.(*EvalTableValue_WandbMediaJson); ok {
-			return x.WandbMediaJson
-		}
-	}
-	return ""
-}
-
-type isEvalTableValue_Value interface {
-	isEvalTableValue_Value()
-}
-
-type EvalTableValue_BoolValue struct {
-	BoolValue bool `protobuf:"varint,1,opt,name=bool_value,json=boolValue,proto3,oneof"`
-}
-
-type EvalTableValue_IntValue struct {
-	IntValue int64 `protobuf:"varint,2,opt,name=int_value,json=intValue,proto3,oneof"`
-}
-
-type EvalTableValue_NumberValue struct {
-	NumberValue float64 `protobuf:"fixed64,3,opt,name=number_value,json=numberValue,proto3,oneof"`
-}
-
-type EvalTableValue_StringValue struct {
-	StringValue string `protobuf:"bytes,4,opt,name=string_value,json=stringValue,proto3,oneof"`
-}
-
-type EvalTableValue_JsonValue struct {
-	// An encoded JSON value, for VALUE_TYPE_JSON columns.
-	JsonValue string `protobuf:"bytes,5,opt,name=json_value,json=jsonValue,proto3,oneof"`
-}
-
-type EvalTableValue_WandbMediaJson struct {
-	// W&B media JSON, as produced by the media's `to_json`, with a `path`
-	// in the run's files directory or an `artifact_path`. Only for columns
-	// with a wandb_media_type. wandb-core converts it to a CES extension
-	// value.
-	WandbMediaJson string `protobuf:"bytes,6,opt,name=wandb_media_json,json=wandbMediaJson,proto3,oneof"`
-}
-
-func (*EvalTableValue_BoolValue) isEvalTableValue_Value() {}
-
-func (*EvalTableValue_IntValue) isEvalTableValue_Value() {}
-
-func (*EvalTableValue_NumberValue) isEvalTableValue_Value() {}
-
-func (*EvalTableValue_StringValue) isEvalTableValue_Value() {}
-
-func (*EvalTableValue_JsonValue) isEvalTableValue_Value() {}
-
-func (*EvalTableValue_WandbMediaJson) isEvalTableValue_Value() {}
-
-type EvalTableField struct {
-	state     protoimpl.MessageState   `protogen:"open.v1"`
-	Source    EvalTableField_Source    `protobuf:"varint,1,opt,name=source,proto3,enum=wandb_internal.EvalTableField_Source" json:"source,omitempty"`
-	Name      string                   `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	ValueType EvalTableField_ValueType `protobuf:"varint,3,opt,name=value_type,json=valueType,proto3,enum=wandb_internal.EvalTableField_ValueType" json:"value_type,omitempty"`
-	// The `_type` of a media column's W&B media, like "image-file", or unset
-	// for other columns. wandb-core converts the column's values to CES
-	// extension values.
-	WandbMediaType string `protobuf:"bytes,4,opt,name=wandb_media_type,json=wandbMediaType,proto3" json:"wandb_media_type,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *EvalTableField) Reset() {
-	*x = EvalTableField{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[132]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvalTableField) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvalTableField) ProtoMessage() {}
-
-func (x *EvalTableField) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[132]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvalTableField.ProtoReflect.Descriptor instead.
-func (*EvalTableField) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{132}
-}
-
-func (x *EvalTableField) GetSource() EvalTableField_Source {
-	if x != nil {
-		return x.Source
-	}
-	return EvalTableField_SOURCE_UNSPECIFIED
-}
-
-func (x *EvalTableField) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *EvalTableField) GetValueType() EvalTableField_ValueType {
-	if x != nil {
-		return x.ValueType
-	}
-	return EvalTableField_VALUE_TYPE_UNSPECIFIED
-}
-
-func (x *EvalTableField) GetWandbMediaType() string {
-	if x != nil {
-		return x.WandbMediaType
-	}
-	return ""
-}
-
-type EvalTableScorer struct {
-	state         protoimpl.MessageState    `protogen:"open.v1"`
-	Name          string                    `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	ValueType     EvalTableScorer_ValueType `protobuf:"varint,2,opt,name=value_type,json=valueType,proto3,enum=wandb_internal.EvalTableScorer_ValueType" json:"value_type,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvalTableScorer) Reset() {
-	*x = EvalTableScorer{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[133]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvalTableScorer) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvalTableScorer) ProtoMessage() {}
-
-func (x *EvalTableScorer) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[133]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvalTableScorer.ProtoReflect.Descriptor instead.
-func (*EvalTableScorer) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{133}
-}
-
-func (x *EvalTableScorer) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-func (x *EvalTableScorer) GetValueType() EvalTableScorer_ValueType {
-	if x != nil {
-		return x.ValueType
-	}
-	return EvalTableScorer_VALUE_TYPE_UNSPECIFIED
-}
-
-type UploadEvalTableResponse struct {
-	state               protoimpl.MessageState `protogen:"open.v1"`
-	EvaluationVersionId string                 `protobuf:"bytes,2,opt,name=evaluation_version_id,json=evaluationVersionId,proto3" json:"evaluation_version_id,omitempty"`
-	// Unset in offline mode, where the table isn't uploaded until
-	// `wandb sync`.
-	EvaluationId     string `protobuf:"bytes,1,opt,name=evaluation_id,json=evaluationId,proto3" json:"evaluation_id,omitempty"`
-	DatasetId        string `protobuf:"bytes,3,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
-	DatasetVersionId string `protobuf:"bytes,4,opt,name=dataset_version_id,json=datasetVersionId,proto3" json:"dataset_version_id,omitempty"`
-	// Set if the upload failed, in which case the IDs are unset.
-	//
-	// The code is USAGE if the request's table is invalid.
-	Error         *ErrorInfo `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UploadEvalTableResponse) Reset() {
-	*x = UploadEvalTableResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[134]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UploadEvalTableResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UploadEvalTableResponse) ProtoMessage() {}
-
-func (x *UploadEvalTableResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[134]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UploadEvalTableResponse.ProtoReflect.Descriptor instead.
-func (*UploadEvalTableResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{134}
-}
-
-func (x *UploadEvalTableResponse) GetEvaluationVersionId() string {
-	if x != nil {
-		return x.EvaluationVersionId
-	}
-	return ""
-}
-
-func (x *UploadEvalTableResponse) GetEvaluationId() string {
-	if x != nil {
-		return x.EvaluationId
-	}
-	return ""
-}
-
-func (x *UploadEvalTableResponse) GetDatasetId() string {
-	if x != nil {
-		return x.DatasetId
-	}
-	return ""
-}
-
-func (x *UploadEvalTableResponse) GetDatasetVersionId() string {
-	if x != nil {
-		return x.DatasetVersionId
-	}
-	return ""
-}
-
-func (x *UploadEvalTableResponse) GetError() *ErrorInfo {
-	if x != nil {
-		return x.Error
-	}
-	return nil
-}
-
-// EvalTableRecord: an EvalTable logged by an offline run, which
-// `wandb sync` uploads to CES.
-type EvalTableRecord struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The table, without a wandb_rows_file_path.
-	Table *EvalTableData `protobuf:"bytes,1,opt,name=table,proto3" json:"table,omitempty"`
-	// The ID to name the table's first version with in CES, which the run's
-	// history already references.
-	EvaluationVersionId string `protobuf:"bytes,2,opt,name=evaluation_version_id,json=evaluationVersionId,proto3" json:"evaluation_version_id,omitempty"`
-	// The table's W&B rows file relative to the run's sync directory, if it
-	// has one.
-	WandbRowsFile string       `protobuf:"bytes,3,opt,name=wandb_rows_file,json=wandbRowsFile,proto3" json:"wandb_rows_file,omitempty"`
-	XInfo         *XRecordInfo `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EvalTableRecord) Reset() {
-	*x = EvalTableRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[135]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EvalTableRecord) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EvalTableRecord) ProtoMessage() {}
-
-func (x *EvalTableRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[135]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EvalTableRecord.ProtoReflect.Descriptor instead.
-func (*EvalTableRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{135}
-}
-
-func (x *EvalTableRecord) GetTable() *EvalTableData {
-	if x != nil {
-		return x.Table
-	}
-	return nil
-}
-
-func (x *EvalTableRecord) GetEvaluationVersionId() string {
-	if x != nil {
-		return x.EvaluationVersionId
-	}
-	return ""
-}
-
-func (x *EvalTableRecord) GetWandbRowsFile() string {
-	if x != nil {
-		return x.WandbRowsFile
-	}
-	return ""
-}
-
-func (x *EvalTableRecord) GetXInfo() *XRecordInfo {
-	if x != nil {
-		return x.XInfo
-	}
-	return nil
 }
 
 // DownloadArtifact:
@@ -10700,7 +9719,7 @@ type DownloadArtifactRequest struct {
 
 func (x *DownloadArtifactRequest) Reset() {
 	*x = DownloadArtifactRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[136]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10712,7 +9731,7 @@ func (x *DownloadArtifactRequest) String() string {
 func (*DownloadArtifactRequest) ProtoMessage() {}
 
 func (x *DownloadArtifactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[136]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10725,7 +9744,7 @@ func (x *DownloadArtifactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadArtifactRequest.ProtoReflect.Descriptor instead.
 func (*DownloadArtifactRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{136}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *DownloadArtifactRequest) GetArtifactId() string {
@@ -10779,7 +9798,7 @@ type DownloadArtifactResponse struct {
 
 func (x *DownloadArtifactResponse) Reset() {
 	*x = DownloadArtifactResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[137]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10791,7 +9810,7 @@ func (x *DownloadArtifactResponse) String() string {
 func (*DownloadArtifactResponse) ProtoMessage() {}
 
 func (x *DownloadArtifactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[137]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10804,7 +9823,7 @@ func (x *DownloadArtifactResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadArtifactResponse.ProtoReflect.Descriptor instead.
 func (*DownloadArtifactResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{137}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *DownloadArtifactResponse) GetErrorMessage() string {
@@ -10824,7 +9843,7 @@ type KeepaliveRequest struct {
 
 func (x *KeepaliveRequest) Reset() {
 	*x = KeepaliveRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[138]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10836,7 +9855,7 @@ func (x *KeepaliveRequest) String() string {
 func (*KeepaliveRequest) ProtoMessage() {}
 
 func (x *KeepaliveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[138]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10849,7 +9868,7 @@ func (x *KeepaliveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeepaliveRequest.ProtoReflect.Descriptor instead.
 func (*KeepaliveRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{138}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *KeepaliveRequest) GetXInfo() *XRequestInfo {
@@ -10867,7 +9886,7 @@ type KeepaliveResponse struct {
 
 func (x *KeepaliveResponse) Reset() {
 	*x = KeepaliveResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[139]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10879,7 +9898,7 @@ func (x *KeepaliveResponse) String() string {
 func (*KeepaliveResponse) ProtoMessage() {}
 
 func (x *KeepaliveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[139]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10892,7 +9911,7 @@ func (x *KeepaliveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeepaliveResponse.ProtoReflect.Descriptor instead.
 func (*KeepaliveResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{139}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{129}
 }
 
 // Job info specific for Partial -> Job upgrade
@@ -10909,7 +9928,7 @@ type ArtifactInfo struct {
 
 func (x *ArtifactInfo) Reset() {
 	*x = ArtifactInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[140]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10921,7 +9940,7 @@ func (x *ArtifactInfo) String() string {
 func (*ArtifactInfo) ProtoMessage() {}
 
 func (x *ArtifactInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[140]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10934,7 +9953,7 @@ func (x *ArtifactInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactInfo.ProtoReflect.Descriptor instead.
 func (*ArtifactInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{140}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *ArtifactInfo) GetArtifact() string {
@@ -10982,7 +10001,7 @@ type GitInfo struct {
 
 func (x *GitInfo) Reset() {
 	*x = GitInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[141]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10994,7 +10013,7 @@ func (x *GitInfo) String() string {
 func (*GitInfo) ProtoMessage() {}
 
 func (x *GitInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[141]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11007,7 +10026,7 @@ func (x *GitInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitInfo.ProtoReflect.Descriptor instead.
 func (*GitInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{141}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *GitInfo) GetRemote() string {
@@ -11037,7 +10056,7 @@ type GitSource struct {
 
 func (x *GitSource) Reset() {
 	*x = GitSource{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[142]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11049,7 +10068,7 @@ func (x *GitSource) String() string {
 func (*GitSource) ProtoMessage() {}
 
 func (x *GitSource) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[142]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11062,7 +10081,7 @@ func (x *GitSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitSource.ProtoReflect.Descriptor instead.
 func (*GitSource) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{142}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *GitSource) GetGitInfo() *GitInfo {
@@ -11109,7 +10128,7 @@ type ImageSource struct {
 
 func (x *ImageSource) Reset() {
 	*x = ImageSource{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[143]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11121,7 +10140,7 @@ func (x *ImageSource) String() string {
 func (*ImageSource) ProtoMessage() {}
 
 func (x *ImageSource) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[143]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11134,7 +10153,7 @@ func (x *ImageSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImageSource.ProtoReflect.Descriptor instead.
 func (*ImageSource) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{143}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *ImageSource) GetImage() string {
@@ -11155,7 +10174,7 @@ type Source struct {
 
 func (x *Source) Reset() {
 	*x = Source{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[144]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11167,7 +10186,7 @@ func (x *Source) String() string {
 func (*Source) ProtoMessage() {}
 
 func (x *Source) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[144]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11180,7 +10199,7 @@ func (x *Source) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Source.ProtoReflect.Descriptor instead.
 func (*Source) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{144}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *Source) GetGit() *GitSource {
@@ -11217,7 +10236,7 @@ type JobSource struct {
 
 func (x *JobSource) Reset() {
 	*x = JobSource{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[145]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11229,7 +10248,7 @@ func (x *JobSource) String() string {
 func (*JobSource) ProtoMessage() {}
 
 func (x *JobSource) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[145]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11242,7 +10261,7 @@ func (x *JobSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobSource.ProtoReflect.Descriptor instead.
 func (*JobSource) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{145}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *JobSource) GetXVersion() string {
@@ -11283,7 +10302,7 @@ type PartialJobArtifact struct {
 
 func (x *PartialJobArtifact) Reset() {
 	*x = PartialJobArtifact{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[146]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11295,7 +10314,7 @@ func (x *PartialJobArtifact) String() string {
 func (*PartialJobArtifact) ProtoMessage() {}
 
 func (x *PartialJobArtifact) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[146]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11308,7 +10327,7 @@ func (x *PartialJobArtifact) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PartialJobArtifact.ProtoReflect.Descriptor instead.
 func (*PartialJobArtifact) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{146}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *PartialJobArtifact) GetJobName() string {
@@ -11339,7 +10358,7 @@ type UseArtifactRecord struct {
 
 func (x *UseArtifactRecord) Reset() {
 	*x = UseArtifactRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[147]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11351,7 +10370,7 @@ func (x *UseArtifactRecord) String() string {
 func (*UseArtifactRecord) ProtoMessage() {}
 
 func (x *UseArtifactRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[147]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11364,7 +10383,7 @@ func (x *UseArtifactRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UseArtifactRecord.ProtoReflect.Descriptor instead.
 func (*UseArtifactRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{147}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *UseArtifactRecord) GetId() string {
@@ -11410,7 +10429,7 @@ type UseArtifactResult struct {
 
 func (x *UseArtifactResult) Reset() {
 	*x = UseArtifactResult{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[148]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11422,7 +10441,7 @@ func (x *UseArtifactResult) String() string {
 func (*UseArtifactResult) ProtoMessage() {}
 
 func (x *UseArtifactResult) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[148]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11435,7 +10454,7 @@ func (x *UseArtifactResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UseArtifactResult.ProtoReflect.Descriptor instead.
 func (*UseArtifactResult) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{148}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{138}
 }
 
 // Cancel:
@@ -11449,7 +10468,7 @@ type CancelRequest struct {
 
 func (x *CancelRequest) Reset() {
 	*x = CancelRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[149]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11461,7 +10480,7 @@ func (x *CancelRequest) String() string {
 func (*CancelRequest) ProtoMessage() {}
 
 func (x *CancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[149]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11474,7 +10493,7 @@ func (x *CancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
 func (*CancelRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{149}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *CancelRequest) GetCancelSlot() string {
@@ -11499,7 +10518,7 @@ type CancelResponse struct {
 
 func (x *CancelResponse) Reset() {
 	*x = CancelResponse{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[150]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11511,7 +10530,7 @@ func (x *CancelResponse) String() string {
 func (*CancelResponse) ProtoMessage() {}
 
 func (x *CancelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[150]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11524,7 +10543,7 @@ func (x *CancelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelResponse.ProtoReflect.Descriptor instead.
 func (*CancelResponse) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{150}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{140}
 }
 
 // Run environment including system, hardware, software, and execution parameters.
@@ -11536,7 +10555,7 @@ type ProbeSystemInfoRequest struct {
 
 func (x *ProbeSystemInfoRequest) Reset() {
 	*x = ProbeSystemInfoRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[151]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11548,7 +10567,7 @@ func (x *ProbeSystemInfoRequest) String() string {
 func (*ProbeSystemInfoRequest) ProtoMessage() {}
 
 func (x *ProbeSystemInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[151]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11561,7 +10580,7 @@ func (x *ProbeSystemInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeSystemInfoRequest.ProtoReflect.Descriptor instead.
 func (*ProbeSystemInfoRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{151}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{141}
 }
 
 type DiskInfo struct {
@@ -11574,7 +10593,7 @@ type DiskInfo struct {
 
 func (x *DiskInfo) Reset() {
 	*x = DiskInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[152]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11586,7 +10605,7 @@ func (x *DiskInfo) String() string {
 func (*DiskInfo) ProtoMessage() {}
 
 func (x *DiskInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[152]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11599,7 +10618,7 @@ func (x *DiskInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiskInfo.ProtoReflect.Descriptor instead.
 func (*DiskInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{152}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *DiskInfo) GetTotal() uint64 {
@@ -11625,7 +10644,7 @@ type MemoryInfo struct {
 
 func (x *MemoryInfo) Reset() {
 	*x = MemoryInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[153]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11637,7 +10656,7 @@ func (x *MemoryInfo) String() string {
 func (*MemoryInfo) ProtoMessage() {}
 
 func (x *MemoryInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[153]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11650,7 +10669,7 @@ func (x *MemoryInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemoryInfo.ProtoReflect.Descriptor instead.
 func (*MemoryInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{153}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *MemoryInfo) GetTotal() uint64 {
@@ -11671,7 +10690,7 @@ type CpuInfo struct {
 
 func (x *CpuInfo) Reset() {
 	*x = CpuInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[154]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11683,7 +10702,7 @@ func (x *CpuInfo) String() string {
 func (*CpuInfo) ProtoMessage() {}
 
 func (x *CpuInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[154]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11696,7 +10715,7 @@ func (x *CpuInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CpuInfo.ProtoReflect.Descriptor instead.
 func (*CpuInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{154}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *CpuInfo) GetCount() uint32 {
@@ -11736,7 +10755,7 @@ type AppleInfo struct {
 
 func (x *AppleInfo) Reset() {
 	*x = AppleInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[155]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11748,7 +10767,7 @@ func (x *AppleInfo) String() string {
 func (*AppleInfo) ProtoMessage() {}
 
 func (x *AppleInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[155]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11761,7 +10780,7 @@ func (x *AppleInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppleInfo.ProtoReflect.Descriptor instead.
 func (*AppleInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{155}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *AppleInfo) GetName() string {
@@ -11837,7 +10856,7 @@ type GpuNvidiaInfo struct {
 
 func (x *GpuNvidiaInfo) Reset() {
 	*x = GpuNvidiaInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[156]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11849,7 +10868,7 @@ func (x *GpuNvidiaInfo) String() string {
 func (*GpuNvidiaInfo) ProtoMessage() {}
 
 func (x *GpuNvidiaInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[156]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11862,7 +10881,7 @@ func (x *GpuNvidiaInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GpuNvidiaInfo.ProtoReflect.Descriptor instead.
 func (*GpuNvidiaInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{156}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *GpuNvidiaInfo) GetName() string {
@@ -11935,7 +10954,7 @@ type GpuAmdInfo struct {
 
 func (x *GpuAmdInfo) Reset() {
 	*x = GpuAmdInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[157]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11947,7 +10966,7 @@ func (x *GpuAmdInfo) String() string {
 func (*GpuAmdInfo) ProtoMessage() {}
 
 func (x *GpuAmdInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[157]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11960,7 +10979,7 @@ func (x *GpuAmdInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GpuAmdInfo.ProtoReflect.Descriptor instead.
 func (*GpuAmdInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{157}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *GpuAmdInfo) GetId() string {
@@ -12066,7 +11085,7 @@ type TrainiumInfo struct {
 
 func (x *TrainiumInfo) Reset() {
 	*x = TrainiumInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[158]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12078,7 +11097,7 @@ func (x *TrainiumInfo) String() string {
 func (*TrainiumInfo) ProtoMessage() {}
 
 func (x *TrainiumInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[158]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12091,7 +11110,7 @@ func (x *TrainiumInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrainiumInfo.ProtoReflect.Descriptor instead.
 func (*TrainiumInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{158}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *TrainiumInfo) GetName() string {
@@ -12141,7 +11160,7 @@ type TPUInfo struct {
 
 func (x *TPUInfo) Reset() {
 	*x = TPUInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[159]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12153,7 +11172,7 @@ func (x *TPUInfo) String() string {
 func (*TPUInfo) ProtoMessage() {}
 
 func (x *TPUInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[159]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12166,7 +11185,7 @@ func (x *TPUInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TPUInfo.ProtoReflect.Descriptor instead.
 func (*TPUInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{159}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *TPUInfo) GetName() string {
@@ -12237,7 +11256,7 @@ type CoreWeaveInfo struct {
 
 func (x *CoreWeaveInfo) Reset() {
 	*x = CoreWeaveInfo{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[160]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12249,7 +11268,7 @@ func (x *CoreWeaveInfo) String() string {
 func (*CoreWeaveInfo) ProtoMessage() {}
 
 func (x *CoreWeaveInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[160]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12262,7 +11281,7 @@ func (x *CoreWeaveInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CoreWeaveInfo.ProtoReflect.Descriptor instead.
 func (*CoreWeaveInfo) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{160}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *CoreWeaveInfo) GetClusterName() string {
@@ -12376,7 +11395,7 @@ type EnvironmentRecord struct {
 
 func (x *EnvironmentRecord) Reset() {
 	*x = EnvironmentRecord{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[161]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12388,7 +11407,7 @@ func (x *EnvironmentRecord) String() string {
 func (*EnvironmentRecord) ProtoMessage() {}
 
 func (x *EnvironmentRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[161]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12401,7 +11420,7 @@ func (x *EnvironmentRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnvironmentRecord.ProtoReflect.Descriptor instead.
 func (*EnvironmentRecord) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{161}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *EnvironmentRecord) GetOs() string {
@@ -12637,7 +11656,7 @@ type PythonPackagesRequest struct {
 
 func (x *PythonPackagesRequest) Reset() {
 	*x = PythonPackagesRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[162]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12649,7 +11668,7 @@ func (x *PythonPackagesRequest) String() string {
 func (*PythonPackagesRequest) ProtoMessage() {}
 
 func (x *PythonPackagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[162]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12662,7 +11681,7 @@ func (x *PythonPackagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PythonPackagesRequest.ProtoReflect.Descriptor instead.
 func (*PythonPackagesRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{162}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *PythonPackagesRequest) GetPackage() []*PythonPackagesRequest_PythonPackage {
@@ -12687,7 +11706,7 @@ type JobInputPath struct {
 
 func (x *JobInputPath) Reset() {
 	*x = JobInputPath{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[163]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12699,7 +11718,7 @@ func (x *JobInputPath) String() string {
 func (*JobInputPath) ProtoMessage() {}
 
 func (x *JobInputPath) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[163]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12712,7 +11731,7 @@ func (x *JobInputPath) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobInputPath.ProtoReflect.Descriptor instead.
 func (*JobInputPath) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{163}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *JobInputPath) GetPath() []string {
@@ -12740,7 +11759,7 @@ type JobInputSource struct {
 
 func (x *JobInputSource) Reset() {
 	*x = JobInputSource{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[164]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12752,7 +11771,7 @@ func (x *JobInputSource) String() string {
 func (*JobInputSource) ProtoMessage() {}
 
 func (x *JobInputSource) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[164]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12765,7 +11784,7 @@ func (x *JobInputSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobInputSource.ProtoReflect.Descriptor instead.
 func (*JobInputSource) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{164}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *JobInputSource) GetSource() isJobInputSource_Source {
@@ -12831,7 +11850,7 @@ type JobInputRequest struct {
 
 func (x *JobInputRequest) Reset() {
 	*x = JobInputRequest{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[165]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12843,7 +11862,7 @@ func (x *JobInputRequest) String() string {
 func (*JobInputRequest) ProtoMessage() {}
 
 func (x *JobInputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[165]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12856,7 +11875,7 @@ func (x *JobInputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobInputRequest.ProtoReflect.Descriptor instead.
 func (*JobInputRequest) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{165}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *JobInputRequest) GetInputSource() *JobInputSource {
@@ -12897,7 +11916,7 @@ type PythonPackagesRequest_PythonPackage struct {
 
 func (x *PythonPackagesRequest_PythonPackage) Reset() {
 	*x = PythonPackagesRequest_PythonPackage{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[169]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12909,7 +11928,7 @@ func (x *PythonPackagesRequest_PythonPackage) String() string {
 func (*PythonPackagesRequest_PythonPackage) ProtoMessage() {}
 
 func (x *PythonPackagesRequest_PythonPackage) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[169]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12922,7 +11941,7 @@ func (x *PythonPackagesRequest_PythonPackage) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use PythonPackagesRequest_PythonPackage.ProtoReflect.Descriptor instead.
 func (*PythonPackagesRequest_PythonPackage) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{162, 0}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{152, 0}
 }
 
 func (x *PythonPackagesRequest_PythonPackage) GetName() string {
@@ -12947,7 +11966,7 @@ type JobInputSource_RunConfigSource struct {
 
 func (x *JobInputSource_RunConfigSource) Reset() {
 	*x = JobInputSource_RunConfigSource{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[170]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12959,7 +11978,7 @@ func (x *JobInputSource_RunConfigSource) String() string {
 func (*JobInputSource_RunConfigSource) ProtoMessage() {}
 
 func (x *JobInputSource_RunConfigSource) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[170]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12972,7 +11991,7 @@ func (x *JobInputSource_RunConfigSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobInputSource_RunConfigSource.ProtoReflect.Descriptor instead.
 func (*JobInputSource_RunConfigSource) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{164, 0}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{154, 0}
 }
 
 type JobInputSource_ConfigFileSource struct {
@@ -12984,7 +12003,7 @@ type JobInputSource_ConfigFileSource struct {
 
 func (x *JobInputSource_ConfigFileSource) Reset() {
 	*x = JobInputSource_ConfigFileSource{}
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[171]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12996,7 +12015,7 @@ func (x *JobInputSource_ConfigFileSource) String() string {
 func (*JobInputSource_ConfigFileSource) ProtoMessage() {}
 
 func (x *JobInputSource_ConfigFileSource) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[171]
+	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13009,7 +12028,7 @@ func (x *JobInputSource_ConfigFileSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobInputSource_ConfigFileSource.ProtoReflect.Descriptor instead.
 func (*JobInputSource_ConfigFileSource) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{164, 1}
+	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{154, 1}
 }
 
 func (x *JobInputSource_ConfigFileSource) GetPath() string {
@@ -13023,7 +12042,7 @@ var File_wandb_proto_wandb_internal_proto protoreflect.FileDescriptor
 
 const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\n" +
-	" wandb/proto/wandb_internal.proto\x12\x0ewandb_internal\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1cwandb/proto/wandb_base.proto\x1a&wandb/proto/wandb_system_metrics.proto\x1a!wandb/proto/wandb_telemetry.proto\"\xc2\f\n" +
+	" wandb/proto/wandb_internal.proto\x12\x0ewandb_internal\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1cwandb/proto/wandb_base.proto\x1a\"wandb/proto/wandb_eval_table.proto\x1a&wandb/proto/wandb_system_metrics.proto\x1a!wandb/proto/wandb_telemetry.proto\"\xc2\f\n" +
 	"\x06Record\x12\x10\n" +
 	"\x03num\x18\x01 \x01(\x03R\x03num\x129\n" +
 	"\ahistory\x18\x02 \x01(\v2\x1d.wandb_internal.HistoryRecordH\x00R\ahistory\x129\n" +
@@ -13131,16 +12150,7 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x06commit\x18\x02 \x01(\tR\x06commit\"o\n" +
 	"\x0fRunUpdateResult\x12+\n" +
 	"\x03run\x18\x01 \x01(\v2\x19.wandb_internal.RunRecordR\x03run\x12/\n" +
-	"\x05error\x18\x02 \x01(\v2\x19.wandb_internal.ErrorInfoR\x05error\"\xbb\x01\n" +
-	"\tErrorInfo\x12\x18\n" +
-	"\amessage\x18\x01 \x01(\tR\amessage\x127\n" +
-	"\x04code\x18\x02 \x01(\x0e2#.wandb_internal.ErrorInfo.ErrorCodeR\x04code\"[\n" +
-	"\tErrorCode\x12\v\n" +
-	"\aUNKNOWN\x10\x00\x12\x11\n" +
-	"\rCOMMUNICATION\x10\x01\x12\x12\n" +
-	"\x0eAUTHENTICATION\x10\x02\x12\t\n" +
-	"\x05USAGE\x10\x03\x12\x0f\n" +
-	"\vUNSUPPORTED\x10\x04\"\xe0\x01\n" +
+	"\x05error\x18\x02 \x01(\v2\x19.wandb_internal.ErrorInfoR\x05error\"\xe0\x01\n" +
 	"\rRunExitRecord\x12\x1b\n" +
 	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12!\n" +
 	"\fnot_complete\x18\x03 \x01(\bR\vnotComplete\x12\x18\n" +
@@ -13708,74 +12718,7 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x13LogArtifactResponse\x12\x1f\n" +
 	"\vartifact_id\x18\x01 \x01(\tR\n" +
 	"artifactId\x12#\n" +
-	"\rerror_message\x18\x02 \x01(\tR\ferrorMessage\"\x81\x01\n" +
-	"\x16UploadEvalTableRequest\x123\n" +
-	"\x05table\x18\x01 \x01(\v2\x1d.wandb_internal.EvalTableDataR\x05table\x122\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1c.wandb_internal._RequestInfoR\x04Info\"\xb6\x02\n" +
-	"\rEvalTableData\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12E\n" +
-	"\x0edataset_fields\x18\x02 \x03(\v2\x1e.wandb_internal.EvalTableFieldR\rdatasetFields\x129\n" +
-	"\ascorers\x18\x03 \x03(\v2\x1f.wandb_internal.EvalTableScorerR\ascorers\x120\n" +
-	"\x04rows\x18\x04 \x03(\v2\x1c.wandb_internal.EvalTableRowR\x04rows\x12/\n" +
-	"\x14wandb_rows_file_path\x18\x05 \x01(\tR\x11wandbRowsFilePath\x12,\n" +
-	"\x12upload_media_paths\x18\x06 \x03(\tR\x10uploadMediaPaths\"\xdd\x01\n" +
-	"\fEvalTableRow\x128\n" +
-	"\x05input\x18\x01 \x01(\v2\".wandb_internal.EvalTableRowValuesR\x05input\x12:\n" +
-	"\x06output\x18\x02 \x01(\v2\".wandb_internal.EvalTableRowValuesR\x06output\x126\n" +
-	"\x06scores\x18\x03 \x03(\v2\x1e.wandb_internal.EvalTableValueR\x06scores\x12\x1f\n" +
-	"\vexample_key\x18\x04 \x01(\tR\n" +
-	"exampleKey\"L\n" +
-	"\x12EvalTableRowValues\x126\n" +
-	"\x06values\x18\x01 \x03(\v2\x1e.wandb_internal.EvalTableValueR\x06values\"\xf0\x01\n" +
-	"\x0eEvalTableValue\x12\x1f\n" +
-	"\n" +
-	"bool_value\x18\x01 \x01(\bH\x00R\tboolValue\x12\x1d\n" +
-	"\tint_value\x18\x02 \x01(\x03H\x00R\bintValue\x12#\n" +
-	"\fnumber_value\x18\x03 \x01(\x01H\x00R\vnumberValue\x12#\n" +
-	"\fstring_value\x18\x04 \x01(\tH\x00R\vstringValue\x12\x1f\n" +
-	"\n" +
-	"json_value\x18\x05 \x01(\tH\x00R\tjsonValue\x12*\n" +
-	"\x10wandb_media_json\x18\x06 \x01(\tH\x00R\x0ewandbMediaJsonB\a\n" +
-	"\x05value\"\xba\x03\n" +
-	"\x0eEvalTableField\x12=\n" +
-	"\x06source\x18\x01 \x01(\x0e2%.wandb_internal.EvalTableField.SourceR\x06source\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12G\n" +
-	"\n" +
-	"value_type\x18\x03 \x01(\x0e2(.wandb_internal.EvalTableField.ValueTypeR\tvalueType\x12(\n" +
-	"\x10wandb_media_type\x18\x04 \x01(\tR\x0ewandbMediaType\"E\n" +
-	"\x06Source\x12\x16\n" +
-	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x10\n" +
-	"\fSOURCE_INPUT\x10\x01\x12\x11\n" +
-	"\rSOURCE_OUTPUT\x10\x02\"\x9a\x01\n" +
-	"\tValueType\x12\x1a\n" +
-	"\x16VALUE_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
-	"\x12VALUE_TYPE_BOOLEAN\x10\x01\x12\x16\n" +
-	"\x12VALUE_TYPE_INTEGER\x10\x02\x12\x15\n" +
-	"\x11VALUE_TYPE_NUMBER\x10\x03\x12\x15\n" +
-	"\x11VALUE_TYPE_STRING\x10\x04\x12\x13\n" +
-	"\x0fVALUE_TYPE_JSON\x10\x05\"\xf7\x01\n" +
-	"\x0fEvalTableScorer\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12H\n" +
-	"\n" +
-	"value_type\x18\x02 \x01(\x0e2).wandb_internal.EvalTableScorer.ValueTypeR\tvalueType\"\x85\x01\n" +
-	"\tValueType\x12\x1a\n" +
-	"\x16VALUE_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
-	"\x12VALUE_TYPE_BOOLEAN\x10\x01\x12\x16\n" +
-	"\x12VALUE_TYPE_INTEGER\x10\x02\x12\x15\n" +
-	"\x11VALUE_TYPE_NUMBER\x10\x03\x12\x15\n" +
-	"\x11VALUE_TYPE_STRING\x10\x04\"\xf0\x01\n" +
-	"\x17UploadEvalTableResponse\x122\n" +
-	"\x15evaluation_version_id\x18\x02 \x01(\tR\x13evaluationVersionId\x12#\n" +
-	"\revaluation_id\x18\x01 \x01(\tR\fevaluationId\x12\x1d\n" +
-	"\n" +
-	"dataset_id\x18\x03 \x01(\tR\tdatasetId\x12,\n" +
-	"\x12dataset_version_id\x18\x04 \x01(\tR\x10datasetVersionId\x12/\n" +
-	"\x05error\x18\x05 \x01(\v2\x19.wandb_internal.ErrorInfoR\x05error\"\xd5\x01\n" +
-	"\x0fEvalTableRecord\x123\n" +
-	"\x05table\x18\x01 \x01(\v2\x1d.wandb_internal.EvalTableDataR\x05table\x122\n" +
-	"\x15evaluation_version_id\x18\x02 \x01(\tR\x13evaluationVersionId\x12&\n" +
-	"\x0fwandb_rows_file\x18\x03 \x01(\tR\rwandbRowsFile\x121\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"\x8d\x02\n" +
+	"\rerror_message\x18\x02 \x01(\tR\ferrorMessage\"\x8d\x02\n" +
 	"\x17DownloadArtifactRequest\x12\x1f\n" +
 	"\vartifact_id\x18\x01 \x01(\tR\n" +
 	"artifactId\x12#\n" +
@@ -14040,465 +12983,439 @@ func file_wandb_proto_wandb_internal_proto_rawDescGZIP() []byte {
 	return file_wandb_proto_wandb_internal_proto_rawDescData
 }
 
-var file_wandb_proto_wandb_internal_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
-var file_wandb_proto_wandb_internal_proto_msgTypes = make([]protoimpl.MessageInfo, 172)
+var file_wandb_proto_wandb_internal_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
+var file_wandb_proto_wandb_internal_proto_msgTypes = make([]protoimpl.MessageInfo, 162)
 var file_wandb_proto_wandb_internal_proto_goTypes = []any{
 	(ServerFeature)(0),                          // 0: wandb_internal.ServerFeature
-	(ErrorInfo_ErrorCode)(0),                    // 1: wandb_internal.ErrorInfo.ErrorCode
-	(OutputRecord_OutputType)(0),                // 2: wandb_internal.OutputRecord.OutputType
-	(OutputRawRecord_OutputType)(0),             // 3: wandb_internal.OutputRawRecord.OutputType
-	(MetricRecord_MetricGoal)(0),                // 4: wandb_internal.MetricRecord.MetricGoal
-	(FilesItem_PolicyType)(0),                   // 5: wandb_internal.FilesItem.PolicyType
-	(FilesItem_FileType)(0),                     // 6: wandb_internal.FilesItem.FileType
-	(StatsRecord_StatsType)(0),                  // 7: wandb_internal.StatsRecord.StatsType
-	(DeferRequest_DeferState)(0),                // 8: wandb_internal.DeferRequest.DeferState
-	(FileTransferInfoRequest_TransferType)(0),   // 9: wandb_internal.FileTransferInfoRequest.TransferType
-	(EvalTableField_Source)(0),                  // 10: wandb_internal.EvalTableField.Source
-	(EvalTableField_ValueType)(0),               // 11: wandb_internal.EvalTableField.ValueType
-	(EvalTableScorer_ValueType)(0),              // 12: wandb_internal.EvalTableScorer.ValueType
-	(*Record)(nil),                              // 13: wandb_internal.Record
-	(*Control)(nil),                             // 14: wandb_internal.Control
-	(*Result)(nil),                              // 15: wandb_internal.Result
-	(*FinalRecord)(nil),                         // 16: wandb_internal.FinalRecord
-	(*VersionInfo)(nil),                         // 17: wandb_internal.VersionInfo
-	(*HeaderRecord)(nil),                        // 18: wandb_internal.HeaderRecord
-	(*FooterRecord)(nil),                        // 19: wandb_internal.FooterRecord
-	(*BranchPoint)(nil),                         // 20: wandb_internal.BranchPoint
-	(*RunRecord)(nil),                           // 21: wandb_internal.RunRecord
-	(*GitRepoRecord)(nil),                       // 22: wandb_internal.GitRepoRecord
-	(*RunUpdateResult)(nil),                     // 23: wandb_internal.RunUpdateResult
-	(*ErrorInfo)(nil),                           // 24: wandb_internal.ErrorInfo
-	(*RunExitRecord)(nil),                       // 25: wandb_internal.RunExitRecord
-	(*RunExitResult)(nil),                       // 26: wandb_internal.RunExitResult
-	(*RunPreemptingRecord)(nil),                 // 27: wandb_internal.RunPreemptingRecord
-	(*RunPreemptingResult)(nil),                 // 28: wandb_internal.RunPreemptingResult
-	(*SettingsRecord)(nil),                      // 29: wandb_internal.SettingsRecord
-	(*SettingsItem)(nil),                        // 30: wandb_internal.SettingsItem
-	(*HistoryStep)(nil),                         // 31: wandb_internal.HistoryStep
-	(*HistoryRecord)(nil),                       // 32: wandb_internal.HistoryRecord
-	(*HistoryItem)(nil),                         // 33: wandb_internal.HistoryItem
-	(*HistoryResult)(nil),                       // 34: wandb_internal.HistoryResult
-	(*OutputRecord)(nil),                        // 35: wandb_internal.OutputRecord
-	(*OutputResult)(nil),                        // 36: wandb_internal.OutputResult
-	(*OutputRawRecord)(nil),                     // 37: wandb_internal.OutputRawRecord
-	(*OutputRawResult)(nil),                     // 38: wandb_internal.OutputRawResult
-	(*OutputLoggerRecord)(nil),                  // 39: wandb_internal.OutputLoggerRecord
-	(*MetricRecord)(nil),                        // 40: wandb_internal.MetricRecord
-	(*MetricResult)(nil),                        // 41: wandb_internal.MetricResult
-	(*MetricOptions)(nil),                       // 42: wandb_internal.MetricOptions
-	(*MetricControl)(nil),                       // 43: wandb_internal.MetricControl
-	(*MetricSummary)(nil),                       // 44: wandb_internal.MetricSummary
-	(*ConfigRecord)(nil),                        // 45: wandb_internal.ConfigRecord
-	(*ConfigItem)(nil),                          // 46: wandb_internal.ConfigItem
-	(*ConfigResult)(nil),                        // 47: wandb_internal.ConfigResult
-	(*SummaryRecord)(nil),                       // 48: wandb_internal.SummaryRecord
-	(*SummaryItem)(nil),                         // 49: wandb_internal.SummaryItem
-	(*SummaryResult)(nil),                       // 50: wandb_internal.SummaryResult
-	(*FilesRecord)(nil),                         // 51: wandb_internal.FilesRecord
-	(*FilesItem)(nil),                           // 52: wandb_internal.FilesItem
-	(*FilesResult)(nil),                         // 53: wandb_internal.FilesResult
-	(*StatsRecord)(nil),                         // 54: wandb_internal.StatsRecord
-	(*StatsItem)(nil),                           // 55: wandb_internal.StatsItem
-	(*ArtifactRecord)(nil),                      // 56: wandb_internal.ArtifactRecord
-	(*ArtifactManifest)(nil),                    // 57: wandb_internal.ArtifactManifest
-	(*ArtifactManifestEntry)(nil),               // 58: wandb_internal.ArtifactManifestEntry
-	(*ExtraItem)(nil),                           // 59: wandb_internal.ExtraItem
-	(*StoragePolicyConfigItem)(nil),             // 60: wandb_internal.StoragePolicyConfigItem
-	(*ArtifactResult)(nil),                      // 61: wandb_internal.ArtifactResult
-	(*LinkArtifactResult)(nil),                  // 62: wandb_internal.LinkArtifactResult
-	(*LinkArtifactRequest)(nil),                 // 63: wandb_internal.LinkArtifactRequest
-	(*LinkArtifactResponse)(nil),                // 64: wandb_internal.LinkArtifactResponse
-	(*TBRecord)(nil),                            // 65: wandb_internal.TBRecord
-	(*TBResult)(nil),                            // 66: wandb_internal.TBResult
-	(*AlertRecord)(nil),                         // 67: wandb_internal.AlertRecord
-	(*AlertResult)(nil),                         // 68: wandb_internal.AlertResult
-	(*Request)(nil),                             // 69: wandb_internal.Request
-	(*Response)(nil),                            // 70: wandb_internal.Response
-	(*DeferRequest)(nil),                        // 71: wandb_internal.DeferRequest
-	(*PauseRequest)(nil),                        // 72: wandb_internal.PauseRequest
-	(*PauseResponse)(nil),                       // 73: wandb_internal.PauseResponse
-	(*ResumeRequest)(nil),                       // 74: wandb_internal.ResumeRequest
-	(*ResumeResponse)(nil),                      // 75: wandb_internal.ResumeResponse
-	(*LoginRequest)(nil),                        // 76: wandb_internal.LoginRequest
-	(*LoginResponse)(nil),                       // 77: wandb_internal.LoginResponse
-	(*GetSummaryRequest)(nil),                   // 78: wandb_internal.GetSummaryRequest
-	(*GetSummaryResponse)(nil),                  // 79: wandb_internal.GetSummaryResponse
-	(*GetSystemMetricsRequest)(nil),             // 80: wandb_internal.GetSystemMetricsRequest
-	(*SystemMetricSample)(nil),                  // 81: wandb_internal.SystemMetricSample
-	(*SystemMetricsBuffer)(nil),                 // 82: wandb_internal.SystemMetricsBuffer
-	(*GetSystemMetricsResponse)(nil),            // 83: wandb_internal.GetSystemMetricsResponse
-	(*StatusRequest)(nil),                       // 84: wandb_internal.StatusRequest
-	(*StatusResponse)(nil),                      // 85: wandb_internal.StatusResponse
-	(*StopStatusRequest)(nil),                   // 86: wandb_internal.StopStatusRequest
-	(*StopStatusResponse)(nil),                  // 87: wandb_internal.StopStatusResponse
-	(*NetworkStatusRequest)(nil),                // 88: wandb_internal.NetworkStatusRequest
-	(*NetworkStatusResponse)(nil),               // 89: wandb_internal.NetworkStatusResponse
-	(*HttpResponse)(nil),                        // 90: wandb_internal.HttpResponse
-	(*InternalMessagesRequest)(nil),             // 91: wandb_internal.InternalMessagesRequest
-	(*InternalMessagesResponse)(nil),            // 92: wandb_internal.InternalMessagesResponse
-	(*InternalMessages)(nil),                    // 93: wandb_internal.InternalMessages
-	(*PollExitRequest)(nil),                     // 94: wandb_internal.PollExitRequest
-	(*PollExitResponse)(nil),                    // 95: wandb_internal.PollExitResponse
-	(*OperationStatsRequest)(nil),               // 96: wandb_internal.OperationStatsRequest
-	(*OperationStatsResponse)(nil),              // 97: wandb_internal.OperationStatsResponse
-	(*OperationStats)(nil),                      // 98: wandb_internal.OperationStats
-	(*Operation)(nil),                           // 99: wandb_internal.Operation
-	(*SenderMarkRequest)(nil),                   // 100: wandb_internal.SenderMarkRequest
-	(*SyncFinishRequest)(nil),                   // 101: wandb_internal.SyncFinishRequest
-	(*SyncResponse)(nil),                        // 102: wandb_internal.SyncResponse
-	(*SenderReadRequest)(nil),                   // 103: wandb_internal.SenderReadRequest
-	(*StatusReportRequest)(nil),                 // 104: wandb_internal.StatusReportRequest
-	(*SummaryRecordRequest)(nil),                // 105: wandb_internal.SummaryRecordRequest
-	(*TelemetryRecordRequest)(nil),              // 106: wandb_internal.TelemetryRecordRequest
-	(*ServerInfoRequest)(nil),                   // 107: wandb_internal.ServerInfoRequest
-	(*ServerInfoResponse)(nil),                  // 108: wandb_internal.ServerInfoResponse
-	(*ServerMessages)(nil),                      // 109: wandb_internal.ServerMessages
-	(*ServerMessage)(nil),                       // 110: wandb_internal.ServerMessage
-	(*FileCounts)(nil),                          // 111: wandb_internal.FileCounts
-	(*FilePusherStats)(nil),                     // 112: wandb_internal.FilePusherStats
-	(*FilesUploaded)(nil),                       // 113: wandb_internal.FilesUploaded
-	(*FileTransferInfoRequest)(nil),             // 114: wandb_internal.FileTransferInfoRequest
-	(*LocalInfo)(nil),                           // 115: wandb_internal.LocalInfo
-	(*ShutdownRequest)(nil),                     // 116: wandb_internal.ShutdownRequest
-	(*ShutdownResponse)(nil),                    // 117: wandb_internal.ShutdownResponse
-	(*AttachRequest)(nil),                       // 118: wandb_internal.AttachRequest
-	(*AttachResponse)(nil),                      // 119: wandb_internal.AttachResponse
-	(*TestInjectRequest)(nil),                   // 120: wandb_internal.TestInjectRequest
-	(*TestInjectResponse)(nil),                  // 121: wandb_internal.TestInjectResponse
-	(*HistoryAction)(nil),                       // 122: wandb_internal.HistoryAction
-	(*PartialHistoryRequest)(nil),               // 123: wandb_internal.PartialHistoryRequest
-	(*PartialHistoryResponse)(nil),              // 124: wandb_internal.PartialHistoryResponse
-	(*HistoryStepRequest)(nil),                  // 125: wandb_internal.HistoryStepRequest
-	(*HistoryStepResponse)(nil),                 // 126: wandb_internal.HistoryStepResponse
-	(*SampledHistoryRequest)(nil),               // 127: wandb_internal.SampledHistoryRequest
-	(*SampledHistoryItem)(nil),                  // 128: wandb_internal.SampledHistoryItem
-	(*SampledHistoryResponse)(nil),              // 129: wandb_internal.SampledHistoryResponse
-	(*RunStatusRequest)(nil),                    // 130: wandb_internal.RunStatusRequest
-	(*RunStatusResponse)(nil),                   // 131: wandb_internal.RunStatusResponse
-	(*WaitForRunExitFlushRequest)(nil),          // 132: wandb_internal.WaitForRunExitFlushRequest
-	(*WaitForRunExitFlushResponse)(nil),         // 133: wandb_internal.WaitForRunExitFlushResponse
-	(*CheckVersionRequest)(nil),                 // 134: wandb_internal.CheckVersionRequest
-	(*CheckVersionResponse)(nil),                // 135: wandb_internal.CheckVersionResponse
-	(*JobInfoRequest)(nil),                      // 136: wandb_internal.JobInfoRequest
-	(*JobInfoResponse)(nil),                     // 137: wandb_internal.JobInfoResponse
-	(*LogArtifactRequest)(nil),                  // 138: wandb_internal.LogArtifactRequest
-	(*LogArtifactResponse)(nil),                 // 139: wandb_internal.LogArtifactResponse
-	(*UploadEvalTableRequest)(nil),              // 140: wandb_internal.UploadEvalTableRequest
-	(*EvalTableData)(nil),                       // 141: wandb_internal.EvalTableData
-	(*EvalTableRow)(nil),                        // 142: wandb_internal.EvalTableRow
-	(*EvalTableRowValues)(nil),                  // 143: wandb_internal.EvalTableRowValues
-	(*EvalTableValue)(nil),                      // 144: wandb_internal.EvalTableValue
-	(*EvalTableField)(nil),                      // 145: wandb_internal.EvalTableField
-	(*EvalTableScorer)(nil),                     // 146: wandb_internal.EvalTableScorer
-	(*UploadEvalTableResponse)(nil),             // 147: wandb_internal.UploadEvalTableResponse
-	(*EvalTableRecord)(nil),                     // 148: wandb_internal.EvalTableRecord
-	(*DownloadArtifactRequest)(nil),             // 149: wandb_internal.DownloadArtifactRequest
-	(*DownloadArtifactResponse)(nil),            // 150: wandb_internal.DownloadArtifactResponse
-	(*KeepaliveRequest)(nil),                    // 151: wandb_internal.KeepaliveRequest
-	(*KeepaliveResponse)(nil),                   // 152: wandb_internal.KeepaliveResponse
-	(*ArtifactInfo)(nil),                        // 153: wandb_internal.ArtifactInfo
-	(*GitInfo)(nil),                             // 154: wandb_internal.GitInfo
-	(*GitSource)(nil),                           // 155: wandb_internal.GitSource
-	(*ImageSource)(nil),                         // 156: wandb_internal.ImageSource
-	(*Source)(nil),                              // 157: wandb_internal.Source
-	(*JobSource)(nil),                           // 158: wandb_internal.JobSource
-	(*PartialJobArtifact)(nil),                  // 159: wandb_internal.PartialJobArtifact
-	(*UseArtifactRecord)(nil),                   // 160: wandb_internal.UseArtifactRecord
-	(*UseArtifactResult)(nil),                   // 161: wandb_internal.UseArtifactResult
-	(*CancelRequest)(nil),                       // 162: wandb_internal.CancelRequest
-	(*CancelResponse)(nil),                      // 163: wandb_internal.CancelResponse
-	(*ProbeSystemInfoRequest)(nil),              // 164: wandb_internal.ProbeSystemInfoRequest
-	(*DiskInfo)(nil),                            // 165: wandb_internal.DiskInfo
-	(*MemoryInfo)(nil),                          // 166: wandb_internal.MemoryInfo
-	(*CpuInfo)(nil),                             // 167: wandb_internal.CpuInfo
-	(*AppleInfo)(nil),                           // 168: wandb_internal.AppleInfo
-	(*GpuNvidiaInfo)(nil),                       // 169: wandb_internal.GpuNvidiaInfo
-	(*GpuAmdInfo)(nil),                          // 170: wandb_internal.GpuAmdInfo
-	(*TrainiumInfo)(nil),                        // 171: wandb_internal.TrainiumInfo
-	(*TPUInfo)(nil),                             // 172: wandb_internal.TPUInfo
-	(*CoreWeaveInfo)(nil),                       // 173: wandb_internal.CoreWeaveInfo
-	(*EnvironmentRecord)(nil),                   // 174: wandb_internal.EnvironmentRecord
-	(*PythonPackagesRequest)(nil),               // 175: wandb_internal.PythonPackagesRequest
-	(*JobInputPath)(nil),                        // 176: wandb_internal.JobInputPath
-	(*JobInputSource)(nil),                      // 177: wandb_internal.JobInputSource
-	(*JobInputRequest)(nil),                     // 178: wandb_internal.JobInputRequest
-	nil,                                         // 179: wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry
-	nil,                                         // 180: wandb_internal.EnvironmentRecord.DiskEntry
-	nil,                                         // 181: wandb_internal.EnvironmentRecord.SlurmEntry
-	(*PythonPackagesRequest_PythonPackage)(nil), // 182: wandb_internal.PythonPackagesRequest.PythonPackage
-	(*JobInputSource_RunConfigSource)(nil),      // 183: wandb_internal.JobInputSource.RunConfigSource
-	(*JobInputSource_ConfigFileSource)(nil),     // 184: wandb_internal.JobInputSource.ConfigFileSource
-	(*TelemetryRecord)(nil),                     // 185: wandb_internal.TelemetryRecord
-	(*emptypb.Empty)(nil),                       // 186: google.protobuf.Empty
-	(*XRecordInfo)(nil),                         // 187: wandb_internal._RecordInfo
-	(*XResultInfo)(nil),                         // 188: wandb_internal._ResultInfo
-	(*timestamppb.Timestamp)(nil),               // 189: google.protobuf.Timestamp
-	(structpb.NullValue)(0),                     // 190: google.protobuf.NullValue
-	(*SystemMetricsSample)(nil),                 // 191: wandb_internal.SystemMetricsSample
-	(*XRequestInfo)(nil),                        // 192: wandb_internal._RequestInfo
+	(OutputRecord_OutputType)(0),                // 1: wandb_internal.OutputRecord.OutputType
+	(OutputRawRecord_OutputType)(0),             // 2: wandb_internal.OutputRawRecord.OutputType
+	(MetricRecord_MetricGoal)(0),                // 3: wandb_internal.MetricRecord.MetricGoal
+	(FilesItem_PolicyType)(0),                   // 4: wandb_internal.FilesItem.PolicyType
+	(FilesItem_FileType)(0),                     // 5: wandb_internal.FilesItem.FileType
+	(StatsRecord_StatsType)(0),                  // 6: wandb_internal.StatsRecord.StatsType
+	(DeferRequest_DeferState)(0),                // 7: wandb_internal.DeferRequest.DeferState
+	(FileTransferInfoRequest_TransferType)(0),   // 8: wandb_internal.FileTransferInfoRequest.TransferType
+	(*Record)(nil),                              // 9: wandb_internal.Record
+	(*Control)(nil),                             // 10: wandb_internal.Control
+	(*Result)(nil),                              // 11: wandb_internal.Result
+	(*FinalRecord)(nil),                         // 12: wandb_internal.FinalRecord
+	(*VersionInfo)(nil),                         // 13: wandb_internal.VersionInfo
+	(*HeaderRecord)(nil),                        // 14: wandb_internal.HeaderRecord
+	(*FooterRecord)(nil),                        // 15: wandb_internal.FooterRecord
+	(*BranchPoint)(nil),                         // 16: wandb_internal.BranchPoint
+	(*RunRecord)(nil),                           // 17: wandb_internal.RunRecord
+	(*GitRepoRecord)(nil),                       // 18: wandb_internal.GitRepoRecord
+	(*RunUpdateResult)(nil),                     // 19: wandb_internal.RunUpdateResult
+	(*RunExitRecord)(nil),                       // 20: wandb_internal.RunExitRecord
+	(*RunExitResult)(nil),                       // 21: wandb_internal.RunExitResult
+	(*RunPreemptingRecord)(nil),                 // 22: wandb_internal.RunPreemptingRecord
+	(*RunPreemptingResult)(nil),                 // 23: wandb_internal.RunPreemptingResult
+	(*SettingsRecord)(nil),                      // 24: wandb_internal.SettingsRecord
+	(*SettingsItem)(nil),                        // 25: wandb_internal.SettingsItem
+	(*HistoryStep)(nil),                         // 26: wandb_internal.HistoryStep
+	(*HistoryRecord)(nil),                       // 27: wandb_internal.HistoryRecord
+	(*HistoryItem)(nil),                         // 28: wandb_internal.HistoryItem
+	(*HistoryResult)(nil),                       // 29: wandb_internal.HistoryResult
+	(*OutputRecord)(nil),                        // 30: wandb_internal.OutputRecord
+	(*OutputResult)(nil),                        // 31: wandb_internal.OutputResult
+	(*OutputRawRecord)(nil),                     // 32: wandb_internal.OutputRawRecord
+	(*OutputRawResult)(nil),                     // 33: wandb_internal.OutputRawResult
+	(*OutputLoggerRecord)(nil),                  // 34: wandb_internal.OutputLoggerRecord
+	(*MetricRecord)(nil),                        // 35: wandb_internal.MetricRecord
+	(*MetricResult)(nil),                        // 36: wandb_internal.MetricResult
+	(*MetricOptions)(nil),                       // 37: wandb_internal.MetricOptions
+	(*MetricControl)(nil),                       // 38: wandb_internal.MetricControl
+	(*MetricSummary)(nil),                       // 39: wandb_internal.MetricSummary
+	(*ConfigRecord)(nil),                        // 40: wandb_internal.ConfigRecord
+	(*ConfigItem)(nil),                          // 41: wandb_internal.ConfigItem
+	(*ConfigResult)(nil),                        // 42: wandb_internal.ConfigResult
+	(*SummaryRecord)(nil),                       // 43: wandb_internal.SummaryRecord
+	(*SummaryItem)(nil),                         // 44: wandb_internal.SummaryItem
+	(*SummaryResult)(nil),                       // 45: wandb_internal.SummaryResult
+	(*FilesRecord)(nil),                         // 46: wandb_internal.FilesRecord
+	(*FilesItem)(nil),                           // 47: wandb_internal.FilesItem
+	(*FilesResult)(nil),                         // 48: wandb_internal.FilesResult
+	(*StatsRecord)(nil),                         // 49: wandb_internal.StatsRecord
+	(*StatsItem)(nil),                           // 50: wandb_internal.StatsItem
+	(*ArtifactRecord)(nil),                      // 51: wandb_internal.ArtifactRecord
+	(*ArtifactManifest)(nil),                    // 52: wandb_internal.ArtifactManifest
+	(*ArtifactManifestEntry)(nil),               // 53: wandb_internal.ArtifactManifestEntry
+	(*ExtraItem)(nil),                           // 54: wandb_internal.ExtraItem
+	(*StoragePolicyConfigItem)(nil),             // 55: wandb_internal.StoragePolicyConfigItem
+	(*ArtifactResult)(nil),                      // 56: wandb_internal.ArtifactResult
+	(*LinkArtifactResult)(nil),                  // 57: wandb_internal.LinkArtifactResult
+	(*LinkArtifactRequest)(nil),                 // 58: wandb_internal.LinkArtifactRequest
+	(*LinkArtifactResponse)(nil),                // 59: wandb_internal.LinkArtifactResponse
+	(*TBRecord)(nil),                            // 60: wandb_internal.TBRecord
+	(*TBResult)(nil),                            // 61: wandb_internal.TBResult
+	(*AlertRecord)(nil),                         // 62: wandb_internal.AlertRecord
+	(*AlertResult)(nil),                         // 63: wandb_internal.AlertResult
+	(*Request)(nil),                             // 64: wandb_internal.Request
+	(*Response)(nil),                            // 65: wandb_internal.Response
+	(*DeferRequest)(nil),                        // 66: wandb_internal.DeferRequest
+	(*PauseRequest)(nil),                        // 67: wandb_internal.PauseRequest
+	(*PauseResponse)(nil),                       // 68: wandb_internal.PauseResponse
+	(*ResumeRequest)(nil),                       // 69: wandb_internal.ResumeRequest
+	(*ResumeResponse)(nil),                      // 70: wandb_internal.ResumeResponse
+	(*LoginRequest)(nil),                        // 71: wandb_internal.LoginRequest
+	(*LoginResponse)(nil),                       // 72: wandb_internal.LoginResponse
+	(*GetSummaryRequest)(nil),                   // 73: wandb_internal.GetSummaryRequest
+	(*GetSummaryResponse)(nil),                  // 74: wandb_internal.GetSummaryResponse
+	(*GetSystemMetricsRequest)(nil),             // 75: wandb_internal.GetSystemMetricsRequest
+	(*SystemMetricSample)(nil),                  // 76: wandb_internal.SystemMetricSample
+	(*SystemMetricsBuffer)(nil),                 // 77: wandb_internal.SystemMetricsBuffer
+	(*GetSystemMetricsResponse)(nil),            // 78: wandb_internal.GetSystemMetricsResponse
+	(*StatusRequest)(nil),                       // 79: wandb_internal.StatusRequest
+	(*StatusResponse)(nil),                      // 80: wandb_internal.StatusResponse
+	(*StopStatusRequest)(nil),                   // 81: wandb_internal.StopStatusRequest
+	(*StopStatusResponse)(nil),                  // 82: wandb_internal.StopStatusResponse
+	(*NetworkStatusRequest)(nil),                // 83: wandb_internal.NetworkStatusRequest
+	(*NetworkStatusResponse)(nil),               // 84: wandb_internal.NetworkStatusResponse
+	(*HttpResponse)(nil),                        // 85: wandb_internal.HttpResponse
+	(*InternalMessagesRequest)(nil),             // 86: wandb_internal.InternalMessagesRequest
+	(*InternalMessagesResponse)(nil),            // 87: wandb_internal.InternalMessagesResponse
+	(*InternalMessages)(nil),                    // 88: wandb_internal.InternalMessages
+	(*PollExitRequest)(nil),                     // 89: wandb_internal.PollExitRequest
+	(*PollExitResponse)(nil),                    // 90: wandb_internal.PollExitResponse
+	(*OperationStatsRequest)(nil),               // 91: wandb_internal.OperationStatsRequest
+	(*OperationStatsResponse)(nil),              // 92: wandb_internal.OperationStatsResponse
+	(*OperationStats)(nil),                      // 93: wandb_internal.OperationStats
+	(*Operation)(nil),                           // 94: wandb_internal.Operation
+	(*SenderMarkRequest)(nil),                   // 95: wandb_internal.SenderMarkRequest
+	(*SyncFinishRequest)(nil),                   // 96: wandb_internal.SyncFinishRequest
+	(*SyncResponse)(nil),                        // 97: wandb_internal.SyncResponse
+	(*SenderReadRequest)(nil),                   // 98: wandb_internal.SenderReadRequest
+	(*StatusReportRequest)(nil),                 // 99: wandb_internal.StatusReportRequest
+	(*SummaryRecordRequest)(nil),                // 100: wandb_internal.SummaryRecordRequest
+	(*TelemetryRecordRequest)(nil),              // 101: wandb_internal.TelemetryRecordRequest
+	(*ServerInfoRequest)(nil),                   // 102: wandb_internal.ServerInfoRequest
+	(*ServerInfoResponse)(nil),                  // 103: wandb_internal.ServerInfoResponse
+	(*ServerMessages)(nil),                      // 104: wandb_internal.ServerMessages
+	(*ServerMessage)(nil),                       // 105: wandb_internal.ServerMessage
+	(*FileCounts)(nil),                          // 106: wandb_internal.FileCounts
+	(*FilePusherStats)(nil),                     // 107: wandb_internal.FilePusherStats
+	(*FilesUploaded)(nil),                       // 108: wandb_internal.FilesUploaded
+	(*FileTransferInfoRequest)(nil),             // 109: wandb_internal.FileTransferInfoRequest
+	(*LocalInfo)(nil),                           // 110: wandb_internal.LocalInfo
+	(*ShutdownRequest)(nil),                     // 111: wandb_internal.ShutdownRequest
+	(*ShutdownResponse)(nil),                    // 112: wandb_internal.ShutdownResponse
+	(*AttachRequest)(nil),                       // 113: wandb_internal.AttachRequest
+	(*AttachResponse)(nil),                      // 114: wandb_internal.AttachResponse
+	(*TestInjectRequest)(nil),                   // 115: wandb_internal.TestInjectRequest
+	(*TestInjectResponse)(nil),                  // 116: wandb_internal.TestInjectResponse
+	(*HistoryAction)(nil),                       // 117: wandb_internal.HistoryAction
+	(*PartialHistoryRequest)(nil),               // 118: wandb_internal.PartialHistoryRequest
+	(*PartialHistoryResponse)(nil),              // 119: wandb_internal.PartialHistoryResponse
+	(*HistoryStepRequest)(nil),                  // 120: wandb_internal.HistoryStepRequest
+	(*HistoryStepResponse)(nil),                 // 121: wandb_internal.HistoryStepResponse
+	(*SampledHistoryRequest)(nil),               // 122: wandb_internal.SampledHistoryRequest
+	(*SampledHistoryItem)(nil),                  // 123: wandb_internal.SampledHistoryItem
+	(*SampledHistoryResponse)(nil),              // 124: wandb_internal.SampledHistoryResponse
+	(*RunStatusRequest)(nil),                    // 125: wandb_internal.RunStatusRequest
+	(*RunStatusResponse)(nil),                   // 126: wandb_internal.RunStatusResponse
+	(*WaitForRunExitFlushRequest)(nil),          // 127: wandb_internal.WaitForRunExitFlushRequest
+	(*WaitForRunExitFlushResponse)(nil),         // 128: wandb_internal.WaitForRunExitFlushResponse
+	(*CheckVersionRequest)(nil),                 // 129: wandb_internal.CheckVersionRequest
+	(*CheckVersionResponse)(nil),                // 130: wandb_internal.CheckVersionResponse
+	(*JobInfoRequest)(nil),                      // 131: wandb_internal.JobInfoRequest
+	(*JobInfoResponse)(nil),                     // 132: wandb_internal.JobInfoResponse
+	(*LogArtifactRequest)(nil),                  // 133: wandb_internal.LogArtifactRequest
+	(*LogArtifactResponse)(nil),                 // 134: wandb_internal.LogArtifactResponse
+	(*DownloadArtifactRequest)(nil),             // 135: wandb_internal.DownloadArtifactRequest
+	(*DownloadArtifactResponse)(nil),            // 136: wandb_internal.DownloadArtifactResponse
+	(*KeepaliveRequest)(nil),                    // 137: wandb_internal.KeepaliveRequest
+	(*KeepaliveResponse)(nil),                   // 138: wandb_internal.KeepaliveResponse
+	(*ArtifactInfo)(nil),                        // 139: wandb_internal.ArtifactInfo
+	(*GitInfo)(nil),                             // 140: wandb_internal.GitInfo
+	(*GitSource)(nil),                           // 141: wandb_internal.GitSource
+	(*ImageSource)(nil),                         // 142: wandb_internal.ImageSource
+	(*Source)(nil),                              // 143: wandb_internal.Source
+	(*JobSource)(nil),                           // 144: wandb_internal.JobSource
+	(*PartialJobArtifact)(nil),                  // 145: wandb_internal.PartialJobArtifact
+	(*UseArtifactRecord)(nil),                   // 146: wandb_internal.UseArtifactRecord
+	(*UseArtifactResult)(nil),                   // 147: wandb_internal.UseArtifactResult
+	(*CancelRequest)(nil),                       // 148: wandb_internal.CancelRequest
+	(*CancelResponse)(nil),                      // 149: wandb_internal.CancelResponse
+	(*ProbeSystemInfoRequest)(nil),              // 150: wandb_internal.ProbeSystemInfoRequest
+	(*DiskInfo)(nil),                            // 151: wandb_internal.DiskInfo
+	(*MemoryInfo)(nil),                          // 152: wandb_internal.MemoryInfo
+	(*CpuInfo)(nil),                             // 153: wandb_internal.CpuInfo
+	(*AppleInfo)(nil),                           // 154: wandb_internal.AppleInfo
+	(*GpuNvidiaInfo)(nil),                       // 155: wandb_internal.GpuNvidiaInfo
+	(*GpuAmdInfo)(nil),                          // 156: wandb_internal.GpuAmdInfo
+	(*TrainiumInfo)(nil),                        // 157: wandb_internal.TrainiumInfo
+	(*TPUInfo)(nil),                             // 158: wandb_internal.TPUInfo
+	(*CoreWeaveInfo)(nil),                       // 159: wandb_internal.CoreWeaveInfo
+	(*EnvironmentRecord)(nil),                   // 160: wandb_internal.EnvironmentRecord
+	(*PythonPackagesRequest)(nil),               // 161: wandb_internal.PythonPackagesRequest
+	(*JobInputPath)(nil),                        // 162: wandb_internal.JobInputPath
+	(*JobInputSource)(nil),                      // 163: wandb_internal.JobInputSource
+	(*JobInputRequest)(nil),                     // 164: wandb_internal.JobInputRequest
+	nil,                                         // 165: wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry
+	nil,                                         // 166: wandb_internal.EnvironmentRecord.DiskEntry
+	nil,                                         // 167: wandb_internal.EnvironmentRecord.SlurmEntry
+	(*PythonPackagesRequest_PythonPackage)(nil), // 168: wandb_internal.PythonPackagesRequest.PythonPackage
+	(*JobInputSource_RunConfigSource)(nil),      // 169: wandb_internal.JobInputSource.RunConfigSource
+	(*JobInputSource_ConfigFileSource)(nil),     // 170: wandb_internal.JobInputSource.ConfigFileSource
+	(*TelemetryRecord)(nil),                     // 171: wandb_internal.TelemetryRecord
+	(*emptypb.Empty)(nil),                       // 172: google.protobuf.Empty
+	(*EvalTableRecord)(nil),                     // 173: wandb_internal.EvalTableRecord
+	(*XRecordInfo)(nil),                         // 174: wandb_internal._RecordInfo
+	(*XResultInfo)(nil),                         // 175: wandb_internal._ResultInfo
+	(*timestamppb.Timestamp)(nil),               // 176: google.protobuf.Timestamp
+	(*ErrorInfo)(nil),                           // 177: wandb_internal.ErrorInfo
+	(structpb.NullValue)(0),                     // 178: google.protobuf.NullValue
+	(*SystemMetricsSample)(nil),                 // 179: wandb_internal.SystemMetricsSample
+	(*UploadEvalTableRequest)(nil),              // 180: wandb_internal.UploadEvalTableRequest
+	(*UploadEvalTableResponse)(nil),             // 181: wandb_internal.UploadEvalTableResponse
+	(*XRequestInfo)(nil),                        // 182: wandb_internal._RequestInfo
 }
 var file_wandb_proto_wandb_internal_proto_depIdxs = []int32{
-	32,  // 0: wandb_internal.Record.history:type_name -> wandb_internal.HistoryRecord
-	48,  // 1: wandb_internal.Record.summary:type_name -> wandb_internal.SummaryRecord
-	35,  // 2: wandb_internal.Record.output:type_name -> wandb_internal.OutputRecord
-	45,  // 3: wandb_internal.Record.config:type_name -> wandb_internal.ConfigRecord
-	51,  // 4: wandb_internal.Record.files:type_name -> wandb_internal.FilesRecord
-	54,  // 5: wandb_internal.Record.stats:type_name -> wandb_internal.StatsRecord
-	56,  // 6: wandb_internal.Record.artifact:type_name -> wandb_internal.ArtifactRecord
-	65,  // 7: wandb_internal.Record.tbrecord:type_name -> wandb_internal.TBRecord
-	67,  // 8: wandb_internal.Record.alert:type_name -> wandb_internal.AlertRecord
-	185, // 9: wandb_internal.Record.telemetry:type_name -> wandb_internal.TelemetryRecord
-	40,  // 10: wandb_internal.Record.metric:type_name -> wandb_internal.MetricRecord
-	37,  // 11: wandb_internal.Record.output_raw:type_name -> wandb_internal.OutputRawRecord
-	21,  // 12: wandb_internal.Record.run:type_name -> wandb_internal.RunRecord
-	25,  // 13: wandb_internal.Record.exit:type_name -> wandb_internal.RunExitRecord
-	16,  // 14: wandb_internal.Record.final:type_name -> wandb_internal.FinalRecord
-	18,  // 15: wandb_internal.Record.header:type_name -> wandb_internal.HeaderRecord
-	19,  // 16: wandb_internal.Record.footer:type_name -> wandb_internal.FooterRecord
-	27,  // 17: wandb_internal.Record.preempting:type_name -> wandb_internal.RunPreemptingRecord
-	186, // 18: wandb_internal.Record.noop_link_artifact:type_name -> google.protobuf.Empty
-	160, // 19: wandb_internal.Record.use_artifact:type_name -> wandb_internal.UseArtifactRecord
-	174, // 20: wandb_internal.Record.environment:type_name -> wandb_internal.EnvironmentRecord
-	39,  // 21: wandb_internal.Record.output_logger:type_name -> wandb_internal.OutputLoggerRecord
-	148, // 22: wandb_internal.Record.eval_table:type_name -> wandb_internal.EvalTableRecord
-	69,  // 23: wandb_internal.Record.request:type_name -> wandb_internal.Request
-	14,  // 24: wandb_internal.Record.control:type_name -> wandb_internal.Control
-	187, // 25: wandb_internal.Record._info:type_name -> wandb_internal._RecordInfo
-	23,  // 26: wandb_internal.Result.run_result:type_name -> wandb_internal.RunUpdateResult
-	26,  // 27: wandb_internal.Result.exit_result:type_name -> wandb_internal.RunExitResult
-	34,  // 28: wandb_internal.Result.log_result:type_name -> wandb_internal.HistoryResult
-	50,  // 29: wandb_internal.Result.summary_result:type_name -> wandb_internal.SummaryResult
-	36,  // 30: wandb_internal.Result.output_result:type_name -> wandb_internal.OutputResult
-	47,  // 31: wandb_internal.Result.config_result:type_name -> wandb_internal.ConfigResult
-	70,  // 32: wandb_internal.Result.response:type_name -> wandb_internal.Response
-	14,  // 33: wandb_internal.Result.control:type_name -> wandb_internal.Control
-	188, // 34: wandb_internal.Result._info:type_name -> wandb_internal._ResultInfo
-	187, // 35: wandb_internal.FinalRecord._info:type_name -> wandb_internal._RecordInfo
-	187, // 36: wandb_internal.VersionInfo._info:type_name -> wandb_internal._RecordInfo
-	17,  // 37: wandb_internal.HeaderRecord.version_info:type_name -> wandb_internal.VersionInfo
-	187, // 38: wandb_internal.HeaderRecord._info:type_name -> wandb_internal._RecordInfo
-	187, // 39: wandb_internal.FooterRecord._info:type_name -> wandb_internal._RecordInfo
-	45,  // 40: wandb_internal.RunRecord.config:type_name -> wandb_internal.ConfigRecord
-	48,  // 41: wandb_internal.RunRecord.summary:type_name -> wandb_internal.SummaryRecord
-	29,  // 42: wandb_internal.RunRecord.settings:type_name -> wandb_internal.SettingsRecord
-	189, // 43: wandb_internal.RunRecord.start_time:type_name -> google.protobuf.Timestamp
-	185, // 44: wandb_internal.RunRecord.telemetry:type_name -> wandb_internal.TelemetryRecord
-	22,  // 45: wandb_internal.RunRecord.git:type_name -> wandb_internal.GitRepoRecord
-	20,  // 46: wandb_internal.RunRecord.branch_point:type_name -> wandb_internal.BranchPoint
-	187, // 47: wandb_internal.RunRecord._info:type_name -> wandb_internal._RecordInfo
-	21,  // 48: wandb_internal.RunUpdateResult.run:type_name -> wandb_internal.RunRecord
-	24,  // 49: wandb_internal.RunUpdateResult.error:type_name -> wandb_internal.ErrorInfo
-	1,   // 50: wandb_internal.ErrorInfo.code:type_name -> wandb_internal.ErrorInfo.ErrorCode
-	187, // 51: wandb_internal.RunExitRecord._info:type_name -> wandb_internal._RecordInfo
-	187, // 52: wandb_internal.RunPreemptingRecord._info:type_name -> wandb_internal._RecordInfo
-	30,  // 53: wandb_internal.SettingsRecord.item:type_name -> wandb_internal.SettingsItem
-	187, // 54: wandb_internal.SettingsRecord._info:type_name -> wandb_internal._RecordInfo
-	33,  // 55: wandb_internal.HistoryRecord.item:type_name -> wandb_internal.HistoryItem
-	31,  // 56: wandb_internal.HistoryRecord.step:type_name -> wandb_internal.HistoryStep
-	187, // 57: wandb_internal.HistoryRecord._info:type_name -> wandb_internal._RecordInfo
-	190, // 58: wandb_internal.HistoryItem.none:type_name -> google.protobuf.NullValue
-	2,   // 59: wandb_internal.OutputRecord.output_type:type_name -> wandb_internal.OutputRecord.OutputType
-	189, // 60: wandb_internal.OutputRecord.timestamp:type_name -> google.protobuf.Timestamp
-	187, // 61: wandb_internal.OutputRecord._info:type_name -> wandb_internal._RecordInfo
-	3,   // 62: wandb_internal.OutputRawRecord.output_type:type_name -> wandb_internal.OutputRawRecord.OutputType
-	189, // 63: wandb_internal.OutputRawRecord.timestamp:type_name -> google.protobuf.Timestamp
-	187, // 64: wandb_internal.OutputRawRecord._info:type_name -> wandb_internal._RecordInfo
-	42,  // 65: wandb_internal.MetricRecord.options:type_name -> wandb_internal.MetricOptions
-	44,  // 66: wandb_internal.MetricRecord.summary:type_name -> wandb_internal.MetricSummary
-	4,   // 67: wandb_internal.MetricRecord.goal:type_name -> wandb_internal.MetricRecord.MetricGoal
-	43,  // 68: wandb_internal.MetricRecord._control:type_name -> wandb_internal.MetricControl
-	187, // 69: wandb_internal.MetricRecord._info:type_name -> wandb_internal._RecordInfo
-	46,  // 70: wandb_internal.ConfigRecord.update:type_name -> wandb_internal.ConfigItem
-	46,  // 71: wandb_internal.ConfigRecord.remove:type_name -> wandb_internal.ConfigItem
-	187, // 72: wandb_internal.ConfigRecord._info:type_name -> wandb_internal._RecordInfo
-	49,  // 73: wandb_internal.SummaryRecord.update:type_name -> wandb_internal.SummaryItem
-	49,  // 74: wandb_internal.SummaryRecord.remove:type_name -> wandb_internal.SummaryItem
-	187, // 75: wandb_internal.SummaryRecord._info:type_name -> wandb_internal._RecordInfo
-	52,  // 76: wandb_internal.FilesRecord.files:type_name -> wandb_internal.FilesItem
-	187, // 77: wandb_internal.FilesRecord._info:type_name -> wandb_internal._RecordInfo
-	5,   // 78: wandb_internal.FilesItem.policy:type_name -> wandb_internal.FilesItem.PolicyType
-	6,   // 79: wandb_internal.FilesItem.type:type_name -> wandb_internal.FilesItem.FileType
-	7,   // 80: wandb_internal.StatsRecord.stats_type:type_name -> wandb_internal.StatsRecord.StatsType
-	189, // 81: wandb_internal.StatsRecord.timestamp:type_name -> google.protobuf.Timestamp
-	55,  // 82: wandb_internal.StatsRecord.item:type_name -> wandb_internal.StatsItem
-	191, // 83: wandb_internal.StatsRecord.sample:type_name -> wandb_internal.SystemMetricsSample
-	187, // 84: wandb_internal.StatsRecord._info:type_name -> wandb_internal._RecordInfo
-	57,  // 85: wandb_internal.ArtifactRecord.manifest:type_name -> wandb_internal.ArtifactManifest
-	187, // 86: wandb_internal.ArtifactRecord._info:type_name -> wandb_internal._RecordInfo
-	60,  // 87: wandb_internal.ArtifactManifest.storage_policy_config:type_name -> wandb_internal.StoragePolicyConfigItem
-	58,  // 88: wandb_internal.ArtifactManifest.contents:type_name -> wandb_internal.ArtifactManifestEntry
-	59,  // 89: wandb_internal.ArtifactManifestEntry.extra:type_name -> wandb_internal.ExtraItem
-	187, // 90: wandb_internal.LinkArtifactRequest._info:type_name -> wandb_internal._RecordInfo
-	187, // 91: wandb_internal.TBRecord._info:type_name -> wandb_internal._RecordInfo
-	187, // 92: wandb_internal.AlertRecord._info:type_name -> wandb_internal._RecordInfo
-	86,  // 93: wandb_internal.Request.stop_status:type_name -> wandb_internal.StopStatusRequest
-	88,  // 94: wandb_internal.Request.network_status:type_name -> wandb_internal.NetworkStatusRequest
-	71,  // 95: wandb_internal.Request.defer:type_name -> wandb_internal.DeferRequest
-	78,  // 96: wandb_internal.Request.get_summary:type_name -> wandb_internal.GetSummaryRequest
-	76,  // 97: wandb_internal.Request.login:type_name -> wandb_internal.LoginRequest
-	72,  // 98: wandb_internal.Request.pause:type_name -> wandb_internal.PauseRequest
-	74,  // 99: wandb_internal.Request.resume:type_name -> wandb_internal.ResumeRequest
-	94,  // 100: wandb_internal.Request.poll_exit:type_name -> wandb_internal.PollExitRequest
-	127, // 101: wandb_internal.Request.sampled_history:type_name -> wandb_internal.SampledHistoryRequest
-	123, // 102: wandb_internal.Request.partial_history:type_name -> wandb_internal.PartialHistoryRequest
-	125, // 103: wandb_internal.Request.history_step:type_name -> wandb_internal.HistoryStepRequest
-	134, // 104: wandb_internal.Request.check_version:type_name -> wandb_internal.CheckVersionRequest
-	138, // 105: wandb_internal.Request.log_artifact:type_name -> wandb_internal.LogArtifactRequest
-	149, // 106: wandb_internal.Request.download_artifact:type_name -> wandb_internal.DownloadArtifactRequest
-	151, // 107: wandb_internal.Request.keepalive:type_name -> wandb_internal.KeepaliveRequest
-	130, // 108: wandb_internal.Request.run_status:type_name -> wandb_internal.RunStatusRequest
-	162, // 109: wandb_internal.Request.cancel:type_name -> wandb_internal.CancelRequest
-	91,  // 110: wandb_internal.Request.internal_messages:type_name -> wandb_internal.InternalMessagesRequest
-	175, // 111: wandb_internal.Request.python_packages:type_name -> wandb_internal.PythonPackagesRequest
-	116, // 112: wandb_internal.Request.shutdown:type_name -> wandb_internal.ShutdownRequest
-	118, // 113: wandb_internal.Request.attach:type_name -> wandb_internal.AttachRequest
-	84,  // 114: wandb_internal.Request.status:type_name -> wandb_internal.StatusRequest
-	107, // 115: wandb_internal.Request.server_info:type_name -> wandb_internal.ServerInfoRequest
-	100, // 116: wandb_internal.Request.sender_mark:type_name -> wandb_internal.SenderMarkRequest
-	103, // 117: wandb_internal.Request.sender_read:type_name -> wandb_internal.SenderReadRequest
-	104, // 118: wandb_internal.Request.status_report:type_name -> wandb_internal.StatusReportRequest
-	105, // 119: wandb_internal.Request.summary_record:type_name -> wandb_internal.SummaryRecordRequest
-	106, // 120: wandb_internal.Request.telemetry_record:type_name -> wandb_internal.TelemetryRecordRequest
-	136, // 121: wandb_internal.Request.job_info:type_name -> wandb_internal.JobInfoRequest
-	80,  // 122: wandb_internal.Request.get_system_metrics:type_name -> wandb_internal.GetSystemMetricsRequest
-	178, // 123: wandb_internal.Request.job_input:type_name -> wandb_internal.JobInputRequest
-	63,  // 124: wandb_internal.Request.link_artifact:type_name -> wandb_internal.LinkArtifactRequest
-	101, // 125: wandb_internal.Request.sync_finish:type_name -> wandb_internal.SyncFinishRequest
-	132, // 126: wandb_internal.Request.wait_for_run_exit_flush:type_name -> wandb_internal.WaitForRunExitFlushRequest
-	96,  // 127: wandb_internal.Request.operations:type_name -> wandb_internal.OperationStatsRequest
-	164, // 128: wandb_internal.Request.probe_system_info:type_name -> wandb_internal.ProbeSystemInfoRequest
-	140, // 129: wandb_internal.Request.upload_eval_table:type_name -> wandb_internal.UploadEvalTableRequest
-	120, // 130: wandb_internal.Request.test_inject:type_name -> wandb_internal.TestInjectRequest
-	152, // 131: wandb_internal.Response.keepalive_response:type_name -> wandb_internal.KeepaliveResponse
-	87,  // 132: wandb_internal.Response.stop_status_response:type_name -> wandb_internal.StopStatusResponse
-	89,  // 133: wandb_internal.Response.network_status_response:type_name -> wandb_internal.NetworkStatusResponse
-	77,  // 134: wandb_internal.Response.login_response:type_name -> wandb_internal.LoginResponse
-	79,  // 135: wandb_internal.Response.get_summary_response:type_name -> wandb_internal.GetSummaryResponse
-	95,  // 136: wandb_internal.Response.poll_exit_response:type_name -> wandb_internal.PollExitResponse
-	129, // 137: wandb_internal.Response.sampled_history_response:type_name -> wandb_internal.SampledHistoryResponse
-	126, // 138: wandb_internal.Response.history_step_response:type_name -> wandb_internal.HistoryStepResponse
-	135, // 139: wandb_internal.Response.check_version_response:type_name -> wandb_internal.CheckVersionResponse
-	139, // 140: wandb_internal.Response.log_artifact_response:type_name -> wandb_internal.LogArtifactResponse
-	150, // 141: wandb_internal.Response.download_artifact_response:type_name -> wandb_internal.DownloadArtifactResponse
-	131, // 142: wandb_internal.Response.run_status_response:type_name -> wandb_internal.RunStatusResponse
-	163, // 143: wandb_internal.Response.cancel_response:type_name -> wandb_internal.CancelResponse
-	92,  // 144: wandb_internal.Response.internal_messages_response:type_name -> wandb_internal.InternalMessagesResponse
-	117, // 145: wandb_internal.Response.shutdown_response:type_name -> wandb_internal.ShutdownResponse
-	119, // 146: wandb_internal.Response.attach_response:type_name -> wandb_internal.AttachResponse
-	85,  // 147: wandb_internal.Response.status_response:type_name -> wandb_internal.StatusResponse
-	108, // 148: wandb_internal.Response.server_info_response:type_name -> wandb_internal.ServerInfoResponse
-	137, // 149: wandb_internal.Response.job_info_response:type_name -> wandb_internal.JobInfoResponse
-	83,  // 150: wandb_internal.Response.get_system_metrics_response:type_name -> wandb_internal.GetSystemMetricsResponse
-	64,  // 151: wandb_internal.Response.link_artifact_response:type_name -> wandb_internal.LinkArtifactResponse
-	102, // 152: wandb_internal.Response.sync_response:type_name -> wandb_internal.SyncResponse
-	133, // 153: wandb_internal.Response.wait_for_run_exit_flush_response:type_name -> wandb_internal.WaitForRunExitFlushResponse
-	97,  // 154: wandb_internal.Response.operations_response:type_name -> wandb_internal.OperationStatsResponse
-	147, // 155: wandb_internal.Response.upload_eval_table_response:type_name -> wandb_internal.UploadEvalTableResponse
-	121, // 156: wandb_internal.Response.test_inject_response:type_name -> wandb_internal.TestInjectResponse
-	8,   // 157: wandb_internal.DeferRequest.state:type_name -> wandb_internal.DeferRequest.DeferState
-	192, // 158: wandb_internal.PauseRequest._info:type_name -> wandb_internal._RequestInfo
-	192, // 159: wandb_internal.ResumeRequest._info:type_name -> wandb_internal._RequestInfo
-	192, // 160: wandb_internal.LoginRequest._info:type_name -> wandb_internal._RequestInfo
-	192, // 161: wandb_internal.GetSummaryRequest._info:type_name -> wandb_internal._RequestInfo
-	49,  // 162: wandb_internal.GetSummaryResponse.item:type_name -> wandb_internal.SummaryItem
-	192, // 163: wandb_internal.GetSystemMetricsRequest._info:type_name -> wandb_internal._RequestInfo
-	189, // 164: wandb_internal.SystemMetricSample.timestamp:type_name -> google.protobuf.Timestamp
-	81,  // 165: wandb_internal.SystemMetricsBuffer.record:type_name -> wandb_internal.SystemMetricSample
-	179, // 166: wandb_internal.GetSystemMetricsResponse.system_metrics:type_name -> wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry
-	192, // 167: wandb_internal.StatusRequest._info:type_name -> wandb_internal._RequestInfo
-	192, // 168: wandb_internal.StopStatusRequest._info:type_name -> wandb_internal._RequestInfo
-	192, // 169: wandb_internal.NetworkStatusRequest._info:type_name -> wandb_internal._RequestInfo
-	90,  // 170: wandb_internal.NetworkStatusResponse.network_responses:type_name -> wandb_internal.HttpResponse
-	192, // 171: wandb_internal.InternalMessagesRequest._info:type_name -> wandb_internal._RequestInfo
-	93,  // 172: wandb_internal.InternalMessagesResponse.messages:type_name -> wandb_internal.InternalMessages
-	192, // 173: wandb_internal.PollExitRequest._info:type_name -> wandb_internal._RequestInfo
-	26,  // 174: wandb_internal.PollExitResponse.exit_result:type_name -> wandb_internal.RunExitResult
-	112, // 175: wandb_internal.PollExitResponse.pusher_stats:type_name -> wandb_internal.FilePusherStats
-	111, // 176: wandb_internal.PollExitResponse.file_counts:type_name -> wandb_internal.FileCounts
-	98,  // 177: wandb_internal.PollExitResponse.operation_stats:type_name -> wandb_internal.OperationStats
-	192, // 178: wandb_internal.OperationStatsRequest._info:type_name -> wandb_internal._RequestInfo
-	98,  // 179: wandb_internal.OperationStatsResponse.operation_stats:type_name -> wandb_internal.OperationStats
-	99,  // 180: wandb_internal.OperationStats.operations:type_name -> wandb_internal.Operation
-	99,  // 181: wandb_internal.Operation.subtasks:type_name -> wandb_internal.Operation
-	24,  // 182: wandb_internal.SyncResponse.error:type_name -> wandb_internal.ErrorInfo
-	189, // 183: wandb_internal.StatusReportRequest.sync_time:type_name -> google.protobuf.Timestamp
-	48,  // 184: wandb_internal.SummaryRecordRequest.summary:type_name -> wandb_internal.SummaryRecord
-	185, // 185: wandb_internal.TelemetryRecordRequest.telemetry:type_name -> wandb_internal.TelemetryRecord
-	192, // 186: wandb_internal.ServerInfoRequest._info:type_name -> wandb_internal._RequestInfo
-	115, // 187: wandb_internal.ServerInfoResponse.local_info:type_name -> wandb_internal.LocalInfo
-	109, // 188: wandb_internal.ServerInfoResponse.server_messages:type_name -> wandb_internal.ServerMessages
-	110, // 189: wandb_internal.ServerMessages.item:type_name -> wandb_internal.ServerMessage
-	9,   // 190: wandb_internal.FileTransferInfoRequest.type:type_name -> wandb_internal.FileTransferInfoRequest.TransferType
-	111, // 191: wandb_internal.FileTransferInfoRequest.file_counts:type_name -> wandb_internal.FileCounts
-	192, // 192: wandb_internal.ShutdownRequest._info:type_name -> wandb_internal._RequestInfo
-	192, // 193: wandb_internal.AttachRequest._info:type_name -> wandb_internal._RequestInfo
-	21,  // 194: wandb_internal.AttachResponse.run:type_name -> wandb_internal.RunRecord
-	24,  // 195: wandb_internal.AttachResponse.error:type_name -> wandb_internal.ErrorInfo
-	192, // 196: wandb_internal.TestInjectRequest._info:type_name -> wandb_internal._RequestInfo
-	33,  // 197: wandb_internal.PartialHistoryRequest.item:type_name -> wandb_internal.HistoryItem
-	31,  // 198: wandb_internal.PartialHistoryRequest.step:type_name -> wandb_internal.HistoryStep
-	122, // 199: wandb_internal.PartialHistoryRequest.action:type_name -> wandb_internal.HistoryAction
-	192, // 200: wandb_internal.PartialHistoryRequest._info:type_name -> wandb_internal._RequestInfo
-	192, // 201: wandb_internal.SampledHistoryRequest._info:type_name -> wandb_internal._RequestInfo
-	128, // 202: wandb_internal.SampledHistoryResponse.item:type_name -> wandb_internal.SampledHistoryItem
-	192, // 203: wandb_internal.RunStatusRequest._info:type_name -> wandb_internal._RequestInfo
-	189, // 204: wandb_internal.RunStatusResponse.sync_time:type_name -> google.protobuf.Timestamp
-	192, // 205: wandb_internal.CheckVersionRequest._info:type_name -> wandb_internal._RequestInfo
-	192, // 206: wandb_internal.JobInfoRequest._info:type_name -> wandb_internal._RequestInfo
-	56,  // 207: wandb_internal.LogArtifactRequest.artifact:type_name -> wandb_internal.ArtifactRecord
-	192, // 208: wandb_internal.LogArtifactRequest._info:type_name -> wandb_internal._RequestInfo
-	141, // 209: wandb_internal.UploadEvalTableRequest.table:type_name -> wandb_internal.EvalTableData
-	192, // 210: wandb_internal.UploadEvalTableRequest._info:type_name -> wandb_internal._RequestInfo
-	145, // 211: wandb_internal.EvalTableData.dataset_fields:type_name -> wandb_internal.EvalTableField
-	146, // 212: wandb_internal.EvalTableData.scorers:type_name -> wandb_internal.EvalTableScorer
-	142, // 213: wandb_internal.EvalTableData.rows:type_name -> wandb_internal.EvalTableRow
-	143, // 214: wandb_internal.EvalTableRow.input:type_name -> wandb_internal.EvalTableRowValues
-	143, // 215: wandb_internal.EvalTableRow.output:type_name -> wandb_internal.EvalTableRowValues
-	144, // 216: wandb_internal.EvalTableRow.scores:type_name -> wandb_internal.EvalTableValue
-	144, // 217: wandb_internal.EvalTableRowValues.values:type_name -> wandb_internal.EvalTableValue
-	10,  // 218: wandb_internal.EvalTableField.source:type_name -> wandb_internal.EvalTableField.Source
-	11,  // 219: wandb_internal.EvalTableField.value_type:type_name -> wandb_internal.EvalTableField.ValueType
-	12,  // 220: wandb_internal.EvalTableScorer.value_type:type_name -> wandb_internal.EvalTableScorer.ValueType
-	24,  // 221: wandb_internal.UploadEvalTableResponse.error:type_name -> wandb_internal.ErrorInfo
-	141, // 222: wandb_internal.EvalTableRecord.table:type_name -> wandb_internal.EvalTableData
-	187, // 223: wandb_internal.EvalTableRecord._info:type_name -> wandb_internal._RecordInfo
-	192, // 224: wandb_internal.DownloadArtifactRequest._info:type_name -> wandb_internal._RequestInfo
-	192, // 225: wandb_internal.KeepaliveRequest._info:type_name -> wandb_internal._RequestInfo
-	154, // 226: wandb_internal.GitSource.git_info:type_name -> wandb_internal.GitInfo
-	155, // 227: wandb_internal.Source.git:type_name -> wandb_internal.GitSource
-	153, // 228: wandb_internal.Source.artifact:type_name -> wandb_internal.ArtifactInfo
-	156, // 229: wandb_internal.Source.image:type_name -> wandb_internal.ImageSource
-	157, // 230: wandb_internal.JobSource.source:type_name -> wandb_internal.Source
-	158, // 231: wandb_internal.PartialJobArtifact.source_info:type_name -> wandb_internal.JobSource
-	159, // 232: wandb_internal.UseArtifactRecord.partial:type_name -> wandb_internal.PartialJobArtifact
-	187, // 233: wandb_internal.UseArtifactRecord._info:type_name -> wandb_internal._RecordInfo
-	192, // 234: wandb_internal.CancelRequest._info:type_name -> wandb_internal._RequestInfo
-	189, // 235: wandb_internal.EnvironmentRecord.started_at:type_name -> google.protobuf.Timestamp
-	22,  // 236: wandb_internal.EnvironmentRecord.git:type_name -> wandb_internal.GitRepoRecord
-	180, // 237: wandb_internal.EnvironmentRecord.disk:type_name -> wandb_internal.EnvironmentRecord.DiskEntry
-	166, // 238: wandb_internal.EnvironmentRecord.memory:type_name -> wandb_internal.MemoryInfo
-	167, // 239: wandb_internal.EnvironmentRecord.cpu:type_name -> wandb_internal.CpuInfo
-	168, // 240: wandb_internal.EnvironmentRecord.apple:type_name -> wandb_internal.AppleInfo
-	169, // 241: wandb_internal.EnvironmentRecord.gpu_nvidia:type_name -> wandb_internal.GpuNvidiaInfo
-	170, // 242: wandb_internal.EnvironmentRecord.gpu_amd:type_name -> wandb_internal.GpuAmdInfo
-	181, // 243: wandb_internal.EnvironmentRecord.slurm:type_name -> wandb_internal.EnvironmentRecord.SlurmEntry
-	171, // 244: wandb_internal.EnvironmentRecord.trainium:type_name -> wandb_internal.TrainiumInfo
-	172, // 245: wandb_internal.EnvironmentRecord.tpu:type_name -> wandb_internal.TPUInfo
-	173, // 246: wandb_internal.EnvironmentRecord.coreweave:type_name -> wandb_internal.CoreWeaveInfo
-	187, // 247: wandb_internal.EnvironmentRecord._info:type_name -> wandb_internal._RecordInfo
-	182, // 248: wandb_internal.PythonPackagesRequest.package:type_name -> wandb_internal.PythonPackagesRequest.PythonPackage
-	183, // 249: wandb_internal.JobInputSource.run_config:type_name -> wandb_internal.JobInputSource.RunConfigSource
-	184, // 250: wandb_internal.JobInputSource.file:type_name -> wandb_internal.JobInputSource.ConfigFileSource
-	177, // 251: wandb_internal.JobInputRequest.input_source:type_name -> wandb_internal.JobInputSource
-	176, // 252: wandb_internal.JobInputRequest.include_paths:type_name -> wandb_internal.JobInputPath
-	176, // 253: wandb_internal.JobInputRequest.exclude_paths:type_name -> wandb_internal.JobInputPath
-	82,  // 254: wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry.value:type_name -> wandb_internal.SystemMetricsBuffer
-	165, // 255: wandb_internal.EnvironmentRecord.DiskEntry.value:type_name -> wandb_internal.DiskInfo
-	256, // [256:256] is the sub-list for method output_type
-	256, // [256:256] is the sub-list for method input_type
-	256, // [256:256] is the sub-list for extension type_name
-	256, // [256:256] is the sub-list for extension extendee
-	0,   // [0:256] is the sub-list for field type_name
+	27,  // 0: wandb_internal.Record.history:type_name -> wandb_internal.HistoryRecord
+	43,  // 1: wandb_internal.Record.summary:type_name -> wandb_internal.SummaryRecord
+	30,  // 2: wandb_internal.Record.output:type_name -> wandb_internal.OutputRecord
+	40,  // 3: wandb_internal.Record.config:type_name -> wandb_internal.ConfigRecord
+	46,  // 4: wandb_internal.Record.files:type_name -> wandb_internal.FilesRecord
+	49,  // 5: wandb_internal.Record.stats:type_name -> wandb_internal.StatsRecord
+	51,  // 6: wandb_internal.Record.artifact:type_name -> wandb_internal.ArtifactRecord
+	60,  // 7: wandb_internal.Record.tbrecord:type_name -> wandb_internal.TBRecord
+	62,  // 8: wandb_internal.Record.alert:type_name -> wandb_internal.AlertRecord
+	171, // 9: wandb_internal.Record.telemetry:type_name -> wandb_internal.TelemetryRecord
+	35,  // 10: wandb_internal.Record.metric:type_name -> wandb_internal.MetricRecord
+	32,  // 11: wandb_internal.Record.output_raw:type_name -> wandb_internal.OutputRawRecord
+	17,  // 12: wandb_internal.Record.run:type_name -> wandb_internal.RunRecord
+	20,  // 13: wandb_internal.Record.exit:type_name -> wandb_internal.RunExitRecord
+	12,  // 14: wandb_internal.Record.final:type_name -> wandb_internal.FinalRecord
+	14,  // 15: wandb_internal.Record.header:type_name -> wandb_internal.HeaderRecord
+	15,  // 16: wandb_internal.Record.footer:type_name -> wandb_internal.FooterRecord
+	22,  // 17: wandb_internal.Record.preempting:type_name -> wandb_internal.RunPreemptingRecord
+	172, // 18: wandb_internal.Record.noop_link_artifact:type_name -> google.protobuf.Empty
+	146, // 19: wandb_internal.Record.use_artifact:type_name -> wandb_internal.UseArtifactRecord
+	160, // 20: wandb_internal.Record.environment:type_name -> wandb_internal.EnvironmentRecord
+	34,  // 21: wandb_internal.Record.output_logger:type_name -> wandb_internal.OutputLoggerRecord
+	173, // 22: wandb_internal.Record.eval_table:type_name -> wandb_internal.EvalTableRecord
+	64,  // 23: wandb_internal.Record.request:type_name -> wandb_internal.Request
+	10,  // 24: wandb_internal.Record.control:type_name -> wandb_internal.Control
+	174, // 25: wandb_internal.Record._info:type_name -> wandb_internal._RecordInfo
+	19,  // 26: wandb_internal.Result.run_result:type_name -> wandb_internal.RunUpdateResult
+	21,  // 27: wandb_internal.Result.exit_result:type_name -> wandb_internal.RunExitResult
+	29,  // 28: wandb_internal.Result.log_result:type_name -> wandb_internal.HistoryResult
+	45,  // 29: wandb_internal.Result.summary_result:type_name -> wandb_internal.SummaryResult
+	31,  // 30: wandb_internal.Result.output_result:type_name -> wandb_internal.OutputResult
+	42,  // 31: wandb_internal.Result.config_result:type_name -> wandb_internal.ConfigResult
+	65,  // 32: wandb_internal.Result.response:type_name -> wandb_internal.Response
+	10,  // 33: wandb_internal.Result.control:type_name -> wandb_internal.Control
+	175, // 34: wandb_internal.Result._info:type_name -> wandb_internal._ResultInfo
+	174, // 35: wandb_internal.FinalRecord._info:type_name -> wandb_internal._RecordInfo
+	174, // 36: wandb_internal.VersionInfo._info:type_name -> wandb_internal._RecordInfo
+	13,  // 37: wandb_internal.HeaderRecord.version_info:type_name -> wandb_internal.VersionInfo
+	174, // 38: wandb_internal.HeaderRecord._info:type_name -> wandb_internal._RecordInfo
+	174, // 39: wandb_internal.FooterRecord._info:type_name -> wandb_internal._RecordInfo
+	40,  // 40: wandb_internal.RunRecord.config:type_name -> wandb_internal.ConfigRecord
+	43,  // 41: wandb_internal.RunRecord.summary:type_name -> wandb_internal.SummaryRecord
+	24,  // 42: wandb_internal.RunRecord.settings:type_name -> wandb_internal.SettingsRecord
+	176, // 43: wandb_internal.RunRecord.start_time:type_name -> google.protobuf.Timestamp
+	171, // 44: wandb_internal.RunRecord.telemetry:type_name -> wandb_internal.TelemetryRecord
+	18,  // 45: wandb_internal.RunRecord.git:type_name -> wandb_internal.GitRepoRecord
+	16,  // 46: wandb_internal.RunRecord.branch_point:type_name -> wandb_internal.BranchPoint
+	174, // 47: wandb_internal.RunRecord._info:type_name -> wandb_internal._RecordInfo
+	17,  // 48: wandb_internal.RunUpdateResult.run:type_name -> wandb_internal.RunRecord
+	177, // 49: wandb_internal.RunUpdateResult.error:type_name -> wandb_internal.ErrorInfo
+	174, // 50: wandb_internal.RunExitRecord._info:type_name -> wandb_internal._RecordInfo
+	174, // 51: wandb_internal.RunPreemptingRecord._info:type_name -> wandb_internal._RecordInfo
+	25,  // 52: wandb_internal.SettingsRecord.item:type_name -> wandb_internal.SettingsItem
+	174, // 53: wandb_internal.SettingsRecord._info:type_name -> wandb_internal._RecordInfo
+	28,  // 54: wandb_internal.HistoryRecord.item:type_name -> wandb_internal.HistoryItem
+	26,  // 55: wandb_internal.HistoryRecord.step:type_name -> wandb_internal.HistoryStep
+	174, // 56: wandb_internal.HistoryRecord._info:type_name -> wandb_internal._RecordInfo
+	178, // 57: wandb_internal.HistoryItem.none:type_name -> google.protobuf.NullValue
+	1,   // 58: wandb_internal.OutputRecord.output_type:type_name -> wandb_internal.OutputRecord.OutputType
+	176, // 59: wandb_internal.OutputRecord.timestamp:type_name -> google.protobuf.Timestamp
+	174, // 60: wandb_internal.OutputRecord._info:type_name -> wandb_internal._RecordInfo
+	2,   // 61: wandb_internal.OutputRawRecord.output_type:type_name -> wandb_internal.OutputRawRecord.OutputType
+	176, // 62: wandb_internal.OutputRawRecord.timestamp:type_name -> google.protobuf.Timestamp
+	174, // 63: wandb_internal.OutputRawRecord._info:type_name -> wandb_internal._RecordInfo
+	37,  // 64: wandb_internal.MetricRecord.options:type_name -> wandb_internal.MetricOptions
+	39,  // 65: wandb_internal.MetricRecord.summary:type_name -> wandb_internal.MetricSummary
+	3,   // 66: wandb_internal.MetricRecord.goal:type_name -> wandb_internal.MetricRecord.MetricGoal
+	38,  // 67: wandb_internal.MetricRecord._control:type_name -> wandb_internal.MetricControl
+	174, // 68: wandb_internal.MetricRecord._info:type_name -> wandb_internal._RecordInfo
+	41,  // 69: wandb_internal.ConfigRecord.update:type_name -> wandb_internal.ConfigItem
+	41,  // 70: wandb_internal.ConfigRecord.remove:type_name -> wandb_internal.ConfigItem
+	174, // 71: wandb_internal.ConfigRecord._info:type_name -> wandb_internal._RecordInfo
+	44,  // 72: wandb_internal.SummaryRecord.update:type_name -> wandb_internal.SummaryItem
+	44,  // 73: wandb_internal.SummaryRecord.remove:type_name -> wandb_internal.SummaryItem
+	174, // 74: wandb_internal.SummaryRecord._info:type_name -> wandb_internal._RecordInfo
+	47,  // 75: wandb_internal.FilesRecord.files:type_name -> wandb_internal.FilesItem
+	174, // 76: wandb_internal.FilesRecord._info:type_name -> wandb_internal._RecordInfo
+	4,   // 77: wandb_internal.FilesItem.policy:type_name -> wandb_internal.FilesItem.PolicyType
+	5,   // 78: wandb_internal.FilesItem.type:type_name -> wandb_internal.FilesItem.FileType
+	6,   // 79: wandb_internal.StatsRecord.stats_type:type_name -> wandb_internal.StatsRecord.StatsType
+	176, // 80: wandb_internal.StatsRecord.timestamp:type_name -> google.protobuf.Timestamp
+	50,  // 81: wandb_internal.StatsRecord.item:type_name -> wandb_internal.StatsItem
+	179, // 82: wandb_internal.StatsRecord.sample:type_name -> wandb_internal.SystemMetricsSample
+	174, // 83: wandb_internal.StatsRecord._info:type_name -> wandb_internal._RecordInfo
+	52,  // 84: wandb_internal.ArtifactRecord.manifest:type_name -> wandb_internal.ArtifactManifest
+	174, // 85: wandb_internal.ArtifactRecord._info:type_name -> wandb_internal._RecordInfo
+	55,  // 86: wandb_internal.ArtifactManifest.storage_policy_config:type_name -> wandb_internal.StoragePolicyConfigItem
+	53,  // 87: wandb_internal.ArtifactManifest.contents:type_name -> wandb_internal.ArtifactManifestEntry
+	54,  // 88: wandb_internal.ArtifactManifestEntry.extra:type_name -> wandb_internal.ExtraItem
+	174, // 89: wandb_internal.LinkArtifactRequest._info:type_name -> wandb_internal._RecordInfo
+	174, // 90: wandb_internal.TBRecord._info:type_name -> wandb_internal._RecordInfo
+	174, // 91: wandb_internal.AlertRecord._info:type_name -> wandb_internal._RecordInfo
+	81,  // 92: wandb_internal.Request.stop_status:type_name -> wandb_internal.StopStatusRequest
+	83,  // 93: wandb_internal.Request.network_status:type_name -> wandb_internal.NetworkStatusRequest
+	66,  // 94: wandb_internal.Request.defer:type_name -> wandb_internal.DeferRequest
+	73,  // 95: wandb_internal.Request.get_summary:type_name -> wandb_internal.GetSummaryRequest
+	71,  // 96: wandb_internal.Request.login:type_name -> wandb_internal.LoginRequest
+	67,  // 97: wandb_internal.Request.pause:type_name -> wandb_internal.PauseRequest
+	69,  // 98: wandb_internal.Request.resume:type_name -> wandb_internal.ResumeRequest
+	89,  // 99: wandb_internal.Request.poll_exit:type_name -> wandb_internal.PollExitRequest
+	122, // 100: wandb_internal.Request.sampled_history:type_name -> wandb_internal.SampledHistoryRequest
+	118, // 101: wandb_internal.Request.partial_history:type_name -> wandb_internal.PartialHistoryRequest
+	120, // 102: wandb_internal.Request.history_step:type_name -> wandb_internal.HistoryStepRequest
+	129, // 103: wandb_internal.Request.check_version:type_name -> wandb_internal.CheckVersionRequest
+	133, // 104: wandb_internal.Request.log_artifact:type_name -> wandb_internal.LogArtifactRequest
+	135, // 105: wandb_internal.Request.download_artifact:type_name -> wandb_internal.DownloadArtifactRequest
+	137, // 106: wandb_internal.Request.keepalive:type_name -> wandb_internal.KeepaliveRequest
+	125, // 107: wandb_internal.Request.run_status:type_name -> wandb_internal.RunStatusRequest
+	148, // 108: wandb_internal.Request.cancel:type_name -> wandb_internal.CancelRequest
+	86,  // 109: wandb_internal.Request.internal_messages:type_name -> wandb_internal.InternalMessagesRequest
+	161, // 110: wandb_internal.Request.python_packages:type_name -> wandb_internal.PythonPackagesRequest
+	111, // 111: wandb_internal.Request.shutdown:type_name -> wandb_internal.ShutdownRequest
+	113, // 112: wandb_internal.Request.attach:type_name -> wandb_internal.AttachRequest
+	79,  // 113: wandb_internal.Request.status:type_name -> wandb_internal.StatusRequest
+	102, // 114: wandb_internal.Request.server_info:type_name -> wandb_internal.ServerInfoRequest
+	95,  // 115: wandb_internal.Request.sender_mark:type_name -> wandb_internal.SenderMarkRequest
+	98,  // 116: wandb_internal.Request.sender_read:type_name -> wandb_internal.SenderReadRequest
+	99,  // 117: wandb_internal.Request.status_report:type_name -> wandb_internal.StatusReportRequest
+	100, // 118: wandb_internal.Request.summary_record:type_name -> wandb_internal.SummaryRecordRequest
+	101, // 119: wandb_internal.Request.telemetry_record:type_name -> wandb_internal.TelemetryRecordRequest
+	131, // 120: wandb_internal.Request.job_info:type_name -> wandb_internal.JobInfoRequest
+	75,  // 121: wandb_internal.Request.get_system_metrics:type_name -> wandb_internal.GetSystemMetricsRequest
+	164, // 122: wandb_internal.Request.job_input:type_name -> wandb_internal.JobInputRequest
+	58,  // 123: wandb_internal.Request.link_artifact:type_name -> wandb_internal.LinkArtifactRequest
+	96,  // 124: wandb_internal.Request.sync_finish:type_name -> wandb_internal.SyncFinishRequest
+	127, // 125: wandb_internal.Request.wait_for_run_exit_flush:type_name -> wandb_internal.WaitForRunExitFlushRequest
+	91,  // 126: wandb_internal.Request.operations:type_name -> wandb_internal.OperationStatsRequest
+	150, // 127: wandb_internal.Request.probe_system_info:type_name -> wandb_internal.ProbeSystemInfoRequest
+	180, // 128: wandb_internal.Request.upload_eval_table:type_name -> wandb_internal.UploadEvalTableRequest
+	115, // 129: wandb_internal.Request.test_inject:type_name -> wandb_internal.TestInjectRequest
+	138, // 130: wandb_internal.Response.keepalive_response:type_name -> wandb_internal.KeepaliveResponse
+	82,  // 131: wandb_internal.Response.stop_status_response:type_name -> wandb_internal.StopStatusResponse
+	84,  // 132: wandb_internal.Response.network_status_response:type_name -> wandb_internal.NetworkStatusResponse
+	72,  // 133: wandb_internal.Response.login_response:type_name -> wandb_internal.LoginResponse
+	74,  // 134: wandb_internal.Response.get_summary_response:type_name -> wandb_internal.GetSummaryResponse
+	90,  // 135: wandb_internal.Response.poll_exit_response:type_name -> wandb_internal.PollExitResponse
+	124, // 136: wandb_internal.Response.sampled_history_response:type_name -> wandb_internal.SampledHistoryResponse
+	121, // 137: wandb_internal.Response.history_step_response:type_name -> wandb_internal.HistoryStepResponse
+	130, // 138: wandb_internal.Response.check_version_response:type_name -> wandb_internal.CheckVersionResponse
+	134, // 139: wandb_internal.Response.log_artifact_response:type_name -> wandb_internal.LogArtifactResponse
+	136, // 140: wandb_internal.Response.download_artifact_response:type_name -> wandb_internal.DownloadArtifactResponse
+	126, // 141: wandb_internal.Response.run_status_response:type_name -> wandb_internal.RunStatusResponse
+	149, // 142: wandb_internal.Response.cancel_response:type_name -> wandb_internal.CancelResponse
+	87,  // 143: wandb_internal.Response.internal_messages_response:type_name -> wandb_internal.InternalMessagesResponse
+	112, // 144: wandb_internal.Response.shutdown_response:type_name -> wandb_internal.ShutdownResponse
+	114, // 145: wandb_internal.Response.attach_response:type_name -> wandb_internal.AttachResponse
+	80,  // 146: wandb_internal.Response.status_response:type_name -> wandb_internal.StatusResponse
+	103, // 147: wandb_internal.Response.server_info_response:type_name -> wandb_internal.ServerInfoResponse
+	132, // 148: wandb_internal.Response.job_info_response:type_name -> wandb_internal.JobInfoResponse
+	78,  // 149: wandb_internal.Response.get_system_metrics_response:type_name -> wandb_internal.GetSystemMetricsResponse
+	59,  // 150: wandb_internal.Response.link_artifact_response:type_name -> wandb_internal.LinkArtifactResponse
+	97,  // 151: wandb_internal.Response.sync_response:type_name -> wandb_internal.SyncResponse
+	128, // 152: wandb_internal.Response.wait_for_run_exit_flush_response:type_name -> wandb_internal.WaitForRunExitFlushResponse
+	92,  // 153: wandb_internal.Response.operations_response:type_name -> wandb_internal.OperationStatsResponse
+	181, // 154: wandb_internal.Response.upload_eval_table_response:type_name -> wandb_internal.UploadEvalTableResponse
+	116, // 155: wandb_internal.Response.test_inject_response:type_name -> wandb_internal.TestInjectResponse
+	7,   // 156: wandb_internal.DeferRequest.state:type_name -> wandb_internal.DeferRequest.DeferState
+	182, // 157: wandb_internal.PauseRequest._info:type_name -> wandb_internal._RequestInfo
+	182, // 158: wandb_internal.ResumeRequest._info:type_name -> wandb_internal._RequestInfo
+	182, // 159: wandb_internal.LoginRequest._info:type_name -> wandb_internal._RequestInfo
+	182, // 160: wandb_internal.GetSummaryRequest._info:type_name -> wandb_internal._RequestInfo
+	44,  // 161: wandb_internal.GetSummaryResponse.item:type_name -> wandb_internal.SummaryItem
+	182, // 162: wandb_internal.GetSystemMetricsRequest._info:type_name -> wandb_internal._RequestInfo
+	176, // 163: wandb_internal.SystemMetricSample.timestamp:type_name -> google.protobuf.Timestamp
+	76,  // 164: wandb_internal.SystemMetricsBuffer.record:type_name -> wandb_internal.SystemMetricSample
+	165, // 165: wandb_internal.GetSystemMetricsResponse.system_metrics:type_name -> wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry
+	182, // 166: wandb_internal.StatusRequest._info:type_name -> wandb_internal._RequestInfo
+	182, // 167: wandb_internal.StopStatusRequest._info:type_name -> wandb_internal._RequestInfo
+	182, // 168: wandb_internal.NetworkStatusRequest._info:type_name -> wandb_internal._RequestInfo
+	85,  // 169: wandb_internal.NetworkStatusResponse.network_responses:type_name -> wandb_internal.HttpResponse
+	182, // 170: wandb_internal.InternalMessagesRequest._info:type_name -> wandb_internal._RequestInfo
+	88,  // 171: wandb_internal.InternalMessagesResponse.messages:type_name -> wandb_internal.InternalMessages
+	182, // 172: wandb_internal.PollExitRequest._info:type_name -> wandb_internal._RequestInfo
+	21,  // 173: wandb_internal.PollExitResponse.exit_result:type_name -> wandb_internal.RunExitResult
+	107, // 174: wandb_internal.PollExitResponse.pusher_stats:type_name -> wandb_internal.FilePusherStats
+	106, // 175: wandb_internal.PollExitResponse.file_counts:type_name -> wandb_internal.FileCounts
+	93,  // 176: wandb_internal.PollExitResponse.operation_stats:type_name -> wandb_internal.OperationStats
+	182, // 177: wandb_internal.OperationStatsRequest._info:type_name -> wandb_internal._RequestInfo
+	93,  // 178: wandb_internal.OperationStatsResponse.operation_stats:type_name -> wandb_internal.OperationStats
+	94,  // 179: wandb_internal.OperationStats.operations:type_name -> wandb_internal.Operation
+	94,  // 180: wandb_internal.Operation.subtasks:type_name -> wandb_internal.Operation
+	177, // 181: wandb_internal.SyncResponse.error:type_name -> wandb_internal.ErrorInfo
+	176, // 182: wandb_internal.StatusReportRequest.sync_time:type_name -> google.protobuf.Timestamp
+	43,  // 183: wandb_internal.SummaryRecordRequest.summary:type_name -> wandb_internal.SummaryRecord
+	171, // 184: wandb_internal.TelemetryRecordRequest.telemetry:type_name -> wandb_internal.TelemetryRecord
+	182, // 185: wandb_internal.ServerInfoRequest._info:type_name -> wandb_internal._RequestInfo
+	110, // 186: wandb_internal.ServerInfoResponse.local_info:type_name -> wandb_internal.LocalInfo
+	104, // 187: wandb_internal.ServerInfoResponse.server_messages:type_name -> wandb_internal.ServerMessages
+	105, // 188: wandb_internal.ServerMessages.item:type_name -> wandb_internal.ServerMessage
+	8,   // 189: wandb_internal.FileTransferInfoRequest.type:type_name -> wandb_internal.FileTransferInfoRequest.TransferType
+	106, // 190: wandb_internal.FileTransferInfoRequest.file_counts:type_name -> wandb_internal.FileCounts
+	182, // 191: wandb_internal.ShutdownRequest._info:type_name -> wandb_internal._RequestInfo
+	182, // 192: wandb_internal.AttachRequest._info:type_name -> wandb_internal._RequestInfo
+	17,  // 193: wandb_internal.AttachResponse.run:type_name -> wandb_internal.RunRecord
+	177, // 194: wandb_internal.AttachResponse.error:type_name -> wandb_internal.ErrorInfo
+	182, // 195: wandb_internal.TestInjectRequest._info:type_name -> wandb_internal._RequestInfo
+	28,  // 196: wandb_internal.PartialHistoryRequest.item:type_name -> wandb_internal.HistoryItem
+	26,  // 197: wandb_internal.PartialHistoryRequest.step:type_name -> wandb_internal.HistoryStep
+	117, // 198: wandb_internal.PartialHistoryRequest.action:type_name -> wandb_internal.HistoryAction
+	182, // 199: wandb_internal.PartialHistoryRequest._info:type_name -> wandb_internal._RequestInfo
+	182, // 200: wandb_internal.SampledHistoryRequest._info:type_name -> wandb_internal._RequestInfo
+	123, // 201: wandb_internal.SampledHistoryResponse.item:type_name -> wandb_internal.SampledHistoryItem
+	182, // 202: wandb_internal.RunStatusRequest._info:type_name -> wandb_internal._RequestInfo
+	176, // 203: wandb_internal.RunStatusResponse.sync_time:type_name -> google.protobuf.Timestamp
+	182, // 204: wandb_internal.CheckVersionRequest._info:type_name -> wandb_internal._RequestInfo
+	182, // 205: wandb_internal.JobInfoRequest._info:type_name -> wandb_internal._RequestInfo
+	51,  // 206: wandb_internal.LogArtifactRequest.artifact:type_name -> wandb_internal.ArtifactRecord
+	182, // 207: wandb_internal.LogArtifactRequest._info:type_name -> wandb_internal._RequestInfo
+	182, // 208: wandb_internal.DownloadArtifactRequest._info:type_name -> wandb_internal._RequestInfo
+	182, // 209: wandb_internal.KeepaliveRequest._info:type_name -> wandb_internal._RequestInfo
+	140, // 210: wandb_internal.GitSource.git_info:type_name -> wandb_internal.GitInfo
+	141, // 211: wandb_internal.Source.git:type_name -> wandb_internal.GitSource
+	139, // 212: wandb_internal.Source.artifact:type_name -> wandb_internal.ArtifactInfo
+	142, // 213: wandb_internal.Source.image:type_name -> wandb_internal.ImageSource
+	143, // 214: wandb_internal.JobSource.source:type_name -> wandb_internal.Source
+	144, // 215: wandb_internal.PartialJobArtifact.source_info:type_name -> wandb_internal.JobSource
+	145, // 216: wandb_internal.UseArtifactRecord.partial:type_name -> wandb_internal.PartialJobArtifact
+	174, // 217: wandb_internal.UseArtifactRecord._info:type_name -> wandb_internal._RecordInfo
+	182, // 218: wandb_internal.CancelRequest._info:type_name -> wandb_internal._RequestInfo
+	176, // 219: wandb_internal.EnvironmentRecord.started_at:type_name -> google.protobuf.Timestamp
+	18,  // 220: wandb_internal.EnvironmentRecord.git:type_name -> wandb_internal.GitRepoRecord
+	166, // 221: wandb_internal.EnvironmentRecord.disk:type_name -> wandb_internal.EnvironmentRecord.DiskEntry
+	152, // 222: wandb_internal.EnvironmentRecord.memory:type_name -> wandb_internal.MemoryInfo
+	153, // 223: wandb_internal.EnvironmentRecord.cpu:type_name -> wandb_internal.CpuInfo
+	154, // 224: wandb_internal.EnvironmentRecord.apple:type_name -> wandb_internal.AppleInfo
+	155, // 225: wandb_internal.EnvironmentRecord.gpu_nvidia:type_name -> wandb_internal.GpuNvidiaInfo
+	156, // 226: wandb_internal.EnvironmentRecord.gpu_amd:type_name -> wandb_internal.GpuAmdInfo
+	167, // 227: wandb_internal.EnvironmentRecord.slurm:type_name -> wandb_internal.EnvironmentRecord.SlurmEntry
+	157, // 228: wandb_internal.EnvironmentRecord.trainium:type_name -> wandb_internal.TrainiumInfo
+	158, // 229: wandb_internal.EnvironmentRecord.tpu:type_name -> wandb_internal.TPUInfo
+	159, // 230: wandb_internal.EnvironmentRecord.coreweave:type_name -> wandb_internal.CoreWeaveInfo
+	174, // 231: wandb_internal.EnvironmentRecord._info:type_name -> wandb_internal._RecordInfo
+	168, // 232: wandb_internal.PythonPackagesRequest.package:type_name -> wandb_internal.PythonPackagesRequest.PythonPackage
+	169, // 233: wandb_internal.JobInputSource.run_config:type_name -> wandb_internal.JobInputSource.RunConfigSource
+	170, // 234: wandb_internal.JobInputSource.file:type_name -> wandb_internal.JobInputSource.ConfigFileSource
+	163, // 235: wandb_internal.JobInputRequest.input_source:type_name -> wandb_internal.JobInputSource
+	162, // 236: wandb_internal.JobInputRequest.include_paths:type_name -> wandb_internal.JobInputPath
+	162, // 237: wandb_internal.JobInputRequest.exclude_paths:type_name -> wandb_internal.JobInputPath
+	77,  // 238: wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry.value:type_name -> wandb_internal.SystemMetricsBuffer
+	151, // 239: wandb_internal.EnvironmentRecord.DiskEntry.value:type_name -> wandb_internal.DiskInfo
+	240, // [240:240] is the sub-list for method output_type
+	240, // [240:240] is the sub-list for method input_type
+	240, // [240:240] is the sub-list for extension type_name
+	240, // [240:240] is the sub-list for extension extendee
+	0,   // [0:240] is the sub-list for field type_name
 }
 
 func init() { file_wandb_proto_wandb_internal_proto_init() }
@@ -14507,6 +13424,7 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		return
 	}
 	file_wandb_proto_wandb_base_proto_init()
+	file_wandb_proto_wandb_eval_table_proto_init()
 	file_wandb_proto_wandb_system_metrics_proto_init()
 	file_wandb_proto_wandb_telemetry_proto_init()
 	file_wandb_proto_wandb_internal_proto_msgTypes[0].OneofWrappers = []any{
@@ -14544,9 +13462,9 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		(*Result_ConfigResult)(nil),
 		(*Result_Response)(nil),
 	}
-	file_wandb_proto_wandb_internal_proto_msgTypes[12].OneofWrappers = []any{}
-	file_wandb_proto_wandb_internal_proto_msgTypes[19].OneofWrappers = []any{}
-	file_wandb_proto_wandb_internal_proto_msgTypes[20].OneofWrappers = []any{
+	file_wandb_proto_wandb_internal_proto_msgTypes[11].OneofWrappers = []any{}
+	file_wandb_proto_wandb_internal_proto_msgTypes[18].OneofWrappers = []any{}
+	file_wandb_proto_wandb_internal_proto_msgTypes[19].OneofWrappers = []any{
 		(*HistoryItem_None)(nil),
 		(*HistoryItem_Boolean)(nil),
 		(*HistoryItem_Integer)(nil),
@@ -14554,9 +13472,9 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		(*HistoryItem_Text)(nil),
 		(*HistoryItem_Json)(nil),
 	}
+	file_wandb_proto_wandb_internal_proto_msgTypes[50].OneofWrappers = []any{}
 	file_wandb_proto_wandb_internal_proto_msgTypes[51].OneofWrappers = []any{}
-	file_wandb_proto_wandb_internal_proto_msgTypes[52].OneofWrappers = []any{}
-	file_wandb_proto_wandb_internal_proto_msgTypes[56].OneofWrappers = []any{
+	file_wandb_proto_wandb_internal_proto_msgTypes[55].OneofWrappers = []any{
 		(*Request_StopStatus)(nil),
 		(*Request_NetworkStatus)(nil),
 		(*Request_Defer)(nil),
@@ -14596,7 +13514,7 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		(*Request_UploadEvalTable)(nil),
 		(*Request_TestInject)(nil),
 	}
-	file_wandb_proto_wandb_internal_proto_msgTypes[57].OneofWrappers = []any{
+	file_wandb_proto_wandb_internal_proto_msgTypes[56].OneofWrappers = []any{
 		(*Response_KeepaliveResponse)(nil),
 		(*Response_StopStatusResponse)(nil),
 		(*Response_NetworkStatusResponse)(nil),
@@ -14624,16 +13542,8 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		(*Response_UploadEvalTableResponse)(nil),
 		(*Response_TestInjectResponse)(nil),
 	}
-	file_wandb_proto_wandb_internal_proto_msgTypes[131].OneofWrappers = []any{
-		(*EvalTableValue_BoolValue)(nil),
-		(*EvalTableValue_IntValue)(nil),
-		(*EvalTableValue_NumberValue)(nil),
-		(*EvalTableValue_StringValue)(nil),
-		(*EvalTableValue_JsonValue)(nil),
-		(*EvalTableValue_WandbMediaJson)(nil),
-	}
-	file_wandb_proto_wandb_internal_proto_msgTypes[156].OneofWrappers = []any{}
-	file_wandb_proto_wandb_internal_proto_msgTypes[164].OneofWrappers = []any{
+	file_wandb_proto_wandb_internal_proto_msgTypes[146].OneofWrappers = []any{}
+	file_wandb_proto_wandb_internal_proto_msgTypes[154].OneofWrappers = []any{
 		(*JobInputSource_RunConfig)(nil),
 		(*JobInputSource_File)(nil),
 	}
@@ -14642,8 +13552,8 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wandb_proto_wandb_internal_proto_rawDesc), len(file_wandb_proto_wandb_internal_proto_rawDesc)),
-			NumEnums:      13,
-			NumMessages:   172,
+			NumEnums:      9,
+			NumMessages:   162,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

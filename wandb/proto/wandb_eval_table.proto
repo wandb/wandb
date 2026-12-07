@@ -1,0 +1,158 @@
+syntax = "proto3";
+
+package wandb_internal;
+
+import "wandb/proto/wandb_base.proto";
+
+option go_package = "core/pkg/service_go_proto";
+
+/*
+ * UploadEvalTable:
+ *
+ * Uploads an EvalTable to the CoreWeave Evaluation Service (CES).
+ */
+message UploadEvalTableRequest {
+  EvalTableData table = 1;
+
+  _RequestInfo _info = 200;
+}
+
+message UploadEvalTableResponse {
+  string evaluation_version_id = 2;
+
+  // Unset in offline mode, where the table isn't uploaded until
+  // `wandb sync`.
+  string evaluation_id = 1;
+  string dataset_id = 3;
+  string dataset_version_id = 4;
+
+  // Set if the upload failed, in which case the IDs are unset.
+  //
+  // The code is USAGE if the request's table is invalid.
+  ErrorInfo error = 5;
+}
+
+/*
+ * EvalTableRecord: an EvalTable logged by an offline run, which
+ * `wandb sync` uploads to CES.
+ */
+message EvalTableRecord {
+  // The table, without a wandb_rows_file_path.
+  EvalTableData table = 1;
+
+  // The ID to name the table's first version with in CES, which the run's
+  // history already references.
+  string evaluation_version_id = 2;
+
+  // The table's W&B rows file relative to the run's sync directory, if it
+  // has one.
+  string wandb_rows_file = 3;
+
+  _RecordInfo _info = 200;
+}
+
+message EvalTableData {
+  string name = 1;
+
+  repeated EvalTableField dataset_fields = 2;
+  repeated EvalTableScorer scorers = 3;
+
+  // The table's rows in order.
+  //
+  // At most one of {rows, wandb_rows_file_path} may be set.
+  repeated EvalTableRow rows = 4;
+
+  // A W&B rows file: a gzipped file of the table's rows as EvalTableRow
+  // messages, each preceded by its size as a varint.
+  //
+  // It is used for tables too large to send inline. The client owns the
+  // file and deletes it after the response; wandb-core only reads it, and
+  // may write temporary files in the same directory.
+  string wandb_rows_file_path = 5;
+
+  // Run files that the table's media cells reference, relative to the run's
+  // files directory, for wandb-core to upload. Cells get their CES URIs
+  // from their media JSON, not from this list.
+  repeated string upload_media_paths = 6;
+}
+
+message EvalTableRow {
+  // Values of the "input" dataset fields, in their order in dataset_fields.
+  // Unset if the row has no inputs.
+  EvalTableRowValues input = 1;
+
+  // Values of the "output" dataset fields, in their order in dataset_fields.
+  // Unset if the row has no outputs.
+  EvalTableRowValues output = 2;
+
+  // Values of the scorers, in their order in scorers.
+  repeated EvalTableValue scores = 3;
+
+  // Identifies the row's example, for matching rows across evaluations.
+  // If unset, CES derives it from the row's inputs.
+  string example_key = 4;
+}
+
+message EvalTableRowValues {
+  repeated EvalTableValue values = 1;
+}
+
+// A cell's value, which must match its column's declared type, except that
+// int_value is also allowed in EVAL_TABLE_VALUE_TYPE_NUMBER columns.
+// An unset value is null.
+message EvalTableValue {
+  oneof value {
+    bool bool_value = 1;
+    int64 int_value = 2;
+    double number_value = 3;
+    string string_value = 4;
+
+    // An encoded JSON value, for EVAL_TABLE_VALUE_TYPE_JSON columns.
+    string json_value = 5;
+
+    // W&B media JSON, as produced by the media's `to_json`, with a `path`
+    // in the run's files directory or an `artifact_path`. Only for columns
+    // with a wandb_media_type. wandb-core converts it to a CES extension
+    // value.
+    string wandb_media_json = 6;
+  }
+}
+
+// Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsValueType and
+// cwevals.EvalTableColumnNewParamsScorersValueType in the CES SDK
+// (github.com/wandb/cwevals-go). Keep it in sync when updating the CES SDK.
+enum EvalTableValueType {
+  EVAL_TABLE_VALUE_TYPE_UNSPECIFIED = 0;
+  EVAL_TABLE_VALUE_TYPE_BOOLEAN = 1;
+  EVAL_TABLE_VALUE_TYPE_INTEGER = 2;
+  EVAL_TABLE_VALUE_TYPE_NUMBER = 3;
+  EVAL_TABLE_VALUE_TYPE_STRING = 4;
+
+  // Not allowed for scorers.
+  EVAL_TABLE_VALUE_TYPE_JSON = 5;
+}
+
+message EvalTableField {
+  // Mirrors cwevals.EvalTableColumnNewParamsDatasetFieldsSource in the CES
+  // SDK (github.com/wandb/cwevals-go). Keep it in sync when updating the
+  // CES SDK.
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+    SOURCE_INPUT = 1;
+    SOURCE_OUTPUT = 2;
+  }
+
+  Source source = 1;
+  string name = 2;
+  EvalTableValueType value_type = 3;
+
+  // The `_type` of a media column's W&B media, like "image-file", or unset
+  // for other columns. wandb-core converts the column's values to CES
+  // extension values.
+  string wandb_media_type = 4;
+}
+
+message EvalTableScorer {
+  string name = 1;
+  EvalTableValueType value_type = 2;
+}
