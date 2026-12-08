@@ -86,7 +86,10 @@ class HuggingFaceSource:
     """The commit the requested revision resolved to, if it resolved."""
 
     size_bytes: int | None
-    """The total size of the files that would be imported, if known."""
+    """Total repository size at the resolved revision.
+
+    `None` unless the Hub reported every file's size.
+    """
 
     files: tuple[HuggingFaceSourceFile, ...]
     """The files that would be imported."""
