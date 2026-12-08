@@ -35,7 +35,11 @@ func Items(rec *spb.SystemMetricsSample) []*spb.StatsItem {
 	var items []*spb.StatsItem
 	walk(rec.ProtoReflect(), scope{}, &items)
 	tpuDistributionItems(rec.GetTpuRuntime(), &items)
+	return dropDuplicates(items)
+}
 
+// dropDuplicates keeps the last item of every key.
+func dropDuplicates(items []*spb.StatsItem) []*spb.StatsItem {
 	last := make(map[string]int, len(items))
 	for i, item := range items {
 		last[item.Key] = i
