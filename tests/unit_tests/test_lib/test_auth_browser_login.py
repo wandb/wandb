@@ -127,6 +127,14 @@ def tls_oauth_server(
         yield backend
 
 
+def redirect(redirect_uri: str, query: dict[str, str]) -> http.client.HTTPConnection:
+    """Sends a redirect to the loopback server without waiting for its reply."""
+    url = urllib.parse.urlsplit(redirect_uri)
+    connection = http.client.HTTPConnection("127.0.0.1", url.port, timeout=10)
+    connection.request("GET", f"{url.path}?{urllib.parse.urlencode(query)}")
+    return connection
+
+
 class FakeBrowser:
     """Stands in for the browser, approving the login immediately.
 
@@ -154,19 +162,13 @@ class FakeBrowser:
         )
 
         for callback in self.callbacks:
-            self.redirect(
+            connection = redirect(
                 self.consent_query["redirect_uri"],
                 {"state": self.consent_query["state"], **callback},
             )
+            self.connections.append(connection)
 
         return True
-
-    def redirect(self, redirect_uri: str, query: dict[str, str]) -> None:
-        """Sends a redirect to the loopback server without waiting for its reply."""
-        url = urllib.parse.urlsplit(redirect_uri)
-        connection = http.client.HTTPConnection("127.0.0.1", url.port, timeout=10)
-        connection.request("GET", f"{url.path}?{urllib.parse.urlencode(query)}")
-        self.connections.append(connection)
 
     def replies(self) -> list[tuple[int, str | None]]:
         """Returns the status and Location of each redirect's reply."""
@@ -187,6 +189,28 @@ def browser(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeBrowser]:
 
     for connection in fake.connections:
         connection.close()
+
+
+def make_token_set(refresh_token: str = "wb_rt_stored") -> browser_login.TokenSet:
+    return browser_login.TokenSet(
+        access_token="wb_at_stored",
+        refresh_token=refresh_token,
+        expires_at=datetime.datetime(2030, 1, 1, tzinfo=datetime.timezone.utc),
+    )
+
+
+def exchange_code(host: HostUrl, verify: bool | str = True) -> browser_login.TokenSet:
+    return browser_login._exchange_code(
+        host,
+        code="auth-code",
+        redirect_uri="http://127.0.0.1/callback",
+        verifier="verifier",
+        verify=verify,
+    )
+
+
+def _unused_exchange(params: dict[str, list[str]]) -> browser_login.TokenSet:
+    raise AssertionError("no login ran")
 
 
 def test_login_exchanges_the_code_for_tokens(
@@ -252,10 +276,6 @@ def test_loopback_hands_a_failed_exchange_off_to_the_cancelled_page(
         browser_login.login(host=oauth_server.host, timeout=10)
 
     assert browser.replies() == [(302, "https://test-app/cli-login-cancelled")]
-
-
-def _unused_exchange(params: dict[str, list[str]]) -> browser_login.TokenSet:
-    raise AssertionError("no login ran")
 
 
 @pytest.mark.parametrize(
@@ -329,15 +349,19 @@ def test_login_ignores_a_callback_with_the_wrong_state(
     assert [request["code"] for request in oauth_server.received] == ["auth-code"]
 
 
-def test_callback_server_is_not_stalled_by_an_idle_connection(browser: FakeBrowser):
+def test_callback_server_is_not_stalled_by_an_idle_connection():
     def exchange(params: dict[str, list[str]]) -> browser_login.TokenSet:
         return make_token_set()
 
     with browser_login._CallbackServer(
         HOST, "s", exchange, request_timeout=0.1
     ) as server:
-        with socket.create_connection(server.server_address):
-            browser.redirect(server.redirect_uri, {"state": "s", "code": "auth-code"})
+        with (
+            socket.create_connection(server.server_address),
+            contextlib.closing(
+                redirect(server.redirect_uri, {"state": "s", "code": "auth-code"})
+            ),
+        ):
             tokens = browser_login._wait_for_login(server, timeout=10)
 
     assert tokens == make_token_set()
@@ -355,14 +379,11 @@ def test_login_deadline_bounds_an_idle_connection():
                 browser_login._wait_for_login(server, timeout=0.3)
 
 
-def exchange_code(host: HostUrl, verify: bool | str = True) -> browser_login.TokenSet:
-    return browser_login._exchange_code(
-        host,
-        code="auth-code",
-        redirect_uri="http://127.0.0.1/callback",
-        verifier="verifier",
-        verify=verify,
-    )
+def test_login_times_out_waiting_for_the_browser(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(browser_login, "_open_browser", lambda url: True)
+
+    with pytest.raises(TimeoutError):
+        browser_login.login(host=HOST, timeout=0.1)
 
 
 @pytest.mark.parametrize(
@@ -408,19 +429,24 @@ def test_exchange_verifies_tls_by_default(tls_oauth_server: FakeOAuthServer):
     assert tls_oauth_server.received == []
 
 
-def test_login_times_out_waiting_for_the_browser(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(browser_login, "_open_browser", lambda url: True)
+def test_revoke_sends_the_refresh_token(oauth_server: FakeOAuthServer):
+    oauth_server.body = {}
 
-    with pytest.raises(TimeoutError):
-        browser_login.login(host=HOST, timeout=0.1)
+    browser_login.revoke(host=oauth_server.host, refresh_token="wb_rt_stored")
+
+    [sent] = oauth_server.received
+    assert sent["path"] == "/oidc/revoke"
+    assert sent["client_id"] == browser_login.CLI_CLIENT_ID
+    assert sent["token"] == "wb_rt_stored"
+    assert sent["token_type_hint"] == "refresh_token"
 
 
-def make_token_set(refresh_token: str = "wb_rt_stored") -> browser_login.TokenSet:
-    return browser_login.TokenSet(
-        access_token="wb_at_stored",
-        refresh_token=refresh_token,
-        expires_at=datetime.datetime(2030, 1, 1, tzinfo=datetime.timezone.utc),
-    )
+def test_revoke_reports_a_failure(oauth_server: FakeOAuthServer):
+    oauth_server.status = 500
+    oauth_server.body = None
+
+    with pytest.raises(AuthenticationError, match="Failed to log out"):
+        browser_login.revoke(host=oauth_server.host, refresh_token="wb_rt_stored")
 
 
 def test_credentials_round_trip(tmp_path: pathlib.Path):
@@ -701,23 +727,3 @@ def test_can_open_browser_rejects(
     prevent(monkeypatch)
 
     assert browser_login.can_open_browser() is False
-
-
-def test_revoke_sends_the_refresh_token(oauth_server: FakeOAuthServer):
-    oauth_server.body = {}
-
-    browser_login.revoke(host=oauth_server.host, refresh_token="wb_rt_stored")
-
-    [sent] = oauth_server.received
-    assert sent["path"] == "/oidc/revoke"
-    assert sent["client_id"] == browser_login.CLI_CLIENT_ID
-    assert sent["token"] == "wb_rt_stored"
-    assert sent["token_type_hint"] == "refresh_token"
-
-
-def test_revoke_reports_a_failure(oauth_server: FakeOAuthServer):
-    oauth_server.status = 500
-    oauth_server.body = None
-
-    with pytest.raises(AuthenticationError, match="Failed to log out"):
-        browser_login.revoke(host=oauth_server.host, refresh_token="wb_rt_stored")
