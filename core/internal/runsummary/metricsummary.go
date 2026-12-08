@@ -2,6 +2,7 @@ package runsummary
 
 import (
 	"github.com/wandb/simplejsonext"
+	"github.com/wandb/wandb/core/internal/pathtree"
 )
 
 // metricSummary is the summary value of a single metric.
@@ -90,6 +91,24 @@ func (ms *metricSummary) UpdateOther(value any) {
 		ms.first = value
 	}
 	ms.hasData = true
+}
+
+// SetIn makes `updates` set `path` to this summary value.
+//
+// If there is no summary value, like if this was configured using
+// `define_metric(key, summary="none")` or there is no data, then `updates`
+// is unchanged.
+func (ms *metricSummary) SetIn(updates *Updates, path pathtree.TreePath) {
+	switch {
+	case ms.noSummary || !ms.hasData:
+		// Do nothing.
+
+	case ms.track.IsEmpty():
+		updates.SetFromHistory(path, ms.latest)
+
+	default:
+		updates.Set(path, ms.ToMarshallableValue())
+	}
 }
 
 // ToMarshallableValue returns the metric's summary as
