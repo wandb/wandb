@@ -664,6 +664,17 @@ pub struct SystemMetricsSample {
     pub trainium_host: ::core::option::Option<TrainiumHostMetrics>,
     #[prost(message, repeated, tag = "11")]
     pub generic: ::prost::alloc::vec::Vec<GenericMetric>,
+    /// The sample's number among its writer's samples, starting at 1. Dropped
+    /// samples are counted, so a jump of more than one is a gap. Set by
+    /// wandb-core.
+    #[prost(uint64, tag = "12")]
+    pub sequence: u64,
+    /// The interval between samples the writer was configured with, rounded
+    /// to 100 ms. `window_ms` is at least this. It is longer when a sample was
+    /// taken late, or when writers on one machine have intervals that do not
+    /// divide evenly and share a schedule.
+    #[prost(uint32, tag = "13")]
+    pub sampling_interval_ms: u32,
 }
 /// The process that wrote a sample, and where it ran.
 #[allow(clippy::all)]
