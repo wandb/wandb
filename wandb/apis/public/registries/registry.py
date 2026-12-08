@@ -360,9 +360,13 @@ class Registry:
         from .huggingface import HuggingFaceImport
 
         info = normalize_exceptions(org_info_from_entity)(self._service_api, entity)
-        if not (
-            info and info.organization and info.organization.name == self.organization
-        ):
+        if info is None:
+            raise ValueError(f"Entity {entity!r} not found")
+        if info.organization is None:
+            raise ValueError(
+                f"Entity {entity!r} must be a team in organization {self.organization!r}."
+            )
+        if info.organization.name != self.organization:
             raise ValueError(
                 f"Entity {entity!r} does not belong to registry organization"
                 f" {self.organization!r}."

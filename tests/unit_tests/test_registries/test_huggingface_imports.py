@@ -165,16 +165,31 @@ class TestCheckHuggingFaceSource:
 class TestImportFromHuggingFace:
     @fixture(autouse=True)
     def entity_org(self, mocker: MockerFixture):
-        info = mocker.patch(
+        lookup = mocker.patch(
             "wandb.apis.public.registries.registry.org_info_from_entity"
-        ).return_value
-        info.organization.name = "acme"
-        return info
+        )
+        lookup.return_value.organization.name = "acme"
+        return lookup
 
-    def test_entity_in_another_org(self, registry, service_api, entity_org):
-        entity_org.organization.name = "another-org"
+    @mark.parametrize(
+        "exists,organization,message",
+        [
+            (False, None, "Entity 'my-team' not found"),
+            (True, None, "must be a team in organization 'acme'"),
+            (True, "another-org", "my-team.*acme"),
+        ],
+    )
+    def test_entity_in_another_org(
+        self, registry, service_api, entity_org, exists, organization, message
+    ):
+        if not exists:
+            entity_org.return_value = None
+        elif organization is None:
+            entity_org.return_value.organization = None
+        else:
+            entity_org.return_value.organization.name = organization
 
-        with raises(ValueError, match="my-team.*acme"):
+        with raises(ValueError, match=message):
             registry.import_from_huggingface(
                 "org/model", entity="my-team", project="imports", collection="models"
             )
