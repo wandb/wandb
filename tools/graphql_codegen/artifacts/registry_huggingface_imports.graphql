@@ -29,6 +29,6 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   artifact { id } artifactRef registryRef
   registryMembership {
     versionIndex
-    artifactCollection { name project { name entity { name } } }
+    artifactCollection { __typename name project { name entity { name } } }
   }
 }

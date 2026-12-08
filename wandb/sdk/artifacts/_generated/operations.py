@@ -1925,6 +1925,7 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   registryMembership {
     versionIndex
     artifactCollection {
+      __typename
       name
       project {
         name
@@ -1985,6 +1986,7 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   registryMembership {
     versionIndex
     artifactCollection {
+      __typename
       name
       project {
         name
@@ -2055,6 +2057,7 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   registryMembership {
     versionIndex
     artifactCollection {
+      __typename
       name
       project {
         name

@@ -443,8 +443,12 @@ class TestArtifactAccessors:
     def test_registry_artifact_parses_ref(
         self, service_api, mocker: MockerFixture, membership, expected_path
     ):
+        from wandb.sdk.artifacts._generated import REGISTRY_HUGGING_FACE_IMPORT_GQL
         from wandb.sdk.artifacts.artifact import Artifact
 
+        assert "artifactCollection { __typename" in " ".join(
+            REGISTRY_HUGGING_FACE_IMPORT_GQL.split()
+        )
         artifact_id = "aXJ0aWZhY3Q6MTIz"
         link = mocker.Mock(spec=Artifact)
         link.source_entity = "my-team"
