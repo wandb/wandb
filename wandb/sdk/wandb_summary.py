@@ -24,9 +24,22 @@ class SummaryDict(metaclass=abc.ABCMeta):
     def get(self, key, default=None):
         return self._as_dict().get(key, default)
 
-    def __getitem__(self, key):
-        item = self._as_dict()[key]
+    def items(self):
+        """Returns the summary's (key, value) pairs, reading the summary once.
 
+        Use `dict(run.summary.items())` to copy a run's summary:
+        `dict(run.summary)` reads the whole summary once per key.
+        """
+        return [
+            (key, self._wrap(key, item))
+            for key, item in self._as_dict().items()
+            if key != "_wandb"
+        ]
+
+    def __getitem__(self, key):
+        return self._wrap(key, self._as_dict()[key])
+
+    def _wrap(self, key, item):
         if isinstance(item, dict):
             # this nested dict needs to be wrapped:
             wrapped_item = SummarySubDict()

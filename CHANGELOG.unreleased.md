@@ -17,6 +17,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Added
 
 - The `Settings.clone()` method for safely deep-copying `wandb.Settings`. It can also be cloned with `copy.deepcopy()` (@timoffex in https://github.com/wandb/wandb/pull/13520)
+- `run.summary.items()` returns a live run's summary in one read. Use `dict(run.summary.items())` instead of `dict(run.summary)`, which reads the whole summary once per key (@dmitryduev in https://github.com/wandb/wandb/pull/13546)
 
 ### Changed
 
