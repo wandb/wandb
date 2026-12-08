@@ -90,7 +90,7 @@ func (u *Updates) ToProto() (*spb.SummaryRecord, error) {
 		valueJSON, err := simplejsonext.MarshalToString(value)
 
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, fmt.Errorf("%s: %v", toDottedPath(path), err))
 		} else {
 			record.Update = append(record.Update,
 				&spb.SummaryItem{
