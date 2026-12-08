@@ -24,6 +24,9 @@ import (
 // Accelerators with a host get "/l:<host>" after their keys, and fields
 // marked legacy_process_copy are repeated under gpu.process.<index>.* for
 // devices the monitored process uses.
+//
+// A key has one item. When two sources report the same reading of a device,
+// as NVML and DCGM profiling do, the later one is kept.
 func Items(rec *spb.SystemMetricsSample) []*spb.StatsItem {
 	if rec == nil {
 		return nil
@@ -32,7 +35,25 @@ func Items(rec *spb.SystemMetricsSample) []*spb.StatsItem {
 	var items []*spb.StatsItem
 	walk(rec.ProtoReflect(), scope{}, &items)
 	tpuDistributionItems(rec.GetTpuRuntime(), &items)
-	return items
+	return dropDuplicates(items)
+}
+
+// dropDuplicates keeps the last item of every key.
+func dropDuplicates(items []*spb.StatsItem) []*spb.StatsItem {
+	last := make(map[string]int, len(items))
+	for i, item := range items {
+		last[item.Key] = i
+	}
+	if len(last) == len(items) {
+		return items
+	}
+	kept := items[:0]
+	for i, item := range items {
+		if last[item.Key] == i {
+			kept = append(kept, item)
+		}
+	}
+	return kept
 }
 
 // StatsRecord returns the legacy StatsRecord for a sample, or nil when the
