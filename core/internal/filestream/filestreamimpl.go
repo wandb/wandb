@@ -397,15 +397,13 @@ func (fs *fileStream) prepareRequest(
 ) (*retryablehttp.Request, error) {
 	if len(data.RunEvents) > 0 &&
 		!fs.featureProvider.Enabled(ctx, spb.ServerFeature_RUN_EVENTS) {
-		// Preserve the original events if the request is prepared again.
-		filtered := *data
-		filtered.RunEvents = nil
-		data = &filtered
+		data.RunEvents = nil
 		fs.warnRunEvents.Do(func() {
-			fs.printer.Warnf(
-				"Run events will not be uploaded to this W&B server; " +
-					"they remain in the run's transaction log (local run files).",
-			)
+			warning := "Run events will not be uploaded to this W&B server"
+			if !fs.settings.IsSkipTransactionLog() {
+				warning += "; they remain in the run's transaction log (local run files)"
+			}
+			fs.printer.Warnf("%s.", warning)
 		})
 	}
 

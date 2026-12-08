@@ -3,6 +3,9 @@ package filestream
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"sync"
 	"testing"
@@ -13,12 +16,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/featurechecker"
 	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/gqlmock"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 	"github.com/wandb/wandb/core/internal/settings"
+	"github.com/wandb/wandb/core/internal/wboperation"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -131,32 +136,44 @@ func TestFetchInitialState_SlowFeatureLookupFallsBackToFull(t *testing.T) {
 }
 
 func TestPrepareRequest_RunEvents(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		name := map[bool]string{false: "unsupported", true: "supported"}[enabled]
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+		skipLog bool
+		warning string
+	}{
+		{"unsupported with log", false, false, "Run events will not be uploaded to this W&B server; they remain in the run's transaction log (local run files)."},
+		{"unsupported without log", false, true, "Run events will not be uploaded to this W&B server."},
+		{"supported with log", true, false, ""},
+		{"supported without log", true, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			printer := observability.NewPrinter(10)
 			fs := &fileStream{
 				beforeRunEndCtx: t.Context(),
 				baseURL:         &url.URL{Scheme: "https", Host: "example.com"},
 				settings: settings.From(
-					&spb.Settings{XFileStreamNoGzip: wrapperspb.Bool(true)},
+					&spb.Settings{
+						XFileStreamNoGzip:   wrapperspb.Bool(true),
+						XSkipTransactionLog: wrapperspb.Bool(tc.skipLog),
+					},
 				),
 				logger:  observabilitytest.NewTestLogger(t),
 				printer: printer,
 				featureProvider: featurechecker.NewPreloaded(map[spb.ServerFeature]bool{
-					spb.ServerFeature_RUN_EVENTS: enabled,
+					spb.ServerFeature_RUN_EVENTS: tc.enabled,
 				}),
 			}
 			complete, preempting, exitCode := true, true, int32(42)
-			data := &FileStreamRequestJSON{
-				RunEvents: []string{`{"event_id":"first"}`},
-				Files: map[string]OffsetAndContent{
-					HistoryFileName: {Offset: 5, Content: []string{`{"loss":1}`}},
-				},
-				Uploaded: []string{"model.pt"}, Preempting: &preempting,
-				SummaryDelta: true, Complete: &complete, ExitCode: &exitCode,
-			}
 			for range 3 {
+				data := &FileStreamRequestJSON{
+					RunEvents: []string{`{"event_id":"first"}`},
+					Files: map[string]OffsetAndContent{
+						HistoryFileName: {Offset: 5, Content: []string{`{"loss":1}`}},
+					},
+					Uploaded: []string{"model.pt"}, Preempting: &preempting,
+					SummaryDelta: true, Complete: &complete, ExitCode: &exitCode,
+				}
 				var report filestreamstats.RequestReport
 				req, err := fs.prepareRequest(t.Context(), data, &report)
 				require.NoError(t, err)
@@ -164,7 +181,7 @@ func TestPrepareRequest_RunEvents(t *testing.T) {
 				raw, err := req.BodyBytes()
 				require.NoError(t, err)
 				require.NoError(t, json.Unmarshal(raw, &body))
-				if enabled {
+				if tc.enabled {
 					assert.JSONEq(t, `["{\"event_id\":\"first\"}"]`, string(body["run_events"]))
 				} else {
 					assert.NotContains(t, body, "run_events")
@@ -177,47 +194,61 @@ func TestPrepareRequest_RunEvents(t *testing.T) {
 					"uploaded":["model.pt"],"preempting":true,"summary_delta":true,
 					"complete":true,"exitcode":42
 				}`, string(rest))
-				assert.Equal(t, []string{`{"event_id":"first"}`}, data.RunEvents)
 			}
 			warnings := printer.Read()
-			if enabled {
+			if tc.enabled {
 				assert.Empty(t, warnings)
 			} else {
 				require.Len(t, warnings, 1)
 				assert.Equal(t, observability.Warning, warnings[0].Severity)
-				assert.Contains(t, warnings[0].Content, "not be uploaded")
-				assert.Contains(t, warnings[0].Content, "transaction log (local run files)")
+				assert.Equal(t, tc.warning, warnings[0].Content)
 			}
 		})
 	}
 }
 
-func TestPrepareRequest_RunEventsSurviveFeatureLookupFailure(t *testing.T) {
+func TestSend_RunEventsOmittedOnFeatureLookupFailure(t *testing.T) {
+	requests := make(chan []byte, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		requests <- body
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer server.Close()
+	baseURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
 	client := gqlmock.NewMockClient()
 	client.StubMatchWithError(gqlmock.WithOpName("ServerFeaturesQuery"), errors.New("down"))
-	client.StubMatchOnce(gqlmock.WithOpName("ServerFeaturesQuery"),
-		`{"serverInfo":{"features":[{"name":"RUN_EVENTS","isEnabled":true}]}}`)
 	logger := observabilitytest.NewTestLogger(t)
 	fs := &fileStream{
 		beforeRunEndCtx: t.Context(),
-		baseURL:         &url.URL{Scheme: "https", Host: "example.com"},
+		baseURL:         baseURL,
 		settings:        settings.From(&spb.Settings{XFileStreamNoGzip: wrapperspb.Bool(true)}),
 		logger:          logger,
 		printer:         observability.NewPrinter(10),
 		featureProvider: featurechecker.New(client, logger),
+		apiClient:       api.NewClient(api.ClientOptions{NonRetryTimeout: time.Second}),
+		operations:      wboperation.NewOperations(),
 	}
-	data := &FileStreamRequestJSON{RunEvents: []string{`{"event_id":"retry"}`}}
-	for _, wantEvents := range []bool{false, true} {
-		var report filestreamstats.RequestReport
-		req, err := fs.prepareRequest(t.Context(), data, &report)
-		require.NoError(t, err)
-		var body map[string]json.RawMessage
-		raw, err := req.BodyBytes()
-		require.NoError(t, err)
-		require.NoError(t, json.Unmarshal(raw, &body))
-		assert.Equal(t, wantEvents, body["run_events"] != nil)
+	data := &FileStreamRequestJSON{
+		RunEvents: []string{`{"event_id":"omitted"}`},
+		Files: map[string]OffsetAndContent{
+			HistoryFileName: {Offset: 5, Content: []string{`{"loss":1}`}},
+		},
 	}
-	assert.Equal(t, []string{`{"event_id":"retry"}`}, data.RunEvents)
+
+	require.NoError(t, fs.send(data, make(chan map[string]any, 1)))
+
+	var body map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(<-requests, &body))
+	assert.NotContains(t, body, "run_events")
+	assert.JSONEq(
+		t,
+		`{"wandb-history.jsonl":{"offset":5,"content":["{\"loss\":1}"]}}`,
+		string(body["files"]),
+	)
+	assert.Len(t, client.AllRequests(), 1)
 	assert.True(t, client.AllStubsUsed())
 }
 
