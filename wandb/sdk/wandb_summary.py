@@ -36,6 +36,9 @@ class SummaryDict(metaclass=abc.ABCMeta):
             if key != "_wandb"
         ]
 
+    def __iter__(self):
+        return iter(self.keys())
+
     def __getitem__(self, key):
         return self._wrap(key, self._as_dict()[key])
 

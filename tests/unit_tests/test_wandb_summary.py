@@ -84,6 +84,14 @@ def test_items_reads_summary_once():
     assert items["b"]["c"] == 2
 
 
+def test_iter_and_contains():
+    s, _ = create_summary_and_mock({"a": 1, "_wandb": {"runtime": 3}})
+
+    assert list(s) == ["a"]
+    assert "a" in s
+    assert "b" not in s
+
+
 def test_cb_attrib():
     s, m = create_summary_and_mock({})
     s.this = 2
