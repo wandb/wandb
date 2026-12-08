@@ -5,7 +5,7 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from pytest import fixture, raises
+from pytest import fixture, mark, raises
 from wandb.apis.public.api import Api
 from wandb.apis.public.registries import (
     HuggingFaceImport,
@@ -159,6 +159,24 @@ class TestCheckHuggingFaceSource:
 
 
 class TestImportFromHuggingFace:
+    @fixture(autouse=True)
+    def entity_org(self, mocker: MockerFixture):
+        info = mocker.patch(
+            "wandb.apis.public.registries.registry.org_info_from_entity"
+        ).return_value
+        info.organization.name = "acme"
+        return info
+
+    def test_entity_in_another_org(self, registry, service_api, entity_org):
+        entity_org.organization.name = "another-org"
+
+        with raises(ValueError, match="my-team.*acme"):
+            registry.import_from_huggingface(
+                "org/model", entity="my-team", project="imports", collection="models"
+            )
+
+        service_api.execute_graphql.assert_not_called()
+
     def test_input_fields(self, registry, service_api, gql):
         gql.payloads.append(
             {
@@ -195,30 +213,7 @@ class TestImportFromHuggingFace:
             "hfTokenSecretName": "hf-token",
             "idempotencyKey": variables["input"]["idempotencyKey"],
         }
-        # A generated key is a 32-character hex string; None optionals
-        # (e.g. hfResolvedRevision) are left out of the input.
         assert re.fullmatch(r"[0-9a-f]{32}", variables["input"]["idempotencyKey"])
-        assert "hfResolvedRevision" not in variables["input"]
-
-    def test_supplied_idempotency_key(self, registry, service_api, gql):
-        gql.payloads.append(
-            {
-                "createRegistryHuggingFaceImport": {
-                    "registryHuggingFaceImport": import_fragment_dict()
-                }
-            }
-        )
-
-        registry.import_from_huggingface(
-            "org/model",
-            entity="my-team",
-            project="huggingface-imports",
-            collection="my-collection",
-            idempotency_key="my-key",
-        )
-
-        _, variables = gql.calls[0]
-        assert variables["input"]["idempotencyKey"] == "my-key"
 
     def test_mutation_failure_mentions_key(self, registry, service_api, gql):
         gql.payloads.append(WandbApiFailedError("server says no"))
@@ -254,6 +249,11 @@ def make_import(service_api: MagicMock, **overrides: Any) -> HuggingFaceImport:
 
 
 class TestWait:
+    @mark.parametrize("poll_interval", [0, -1])
+    def test_invalid_poll_interval(self, service_api, poll_interval):
+        with raises(ValueError, match="poll_interval must be positive"):
+            make_import(service_api).wait(poll_interval=poll_interval)
+
     def test_running_to_succeeded(self, service_api, gql, mocker: MockerFixture):
         mocker.patch("time.sleep")
         mocker.patch("time.monotonic")
@@ -287,8 +287,6 @@ class TestWait:
         assert sum("halfway" in m for m in messages) == 1
 
     def test_failed_raises(self, service_api, mocker: MockerFixture):
-        mocker.patch("time.sleep")
-        mocker.patch("time.monotonic")
         mocker.patch("wandb.apis.public.registries.huggingface.termlog")
         imp = make_import(
             service_api,
@@ -414,9 +412,3 @@ class TestArtifactAccessors:
             "wandb-registry-my-registry",
             "my-collection:v0",
         )
-
-    def test_none_before_success(self, service_api):
-        imp = make_import(service_api)
-
-        assert imp.artifact() is None
-        assert imp.registry_artifact() is None

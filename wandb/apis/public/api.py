@@ -780,7 +780,7 @@ class Api:
             "Invalid path, should be TEAM/PROJECT/TYPE/ID where TYPE is runs, sweeps, or reports"
         )
 
-    def _report_from_path_parts(self, parts: list[str]):
+    def _report_from_path_parts(self, parts: list[str]) -> public.BetaReport:
         if "--" not in parts[-1]:
             if "-" in parts[-1]:
                 raise wandb.Error(
@@ -2282,19 +2282,8 @@ class Api:
         ```
         """
         from wandb.apis.public.registries import HuggingFaceImport
-        from wandb.sdk.artifacts._generated import (
-            REGISTRY_HUGGING_FACE_IMPORT_GQL,
-            RegistryHuggingFaceImport,
-        )
 
-        result = self._service_api.execute_graphql(
-            REGISTRY_HUGGING_FACE_IMPORT_GQL,
-            variables={"id": id},
-            parse=RegistryHuggingFaceImport.model_validate_json,
-        )
-        if (fragment := result.registry_hugging_face_import) is None:
-            raise ValueError(f"Hugging Face import {id!r} was not found.")
-        return HuggingFaceImport(self._service_api, fragment)
+        return HuggingFaceImport._from_id(self._service_api, id)
 
     @normalize_exceptions
     @tracked
@@ -2307,7 +2296,7 @@ class Api:
         per_page: int = 50,
         start: str | None = None,
     ) -> HuggingFaceImports:
-        """Return a lazy iterator of the organization's Hugging Face imports.
+        """Return a lazy iterator of your Hugging Face imports in the organization.
 
         Args:
             organization: The organization to list imports for. If not given,

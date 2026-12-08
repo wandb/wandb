@@ -14,6 +14,7 @@ from wandb.apis.public.teams import Team
 from wandb.apis.public.users import User
 from wandb.errors.errors import CommError
 from wandb.proto import wandb_internal_pb2 as pb
+from wandb.sdk.artifacts._gqlutils import org_info_from_entity
 from wandb.sdk.artifacts._models.registry import RegistryData
 from wandb.sdk.lib.service.service_connection import WandbApiFailedError
 
@@ -279,7 +280,6 @@ class Registry:
             start=start,
         )
 
-    @normalize_exceptions
     @tracked
     def import_from_huggingface(
         self,
@@ -328,6 +328,7 @@ class Registry:
             A `HuggingFaceImport` handle for the created import.
 
         Raises:
+            ValueError: If the entity does not belong to this registry's organization.
             CommError: If the server rejects the request or returns an
                 unexpected response.
 
@@ -358,6 +359,15 @@ class Registry:
 
         from .huggingface import HuggingFaceImport
 
+        info = normalize_exceptions(org_info_from_entity)(self._service_api, entity)
+        if not (
+            info and info.organization and info.organization.name == self.organization
+        ):
+            raise ValueError(
+                f"Entity {entity!r} does not belong to registry organization"
+                f" {self.organization!r}."
+            )
+
         key = idempotency_key or uuid4().hex
         gql_input = CreateRegistryHuggingFaceImportInput(
             entity_name=entity,
@@ -385,17 +395,15 @@ class Registry:
                 variables={"input": gql_input.model_dump()},
                 parse=CreateRegistryHuggingFaceImport.model_validate_json,
             )
-        except WandbApiFailedError as err:
+        except Exception as err:
             message = (
                 err.response.message
-                if err.response is not None and err.response.message
+                if isinstance(err, WandbApiFailedError)
+                and err.response is not None
+                and err.response.message
                 else str(err)
             )
             raise CommError(f"{message} (idempotency_key={key!r})", err) from err
-        except Exception as err:
-            # The import may exist even though its response was unusable, so
-            # the caller still needs the key to retry without duplicating it.
-            raise CommError(f"{err} (idempotency_key={key!r})", err) from err
         if not (
             (result := data.create_registry_hugging_face_import)
             and (fragment := result.registry_hugging_face_import)

@@ -287,20 +287,24 @@ class HuggingFaceImport:
         Raises:
             CommError: If the import no longer exists or the request fails.
         """
+        self._current = type(self)._from_id(self._service_api, self.id)._current
+        return self
+
+    @classmethod
+    def _from_id(cls, service_api: ServiceApi, id: str) -> Self:
         from wandb.sdk.artifacts._generated import REGISTRY_HUGGING_FACE_IMPORT_GQL
         from wandb.sdk.artifacts._generated import (
             RegistryHuggingFaceImport as _RegistryHuggingFaceImport,
         )
 
-        result = self._service_api.execute_graphql(
+        result = service_api.execute_graphql(
             REGISTRY_HUGGING_FACE_IMPORT_GQL,
-            variables={"id": self.id},
+            variables={"id": id},
             parse=_RegistryHuggingFaceImport.model_validate_json,
         )
         if (fragment := result.registry_hugging_face_import) is None:
-            raise ValueError(f"Hugging Face import {self.id!r} was not found.")
-        self._current = fragment
-        return self
+            raise ValueError(f"Hugging Face import {id!r} was not found.")
+        return cls(service_api, fragment)
 
     def wait(self, timeout: float | None = None, *, poll_interval: float = 5.0) -> Self:
         """Poll the server until the import reaches a terminal state.
@@ -314,9 +318,12 @@ class HuggingFaceImport:
             This `HuggingFaceImport` once it has `SUCCEEDED`.
 
         Raises:
+            ValueError: If `poll_interval` is not positive.
             WaitTimeoutError: If `timeout` elapsed first.
             HuggingFaceImportError: If the import `FAILED` or was `STOPPED`.
         """
+        if poll_interval <= 0:
+            raise ValueError("poll_interval must be positive")
         deadline = None if timeout is None else time.monotonic() + timeout
         logged_phase: str | None = None
         seen_event_ids: set[str] = set()
