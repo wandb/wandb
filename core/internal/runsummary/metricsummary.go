@@ -2,6 +2,7 @@ package runsummary
 
 import (
 	"github.com/wandb/simplejsonext"
+
 	"github.com/wandb/wandb/core/internal/pathtree"
 )
 
