@@ -37,8 +37,8 @@ message FileStreamUpload {
   // The exit code of the run's source script. Only meaningful when `complete` is set.
   optional int32 exit_code = 6;
 
-  // The summary in `files` holds only the values that changed, leaving out
-  // latest history values. If unset, it is the full summary.
+  // The summary in `files` is partial: a key it leaves out keeps its value,
+  // or takes its latest history value. If unset, it is the full summary.
   optional bool summary_delta = 7;
 }
 

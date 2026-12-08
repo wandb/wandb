@@ -113,8 +113,8 @@ type FileStreamUpload struct {
 	Complete *bool `protobuf:"varint,5,opt,name=complete,proto3,oneof" json:"complete,omitempty"`
 	// The exit code of the run's source script. Only meaningful when `complete` is set.
 	ExitCode *int32 `protobuf:"varint,6,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
-	// The summary in `files` holds only the values that changed, leaving out
-	// latest history values. If unset, it is the full summary.
+	// The summary in `files` is partial: a key it leaves out keeps its value,
+	// or takes its latest history value. If unset, it is the full summary.
 	SummaryDelta  *bool `protobuf:"varint,7,opt,name=summary_delta,json=summaryDelta,proto3,oneof" json:"summary_delta,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
