@@ -1,16 +1,22 @@
 package filestream
 
 import (
+	"encoding/json"
 	"errors"
+	"net/url"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/wandb/wandb/core/internal/featurechecker"
+	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/gqlmock"
+	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 	"github.com/wandb/wandb/core/internal/settings"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
@@ -122,4 +128,111 @@ func TestFetchInitialState_SlowFeatureLookupFallsBackToFull(t *testing.T) {
 		assert.Equal(t, summaryDeltaQueryTimeout, time.Since(start))
 		assert.Len(t, client.AllRequests(), 1)
 	})
+}
+
+func TestPrepareRequest_RunEvents(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		name := map[bool]string{false: "unsupported", true: "supported"}[enabled]
+		t.Run(name, func(t *testing.T) {
+			printer := observability.NewPrinter(10)
+			fs := &fileStream{
+				beforeRunEndCtx: t.Context(),
+				baseURL:         &url.URL{Scheme: "https", Host: "example.com"},
+				settings: settings.From(
+					&spb.Settings{XFileStreamNoGzip: wrapperspb.Bool(true)},
+				),
+				logger:  observabilitytest.NewTestLogger(t),
+				printer: printer,
+				featureProvider: featurechecker.NewPreloaded(map[spb.ServerFeature]bool{
+					spb.ServerFeature_RUN_EVENTS: enabled,
+				}),
+			}
+			complete, preempting, exitCode := true, true, int32(42)
+			data := &FileStreamRequestJSON{
+				RunEvents: []string{`{"event_id":"first"}`},
+				Files: map[string]OffsetAndContent{
+					HistoryFileName: {Offset: 5, Content: []string{`{"loss":1}`}},
+				},
+				Uploaded: []string{"model.pt"}, Preempting: &preempting,
+				SummaryDelta: true, Complete: &complete, ExitCode: &exitCode,
+			}
+			for range 3 {
+				var report filestreamstats.RequestReport
+				req, err := fs.prepareRequest(t.Context(), data, &report)
+				require.NoError(t, err)
+				var body map[string]json.RawMessage
+				raw, err := req.BodyBytes()
+				require.NoError(t, err)
+				require.NoError(t, json.Unmarshal(raw, &body))
+				if enabled {
+					assert.JSONEq(t, `["{\"event_id\":\"first\"}"]`, string(body["run_events"]))
+				} else {
+					assert.NotContains(t, body, "run_events")
+				}
+				delete(body, "run_events")
+				rest, err := json.Marshal(body)
+				require.NoError(t, err)
+				assert.JSONEq(t, `{
+					"files":{"wandb-history.jsonl":{"offset":5,"content":["{\"loss\":1}"]}},
+					"uploaded":["model.pt"],"preempting":true,"summary_delta":true,
+					"complete":true,"exitcode":42
+				}`, string(rest))
+				assert.Equal(t, []string{`{"event_id":"first"}`}, data.RunEvents)
+			}
+			warnings := printer.Read()
+			if enabled {
+				assert.Empty(t, warnings)
+			} else {
+				require.Len(t, warnings, 1)
+				assert.Equal(t, observability.Warning, warnings[0].Severity)
+				assert.Contains(t, warnings[0].Content, "not be uploaded")
+				assert.Contains(t, warnings[0].Content, "transaction log (local run files)")
+			}
+		})
+	}
+}
+
+func TestPrepareRequest_RunEventsSurviveFeatureLookupFailure(t *testing.T) {
+	client := gqlmock.NewMockClient()
+	client.StubMatchWithError(gqlmock.WithOpName("ServerFeaturesQuery"), errors.New("down"))
+	client.StubMatchOnce(gqlmock.WithOpName("ServerFeaturesQuery"),
+		`{"serverInfo":{"features":[{"name":"RUN_EVENTS","isEnabled":true}]}}`)
+	logger := observabilitytest.NewTestLogger(t)
+	fs := &fileStream{
+		beforeRunEndCtx: t.Context(),
+		baseURL:         &url.URL{Scheme: "https", Host: "example.com"},
+		settings:        settings.From(&spb.Settings{XFileStreamNoGzip: wrapperspb.Bool(true)}),
+		logger:          logger,
+		printer:         observability.NewPrinter(10),
+		featureProvider: featurechecker.New(client, logger),
+	}
+	data := &FileStreamRequestJSON{RunEvents: []string{`{"event_id":"retry"}`}}
+	for _, wantEvents := range []bool{false, true} {
+		var report filestreamstats.RequestReport
+		req, err := fs.prepareRequest(t.Context(), data, &report)
+		require.NoError(t, err)
+		var body map[string]json.RawMessage
+		raw, err := req.BodyBytes()
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(raw, &body))
+		assert.Equal(t, wantEvents, body["run_events"] != nil)
+	}
+	assert.Equal(t, []string{`{"event_id":"retry"}`}, data.RunEvents)
+	assert.True(t, client.AllStubsUsed())
+}
+
+func TestPrepareRequest_WithoutEventsDoesNotCheckFeature(t *testing.T) {
+	client := gqlmock.NewMockClient()
+	logger := observabilitytest.NewTestLogger(t)
+	fs := &fileStream{
+		beforeRunEndCtx: t.Context(),
+		baseURL:         &url.URL{Scheme: "https", Host: "example.com"},
+		settings:        settings.From(&spb.Settings{XFileStreamNoGzip: wrapperspb.Bool(true)}),
+		logger:          logger,
+		featureProvider: featurechecker.New(client, logger),
+	}
+	var report filestreamstats.RequestReport
+	_, err := fs.prepareRequest(t.Context(), &FileStreamRequestJSON{}, &report)
+	require.NoError(t, err)
+	assert.Empty(t, client.AllRequests())
 }

@@ -133,6 +133,8 @@ type fileStream struct {
 	// featureProvider indicates which features the server supports.
 	featureProvider *featurechecker.FeatureProvider
 
+	warnRunEvents sync.Once
+
 	// graphqlClient is used to ask whether the backend accepts
 	// incremental summaries.
 	graphqlClient graphql.Client

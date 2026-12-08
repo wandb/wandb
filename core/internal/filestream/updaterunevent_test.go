@@ -207,7 +207,10 @@ func TestRunEvents_BeforeStartAndRetry(t *testing.T) {
 	defer printer.Close()
 	factory := &FileStreamFactory{
 		BaseURL: baseURL, Settings: settings.From(&spb.Settings{}),
-		Logger: logger, Printer: printer, FeatureProvider: featurechecker.New(nil, logger),
+		Logger: logger, Printer: printer,
+		FeatureProvider: featurechecker.NewPreloaded(map[spb.ServerFeature]bool{
+			spb.ServerFeature_RUN_EVENTS: true,
+		}),
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

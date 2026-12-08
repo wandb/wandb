@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/wandb/wandb/core/internal/observabilitytest"
@@ -168,4 +169,36 @@ func TestWriter_ExitFlushAfterExitWriteFailure(t *testing.T) {
 		_, err = logReader.Read()
 		require.ErrorIs(t, err, io.EOF)
 	})
+}
+
+func TestWriter_PersistsEvent(t *testing.T) {
+	for _, offline := range []bool{false, true} {
+		t.Run(map[bool]string{false: "online", true: "offline"}[offline], func(t *testing.T) {
+			logReader, logWriter := transactionlogtest.ReaderWriter(t)
+			factory := &stream.WriterFactory{
+				Logger:   observabilitytest.NewTestLogger(t),
+				Settings: settings.From(&spb.Settings{XOffline: wrapperspb.Bool(offline)}),
+			}
+			writer := factory.New(logWriter)
+			input := make(chan runwork.Work)
+			go writer.Do(input)
+			event := &spb.EventRecord{
+				EventId: "saved", Name: "checkpoint", Anchor: &spb.EventRecord_Step{Step: 42},
+			}
+			input <- runwork.NoRequest(runwork.WorkFromRecord(&spb.Record{
+				RecordType: &spb.Record_Event{Event: event},
+			}))
+			forwarded := <-writer.Chan()
+			close(input)
+			for range writer.Chan() {
+			}
+
+			assert.True(t, forwarded.IsSaved)
+			record, err := logReader.Read()
+			require.NoError(t, err)
+			assert.True(t, proto.Equal(event, record.GetEvent()))
+			_, err = logReader.Read()
+			assert.ErrorIs(t, err, io.EOF)
+		})
+	}
 }
