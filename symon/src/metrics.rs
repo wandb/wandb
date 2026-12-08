@@ -99,6 +99,8 @@ pub enum Field {
     ProcessCpuSystem,
     ProcessCgroupCpuThrottled,
     ProcessCgroupOomKills,
+    ProcessCpuUserTime,
+    ProcessCpuSystemTime,
     SdkCpu,
     SdkCpuUser,
     SdkCpuSystem,
@@ -107,6 +109,9 @@ pub enum Field {
     NetworkSent,
     NetworkRecv,
     NetworkTcpRetransmits,
+    /// The user or system CPU seconds of the CPU package with this index.
+    CpuSocketUser(u32),
+    CpuSocketSystem(u32),
     /// A rate of the NVIDIA GPU with this index from this source.
     #[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
     Nvidia(&'static str, u32, NvidiaRate),
@@ -163,6 +168,8 @@ impl Field {
                 process(record).cgroup_cpu_throttled_ratio = Some(value)
             }
             Field::ProcessCgroupOomKills => process(record).cgroup_oom_kills = Some(count),
+            Field::ProcessCpuUserTime => process(record).cpu_user_time_s = Some(value),
+            Field::ProcessCpuSystemTime => process(record).cpu_system_time_s = Some(value),
             Field::SdkCpu => sdk(record).cpu_ratio = Some(value),
             Field::SdkCpuUser => sdk(record).cpu_user_ratio = Some(value),
             Field::SdkCpuSystem => sdk(record).cpu_system_ratio = Some(value),
@@ -187,6 +194,21 @@ impl Field {
             Field::NetworkSent => network(record).sent_bytes = Some(count),
             Field::NetworkRecv => network(record).recv_bytes = Some(count),
             Field::NetworkTcpRetransmits => network(record).tcp_retransmits = Some(count),
+            Field::CpuSocketUser(index) | Field::CpuSocketSystem(index) => {
+                let Some(socket) = record
+                    .host
+                    .as_mut()
+                    .and_then(|host| host.cpu.as_mut())
+                    .and_then(|cpu| cpu.sockets.iter_mut().find(|socket| socket.index == *index))
+                else {
+                    return;
+                };
+                if matches!(self, Field::CpuSocketUser(_)) {
+                    socket.user_time_s = Some(value);
+                } else {
+                    socket.system_time_s = Some(value);
+                }
+            }
             Field::Nvidia(source, index, rate) => rate.set(nvidia(record, source, *index), value),
         }
     }
