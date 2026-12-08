@@ -2,13 +2,18 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
-use crate::wandb_internal::{ProcessStats, SubscribeRequest};
+use prost::Message;
+
+use crate::wandb_internal::{
+    AcceleratorMetrics, AcceleratorType, DiskIoMetrics, HostMetrics, NetworkMetrics, NvidiaMetrics,
+    ProcessMetrics, ProcessStats, SdkMetrics, SubscribeRequest, SystemMetricsSample,
+    accelerator_metrics::Vendor,
+};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(untagged)] // This makes the enum serialize to just the inner value without the variant name
 pub enum MetricValue {
     Int(i64),
-    Float(f64),
     String(String),
 }
 
@@ -86,49 +91,206 @@ impl From<&SubscribeRequest> for Scope {
     }
 }
 
+/// The typed record fields that are averaged or counted.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Field {
+    ProcessCpu,
+    ProcessCpuUser,
+    ProcessCpuSystem,
+    ProcessCgroupCpuThrottled,
+    ProcessCgroupOomKills,
+    SdkCpu,
+    SdkCpuUser,
+    SdkCpuSystem,
+    DiskRead(String),
+    DiskWrite(String),
+    NetworkSent,
+    NetworkRecv,
+    NetworkTcpRetransmits,
+    /// A rate of the NVIDIA GPU with this index from this source.
+    #[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
+    Nvidia(&'static str, u32, NvidiaRate),
+}
+
+/// The NVIDIA GPU fields that are averaged: GPM and DCGM profiling metrics
+/// and PCIe throughput.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
+pub enum NvidiaRate {
+    PcieTx,
+    PcieRx,
+    NvlinkTx,
+    NvlinkRx,
+    SmActive,
+    SmOccupancy,
+    DramActive,
+    PipeTensorActive,
+    PipeTensorHmmaActive,
+    PipeFp64Active,
+    PipeFp32Active,
+    PipeFp16Active,
+}
+
+impl NvidiaRate {
+    fn set(self, nvidia: &mut NvidiaMetrics, value: f64) {
+        let field = match self {
+            NvidiaRate::PcieTx => &mut nvidia.pcie_tx_bytes_per_s,
+            NvidiaRate::PcieRx => &mut nvidia.pcie_rx_bytes_per_s,
+            NvidiaRate::NvlinkTx => &mut nvidia.nvlink_tx_bytes_per_s,
+            NvidiaRate::NvlinkRx => &mut nvidia.nvlink_rx_bytes_per_s,
+            NvidiaRate::SmActive => &mut nvidia.sm_active_ratio,
+            NvidiaRate::SmOccupancy => &mut nvidia.sm_occupancy_ratio,
+            NvidiaRate::DramActive => &mut nvidia.dram_active_ratio,
+            NvidiaRate::PipeTensorActive => &mut nvidia.pipe_tensor_active_ratio,
+            NvidiaRate::PipeTensorHmmaActive => &mut nvidia.pipe_tensor_hmma_active_ratio,
+            NvidiaRate::PipeFp64Active => &mut nvidia.pipe_fp64_active_ratio,
+            NvidiaRate::PipeFp32Active => &mut nvidia.pipe_fp32_active_ratio,
+            NvidiaRate::PipeFp16Active => &mut nvidia.pipe_fp16_active_ratio,
+        };
+        *field = Some(value);
+    }
+}
+
+impl Field {
+    /// Sets this field of `record` to `value`.
+    pub fn set(&self, record: &mut SystemMetricsSample, value: f64) {
+        let count = value.max(0.0) as u64;
+        match self {
+            Field::ProcessCpu => process(record).cpu_ratio = Some(value),
+            Field::ProcessCpuUser => process(record).cpu_user_ratio = Some(value),
+            Field::ProcessCpuSystem => process(record).cpu_system_ratio = Some(value),
+            Field::ProcessCgroupCpuThrottled => {
+                process(record).cgroup_cpu_throttled_ratio = Some(value)
+            }
+            Field::ProcessCgroupOomKills => process(record).cgroup_oom_kills = Some(count),
+            Field::SdkCpu => sdk(record).cpu_ratio = Some(value),
+            Field::SdkCpuUser => sdk(record).cpu_user_ratio = Some(value),
+            Field::SdkCpuSystem => sdk(record).cpu_system_ratio = Some(value),
+            Field::DiskRead(device) | Field::DiskWrite(device) => {
+                let disk_io = &mut record.host.get_or_insert_with(HostMetrics::default).disk_io;
+                let index = match disk_io.iter().position(|io| io.device == *device) {
+                    Some(index) => index,
+                    None => {
+                        disk_io.push(DiskIoMetrics {
+                            device: device.clone(),
+                            ..Default::default()
+                        });
+                        disk_io.len() - 1
+                    }
+                };
+                if matches!(self, Field::DiskRead(_)) {
+                    disk_io[index].read_bytes = Some(count);
+                } else {
+                    disk_io[index].write_bytes = Some(count);
+                }
+            }
+            Field::NetworkSent => network(record).sent_bytes = Some(count),
+            Field::NetworkRecv => network(record).recv_bytes = Some(count),
+            Field::NetworkTcpRetransmits => network(record).tcp_retransmits = Some(count),
+            Field::Nvidia(source, index, rate) => rate.set(nvidia(record, source, *index), value),
+        }
+    }
+}
+
+fn process(record: &mut SystemMetricsSample) -> &mut ProcessMetrics {
+    record.process.get_or_insert_with(ProcessMetrics::default)
+}
+
+fn sdk(record: &mut SystemMetricsSample) -> &mut SdkMetrics {
+    record.sdk.get_or_insert_with(SdkMetrics::default)
+}
+
+/// The NVIDIA part of the GPU with `index` from `source`, added if missing.
+fn nvidia<'a>(
+    record: &'a mut SystemMetricsSample,
+    source: &str,
+    index: u32,
+) -> &'a mut NvidiaMetrics {
+    let accelerators = &mut record.accelerators;
+    let position = accelerators.iter().position(|device| {
+        device.r#type() == AcceleratorType::NvidiaGpu
+            && device.index == index
+            && device.source == source
+    });
+    let device = match position {
+        Some(position) => &mut accelerators[position],
+        None => {
+            accelerators.push(AcceleratorMetrics {
+                r#type: AcceleratorType::NvidiaGpu as i32,
+                index,
+                source: source.to_string(),
+                ..Default::default()
+            });
+            accelerators.last_mut().expect("just pushed")
+        }
+    };
+    if !matches!(device.vendor, Some(Vendor::Nvidia(_))) {
+        device.vendor = Some(Vendor::Nvidia(NvidiaMetrics::default()));
+    }
+    match &mut device.vendor {
+        Some(Vendor::Nvidia(nvidia)) => nvidia,
+        _ => unreachable!(),
+    }
+}
+
+fn network(record: &mut SystemMetricsSample) -> &mut NetworkMetrics {
+    record
+        .host
+        .get_or_insert_with(HostMetrics::default)
+        .network
+        .get_or_insert_with(NetworkMetrics::default)
+}
+
+/// Merges `other` into `record` with protobuf merge semantics: set fields
+/// replace, repeated fields append and messages merge.
+pub fn merge(record: &mut SystemMetricsSample, other: &SystemMetricsSample) {
+    if *other != SystemMetricsSample::default() {
+        // Decoding what prost just encoded cannot fail.
+        let _ = record.merge(other.encode_to_vec().as_slice());
+    }
+}
+
 /// The host readings for one scope, in their reported units.
 #[derive(Debug, Default)]
 pub struct Readings {
-    /// Point-in-time readings keyed by metric name.
-    pub metrics: Vec<(String, f64)>,
+    /// Point-in-time readings in the typed record.
+    pub record: SystemMetricsSample,
     /// Readings that describe the time since the previous sample.
-    pub averages: Vec<(String, f64)>,
+    pub averages: Vec<(Field, f64)>,
     /// Counters that only grow. A subscriber receives their increase since
     /// its first sample.
-    pub counters: Vec<(String, f64)>,
+    pub counters: Vec<(Field, f64)>,
     /// The monitored process and its descendants, whose use of a GPU is
     /// reported under `gpu.process.<i>.*`.
     pub pids: Vec<u32>,
 }
 
 impl Readings {
-    pub fn metric(&mut self, key: impl Into<String>, value: f64) {
-        self.metrics.push((key.into(), value));
+    pub fn average(&mut self, field: Field, value: f64) {
+        self.averages.push((field, value));
     }
 
-    pub fn average(&mut self, key: impl Into<String>, value: f64) {
-        self.averages.push((key.into(), value));
-    }
-
-    pub fn counter(&mut self, key: impl Into<String>, value: f64) {
-        self.counters.push((key.into(), value));
+    pub fn counter(&mut self, field: Field, value: f64) {
+        self.counters.push((field, value));
     }
 }
 
 /// One pass over every collector.
 #[derive(Debug, Default)]
 pub struct Sample {
-    /// Point-in-time readings keyed by metric name. Keys starting with `_`
-    /// are static facts used for metadata and are not reported as metrics.
+    /// Point-in-time readings in the typed record.
+    pub record: SystemMetricsSample,
+
+    /// Static facts used for metadata, keyed by names starting with `_`.
     pub metrics: Vec<(String, MetricValue)>,
 
     /// Readings that describe the time since the previous sample, such as
     /// GPM utilization. A subscriber receives their mean over its interval.
-    pub averages: Vec<(String, f64)>,
+    pub averages: Vec<(Field, f64)>,
 
     /// Host-wide counters that only grow, such as bytes sent over the
     /// network. A subscriber receives their increase since its first sample.
-    pub counters: Vec<(String, f64)>,
+    pub counters: Vec<(Field, f64)>,
 
     /// The host readings that depend on the subscriber, by scope.
     pub scoped: HashMap<Scope, Readings>,
@@ -143,6 +305,7 @@ pub struct Sample {
 impl Sample {
     /// Adds another collector's readings to this sample.
     pub fn merge(&mut self, other: Sample) {
+        merge(&mut self.record, &other.record);
         self.metrics.extend(other.metrics);
         self.averages.extend(other.averages);
         self.counters.extend(other.counters);
@@ -150,7 +313,7 @@ impl Sample {
         self.processes.extend(other.processes);
         for (scope, readings) in other.scoped {
             let mine = self.scoped.entry(scope).or_default();
-            mine.metrics.extend(readings.metrics);
+            merge(&mut mine.record, &readings.record);
             mine.averages.extend(readings.averages);
             mine.counters.extend(readings.counters);
             mine.pids.extend(readings.pids);
