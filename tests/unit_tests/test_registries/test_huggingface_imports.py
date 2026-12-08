@@ -397,7 +397,6 @@ class TestHuggingFaceImports:
 class TestArtifactAccessors:
     def test_registry_artifact_parses_ref(self, service_api, mocker: MockerFixture):
         from wandb.sdk.artifacts.artifact import Artifact
-        from wandb.sdk.artifacts.artifact_instance_cache import artifact_instance_cache
 
         artifact_id = "aXJ0aWZhY3Q6MTIz"
         link = mocker.Mock(spec=Artifact)
@@ -406,7 +405,9 @@ class TestArtifactAccessors:
         link.source_name = "org-model:v2"
         link.is_link = True
         source = mocker.Mock(spec=Artifact)
-        mocker.patch.dict(artifact_instance_cache)
+        artifact_instance_cache = mocker.patch(
+            "wandb.sdk.artifacts.artifact.artifact_instance_cache", {}
+        )
 
         def fetch_membership(*, path, service_api):
             artifact = link if path.project == "wandb-registry-my-registry" else source
