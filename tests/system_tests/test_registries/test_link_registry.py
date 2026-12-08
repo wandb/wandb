@@ -172,7 +172,6 @@ def test_add_alias_to_linked_artifact_without_source_write(
     assert alias in reloaded.aliases
 
 
-@mark.usefixtures("set_team_as_default_entity")
 def test_link_to_nonexistent_registry_includes_create_hint(
     wandb_backend_spy: WandbBackendSpy,
     source_artifact: Artifact,
