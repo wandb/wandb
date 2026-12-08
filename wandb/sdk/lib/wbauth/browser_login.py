@@ -452,12 +452,7 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
 
 
 class _CallbackServer(socketserver.TCPServer):
-    """A server on an ephemeral loopback port that receives the redirect.
-
-    Not an http.server.HTTPServer, which looks up its hostname on bind and
-    can block for over 30 seconds, as on some macOS machines.
-    https://github.com/actions/runner-images/issues/14409
-    """
+    """A server on an ephemeral loopback port that receives the redirect."""
 
     def __init__(
         self,
