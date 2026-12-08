@@ -297,7 +297,14 @@ func (upserter *RunUpserter) UpdateEnvironment(metadata *spb.EnvironmentRecord) 
 	defer upserter.mu.Unlock()
 
 	upserter.environment.ProcessRecord(metadata)
-	upserter.config.SetEnvironment(upserter.environment.ToRunConfigData())
+
+	// Avoid uploading an empty "_wandb.e" to the config.
+	configData := upserter.environment.ToRunConfigData()
+	if len(configData) == 0 {
+		return
+	}
+
+	upserter.config.SetEnvironment(configData)
 
 	upserter.isConfigDirty = true
 	upserter.signalDirty()
