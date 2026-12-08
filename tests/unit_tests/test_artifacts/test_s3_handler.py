@@ -35,51 +35,14 @@ def test_is_coreweave_endpoint(endpoint_url, expected):
     assert handler._is_coreweave_endpoint(endpoint_url) == expected
 
 
-BACKBLAZE_ENDPOINT_TEST_CASES = [
-    # Canonical path-style S3 endpoints (one per region shape).
-    ("https://s3.us-west-004.backblazeb2.com", True),
-    ("https://s3.us-west-004.backblazeb2.com/", True),
-    ("https://s3.eu-central-003.backblazeb2.com", True),
-    ("s3.us-west-004.backblazeb2.com", True),  # missing scheme defaults to https
-    ("https://s3.us-west-004.backblazeb2.com:443", True),
-    # Virtual-hosted-style: "<bucket>.s3.<region>.backblazeb2.com".
-    ("https://my-bucket.s3.us-west-004.backblazeb2.com", True),
-    ("https://my.dotted.bucket.s3.us-west-004.backblazeb2.com", True),
-    ("https://my-bucket.s3.us-west-004.backblazeb2.com:443", True),
-    # Case-insensitive: hostnames + schemes must match regardless of case.
-    ("HTTPS://S3.US-WEST-004.BACKBLAZEB2.COM", True),
-    ("HTTPS://MY-BUCKET.S3.US-WEST-004.BACKBLAZEB2.COM", True),
-    # Negatives: native b2 API, AWS, lookalikes, empty.
-    ("http://s3.us-west-004.backblazeb2.com", False),
-    ("https://api.backblazeb2.com", False),
-    ("https://f004.backblazeb2.com", False),
-    ("https://backblazeb2.com", False),
-    ("https://s3.amazonaws.com", False),
-    ("https://s3.us-west-004.backblazeb2.com.malicious.com", False),
-    ("https://cwobject.com", False),
-    ("", False),
-]
-
-
-@pytest.mark.parametrize(
-    "endpoint_url, expected",
-    BACKBLAZE_ENDPOINT_TEST_CASES,
-)
-def test_is_backblaze_endpoint(endpoint_url, expected):
-    """Tests the S3Handler._is_backblaze_endpoint method with various URLs."""
-    handler = S3Handler()
-    assert handler._is_backblaze_endpoint(endpoint_url) == expected
-
-
 # One representative URL per registered S3-compatible provider, plus a few
 # unrecognized ones. The dispatcher should return the provider name (or None).
 S3_COMPATIBLE_PROVIDER_TEST_CASES = [
     ("https://cwobject.com", "coreweave"),
     ("https://object.lga1.coreweave.com/", "coreweave"),
     ("http://cwlota.com", "coreweave"),
-    ("https://s3.us-west-004.backblazeb2.com", "backblaze"),
-    ("https://my-bucket.s3.us-west-004.backblazeb2.com", "backblaze"),
     ("https://s3.amazonaws.com", None),
+    ("https://s3.example-region.example.com", None),
     ("https://example.com", None),
     ("", None),
 ]
@@ -104,10 +67,10 @@ INIT_BOTO_CONFIG_CASES = [
     (None, False),
     # AWS-hosted S3 endpoint: UA tagged, no addressing-style override.
     ("https://s3.amazonaws.com", False),
+    # Unrecognized S3-compatible endpoint: UA tagged, boto3 default addressing.
+    ("https://s3.example-region.example.com", False),
     # Recognized non-AWS providers: UA tagged + virtual-hosted addressing.
     ("https://cwobject.com", True),
-    ("https://s3.us-west-004.backblazeb2.com", True),
-    ("https://my-bucket.s3.us-west-004.backblazeb2.com", True),
 ]
 
 

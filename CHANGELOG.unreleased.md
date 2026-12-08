@@ -17,7 +17,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Added
 
 - The `Settings.clone()` method for safely deep-copying `wandb.Settings`. It can also be cloned with `copy.deepcopy()` (@timoffex in https://github.com/wandb/wandb/pull/13520)
-- Recognize Backblaze B2 S3-compatible endpoints (`s3.<region>.backblazeb2.com`) and enforce virtual-hosted-style addressing for them, mirroring the existing CoreWeave handling. Also set `user_agent_extra="wandb/<version>"` on every boto3 `Config` built by the S3 storage handler (AWS or otherwise) so server-side request logs can identify the W&B SDK as the caller (@goanpeca in https://github.com/wandb/wandb/pull/11938)
+- The S3 storage handler now sets `user_agent_extra="wandb/<version>"` on its boto3 `Config` for every endpoint (AWS or S3-compatible) so server-side request logs can identify the W&B SDK, and routes S3-compatible endpoint detection through a single provider registry (@goanpeca in https://github.com/wandb/wandb/pull/11938)
 
 ### Changed
 

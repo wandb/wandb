@@ -329,8 +329,7 @@ class S3Handler(StorageHandler):
         if not (url := endpoint_url.strip().rstrip("/")):
             return False
 
-        # URL schemes and hostnames are case-insensitive; lowercase before
-        # comparing so e.g. ``HTTPS://CWOBJECT.COM`` still matches.
+        # Schemes and hostnames are case-insensitive.
         url = url.lower()
 
         # Only http://cwlota.com is supported using HTTP
@@ -348,49 +347,11 @@ class S3Handler(StorageHandler):
             self._CW_LEGACY_NETLOC_REGEX.fullmatch(netloc)
         )
 
-    _B2_NETLOC_REGEX: re.Pattern[str] = re.compile(
-        r"""
-        # Path-style S3 endpoint: "s3.<region>.backblazeb2.com"
-        s3\.[a-z0-9-]+\.backblazeb2\.com
-        |
-        # Virtual-hosted-style: "<bucket>.s3.<region>.backblazeb2.com"
-        [a-z0-9][a-z0-9.-]*\.s3\.[a-z0-9-]+\.backblazeb2\.com
-        """,
-        flags=re.VERBOSE,
-    )
-
-    def _is_backblaze_endpoint(self, endpoint_url: str) -> bool:
-        """Return True if ``endpoint_url`` points at a Backblaze B2 S3 endpoint.
-
-        B2's S3-compatible API supports virtual-hosted-style addressing, which
-        is what AWS now treats as the default; we set that explicitly so wandb
-        artifact references work without per-bucket DNS surprises.
-        """
-        if not (url := endpoint_url.strip().rstrip("/")):
-            return False
-
-        # B2's S3 endpoints are HTTPS-only. If no scheme is given, match the
-        # CoreWeave precedent and treat it as HTTPS.
-        if "://" not in url:
-            url = f"https://{url}"
-
-        parsed = urlparse(url)
-        if parsed.scheme.lower() != "https":
-            return False
-
-        hostname = parsed.hostname
-        return bool(hostname and self._B2_NETLOC_REGEX.fullmatch(hostname))
-
-    # Registry of supported S3-compatible non-AWS providers. To add a new one:
-    # (1) define ``_is_<provider>_endpoint`` above with its matching logic;
-    # (2) add the (name, detector) entry below. Call sites that need to
-    # branch on "is this any S3-compatible non-AWS endpoint?" should call
-    # ``_resolve_s3_provider`` and check that the return value is not ``None``.
+    # S3-compatible non-AWS providers that need virtual-hosted addressing.
     _S3_COMPATIBLE_PROVIDER_DETECTORS: ClassVar[
         dict[str, Callable[[S3Handler, str], bool]]
     ] = {
         "coreweave": _is_coreweave_endpoint,
-        "backblaze": _is_backblaze_endpoint,
     }
 
     def _resolve_s3_provider(self, endpoint_url: str) -> str | None:
