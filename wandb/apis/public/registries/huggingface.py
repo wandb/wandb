@@ -405,6 +405,7 @@ class HuggingFaceImport:
             return None
         source = Artifact._from_id(artifact.id, self._service_api)
         if source is not None and source.is_link:
+            # Fetch the source if the ID cache holds a registry-link instance.
             return Artifact._from_name(
                 path=FullArtifactPath(
                     prefix=source.source_entity,
