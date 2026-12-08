@@ -629,16 +629,20 @@ pub struct Deprecated {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SystemMetricsSample {
-    /// When the sweep that produced the sample was scheduled, not when its
-    /// collection finished.
+    /// When the sample was taken: the time its collection started, on the
+    /// writer's clock. Readings of a current state, such as memory in use or
+    /// a temperature, are from this moment.
     #[prost(message, optional, tag = "1")]
     pub timestamp: ::core::option::Option<::prost_types::Timestamp>,
-    /// Milliseconds since the previous sweep that was due for this subscriber.
-    /// Zero for the first such sweep.
+    /// The length of the window the sample covers, which ends at `timestamp`:
+    /// the time since the writer's previous sample was taken. Readings that
+    /// describe a period, such as utilization and rates, are averages over
+    /// this window. 0 for a writer's first sample.
     #[prost(uint32, tag = "2")]
-    pub interval_ms: u32,
-    /// Samples dropped before this one because the subscriber did not read
-    /// them.
+    pub window_ms: u32,
+    /// Samples taken before this one that the writer lost because it did not
+    /// read them in time. This sample's window starts at the last of them, so
+    /// the time before that, back to the previous sample, has no data.
     #[prost(uint32, tag = "3")]
     pub dropped_samples: u32,
     /// Who wrote the sample. Set by wandb-core.

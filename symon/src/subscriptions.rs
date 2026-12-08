@@ -254,7 +254,7 @@ impl Subscriptions {
                 continue;
             }
             typed.timestamp = Some(timestamp);
-            typed.interval_ms = since_last.as_millis() as u32;
+            typed.window_ms = since_last.as_millis() as u32;
             typed.dropped_samples = sub.dropped;
             let response = SubscribeResponse {
                 sample: Some(typed),
@@ -412,8 +412,8 @@ mod tests {
 
         let samples: Vec<SystemMetricsSample> =
             std::iter::from_fn(|| rx.try_recv().ok()?.ok()?.sample).collect();
-        let intervals: Vec<u32> = samples.iter().map(|sample| sample.interval_ms).collect();
-        assert_eq!(intervals, [0, 15_000, 17_000]);
+        let windows: Vec<u32> = samples.iter().map(|sample| sample.window_ms).collect();
+        assert_eq!(windows, [0, 15_000, 17_000]);
         let seconds = |sample: &SystemMetricsSample| {
             let time = sample.timestamp.expect("no timestamp");
             time.seconds as f64 + f64::from(time.nanos) / 1e9
