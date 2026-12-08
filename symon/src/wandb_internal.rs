@@ -665,10 +665,10 @@ pub struct SystemMetricsSample {
     /// wandb-core.
     #[prost(uint64, tag = "12")]
     pub sequence: u64,
-    /// The subscriber's requested sampling interval rounded to the nearest
-    /// 100 ms (minimum 100 ms). The shared sweep grid or a late sweep can make
-    /// interval_ms longer. After a drop, the next sample's interval starts at
-    /// the dropped sweep.
+    /// The interval between samples the writer was configured with, rounded
+    /// to 100 ms. `window_ms` is at least this. It is longer when a sample was
+    /// taken late, or when writers on one machine have intervals that do not
+    /// divide evenly and share a schedule.
     #[prost(uint32, tag = "13")]
     pub sampling_interval_ms: u32,
 }
