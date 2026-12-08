@@ -396,6 +396,7 @@ class Registry:
                 parse=CreateRegistryHuggingFaceImport.model_validate_json,
             )
         except Exception as err:
+            # Keep the key for retries: the import may exist despite an unusable response.
             message = (
                 err.response.message
                 if isinstance(err, WandbApiFailedError)
