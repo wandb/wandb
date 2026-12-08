@@ -24,6 +24,9 @@ import (
 // Accelerators with a host get "/l:<host>" after their keys, and fields
 // marked legacy_process_copy are repeated under gpu.process.<index>.* for
 // devices the monitored process uses.
+//
+// A key has one item. When two sources report the same reading of a device,
+// as NVML and DCGM profiling do, the later one is kept.
 func Items(rec *spb.SystemMetricsSample) []*spb.StatsItem {
 	if rec == nil {
 		return nil
@@ -32,34 +35,39 @@ func Items(rec *spb.SystemMetricsSample) []*spb.StatsItem {
 	var items []*spb.StatsItem
 	walk(rec.ProtoReflect(), scope{}, &items)
 	tpuDistributionItems(rec.GetTpuRuntime(), &items)
-	return items
+	return dropDuplicates(items)
 }
 
-// StatsRecord returns the legacy StatsRecord for a symon response: the items
-// symon still sends as strings, followed by the items rendered from its typed
-// sample. Without a typed sample, that is the response's own record.
-//
-// It returns nil when the response has no metrics.
-func StatsRecord(response *spb.SubscribeResponse) *spb.StatsRecord {
-	stats := response.GetRecord().GetStats()
-	sample := response.GetSample()
-	if sample == nil {
-		return stats
+// dropDuplicates keeps the last item of every key.
+func dropDuplicates(items []*spb.StatsItem) []*spb.StatsItem {
+	last := make(map[string]int, len(items))
+	for i, item := range items {
+		last[item.Key] = i
 	}
+	if len(last) == len(items) {
+		return items
+	}
+	kept := items[:0]
+	for i, item := range items {
+		if last[item.Key] == i {
+			kept = append(kept, item)
+		}
+	}
+	return kept
+}
 
-	merged := &spb.StatsRecord{
-		StatsType: spb.StatsRecord_SYSTEM,
-		Timestamp: sample.GetTimestamp(),
-	}
-	if stats != nil {
-		merged.Timestamp = stats.GetTimestamp()
-		merged.Item = append(merged.Item, stats.GetItem()...)
-	}
-	merged.Item = append(merged.Item, Items(sample)...)
-	if len(merged.Item) == 0 {
+// StatsRecord returns the legacy StatsRecord for a sample, or nil when the
+// sample has no legacy metrics.
+func StatsRecord(sample *spb.SystemMetricsSample) *spb.StatsRecord {
+	items := Items(sample)
+	if len(items) == 0 {
 		return nil
 	}
-	return merged
+	return &spb.StatsRecord{
+		StatsType: spb.StatsRecord_SYSTEM,
+		Timestamp: sample.GetTimestamp(),
+		Item:      items,
+	}
 }
 
 // scope carries what a field needs from its enclosing messages: the

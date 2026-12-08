@@ -22,6 +22,24 @@ func itemMap(t *testing.T, rec *spb.SystemMetricsSample) map[string]string {
 	return m
 }
 
+func TestItems_OneItemPerKey(t *testing.T) {
+	gpu := func(source string, smActive float64) *spb.AcceleratorMetrics {
+		return &spb.AcceleratorMetrics{
+			Type:   spb.AcceleratorType_NVIDIA_GPU,
+			Source: source,
+			Vendor: &spb.AcceleratorMetrics_Nvidia{Nvidia: &spb.NvidiaMetrics{
+				SmActiveRatio: proto.Float64(smActive),
+			}},
+		}
+	}
+
+	items := itemMap(t, &spb.SystemMetricsSample{
+		Accelerators: []*spb.AcceleratorMetrics{gpu("nvml", 0.25), gpu("dcgm", 0.5)},
+	})
+
+	assert.Equal(t, map[string]string{"gpu.0.smActive": "50"}, items)
+}
+
 // TestItems_LegacyKeys pins the legacy keys of every field to the keys
 // wandb-symon emitted before it sent typed records.
 func TestItems_LegacyKeys(t *testing.T) {
@@ -306,28 +324,4 @@ func TestItems_LegacyKeys(t *testing.T) {
 		"openmetrics.node.node_load1.2": "0.5",
 		"openmetrics.{name}.up.0":       "1",
 	}, itemMap(t, rec))
-}
-
-func TestStatsRecord_MergesLegacyItemsAndSample(t *testing.T) {
-	response := &spb.SubscribeResponse{
-		Record: &spb.Record{RecordType: &spb.Record_Stats{Stats: &spb.StatsRecord{
-			Item: []*spb.StatsItem{{Key: "trn.1.neuroncore_utilization", ValueJson: "5.0"}},
-		}}},
-		Sample: &spb.SystemMetricsSample{
-			Host: &spb.HostMetrics{
-				Network: &spb.NetworkMetrics{SentBytes: proto.Uint64(7)},
-			},
-		},
-	}
-
-	stats := systemmetrics.StatsRecord(response)
-
-	var items [][2]string
-	for _, item := range stats.GetItem() {
-		items = append(items, [2]string{item.GetKey(), item.GetValueJson()})
-	}
-	assert.Equal(t, [][2]string{
-		{"trn.1.neuroncore_utilization", "5.0"},
-		{"network.sent", "7"},
-	}, items)
 }
