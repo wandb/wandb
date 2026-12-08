@@ -9,7 +9,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go/middleware"
 	"github.com/aws/smithy-go/ptr"
-	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"time"
 )
 
@@ -595,6 +594,24 @@ type CopyObjectInput struct {
 	// [Amazon S3 condition key examples]: https://docs.aws.amazon.com/AmazonS3/latest/dev/amazon-s3-policy-keys.html
 	MetadataDirective types.MetadataDirective
 
+	// The event hold status to apply to the object copy. Set to ON to enable or OFF
+	// to disable.
+	//
+	// This functionality is not supported for directory buckets.
+	ObjectLockEventHold types.ObjectLockEventHold
+
+	// The event hold duration in days to apply to the object copy. You cannot specify
+	// a duration in both days and years.
+	//
+	// This functionality is not supported for directory buckets.
+	ObjectLockEventHoldDurationDays *int32
+
+	// The event hold duration in years to apply to the object copy. You cannot
+	// specify a duration in both days and years.
+	//
+	// This functionality is not supported for directory buckets.
+	ObjectLockEventHoldDurationYears *int32
+
 	// Specifies whether you want to apply a legal hold to the object copy.
 	//
 	// This functionality is not supported for directory buckets.
@@ -763,10 +780,14 @@ type CopyObjectInput struct {
 	// [Amazon Web Services managed key]: https://docs.aws.amazon.com/kms/latest/developerguide/concepts.html#aws-managed-cmk
 	ServerSideEncryption types.ServerSideEncryption
 
-	// If the x-amz-storage-class header is not used, the copied object will be stored
-	// in the STANDARD Storage Class by default. The STANDARD storage class provides
-	// high durability and high availability. Depending on performance needs, you can
-	// specify a different Storage Class.
+	// If you don't specify a storage class, the copied object is stored in the
+	// destination bucket's default storage class, which is STANDARD unless you set a
+	// different default. The copy uses the destination bucket's default storage class
+	// and does not inherit the storage class of the source object. For more
+	// information, see [Setting the default storage class for a bucket]in the Amazon S3 User Guide. A storage class that you specify
+	// on the request takes precedence over the bucket default. The STANDARD storage
+	// class provides high durability and high availability. Depending on performance
+	// needs, you can specify a different Storage Class.
 	//
 	//   - Directory buckets - Directory buckets only support EXPRESS_ONEZONE (the S3
 	//   Express One Zone storage class) in Availability Zones and ONEZONE_IA (the S3
@@ -792,6 +813,7 @@ type CopyObjectInput struct {
 	//
 	// [Storage Classes]: https://docs.aws.amazon.com/AmazonS3/latest/dev/storage-class-intro.html
 	// [RestoreObject]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_RestoreObject.html
+	// [Setting the default storage class for a bucket]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-default-storage-class.html
 	// [Copying Objects]: https://docs.aws.amazon.com/AmazonS3/latest/dev/CopyingObjectsExamples.html
 	// [S3 Intelligent-Tiering access tier]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/intelligent-tiering-overview.html#intel-tiering-tier-definition
 	StorageClass types.StorageClass
@@ -984,25 +1006,13 @@ func (c *Client) addOperationCopyObjectMiddlewares(stack *middleware.Stack, opti
 		return err
 	}
 
-	if err = addlegacyEndpointContextSetter(stack, options); err != nil {
-		return err
-	}
-	if err = addComputeContentLength(stack); err != nil {
-		return err
-	}
 	if err = addResolveEndpointMiddleware(stack, options); err != nil {
 		return err
 	}
 	if err = addComputePayloadSHA256(stack); err != nil {
 		return err
 	}
-	if err = addRecordResponseTiming(stack); err != nil {
-		return err
-	}
-	if err = smithyhttp.AddErrorCloseResponseBodyMiddleware(stack); err != nil {
-		return err
-	}
-	if err = smithyhttp.AddCloseResponseBodyMiddleware(stack); err != nil {
+	if err = addRecordResponseTiming(stack, options); err != nil {
 		return err
 	}
 	if err = addPutBucketContextMiddleware(stack); err != nil {
@@ -1015,9 +1025,6 @@ func (c *Client) addOperationCopyObjectMiddlewares(stack *middleware.Stack, opti
 		return err
 	}
 	if err = addOpCopyObjectValidationMiddleware(stack); err != nil {
-		return err
-	}
-	if err = stack.Initialize.Add(newServiceMetadataMiddleware(options.Region, "CopyObject"), middleware.Before); err != nil {
 		return err
 	}
 	if err = addMetadataRetrieverMiddleware(stack); err != nil {

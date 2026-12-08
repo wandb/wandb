@@ -1,8 +1,13 @@
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 import wandb
 import wandb.errors
 from wandb.sdk.lib import runid
+
+from tests.fixtures.wandb_backend_spy import WandbBackendSpy
 
 
 @pytest.mark.parametrize("resume", ("allow", "never"))
@@ -30,6 +35,11 @@ def test_resume__run_exists__success(wandb_backend_spy, resume):
         run.log({"acc": 15})
 
     assert run.resumed
+
+    syncstate_file = Path(f"{run.settings.sync_file}.syncstate")
+    assert syncstate_file.exists()
+    assert json.loads(syncstate_file.read_text())["starting_step"] == 16
+
     with wandb_backend_spy.freeze() as snapshot:
         history = snapshot.history(run_id=run.id)
         assert history[0]["_step"] == 15
@@ -47,17 +57,7 @@ def test_resume_never__run_exists__raises(user):
             pass
 
 
-@pytest.mark.parametrize("resume", ("allow", "never", "must", True))
-def test_resume__offline__warns(resume, mock_wandb_log):
-    with wandb.init(mode="offline", resume=resume):
-        pass
-
-    mock_wandb_log.assert_warned(
-        "`resume` will be ignored since W&B syncing is set to `offline`"
-    )
-
-
-def test_resume_runtime_calculation(user, wandb_backend_spy):
+def test_resume_runtime_calculation(user, wandb_backend_spy: WandbBackendSpy):
     """
     This test is used to verify that the runtime is calculated correctly for a
     run that is resumed.
@@ -91,7 +91,12 @@ def test_resume_runtime_calculation(user, wandb_backend_spy):
     )
 
     with wandb.init(id=run_id, resume="must", project="runtime") as run:
-        assert run._start_runtime == 130
+        pass
+
+    with wandb_backend_spy.freeze() as snapshot:
+        summary = snapshot.summary(run_id=run.id)
+        # The upper bound is to check that the units didn't get messed up.
+        assert 130 <= summary["_runtime"] < 140
 
 
 def test_resume_tags_overwrite(user, test_settings):

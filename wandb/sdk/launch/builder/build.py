@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import hashlib
 import json
 import logging
@@ -6,12 +8,11 @@ import pathlib
 import re
 import shlex
 import shutil
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import wandb
 import wandb.env
 from wandb import docker
-from wandb.apis.internal import Api
 from wandb.sdk.launch.loader import (
     builder_from_config,
     environment_from_config,
@@ -19,9 +20,14 @@ from wandb.sdk.launch.loader import (
 )
 from wandb.util import docker_image_regex, get_module
 
-from .._project_spec import EntryPoint, LaunchProject
+from .._project_spec import EntryPoint, LaunchProject, validate_docker_user_id
 from ..errors import ExecutionError, LaunchError
-from ..utils import LOG_PREFIX, event_loop_thread_exec
+from ..utils import (
+    LOG_PREFIX,
+    ensure_path_within,
+    event_loop_thread_exec,
+    prepare_file_destination,
+)
 from .templates.dockerfile import (
     ACCELERATOR_SETUP_TEMPLATE,
     ENTRYPOINT_TEMPLATE,
@@ -29,6 +35,9 @@ from .templates.dockerfile import (
     PYTHON_SETUP_TEMPLATE,
     USER_CREATE_TEMPLATE,
 )
+
+if TYPE_CHECKING:
+    from wandb.sdk.launch.api import LaunchApi
 
 _logger = logging.getLogger(__name__)
 
@@ -84,7 +93,7 @@ def join(split_command: list[str]) -> str:
 
 async def build_image_from_project(
     launch_project: LaunchProject,
-    api: Api,
+    api: LaunchApi,
     launch_config: dict[str, Any],
 ) -> str:
     """Construct a docker image from a project and returns the URI of the image.
@@ -162,7 +171,7 @@ def get_docker_user(launch_project: LaunchProject, runner_type: str) -> tuple[st
         # unless user has provided their own image, sagemaker must run as root but keep the name for workdir etc
         return username, 0
 
-    userid = launch_project.docker_user_id or os.geteuid()
+    userid = validate_docker_user_id(launch_project.docker_user_id) or os.geteuid()
     return username, userid
 
 
@@ -225,11 +234,16 @@ def get_requirements_section(
     deps_install_line = None
 
     base_path = pathlib.Path(build_context_dir)
+    # The source is copied with its symlinks, so each dependency file is
+    # checked when it is selected and read.
+    src_dir = str(base_path / "src")
+
     # If there is a requirements.txt at root of build context, use that.
     if (base_path / "src" / "requirements.txt").exists():
         requirements_files += ["src/requirements.txt"]
         deps_install_line = "pip install uv && uv pip install -r requirements.txt"
-        with open(base_path / "src" / "requirements.txt") as f:
+        path = os.path.join(src_dir, "requirements.txt")
+        with open(ensure_path_within(src_dir, path)) as f:
             requirements = f.readlines()
         if not any(["wandb" in r for r in requirements]):
             wandb.termwarn(f"{LOG_PREFIX}wandb is not present in requirements.txt.")
@@ -251,7 +265,8 @@ def get_requirements_section(
             )
         else:
             # First try to read deps from standard pyproject format.
-            with open(base_path / "src" / "pyproject.toml", "rb") as f:
+            path = os.path.join(src_dir, "pyproject.toml")
+            with open(ensure_path_within(src_dir, path), "rb") as f:
                 contents = tomli.load(f)
             project_deps = [
                 str(d) for d in contents.get("project", {}).get("dependencies", [])
@@ -261,7 +276,10 @@ def get_requirements_section(
                     wandb.termwarn(
                         f"{LOG_PREFIX}wandb is not present as a dependency in pyproject.toml."
                     )
-                with open(base_path / "src" / "requirements.txt", "w") as f:
+                requirements_path = prepare_file_destination(
+                    src_dir, "requirements.txt"
+                )
+                with open(requirements_path, "w") as f:
                     f.write("\n".join(project_deps))
                 requirements_files += ["src/requirements.txt"]
                 deps_install_line = (
@@ -289,7 +307,8 @@ def get_requirements_section(
         if not deps_install_line:
             raise LaunchError(f"No dependency sources found for {launch_project}")
 
-        with open(base_path / "src" / "requirements.frozen.txt") as f:
+        path = os.path.join(src_dir, "requirements.frozen.txt")
+        with open(ensure_path_within(src_dir, path)) as f:
             requirements = f.readlines()
         if not any(["wandb" in r for r in requirements]):
             wandb.termwarn(

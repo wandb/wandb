@@ -11,7 +11,7 @@ from wandb._strutils import nameof
 from wandb.apis.public.teams import Team
 from wandb.apis.public.users import User
 from wandb.proto import wandb_internal_pb2 as pb
-from wandb.sdk.artifacts._models import RegistryData
+from wandb.sdk.artifacts._models.registry import RegistryData
 
 from ._freezable_list import AddOnlyArtifactTypesList
 from ._members import (
@@ -22,17 +22,15 @@ from ._members import (
     UserMember,
     parse_member_ids,
 )
-from ._utils import (
-    Visibility,
-    fetch_org_entity_from_organization,
-    prepare_artifact_types_input,
-)
+from ._utils import Visibility, prepare_artifact_types_input, registry_filter_for
 from .registries_search import Collections, Versions
 
 if TYPE_CHECKING:
     from wandb.apis.public.api import Api
     from wandb.apis.public.service_api import ServiceApi
     from wandb.sdk.artifacts._generated import RegistryFragment
+
+    from .registries_search import _VersionOrder
 
 
 class Registry:
@@ -75,6 +73,15 @@ class Registry:
     def id(self) -> str:
         """The unique ID for this registry."""
         return self._current.id
+
+    @property
+    def internal_id(self) -> str | None:
+        """The GraphQL `internalId` for this registry's backing project, if fetched.
+
+        This is a base64-encoded global ID. When decoded, it looks like
+        `Project:123` or `ProjectInternalId:123`.
+        """
+        return self._current.internal_id
 
     @property
     def full_name(self) -> str:
@@ -210,11 +217,18 @@ class Registry:
                 Usually there is no reason to change this.
             start: Pagination cursor for resuming a past query, captured
                 from a previous paginator's `.cursor` attribute.
+
+        Returns:
+            A lazy iterator of `ArtifactCollection` objects. The returned object
+            supports Python's iterator protocol and fetches results lazily as you
+            iterate—for example, use :func:`itertools.islice` to request only the
+            first *n* items without fetching the rest. See
+            https://docs.python.org/3/library/itertools.html.
         """
         return Collections(
             service_api=self._service_api,
             organization=self.organization,
-            registry_filter={"name": self.full_name},
+            registry_filter=registry_filter_for(self),
             collection_filter=filter,
             order=order,
             per_page=per_page,
@@ -225,6 +239,7 @@ class Registry:
     def versions(
         self,
         filter: dict[str, Any] | None = None,
+        order: _VersionOrder | None = None,
         per_page: PositiveInt = 100,
         start: str | None = None,
     ) -> Versions:
@@ -232,17 +247,29 @@ class Registry:
 
         Args:
             filter: Optional mapping of filters to apply to the artifact versions query.
+            order: Optional string to specify the order of the results.
+                Order can be `created_at`, `artifact_size`, or `linked_at`.
+                If prefixed with '+', sorts ascending (default).
+                If prefixed with '-', sorts descending.
             per_page: The number of results to fetch per page.
                 Usually there is no reason to change this.
             start: Pagination cursor for resuming a past query, captured
                 from a previous paginator's `.cursor` attribute.
+
+        Returns:
+            A lazy iterator of `Artifact` objects. The returned object supports
+            Python's iterator protocol and fetches results lazily as you
+            iterate—for example, use :func:`itertools.islice` to request only the
+            first *n* items without fetching the rest. See
+            https://docs.python.org/3/library/itertools.html.
         """
         return Versions(
             service_api=self._service_api,
             organization=self.organization,
-            registry_filter={"name": self.full_name},
+            registry_filter=registry_filter_for(self),
             collection_filter=None,
             artifact_filter=filter,
+            order=order,
             per_page=per_page,
             start=start,
         )
@@ -292,9 +319,7 @@ class Registry:
             f"Failed to create registry {name!r} in organization {organization!r}."
         )
 
-        # TODO: Avoid reaching into Api internals once registry creation has a
-        # dedicated wandb-core API request.
-        org_entity = fetch_org_entity_from_organization(api._service_api, organization)
+        org_entity = api.organization(organization).org_entity.name
         gql_input = UpsertModelInput(
             description=description,
             entity_name=org_entity,
@@ -307,11 +332,15 @@ class Registry:
             data = api._service_api.execute_graphql(
                 UPSERT_REGISTRY_GQL,
                 {"input": gql_input.model_dump()},
+                parse=UpsertRegistry.model_validate_json,
             )
-            result = UpsertRegistry.model_validate(data).upsert_model
         except Exception as e:
             raise ValueError(failed_msg) from e
-        if not (result and result.inserted and (registry_project := result.project)):
+        if not (
+            (result := data.upsert_model)
+            and result.inserted
+            and (registry_project := result.project)
+        ):
             raise ValueError(failed_msg)
 
         return cls(
@@ -329,14 +358,15 @@ class Registry:
 
         failed_msg = f"Failed to delete registry {self.name!r} in organization {self.organization!r}"
 
-        gql_op = DELETE_REGISTRY_GQL
-        gql_vars = {"id": self.id}
         try:
-            data = self._service_api.execute_graphql(gql_op, variables=gql_vars)
-            result = DeleteRegistry.model_validate(data).delete_model
+            data = self._service_api.execute_graphql(
+                DELETE_REGISTRY_GQL,
+                variables={"id": self.id},
+                parse=DeleteRegistry.model_validate_json,
+            )
         except Exception as e:
             raise ValueError(failed_msg) from e
-        if not (result and result.success):
+        if not ((result := data.delete_model) and result.success):
             raise ValueError(failed_msg)
 
     @tracked
@@ -349,11 +379,12 @@ class Registry:
             f" {self.organization!r}."
         )
 
-        gql_op = FETCH_REGISTRY_GQL
-        gql_vars = {"name": self.full_name, "entity": self.entity}
         try:
-            data = self._service_api.execute_graphql(gql_op, variables=gql_vars)
-            result = FetchRegistry.model_validate(data)
+            result = self._service_api.execute_graphql(
+                FETCH_REGISTRY_GQL,
+                variables={"name": self.full_name, "entity": self.entity},
+                parse=FetchRegistry.model_validate_json,
+            )
         except Exception as e:
             raise ValueError(failed_msg) from e
 
@@ -364,7 +395,11 @@ class Registry:
 
     @tracked
     def save(self) -> None:
-        """Save registry attributes to the backend."""
+        """Save registry attributes to the backend.
+
+        Raises:
+            ValueError: If the registry could not be saved.
+        """
         from wandb.sdk.artifacts._generated import (
             RENAME_REGISTRY_GQL,
             UPSERT_REGISTRY_GQL,
@@ -398,52 +433,63 @@ class Registry:
         old_project_name = validate_project_name(self._saved.full_name)
         new_project_name = validate_project_name(self._current.full_name)
 
-        upsert_op = UPSERT_REGISTRY_GQL
         upsert_input = UpsertModelInput(
             description=self.description,
             entity_name=self.entity,
-            name=old_project_name,
+            name=new_project_name,
             access=self._current.visibility.value,
             allow_all_artifact_types_in_registry=self.allow_all_artifact_types,
             artifact_types=prepare_artifact_types_input(new_artifact_types),
         )
-        upsert_vars = {"input": upsert_input.model_dump()}
-        try:
-            data = self._service_api.execute_graphql(upsert_op, variables=upsert_vars)
-            result = UpsertRegistry.model_validate(data).upsert_model
-        except Exception as e:
-            raise ValueError(failed_msg) from e
 
-        if result and result.inserted:
-            # This should only trigger if `_saved_name` was modified unexpectedly.
-            wandb.termlog(
-                f"Created registry {self.name!r} in organization {self.organization!r} on save"
-            )
-
-        if not (result and (registry_project := result.project)):
-            raise ValueError(failed_msg)
-
-        self._update_attributes(registry_project)
-
-        # Update the name of the registry if it has changed
+        # Rename first so a rejected rename (e.g. name already taken) does not
+        # save the other staged changes.
         if old_project_name != new_project_name:
-            rename_op = RENAME_REGISTRY_GQL
             rename_input = RenameProjectInput(
                 entity_name=self.entity,
                 old_project_name=old_project_name,
                 new_project_name=new_project_name,
             )
-            rename_vars = {"input": rename_input.model_dump()}
-            data = self._service_api.execute_graphql(rename_op, variables=rename_vars)
-            result = RenameRegistry.model_validate(data).rename_project
-            if not (result and (registry_project := result.project)):
+            try:
+                data = self._service_api.execute_graphql(
+                    RENAME_REGISTRY_GQL,
+                    variables={"input": rename_input.model_dump()},
+                    parse=RenameRegistry.model_validate_json,
+                )
+            except Exception as e:
+                raise ValueError(failed_msg) from e
+            if not (
+                (result := data.rename_project) and (registry_project := result.project)
+            ):
                 raise ValueError(failed_msg)
 
             if result.inserted:
                 # This should only trigger if `_saved_name` was modified unexpectedly.
                 wandb.termlog(f"Created new registry {self.name!r} on save")
 
-            self._update_attributes(registry_project)
+            # Record the new saved name without overwriting `_current` so
+            # staged edits survive if the upsert below fails and is retried.
+            self._saved = RegistryData.from_fragment(registry_project)
+
+        try:
+            data = self._service_api.execute_graphql(
+                UPSERT_REGISTRY_GQL,
+                variables={"input": upsert_input.model_dump()},
+                parse=UpsertRegistry.model_validate_json,
+            )
+        except Exception as e:
+            raise ValueError(failed_msg) from e
+
+        if not ((result := data.upsert_model) and (registry_project := result.project)):
+            raise ValueError(failed_msg)
+
+        if result.inserted:
+            # This should only trigger if `_saved_name` was modified unexpectedly.
+            wandb.termlog(
+                f"Created registry {self.name!r} in organization {self.organization!r} on save"
+            )
+
+        self._update_attributes(registry_project)
 
     def members(self) -> list[UserMember | TeamMember]:
         """Returns the current members (users and teams) of this registry."""
@@ -456,11 +502,11 @@ class Registry:
             RegistryUserMembers,
         )
 
-        gql_op = REGISTRY_USER_MEMBERS_GQL
-        gql_vars = {"project": self.full_name, "entity": self.entity}
-        data = self._service_api.execute_graphql(gql_op, variables=gql_vars)
-        result = RegistryUserMembers.model_validate(data)
-
+        result = self._service_api.execute_graphql(
+            REGISTRY_USER_MEMBERS_GQL,
+            variables={"project": self.full_name, "entity": self.entity},
+            parse=RegistryUserMembers.model_validate_json,
+        )
         if not (project := result.project):
             raise ValueError(f"Failed to fetch user members for registry {self.name!r}")
 
@@ -484,11 +530,11 @@ class Registry:
             RegistryTeamMembers,
         )
 
-        gql_op = REGISTRY_TEAM_MEMBERS_GQL
-        gql_vars = {"project": self.full_name, "entity": self.entity}
-        data = self._service_api.execute_graphql(gql_op, variables=gql_vars)
-        result = RegistryTeamMembers.model_validate(data)
-
+        result = self._service_api.execute_graphql(
+            REGISTRY_TEAM_MEMBERS_GQL,
+            variables={"project": self.full_name, "entity": self.entity},
+            parse=RegistryTeamMembers.model_validate_json,
+        )
         if not (project := result.project):
             raise ValueError(f"Failed to fetch team members for registry {self.name!r}")
 
@@ -550,15 +596,15 @@ class Registry:
             )
         user_ids, team_ids = parse_member_ids(members)
 
-        gql_op = CREATE_REGISTRY_MEMBERS_GQL
         gql_input = CreateProjectMembersInput(
             user_ids=user_ids, team_ids=team_ids, project_id=self.id
         )
-        gql_vars = {"input": gql_input.model_dump()}
-        data = self._service_api.execute_graphql(gql_op, variables=gql_vars)
-        result = CreateRegistryMembers.model_validate(data).result
-
-        if not (result and result.success):
+        data = self._service_api.execute_graphql(
+            CREATE_REGISTRY_MEMBERS_GQL,
+            variables={"input": gql_input.model_dump()},
+            parse=CreateRegistryMembers.model_validate_json,
+        )
+        if not ((result := data.result) and result.success):
             raise ValueError(f"Failed to add members to registry {self.name!r}")
         return self
 
@@ -607,15 +653,15 @@ class Registry:
             )
         user_ids, team_ids = parse_member_ids(members)
 
-        gql_op = DELETE_REGISTRY_MEMBERS_GQL
         gql_input = DeleteProjectMembersInput(
             user_ids=user_ids, team_ids=team_ids, project_id=self.id
         )
-        gql_vars = {"input": gql_input.model_dump()}
-        data = self._service_api.execute_graphql(gql_op, variables=gql_vars)
-        result = DeleteRegistryMembers.model_validate(data).result
-
-        if not (result and result.success):
+        data = self._service_api.execute_graphql(
+            DELETE_REGISTRY_MEMBERS_GQL,
+            variables={"input": gql_input.model_dump()},
+            parse=DeleteRegistryMembers.model_validate_json,
+        )
+        if not ((result := data.result) and result.success):
             raise ValueError(f"Failed to remove members from registry {self.name!r}")
         return self
 
@@ -681,11 +727,12 @@ class Registry:
         else:
             assert_never(id_.kind)
 
-        gql_vars = {"input": gql_input.model_dump()}
-        data = self._service_api.execute_graphql(gql_op, variables=gql_vars)
-        result = result_cls.model_validate(data).result
-
-        if not (result and result.success):
+        data = self._service_api.execute_graphql(
+            gql_op,
+            variables={"input": gql_input.model_dump()},
+            parse=result_cls.model_validate_json,
+        )
+        if not ((result := data.result) and result.success):
             raise ValueError(
                 f"Failed to update member {member!r} role to {role!r} in registry {self.name!r}"
             )

@@ -10,7 +10,7 @@ from hypothesis import settings
 from pytest import FixtureRequest, fixture, skip
 from pytest_mock import MockerFixture
 from wandb._strutils import b64encode_ascii
-from wandb.apis.public import ArtifactCollection, Project
+from wandb.apis.public import ArtifactCollection, Organization, Project, Registry, Team
 from wandb.automations import (
     ActionType,
     ArtifactEvent,
@@ -24,30 +24,36 @@ from wandb.automations import (
     OnRemoveArtifactTag,
     OnRemoveCollectionTag,
     OnRunMetric,
+    OnSandboxState,
     OnUnlinkArtifact,
     RunEvent,
+    SandboxEvent,
     ScopeType,
     SendNotification,
+    SendPromptToAria,
     SendWebhook,
 )
-from wandb.automations._utils import INVALID_INPUT_ACTIONS, INVALID_INPUT_EVENTS
+from wandb.automations._inputs import INVALID_INPUT_ACTIONS, INVALID_INPUT_EVENTS
 from wandb.automations.actions import (
     InputAction,
     SavedAction,
+    SavedAriaAction,
     SavedNoOpAction,
     SavedNotificationAction,
     SavedWebhookAction,
 )
 from wandb.automations.automations import Automation
 from wandb.automations.events import InputEvent, OnRunState, SavedEvent
-from wandb.sdk.artifacts._generated import ArtifactCollectionFragment
+from wandb.sdk.artifacts._generated import ArtifactCollectionFragment, RegistryFragment
 
 # default Hypothesis settings
 settings.register_profile("default", max_examples=100)
 settings.load_profile("default")
 
 
-ScopableWandbType: TypeAlias = ArtifactCollection | Project
+ScopableWandbType: TypeAlias = (
+    ArtifactCollection | Project | Registry | Team | Organization
+)
 
 
 # ---------------------------------------------------------------------------
@@ -100,27 +106,27 @@ def artifact_collection(mock_client: Mock) -> ArtifactCollection:
     For unit-testing purposes, this has been heavily mocked.
     Tests relying on real `wandb.Api` calls should live in system tests.
     """
-    collection_name = "test-collection"
-    project_name = "test-project"
-    entity_name = "test-entity"
-    collection_type = "dataset"
-    collection = ArtifactCollection(
+    name = "test-collection"
+    project = "test-project"
+    entity = "test-entity"
+    artifact_type = "dataset"
+    return ArtifactCollection(
         service_api=mock_client,
-        entity=entity_name,
-        project=project_name,
-        name=collection_name,
-        type=collection_type,
+        entity=entity,
+        project=project,
+        name=name,
+        type=artifact_type,
         attrs=ArtifactCollectionFragment(
             typename__="ArtifactPortfolio",
             id=make_graphql_id(prefix="ArtifactCollection"),
-            name=collection_name,
+            name=name,
             project={
-                "name": project_name,
-                "entity": {
-                    "name": entity_name,
-                },
+                "id": make_graphql_id(prefix="Project"),
+                "internalId": make_graphql_id(prefix="ProjectInternalId"),
+                "name": project,
+                "entity": {"name": entity},
             },
-            type={"name": collection_type},
+            type={"name": artifact_type},
             description="This is a fake artifact collection.",
             aliases={"edges": []},
             createdAt="2021-01-01T00:00:00Z",
@@ -128,8 +134,6 @@ def artifact_collection(mock_client: Mock) -> ArtifactCollection:
             tags={"edges": []},
         ),
     )
-
-    return collection
 
 
 @fixture(scope="session")
@@ -151,9 +155,87 @@ def project(mock_client: Mock) -> Project:
     )
 
 
+@fixture(scope="session")
+def registry(mock_client: Mock) -> Registry:
+    """A simulated `Registry` that could be returned by `wandb.Api`.
+
+    For unit-testing purposes, this has been heavily mocked.
+    Tests relying on real `wandb.Api` calls should live in system tests.
+    """
+    name = "test-registry"
+    organization = "test-organization"
+    entity = "test-entity"
+    return Registry(
+        service_api=mock_client,
+        name=name,
+        entity=entity,
+        organization=organization,
+        attrs=RegistryFragment(
+            id=make_graphql_id(prefix="Project"),
+            internal_id=make_graphql_id(prefix="ProjectInternalId"),
+            name=f"wandb-registry-{name}",
+            description="This is a fake registry.",
+            created_at="2021-01-01T00:00:00Z",
+            updated_at=None,
+            access="organization",
+            allow_all_artifact_types=True,
+            artifact_types={"edges": []},
+            entity={"name": entity, "organization": {"name": organization}},
+        ),
+    )
+
+
+@fixture(scope="session")
+def team(mock_client: Mock) -> Team:
+    """A simulated `Team` (team entity) that could be returned by `wandb.Api`.
+
+    Typically fetched via `Api.team()`.
+
+    For unit-testing purposes, this has been heavily mocked.
+    Tests relying on real `wandb.Api` calls should live in system tests.
+    """
+    name = "test-team-entity"
+    return Team(
+        service_api=mock_client,
+        name=name,
+        attrs={
+            "__typename": "Entity",
+            "id": make_graphql_id(prefix="Entity"),
+            "name": name,
+            "entityType": "team",
+        },
+    )
+
+
+@fixture(scope="session")
+def org(mock_client: Mock) -> Organization:
+    """A simulated `Organization` with a mock org entity.
+
+    Typically fetched via `Api.organization()`.
+
+    For unit-testing purposes, this has been heavily mocked.
+    Tests relying on real `wandb.Api` calls should live in system tests.
+    """
+    name = "test-org"
+    return Organization(
+        mock_client,
+        **{
+            "id": make_graphql_id(prefix="Organization"),
+            "name": name,
+            "orgEntity": {
+                "__typename": "Entity",
+                "id": make_graphql_id(prefix="Entity"),
+                "name": f"{name}-entity",
+                "entityType": "organization",
+            },
+        },
+    )
+
+
 # Exclude deprecated scope/event/action types from those expected to be exposed for valid behavior
 def valid_scopes() -> list[ScopeType]:
-    return sorted(set(ScopeType))
+    # return sorted(set(ScopeType))  # TODO: restore once ENTITY scope is supported
+    return sorted(set(ScopeType) - {ScopeType.ENTITY})
 
 
 def valid_input_events() -> list[EventType]:
@@ -168,11 +250,13 @@ def valid_input_actions() -> list[ActionType]:
 @cache
 def invalid_events_and_scopes() -> set[tuple[EventType, ScopeType]]:
     return {
+        (EventType.CREATE_ARTIFACT, ScopeType.ENTITY),
         (EventType.CREATE_ARTIFACT, ScopeType.PROJECT),
         (EventType.RUN_METRIC_THRESHOLD, ScopeType.ARTIFACT_COLLECTION),
         (EventType.RUN_METRIC_CHANGE, ScopeType.ARTIFACT_COLLECTION),
         (EventType.RUN_METRIC_ZSCORE, ScopeType.ARTIFACT_COLLECTION),
         (EventType.RUN_STATE, ScopeType.ARTIFACT_COLLECTION),
+        (EventType.SANDBOX_STATE, ScopeType.ARTIFACT_COLLECTION),
     }
 
 
@@ -207,6 +291,7 @@ def scope(request: FixtureRequest, scope_type: ScopeType) -> ScopableWandbType:
     scope2fixture: dict[ScopeType, str] = {
         ScopeType.ARTIFACT_COLLECTION: artifact_collection.__name__,
         ScopeType.PROJECT: project.__name__,
+        ScopeType.ENTITY: team.__name__,
     }
     return request.getfixturevalue(scope2fixture[scope_type])
 
@@ -294,7 +379,7 @@ def on_run_metric_change(scope: ScopableWandbType) -> OnRunMetric:
 
 @fixture
 def on_run_metric_zscore(scope: ScopableWandbType) -> OnRunMetric:
-    from wandb.automations._filters.run_metrics import ChangeDir, MetricZScoreFilter
+    from wandb.automations._run_metric_filters import ChangeDir, MetricZScoreFilter
 
     return OnRunMetric(
         scope=scope,
@@ -316,6 +401,14 @@ def on_run_state(scope: ScopableWandbType) -> OnRunState:
 
 
 @fixture
+def on_sandbox_state(scope: ScopableWandbType) -> OnSandboxState:
+    return OnSandboxState(
+        scope=scope,
+        filter=SandboxEvent.state.in_(["completed", "failed"]),
+    )
+
+
+@fixture
 def input_event(request: FixtureRequest, event_type: EventType) -> InputEvent:
     """An event object for defining a **new** automation."""
 
@@ -332,6 +425,7 @@ def input_event(request: FixtureRequest, event_type: EventType) -> InputEvent:
         EventType.RUN_METRIC_CHANGE: on_run_metric_change.__name__,
         EventType.RUN_METRIC_ZSCORE: on_run_metric_zscore.__name__,
         EventType.RUN_STATE: on_run_state.__name__,
+        EventType.SANDBOX_STATE: on_sandbox_state.__name__,
     }
     return request.getfixturevalue(event2fixture[event_type])
 
@@ -392,12 +486,18 @@ def do_nothing() -> DoNothing:
 
 
 @fixture
+def send_prompt_to_aria() -> SendPromptToAria:
+    return SendPromptToAria(prompt="Summarize this run")
+
+
+@fixture
 def input_action(request: FixtureRequest, action_type: ActionType) -> InputAction:
     """An action object for defining a **new** automation."""
     action2fixture: dict[ActionType, str] = {
         ActionType.NOTIFICATION: send_notification.__name__,
         ActionType.GENERIC_WEBHOOK: send_webhook.__name__,
         ActionType.NO_OP: do_nothing.__name__,
+        ActionType.ARIA: send_prompt_to_aria.__name__,
     }
     return request.getfixturevalue(action2fixture[action_type])
 
@@ -419,6 +519,8 @@ def saved_action(request: FixtureRequest) -> SavedAction:
                 integration={"id": "PLACEHOLDER"},
                 request_payload=None,
             )
+        case ActionType.ARIA:
+            return SavedAriaAction(prompt="Summarize this run")
         case _:
             raise ValueError(f"Unsupported saved action type: {action_type!r}")
 

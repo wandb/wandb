@@ -15,6 +15,12 @@ const (
 	BootLoadChunkSize = 1000
 	BootLoadMaxTime   = 100 * time.Millisecond
 
+	// bootRedrawInterval bounds how often the visible charts are redrawn
+	// while chunks are still arriving. A redraw rasterizes every point of
+	// every visible chart, so drawing after each chunk made loading
+	// quadratic in the run's length.
+	bootRedrawInterval = 100 * time.Millisecond
+
 	// Live monitoring parameters
 	LiveMonitorChunkSize = 2000
 	LiveMonitorMaxTime   = 50 * time.Millisecond
@@ -40,6 +46,10 @@ type HistorySource interface {
 		chunkSize int,
 		maxTimePerChunk time.Duration,
 	) (tea.Msg, error)
+
+	// NextLiveReadCmd returns a command to read the next set of records from the history source.
+	// hasMore indicates whether the previous read stopped before exhausting currently available data.
+	NextLiveReadCmd(readCmd tea.Cmd, hasMore bool) tea.Cmd
 
 	// Close closes the history source that is being read from.
 	Close()
@@ -74,11 +84,14 @@ func concatenateHistory(messages []HistoryMsg, runPath string) HistoryMsg {
 			existing := h.Metrics[metricName]
 			existing.X = append(existing.X, data.X...)
 			existing.Y = append(existing.Y, data.Y...)
+			existing.XAxisMetric = data.XAxisMetric
 			h.Metrics[metricName] = existing
 		}
 		for mediaKey, points := range msg.Media {
 			h.Media[mediaKey] = append(h.Media[mediaKey], points...)
 		}
+		h.StepTimes.X = append(h.StepTimes.X, msg.StepTimes.X...)
+		h.StepTimes.Y = append(h.StepTimes.Y, msg.StepTimes.Y...)
 	}
 
 	if len(h.Metrics) == 0 {

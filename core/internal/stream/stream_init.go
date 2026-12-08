@@ -5,15 +5,16 @@ package stream
 import (
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 
 	"github.com/Khan/genqlient/graphql"
 	"golang.org/x/time/rate"
 
 	"github.com/wandb/wandb/core/internal/api"
-	"github.com/wandb/wandb/core/internal/clients"
 	"github.com/wandb/wandb/core/internal/filestream"
 	"github.com/wandb/wandb/core/internal/filetransfer"
+	"github.com/wandb/wandb/core/internal/httplayers"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runwork"
 	"github.com/wandb/wandb/core/internal/settings"
@@ -34,7 +35,9 @@ func BaseURLFromSettings(
 	baseURL, err := url.Parse(s.GetBaseURL())
 	if err != nil {
 		logger.CaptureFatalAndPanic(
-			fmt.Errorf("stream_init: BaseURLFromSettings: %v", err))
+			"stream",
+			fmt.Errorf("stream_init: BaseURLFromSettings: %v", err),
+		)
 	}
 
 	return baseURL
@@ -49,7 +52,9 @@ func CredentialsFromSettings(
 
 	if err != nil {
 		logger.CaptureFatalAndPanic(
-			fmt.Errorf("stream_init: NewCredentialProvider: %v", err))
+			"stream",
+			fmt.Errorf("stream_init: NewCredentialProvider: %v", err),
+		)
 	}
 
 	return credentialProvider
@@ -70,20 +75,15 @@ func NewGraphQLClient(
 		return nil
 	}
 
-	extraHeaders := make(map[string]string)
+	extraHeaders := http.Header{}
 	maps.Copy(extraHeaders, s.GetExtraHTTPHeaders())
 
 	// This header is used to indicate to the backend that the run is in shared
 	// mode to prevent a race condition when two UpsertRun requests are made
 	// simultaneously for the same run ID in shared mode.
 	if s.IsSharedMode() {
-		extraHeaders["X-WANDB-USE-ASYNC-FILESTREAM"] = "true"
-		extraHeaders["X-WANDB-CLIENT-ID"] = string(clientID)
-	}
-	// When enabled, this header instructs the backend to compute the derived summary
-	// using history updates, instead of relying on the SDK to calculate and send it.
-	if s.IsEnableServerSideDerivedSummary() {
-		extraHeaders["X-WANDB-SERVER-SIDE-DERIVED-SUMMARY"] = "true"
+		extraHeaders.Set("X-WANDB-USE-ASYNC-FILESTREAM", "true")
+		extraHeaders.Set("X-WANDB-CLIENT-ID", string(clientID))
 	}
 
 	return api.NewGQLClient(
@@ -111,32 +111,36 @@ func NewFileStream(
 		return nil
 	}
 
-	fileStreamHeaders := map[string]string{}
+	fileStreamHeaders := http.Header{}
 	maps.Copy(fileStreamHeaders, s.GetExtraHTTPHeaders())
 	if s.IsSharedMode() {
-		fileStreamHeaders["X-WANDB-USE-ASYNC-FILESTREAM"] = "true"
-		fileStreamHeaders["X-WANDB-ASYNC-CLIENT-ID"] = string(clientID)
+		fileStreamHeaders.Set("X-WANDB-USE-ASYNC-FILESTREAM", "true")
+		fileStreamHeaders.Set("X-WANDB-ASYNC-CLIENT-ID", string(clientID))
 	}
-	if s.IsEnableServerSideDerivedSummary() {
-		fileStreamHeaders["X-WANDB-SERVER-SIDE-DERIVED-SUMMARY"] = "true"
+	if application := s.GetApplication(); application != "" {
+		fileStreamHeaders.Set(api.WandbApplicationHeader, application)
 	}
 
 	opts := api.ClientOptions{
-		BaseURL:         baseURL,
-		RetryPolicy:     clients.RetryMostFailures,
-		RetryMax:        filestream.DefaultRetryMax,
-		RetryWaitMin:    filestream.DefaultRetryWaitMin,
-		RetryWaitMax:    filestream.DefaultRetryWaitMax,
-		NonRetryTimeout: filestream.DefaultNonRetryTimeout,
-		ExtraHeaders:    fileStreamHeaders,
-		NetworkPeeker:   peeker,
-		Proxy: clients.ProxyFn(
-			s.GetHTTPProxy(),
-			s.GetHTTPSProxy(),
-		),
+		RetryPolicy:        filestream.RetryPolicy,
+		Backoff:            filestream.Backoff,
+		RetryMax:           filestream.DefaultRetryMax,
+		RetryWaitMin:       filestream.DefaultRetryWaitMin,
+		RetryWaitMax:       filestream.DefaultRetryWaitMax,
+		NonRetryTimeout:    filestream.DefaultNonRetryTimeout,
+		Proxy:              s.GetProxyFn(),
+		ProxyConnectHeader: s.GetProxyConnectHeader(),
 		InsecureDisableSSL: s.IsInsecureDisableSSL(),
-		CredentialProvider: credentialProvider,
 		Logger:             logger.Logger,
+
+		PreRetryLayers: httplayers.Concat(
+			api.NetworkPeeker(peeker),
+			httplayers.DefaultHeaders(fileStreamHeaders),
+			httplayers.LimitTo(baseURL, httplayers.Concat(
+				credentialProvider,
+				api.ResponseBasedRateLimiter(),
+			)),
+		),
 	}
 	if retryMax := s.GetFileStreamMaxRetries(); retryMax > 0 {
 		opts.RetryMax = int(retryMax)
@@ -177,7 +181,6 @@ func NewFileTransferManager(
 	}
 
 	httpOpts := api.ClientOptions{
-		BaseURL:     baseURL,
 		RetryPolicy: filetransfer.FileTransferRetryPolicy,
 		Logger:      logger.Logger,
 
@@ -186,16 +189,12 @@ func NewFileTransferManager(
 		RetryWaitMax:    filetransfer.DefaultRetryWaitMax,
 		NonRetryTimeout: filetransfer.DefaultNonRetryTimeout,
 
-		Proxy: clients.ProxyFn(
-			s.GetHTTPProxy(),
-			s.GetHTTPSProxy(),
-		),
+		Proxy:              s.GetProxyFn(),
+		ProxyConnectHeader: s.GetProxyConnectHeader(),
 
 		InsecureDisableSSL: s.IsInsecureDisableSSL(),
 
-		ExtraHeaders: s.GetExtraHTTPHeaders(),
-
-		CredentialProvider: api.NoopCredentialProvider{},
+		PreRetryLayers: httplayers.DefaultHeaders(s.GetExtraHTTPHeaders()),
 	}
 
 	if retryMax := s.GetFileTransferMaxRetries(); retryMax > 0 {

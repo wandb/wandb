@@ -1,4 +1,5 @@
 import copy
+import dataclasses
 import json
 import os
 import pathlib
@@ -7,16 +8,100 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+import types
+import typing
+from collections.abc import Sequence
 from unittest import mock
 
 import pytest
 import wandb
 from wandb import Settings
 from wandb.errors import UsageError
-from wandb.sdk.lib.credentials import DEFAULT_WANDB_CREDENTIALS_FILE
+from wandb.sdk import wandb_settings
 from wandb.sdk.lib.run_moment import RunMoment
 
 from tests.fixtures.mock_wandb_log import MockWandbLog
+
+
+def _is_immutable_type(t: type) -> bool:
+    """Returns True if the type is immutable in Python."""
+    if t in (str, bool, int, float, types.NoneType):
+        return True
+
+    if typing.get_origin(t) is typing.Literal:
+        return True
+
+    # Interestingly, api_key is types.UnionType and job_source is typing.Union.
+    # Some Pydantic quirk!
+    if typing.get_origin(t) in (typing.Union, types.UnionType, tuple, frozenset):
+        # Ellipsis is used in the 'tuple[str, ...]' syntax.
+        return all(
+            x is Ellipsis or _is_immutable_type(x)  #
+            for x in typing.get_args(t)
+        )
+
+    return False
+
+
+def _is_deepcopy_safe(t: type) -> bool:
+    """Returns True for types considered safe to deepcopy."""
+    if _is_immutable_type(t):
+        return True
+
+    # Someone could create a weird subclass of one of these,
+    # but that's on them!
+    if typing.get_origin(t) in (
+        set,
+        dict,
+        list,
+        Sequence,
+        typing.Union,
+        types.UnionType,
+        tuple,
+        frozenset,
+    ):
+        return all(_is_deepcopy_safe(x) for x in typing.get_args(t))
+
+    if dataclasses.is_dataclass(t):
+        return all(_is_deepcopy_safe(x) for x in typing.get_type_hints(t).values())
+
+    return False
+
+
+def test_deepcopy_settings():
+    for name, info in Settings.model_fields.items():
+        t = info.annotation
+        assert t, name  # Every field should be annotated.
+
+        if name in wandb_settings._SHALLOW_COPY_SETTINGS:
+            continue
+
+        elif name in wandb_settings._DEEP_COPY_SETTINGS:
+            assert _is_deepcopy_safe(t), name
+
+        else:
+            assert _is_immutable_type(t), name
+
+
+def test_clone__selectively_deep_copies():
+    # Prereqs to make sure the test is testing stuff.
+    assert "x_extra_http_headers" in wandb_settings._DEEP_COPY_SETTINGS
+    assert "stop_fn" in wandb_settings._SHALLOW_COPY_SETTINGS
+    with pytest.raises(TypeError):
+        copy.deepcopy(threading.Event().set)
+
+    s1 = wandb.Settings()
+    s1.entity = "entity"  # should shallow copy / doesn't matter
+    s1.stop_fn = threading.Event().set  # unsafe to deepcopy
+    s1.x_extra_http_headers = {"header": "value"}  # must deepcopy
+
+    s2 = s1.clone()
+    s1.x_extra_http_headers["new"] = "xyz"
+
+    assert s2.entity == "entity"
+    assert s2.x_extra_http_headers == {"header": "value"}
+    assert s2.stop_fn is s1.stop_fn
 
 
 def test_unexpected_arguments():
@@ -31,7 +116,7 @@ def test_mapping_interface():
 
 
 def test_is_local():
-    s = Settings(base_url="https://api.wandb.ai")
+    s = Settings(base_url="https://forge.coreweave.com/api/wandb/")
     assert s.is_local is False
 
 
@@ -141,7 +226,7 @@ def test_noop():
 
 def test_get_base_url():
     s = Settings()
-    assert s.base_url == "https://api.wandb.ai"
+    assert s.base_url == "https://api.forge.coreweave.com"
 
 
 def test_base_url_validation():
@@ -153,7 +238,7 @@ def test_base_url_validation():
 
 def test_app_url_default():
     s = Settings(base_url="https://api.wandb.ai")
-    assert s.app_url == "https://wandb.ai"
+    assert s.app_url == "https://forge.coreweave.com/wandb"
 
 
 def test_app_url_override():
@@ -204,7 +289,9 @@ def test_token_file_env():
 
 def test_credentials_file_env():
     s = Settings()
-    assert s.credentials_file == str(DEFAULT_WANDB_CREDENTIALS_FILE)
+    assert s.credentials_file == os.path.expanduser(
+        os.path.join("~", ".config", "wandb", "credentials.json")
+    )
 
     s = Settings()
     s.update_from_env_vars({"WANDB_CREDENTIALS_FILE": "/tmp/credentials.json"})
@@ -431,19 +518,6 @@ def test_log_internal():
 
 
 # --------------------------
-# test static settings
-# --------------------------
-
-
-def test_settings_static():
-    from wandb.sdk.internal.settings_static import SettingsStatic
-
-    static_settings = SettingsStatic({})
-    assert "base_url" in static_settings
-    assert static_settings.base_url == "https://api.wandb.ai"
-
-
-# --------------------------
 # test run settings
 # --------------------------
 
@@ -544,6 +618,21 @@ def test_mutual_exclusion_of_branching_args():
     run_id = "test"
     with pytest.raises(ValueError):
         Settings(run_id=run_id, resume_from=f"{run_id}?_step=10", resume="allow")
+
+
+def test_resume_from_with_mismatched_run_id():
+    settings = Settings(run_id="other")
+
+    with pytest.raises(ValueError, match="different ids"):
+        settings.resume_from = "test?_step=10"
+
+
+def test_resume_from_with_matching_run_id():
+    settings = Settings(run_id="test")
+    settings.resume_from = "test?_step=10"
+
+    assert settings.run_id == "test"
+    assert settings.resume_from == RunMoment(run="test", metric="_step", value=10)
 
 
 def test_root_dir_pathlib_path():
@@ -736,3 +825,50 @@ def test_infer_git_root_skips_if_disable_git(tmp_path):
     s.infer_git_root()
 
     assert s.git_root is None
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("json", "json"),
+        ("json,typed", "json,typed"),
+        ("typed,json", "typed,json"),
+        (" JSON , Typed ", "json,typed"),
+    ],
+)
+def test_history_value_encoding(value, expected):
+    s = Settings(x_history_value_encoding=value)
+
+    assert s.x_history_value_encoding == expected
+
+
+def test_history_value_encoding_default():
+    assert Settings().x_history_value_encoding == "json"
+
+
+@pytest.mark.parametrize("value", ["typed", " TYPED ", "typed,typed"])
+def test_history_value_encoding_rejects_typed_only(value):
+    with pytest.raises(ValueError, match="Use 'json,typed'"):
+        Settings(x_history_value_encoding=value)
+
+    settings = Settings()
+    with pytest.raises(ValueError, match="Use 'json,typed'"):
+        settings.x_history_value_encoding = value
+    assert settings.x_history_value_encoding == "json"
+
+
+@pytest.mark.parametrize("value", ["", "cbor", "typed,cbor", "json,"])
+def test_history_value_encoding_unrecognized(
+    value,
+    mock_wandb_log: MockWandbLog,
+):
+    s = Settings(x_history_value_encoding=value)
+
+    assert s.x_history_value_encoding == "json"
+    mock_wandb_log.assert_warned("Ignoring unsupported x_history_value_encoding")
+
+
+def test_history_value_encoding_in_proto():
+    s = Settings(x_history_value_encoding="json,typed")
+
+    assert s.to_proto().x_history_value_encoding.value == "json,typed"

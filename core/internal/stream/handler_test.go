@@ -6,9 +6,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
+	"github.com/wandb/wandb/core/internal/runhandle"
 	"github.com/wandb/wandb/core/internal/runwork"
 	"github.com/wandb/wandb/core/internal/runworktest"
 	"github.com/wandb/wandb/core/internal/settings"
@@ -21,18 +25,30 @@ func makeHandler(
 	t *testing.T,
 	inChan chan runwork.Work,
 	commit string,
-	skipDerivedSummary bool,
 ) *stream.Handler {
 	t.Helper()
 
-	s := settings.New()
-	s.UpdateServerSideDerivedSummary(skipDerivedSummary)
+	return makeHandlerWithSettings(t, inChan, commit, &spb.Settings{})
+}
+
+func makeHandlerWithSettings(
+	t *testing.T,
+	inChan chan runwork.Work,
+	commit string,
+	settingsProto *spb.Settings,
+	stats ...*filestreamstats.Stats,
+) *stream.Handler {
+	t.Helper()
 
 	handlerFactory := stream.HandlerFactory{
 		Logger:          observabilitytest.NewTestLogger(t),
-		Settings:        s,
+		Settings:        settings.From(settingsProto),
 		TerminalPrinter: observability.NewPrinter(0),
 		Commit:          stream.GitCommitHash(commit),
+		RunHandle:       runhandle.New(),
+	}
+	if len(stats) > 0 {
+		handlerFactory.Stats = stats[0]
 	}
 	h := handlerFactory.New(runworktest.New())
 
@@ -49,11 +65,12 @@ func makeHandler(
 }
 
 type data struct {
-	items    map[string]string
-	step     int64
-	flush    bool
-	stepNil  bool
-	flushNil bool
+	isSummary bool
+	items     map[string]string
+	step      int64
+	flush     bool
+	stepNil   bool
+	flushNil  bool
 }
 
 func makeFlushRecord() *spb.Record {
@@ -103,29 +120,6 @@ func makePartialHistoryRecord(d data) *spb.Record {
 	return record
 }
 
-func makeHistoryRecord(d data) *spb.Record {
-	items := []*spb.HistoryItem{}
-	for k, v := range d.items {
-		items = append(items, &spb.HistoryItem{
-			NestedKey: strings.Split(k, "."),
-			ValueJson: v,
-		})
-	}
-	history := &spb.HistoryRecord{
-		Item: items,
-		Step: &spb.HistoryStep{Num: d.step},
-	}
-	record := &spb.Record{
-		RecordType: &spb.Record_History{
-			History: history,
-		},
-		Control: &spb.Control{
-			MailboxSlot: "junk",
-		},
-	}
-	return record
-}
-
 func makeOutput(record *spb.Record) data {
 	switch x := record.GetRecordType().(type) {
 	case *spb.Record_History:
@@ -141,40 +135,17 @@ func makeOutput(record *spb.Record) data {
 			items: items,
 			step:  history.Step.Num,
 		}
+	case *spb.Record_Summary:
+		return data{isSummary: true}
 	default:
 		return data{}
 	}
 }
 
-func makeSummaryRecord(d data) *spb.Record {
-	items := []*spb.SummaryItem{}
-	for k, v := range d.items {
-		items = append(items, &spb.SummaryItem{
-			NestedKey: strings.Split(k, "."),
-			ValueJson: v,
-		})
-	}
-	summary := &spb.SummaryRecord{
-		Update: items,
-	}
-	record := &spb.Record{
-		RecordType: &spb.Record_Summary{
-			Summary: summary,
-		},
-		Control: &spb.Control{
-			MailboxSlot: "junk",
-		},
-	}
-	return record
-}
-
 func makeExitRecord() *spb.Record {
 	record := &spb.Record{
 		RecordType: &spb.Record_Exit{
-			Exit: &spb.RunExitRecord{
-				ExitCode: 0,
-				Runtime:  1,
-			},
+			Exit: &spb.RunExitRecord{},
 		},
 	}
 	return record
@@ -208,6 +179,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
@@ -215,6 +187,7 @@ func TestHandlePartialHistory(t *testing.T) {
 					},
 					step: 0,
 				},
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key2": "3",
@@ -243,6 +216,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
@@ -272,6 +246,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
@@ -279,6 +254,7 @@ func TestHandlePartialHistory(t *testing.T) {
 					},
 					step: 0,
 				},
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key2": "3",
@@ -307,6 +283,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
@@ -340,6 +317,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
@@ -347,6 +325,7 @@ func TestHandlePartialHistory(t *testing.T) {
 					},
 					step: 0,
 				},
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key2": "3",
@@ -379,6 +358,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
@@ -412,6 +392,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
@@ -419,6 +400,7 @@ func TestHandlePartialHistory(t *testing.T) {
 					},
 					step: 0,
 				},
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key2": "3",
@@ -451,6 +433,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
@@ -480,6 +463,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
@@ -487,6 +471,7 @@ func TestHandlePartialHistory(t *testing.T) {
 					},
 					step: 0,
 				},
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key2": "3",
@@ -520,6 +505,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
@@ -527,6 +513,7 @@ func TestHandlePartialHistory(t *testing.T) {
 					},
 					step: 0,
 				},
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "2",
@@ -555,12 +542,14 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
 					},
 					step: 0,
 				},
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "2",
@@ -588,6 +577,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "2",
@@ -615,12 +605,14 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
 					},
 					step: 1,
 				},
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "2",
@@ -648,6 +640,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "2",
@@ -675,12 +668,14 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "1",
 					},
 					step: 0,
 				},
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "2",
@@ -708,6 +703,7 @@ func TestHandlePartialHistory(t *testing.T) {
 				},
 			},
 			expected: []data{
+				{isSummary: true}, {isSummary: true},
 				{
 					items: map[string]string{
 						"key1": "2",
@@ -722,7 +718,7 @@ func TestHandlePartialHistory(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			inChan := make(chan runwork.Work, stream.BufferSize)
 
-			handler := makeHandler(t, inChan, "" /*commit*/, true /*skipDerivedSummary*/)
+			handler := makeHandler(t, inChan, "" /*commit*/)
 
 			for _, d := range tc.input {
 				record := makePartialHistoryRecord(d)
@@ -749,112 +745,60 @@ func TestHandlePartialHistory(t *testing.T) {
 	}
 }
 
-func TestHandleHistory(t *testing.T) {
-	testCases := []testCase{
-		{
-			name: "IncreaseStep",
-			input: []data{
-				{
-					items: map[string]string{
-						"key1": "1",
-						"key2": "2",
-					},
-					step: 0,
-				},
-				{
-					items: map[string]string{
-						"key2": "3",
-					},
-					step: 1,
-				},
-				{
-					step:  1,
-					flush: true,
-				},
-			},
-			expected: []data{
-				{
-					items: map[string]string{
-						"key1":     "1",
-						"key2":     "2",
-						"_step":    "0",
-						"_runtime": "0.000000",
-					},
-					step: 0,
-				},
-				{
-					items: map[string]string{
-						"key2":     "3",
-						"_step":    "1",
-						"_runtime": "0.000000",
-					},
-					step: 1,
-				},
-			},
-		},
-		// { // TODO: mock out time
-		// 	name: "Timestamp",
-		// 	input: []data{
-		// 		{
-		// 			items: map[string]string{
-		// 				"key1":       "1",
-		// 				"key2":       "2",
-		// 				"_timestamp": "1.257894e+09",
-		// 			},
-		// 			step: 0,
-		// 		},
-		// 	},
-		// 	expected: []data{
-		// 		{
-		// 			items: map[string]string{
-		// 				"key1":     "1",
-		// 				"key2":     "2",
-		// 				"_runtime": "63393490800.000000",
-		// 				"_step":    "0",
-		// 			},
-		// 			step: 0,
-		// 		},
-		// 		{
-		// 			flush: true,
-		// 		},
-		// 	},
-		// },
+func TestHandlePartialHistory_HistoryValueEncoding(t *testing.T) {
+	tests := []struct {
+		name      string
+		encoding  string
+		wantJSON  bool
+		wantTyped bool
+	}{
+		{"default", "", true, false},
+		{"json", "json", true, false},
+		{"typed", "typed", false, true},
+		{"dual write", "json,typed", true, true},
 	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
 			inChan := make(chan runwork.Work, stream.BufferSize)
+			handler := makeHandlerWithSettings(t, inChan, "", &spb.Settings{
+				XHistoryValueEncoding: wrapperspb.String(test.encoding),
+			})
 
-			handler := makeHandler(t, inChan, "" /*commit*/, true /*skipDerivedSummary*/)
+			inChan <- runwork.NoRequest(runwork.WorkRecord{Record: makePartialHistoryRecord(data{
+				items: map[string]string{"metric": "1.0"},
+				step:  7,
+				flush: true,
+			})})
 
-			for _, d := range tc.input {
-				record := makeHistoryRecord(d)
-				inChan <- runwork.NoRequest(
-					runwork.WorkRecord{Record: record},
-				)
+			<-handler.OutChan() // runtime summary record
+			<-handler.OutChan() // summary record
+			record := (<-handler.OutChan()).WorkImpl.(runwork.WorkRecord).Record
+			history := record.GetHistory()
+			require.NotNil(t, history)
+
+			byKey := make(map[string]*spb.HistoryItem)
+			for _, item := range history.Item {
+				byKey[item.GetNestedKey()[0]] = item
+				if !test.wantJSON {
+					assert.Empty(t, item.ValueJson)
+				}
+				if !test.wantTyped {
+					assert.Nil(t, item.Value)
+				}
 			}
-
-			inChan <- runwork.NoRequest(
-				runwork.WorkRecord{Record: makeFlushRecord()},
-			)
-
-			for _, d := range tc.expected {
-				record := (<-handler.OutChan()).WorkImpl.(runwork.WorkRecord).Record
-				actual := makeOutput(record)
-				if actual.step != d.step {
-					t.Errorf("expected step %v, got %v", d.step, actual.step)
-				}
-				for k, v := range actual.items {
-					if d.items[k] != v {
-						t.Errorf("expected %v, got %v", v, actual.items[k])
-					}
-				}
-				if d.flush != actual.flush {
-					t.Errorf("expected %v, got %v", d.flush, d.flush)
-				}
+			if test.wantJSON {
+				assert.NotEmpty(t, byKey["metric"].ValueJson)
+				assert.NotEmpty(t, byKey["_step"].ValueJson)
+				assert.NotEmpty(t, byKey["_runtime"].ValueJson)
+			}
+			if test.wantTyped {
+				assert.IsType(t, &spb.HistoryItem_Number{}, byKey["metric"].Value)
+				assert.IsType(t, &spb.HistoryItem_Integer{}, byKey["_step"].Value)
+				assert.IsType(t, &spb.HistoryItem_Number{}, byKey["_runtime"].Value)
 			}
 		})
 	}
-
 }
 
 func TestHandleHeader(t *testing.T) {
@@ -862,7 +806,7 @@ func TestHandleHeader(t *testing.T) {
 
 	sha := "2a7314df06ab73a741dcb7bc5ecb50cda150b077"
 
-	handler := makeHandler(t, inChan, sha, true /*skipDerivedSummary*/)
+	handler := makeHandler(t, inChan, sha)
 
 	record := &spb.Record{
 		RecordType: &spb.Record_Header{
@@ -880,115 +824,4 @@ func TestHandleHeader(t *testing.T) {
 		record.GetHeader().GetVersionInfo().GetProducer(),
 		"wrong version info",
 	)
-}
-
-func TestHandleDerivedSummary(t *testing.T) {
-	testCases := []struct {
-		name                   string
-		skipDerivedSummary     bool
-		records                []*spb.Record
-		expectedHistoryRecords int
-		expectedSummaryRecords int
-		expectedExitRecords    int
-	}{
-		{
-			name:               "SkipDerivedSummaryForHistory",
-			skipDerivedSummary: true,
-			records: []*spb.Record{
-				makePartialHistoryRecord(data{
-					items: map[string]string{
-						"metric1": "42.0",
-					},
-					step:  1,
-					flush: true,
-				}),
-				makeExitRecord(),
-			},
-			expectedHistoryRecords: 1,
-			expectedSummaryRecords: 0,
-			expectedExitRecords:    1,
-		},
-		{
-			name:               "ComputeDerivedSummaryForHistory",
-			skipDerivedSummary: false,
-			records: []*spb.Record{
-				makePartialHistoryRecord(data{
-					items: map[string]string{
-						"metric1": "42.0",
-					},
-					step:  1,
-					flush: true,
-				}),
-				makeExitRecord(),
-			},
-			expectedHistoryRecords: 1,
-			// We expect 2 summary records from the partial history record
-			// (run timing information + derived summary) and another summary
-			// record from the exit record.
-			expectedSummaryRecords: 3,
-			expectedExitRecords:    1,
-		},
-		{
-			name:               "SkipDerivedSummaryForSummary",
-			skipDerivedSummary: true,
-			records: []*spb.Record{
-				makeSummaryRecord(data{
-					items: map[string]string{
-						"metric1": "42.0",
-					},
-				}),
-				makeExitRecord(),
-			},
-			expectedHistoryRecords: 0,
-			// We expect a summary record with the run timing information
-			// from the exit record and the summary record from the input.
-			expectedSummaryRecords: 1,
-			expectedExitRecords:    1,
-		},
-		{
-			name:               "ComputeDerivedSummaryForSummary",
-			skipDerivedSummary: false,
-			records: []*spb.Record{
-				makeSummaryRecord(data{
-					items: map[string]string{
-						"metric1": "42.0",
-					},
-				}),
-				makeExitRecord(),
-			},
-			expectedHistoryRecords: 0,
-			// We expect one summary record from the input (run timing information)
-			// and another summary record from the exit record.
-			expectedSummaryRecords: 2,
-			expectedExitRecords:    1,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			inChan := make(chan runwork.Work, 1)
-
-			handler := makeHandler(t, inChan, "" /*commit*/, tc.skipDerivedSummary)
-
-			for _, record := range tc.records {
-				inChan <- runwork.NoRequest(runwork.WorkRecord{Record: record})
-			}
-
-			seenSummaryRecords := 0
-			for range tc.expectedSummaryRecords + tc.expectedHistoryRecords + tc.expectedExitRecords {
-				work := <-handler.OutChan()
-				record := work.WorkImpl.(runwork.WorkRecord).Record
-				if _, ok := record.GetRecordType().(*spb.Record_Summary); ok {
-					seenSummaryRecords++
-				}
-			}
-
-			assert.Equal(
-				t,
-				tc.expectedSummaryRecords,
-				seenSummaryRecords,
-				"wrong number of summary records",
-			)
-		})
-	}
 }

@@ -19,6 +19,7 @@ def mock_launch_project(tmpdir):
     mock_project.get_job_entry_point.return_value = MagicMock(command=["echo", "hello"])
     mock_project.project_dir = tmpdir
     mock_project.override_args = None
+    mock_project.override_entrypoint = None
     yield mock_project
 
 
@@ -87,6 +88,56 @@ async def test_local_container_base_image_job(
         mount_string = f"'{mount_string}'"
     assert docker_command[7:9] == ["--volume", mount_string]
     assert docker_command[9:11] == ["--workdir", "/mnt/wandb"]
+
+
+def _docker_command_tokens(mock_popen) -> list[str]:
+    command = mock_popen.call_args[0][0]
+    return shlex.split(command[2], posix=os.name != "nt")
+
+
+@pytest.mark.asyncio
+async def test_local_container_uses_override_entrypoint(
+    mock_launch_project, test_settings, mock_pull_docker_image, test_api, mock_popen
+):
+    runner = LocalContainerRunner(
+        test_api, {"SYNCHRONOUS": True}, MagicMock(), MagicMock()
+    )
+    image_uri = "test-image-uri"
+    mock_launch_project.docker_image = image_uri
+    mock_launch_project.override_entrypoint = MagicMock(
+        command=["python", "train.py", "--data-artifact", "data:v1"]
+    )
+    mock_launch_project.override_args = ["--epochs", "3"]
+
+    await runner.run(mock_launch_project, image_uri)
+
+    tokens = _docker_command_tokens(mock_popen)
+    assert tokens[tokens.index("--entrypoint") + 1] == "python"
+    image_index = tokens.index(image_uri)
+    assert tokens[image_index + 1 :] == [
+        "train.py",
+        "--data-artifact",
+        "data:v1",
+        "--epochs",
+        "3",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_local_container_falls_back_to_job_entrypoint(
+    mock_launch_project, test_settings, mock_pull_docker_image, test_api, mock_popen
+):
+    runner = LocalContainerRunner(
+        test_api, {"SYNCHRONOUS": True}, MagicMock(), MagicMock()
+    )
+    image_uri = "test-image-uri"
+    mock_launch_project.docker_image = image_uri
+
+    await runner.run(mock_launch_project, image_uri)
+
+    tokens = _docker_command_tokens(mock_popen)
+    assert tokens[tokens.index("--entrypoint") + 1] == "echo"
+    assert tokens[tokens.index(image_uri) + 1 :] == ["hello"]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX shell selection test")
@@ -203,7 +254,7 @@ def test_populate_docker_args_does_not_mutate_submitter_resource_args(
     mock_launch_project.fill_macros.return_value = {"local-container": docker_args}
     mock_launch_project.job_base_image = "test-base-image"
     mock_launch_project.resolved_working_dir = "/mnt/wandb"
-    test_api.settings = MagicMock(return_value="http://localhost:8080")
+    test_api.settings = {"base_url": "http://localhost:8080"}
     runner = LocalContainerRunner(
         test_api, {"SYNCHRONOUS": False}, MagicMock(), MagicMock()
     )

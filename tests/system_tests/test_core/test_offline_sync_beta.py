@@ -187,8 +187,9 @@ def test_syncs_run(
         run.log({"test_sync": 321})
         run.save(test_file, base_path=test_file.parent)
         run.summary["test_sync_summary"] = "test summary"
+        run.notes = "test note"
 
-    result = runner.invoke(cli.beta, f"sync {run.settings.sync_dir}")
+    result = runner.invoke(cli.beta, f"sync {run.sync_dir}")
 
     lines = result.output.splitlines()
     assert lines[0] == "wandb: Syncing 1 run(s):"
@@ -211,6 +212,48 @@ def test_syncs_run(
         assert "test_file.txt" in files
 
 
+# This test is a reminder to add typed-only case to
+# test_syncs_history_values_from_completed_offline_run below.
+def test_rejects_typed_only_history_value_encoding():
+    with pytest.raises(ValueError, match="Use 'json,typed'"):
+        wandb.Settings(x_history_value_encoding="typed")
+
+
+# TODO: when typed-only encoding is available, add it to this paramter list
+@pytest.mark.parametrize("encoding", ("json", "json,typed"))
+def test_syncs_history_values_from_completed_offline_run(
+    encoding: str,
+    wandb_backend_spy: WandbBackendSpy,
+    runner: CliRunner,
+):
+    _unauthenticate_for_test()
+    wide = 2**53 + 1
+    with wandb.init(
+        mode="offline",
+        settings=wandb.Settings(x_history_value_encoding=encoding),
+    ) as run:
+        run.log({"wide": wide, "first": 0}, step=2)
+        run.log({"second": False}, step=5)
+        run.log({"wide": wide + 2, "last": "done"}, step=9)
+
+    result = runner.invoke(cli.sync, [run.sync_dir])
+    assert result.exit_code == 0, result.output
+    assert "Finished syncing" in result.output
+
+    with wandb_backend_spy.freeze() as snapshot:
+        history = snapshot.history(run_id=run.id)
+        assert len(history) == 3
+        assert [history[i]["_step"] for i in range(3)] == [2, 5, 9]
+        assert history[0]["wide"] == wide
+        assert history[0]["first"] == 0
+        assert history[1]["second"] is False
+        assert history[2]["wide"] == wide + 2
+        assert history[2]["last"] == "done"
+        assert "wide" not in history[1]
+        assert "second" not in history[0]
+        assert "second" not in history[2]
+
+
 def test_sync_reports_init_error(
     runner: CliRunner,
     wandb_backend_spy: WandbBackendSpy,
@@ -223,7 +266,7 @@ def test_sync_reports_init_error(
         gql.once(content="fake UpsertBucket error", status=400),
     )
 
-    result = runner.invoke(cli.beta, f"sync {run.settings.sync_dir}")
+    result = runner.invoke(cli.beta, f"sync {run.sync_dir}")
 
     assert "fake UpsertBucket error" in result.output
 
@@ -260,9 +303,9 @@ def test_syncs_resumed_run(
         run2.log({"x": "b"})
     with wandb.init(id=run1.id, resume="must") as run3:
         run3.log({"x": "c"})
-    run1_dir = run1.settings.sync_dir
-    run2_dir = run2.settings.sync_dir
-    run3_dir = run3.settings.sync_dir
+    run1_dir = run1.sync_dir
+    run2_dir = run2.sync_dir
+    run3_dir = run3.sync_dir
     new_id = f"{run1.id}-copy"
 
     # Use --no-skip-online since resuming offline runs is unsupported.
@@ -284,6 +327,101 @@ def test_syncs_resumed_run(
         assert xs == {0: "a", 1: "b", 2: "c"}
 
 
+@pytest.mark.parametrize("resume", ("must", "allow"))
+def test_syncs_resumed_offline_run(
+    wandb_backend_spy: WandbBackendSpy,
+    runner: CliRunner,
+    resume: str,
+):
+    """A resumed offline run appends to the run it resumes."""
+    with wandb.init(mode="offline") as run1:
+        run1.log({"x": "a"})
+    with wandb.init(mode="offline", id=run1.id, resume=resume) as run2:
+        run2.log({"x": "b"})
+
+    runner.invoke(
+        cli.beta,
+        f"sync {run1.sync_dir} {run2.sync_dir}",
+    )
+
+    with wandb_backend_spy.freeze() as snapshot:
+        history = snapshot.history(run_id=run1.id)
+        assert {row["_step"]: row["x"] for row in history.values()} == {
+            0: "a",
+            1: "b",
+        }
+
+
+@pytest.mark.parametrize("resume", ("never", "auto", None))
+def test_syncs_offline_run_without_resume__overwrites(
+    wandb_backend_spy: WandbBackendSpy,
+    runner: CliRunner,
+    resume: str | None,
+):
+    """An offline run that doesn't ask to resume overwrites the earlier one.
+
+    `resume="auto"` belongs here rather than with the resuming modes: it
+    resolves to a run ID in the client and never sets the resume intent on
+    the run record.
+    """
+    with wandb.init(mode="offline") as run1:
+        run1.log({"x": "a"})
+    with wandb.init(mode="offline", id=run1.id, resume=resume) as run2:
+        run2.log({"x": "b"})
+
+    runner.invoke(
+        cli.beta,
+        f"sync {run1.sync_dir} {run2.sync_dir}",
+    )
+
+    with wandb_backend_spy.freeze() as snapshot:
+        history = snapshot.history(run_id=run1.id)
+        assert {row["_step"]: row["x"] for row in history.values()} == {0: "b"}
+
+
+def test_resyncs_resumed_offline_run_keep_same_steps(
+    wandb_backend_spy: WandbBackendSpy,
+    runner: CliRunner,
+):
+    """Re-syncing a resumed offline run's files must not shift step numbers.
+
+    The starting step for a resumed offline run's history is only known
+    once `wandb sync` reaches the backend, so it saves it in a .syncstate
+    file on first sync, so it that re-syncing the same files later would
+    not recompute the starting step and shift the step numbers for the
+    same segment.
+    """
+    with wandb.init(mode="offline") as run1:
+        run1.log({"x": "a"})
+    with wandb.init(mode="offline", id=run1.id, resume="must") as run2:
+        run2.log({"x": "b"})
+
+    run1_dir = run1.sync_dir
+    run2_dir = run2.sync_dir
+
+    def resumed_segment_steps(history: dict[int, Any]) -> set[int]:
+        return {row["_step"] for row in history.values() if row["x"] == "b"}
+
+    runner.invoke(cli.beta, f"sync {run1_dir} {run2_dir}")
+
+    with wandb_backend_spy.freeze() as snapshot:
+        history = snapshot.history(run_id=run1.id)
+        first_sync_steps = resumed_segment_steps(history)
+
+    # The resumed segment must come after the first segment's step 0,
+    # not overwrite it.
+    assert first_sync_steps == {1}
+
+    # Re-sync the same files, bypassing the .synced marker.
+    runner.invoke(cli.beta, f"sync --no-skip-synced {run1_dir} {run2_dir}")
+
+    with wandb_backend_spy.freeze() as snapshot:
+        history = snapshot.history(run_id=run1.id)
+        second_sync_steps = resumed_segment_steps(history)
+
+    assert second_sync_steps == first_sync_steps
+
+
 def test_sync_to_other_path(
     wandb_backend_spy: WandbBackendSpy,
     runner: CliRunner,
@@ -296,7 +434,7 @@ def test_sync_to_other_path(
 
     runner.invoke(
         cli.beta,
-        f"sync -p project2 --id {run.id}-copy {run.settings.sync_dir}",
+        f"sync -p project2 --id {run.id}-copy {run.sync_dir}",
     )
 
     with wandb_backend_spy.freeze() as snapshot:
@@ -307,6 +445,63 @@ def test_sync_to_other_path(
 
         assert len(history) == 1
         assert history[0]["x"] == 1
+
+
+def _log_table_and_model(run: wandb.Run, tmp_path: pathlib.Path) -> None:
+    run.log({"table": wandb.Table(columns=["x"], data=[[1]])})
+
+    model_file = tmp_path / "model.bin"
+    model_file.write_bytes(b"model")
+    model = wandb.Artifact("model", type="model")
+    model.add_file(str(model_file))
+    run.log_artifact(model)
+
+
+def test_syncs_artifacts_of_run_without_entity(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    user: str,
+    runner: CliRunner,
+):
+    """An offline run with no entity uploads its artifacts to the run's entity."""
+    # Without an entity in the environment or settings, an offline run doesn't
+    # know its entity until it's synced. Make the Api only after the run, so it
+    # doesn't load settings while WANDB_ENTITY is still set.
+    #
+    # A nested context restores WANDB_ENTITY before the user fixture restores
+    # the environment it changed.
+    with monkeypatch.context() as env:
+        env.delenv("WANDB_ENTITY")
+        with wandb.init(mode="offline", project="project1") as run:
+            assert not run.entity
+            _log_table_and_model(run, tmp_path)
+
+        runner.invoke(cli.beta, f"sync {run.sync_dir}")
+
+    api = wandb.Api(api_key=user)
+    artifacts = api.run(f"{user}/project1/{run.id}").logged_artifacts()
+    # The server may add artifacts of its own, such as history exports.
+    types = sorted(a.type for a in artifacts if a.type in ("model", "run_table"))
+    assert types == ["model", "run_table"]
+
+
+def test_sync_to_other_path_moves_artifacts(
+    tmp_path: pathlib.Path,
+    user: str,
+    api: wandb.Api,
+    runner: CliRunner,
+):
+    with wandb.init(mode="offline", project="project1") as run:
+        _log_table_and_model(run, tmp_path)
+
+    runner.invoke(
+        cli.beta,
+        f"sync -p project2 --id {run.id}-copy {run.sync_dir}",
+    )
+
+    artifacts = api.run(f"{user}/project2/{run.id}-copy").logged_artifacts()
+    types = sorted(a.type for a in artifacts if a.type in ("model", "run_table"))
+    assert types == ["model", "run_table"]
 
 
 def test_sync_overrides(
@@ -322,7 +517,7 @@ def test_sync_overrides(
 
     runner.invoke(
         cli.beta,
-        f"sync {run.settings.sync_dir}"
+        f"sync {run.sync_dir}"
         + " --job-type job-override"
         + " --replace-tags old1=new1,old2=new2,delete=",
     )

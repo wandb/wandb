@@ -24,13 +24,15 @@ import time
 from collections.abc import Generator, Iterable, Sequence
 from typing import TYPE_CHECKING, Literal
 
+from opentelemetry._logs import SeverityNumber
 from typing_extensions import Any, Protocol
 
 import wandb
 import wandb.env
 from wandb import env, trigger
-from wandb.analytics import get_sentry
-from wandb.errors import CommError, Error, UsageError
+from wandb.analytics import TelemetryRecorder, get_telemetry_recorder
+from wandb.analytics.opentelemetry.opentelemetry_proxy import OpenTelemetryProxy
+from wandb.errors import Error, UsageError
 from wandb.errors.links import url_registry
 from wandb.errors.util import ProtobufErrorHandler
 from wandb.integration import sagemaker, weave
@@ -54,6 +56,11 @@ if TYPE_CHECKING:
 # Used to avoid printing the same notice repeatedly
 # for multiple runs in the same process.
 _shared_service_notice_shown = False
+
+# Extra time to wait for the backend to report the error that caused
+# `wandb.init()` to exceed its timeout, before giving up on it and
+# raising a generic timeout error.
+_INIT_TIMEOUT_GRACE_SECONDS = 10.0
 
 
 def _huggingface_version() -> str | None:
@@ -188,7 +195,7 @@ class _WandbInit:
         #
         # Calling login() may change settings on the singleton,
         # so these may not be the final run settings.
-        run_settings = self._wl.settings.model_copy()
+        run_settings = self._wl.settings.clone()
         run_settings.update_from_settings(init_settings)
 
         # NOTE: _noop or _offline can become true after _login().
@@ -289,10 +296,14 @@ class _WandbInit:
         ]
 
         # Inherit global settings.
-        settings = self._wl.settings.model_copy()
+        settings = self._wl.settings.clone()
 
         # Apply settings from wandb.init() call.
         settings.update_from_settings(init_settings)
+
+        # For telemetry. Can be overridden by `wandb.init()` caller.
+        if not settings.x_application:
+            settings.x_application = "wandb-init"
 
         # Infer the run ID from SageMaker.
         if (
@@ -590,10 +601,10 @@ class _WandbInit:
         except OSError:
             pass
 
-    def _pre_run_cell_hook(self, *args, **kwargs) -> None:
-        """Hook for the IPython pre_run_cell event.
+    def _post_run_cell_hook(self, *args, **kwargs) -> None:
+        """Hook for the IPython post_run_cell event.
 
-        This pauses a run, preventing system metrics from being collected
+        This pauses a run, preventing system metrics from being collected and
         the run's runtime from increasing. It also uploads the notebook's code.
         """
         if not self._interface:
@@ -607,8 +618,8 @@ class _WandbInit:
         self._logger.info("pausing backend")
         self._interface.publish_pause()
 
-    def _post_run_cell_hook(self, *args, **kwargs) -> None:
-        """Hook for the IPython post_run_cell event.
+    def _pre_run_cell_hook(self, *args, **kwargs) -> None:
+        """Hook for the IPython pre_run_cell event.
 
         Resumes collection of system metrics and the run's timer.
         """
@@ -621,8 +632,6 @@ class _WandbInit:
     def _jupyter_teardown(self) -> None:
         """Teardown hooks and display saving, called with wandb.finish."""
         assert self.notebook
-        ipython = self.notebook.shell
-
         if self.run:
             self.notebook.save_history(self.run)
 
@@ -631,6 +640,10 @@ class _WandbInit:
             res = self.run.log_code(root=None)
             self._logger.info("saved code and history: %s", res)
         self._logger.info("cleaning up jupyter logic")
+
+        ipython = self.notebook.shell
+        if ipython is None:
+            return
 
         ipython.events.unregister("pre_run_cell", self._pre_run_cell_hook)
         ipython.events.unregister("post_run_cell", self._post_run_cell_hook)
@@ -642,6 +655,8 @@ class _WandbInit:
         """Add hooks, and session history saving."""
         self.notebook = wandb.jupyter.Notebook(settings)
         ipython = self.notebook.shell
+        if ipython is None:
+            return
 
         # Monkey patch ipython publish to capture displayed outputs
         if not hasattr(ipython.display_pub, "_orig_publish"):
@@ -734,7 +749,7 @@ class _WandbInit:
             dispose_handler()
             raise
 
-    def make_disabled_run(self, config: _ConfigParts) -> Run:
+    def make_disabled_run(self, settings: Settings, config: _ConfigParts) -> Run:
         """Returns a Run-like object where all methods are no-ops.
 
         This method is used when the `mode` setting is set to "disabled", such as
@@ -747,19 +762,20 @@ class _WandbInit:
         The returned Run object has all expected attributes and methods, but they
         are no-op versions that don't perform any actual logging or communication.
         """
-        run_id = runid.generate_id()
+        run_id = settings.run_id or runid.generate_id()
+        project = settings.project if settings.project != "uncategorized" else "dummy"
+        settings.mode = "disabled"
+        settings.run_id = run_id
+        settings.project = project
+        settings.root_dir = tempfile.gettempdir()
+
+        if not settings.run_name:
+            settings.run_name = f"dummy-{run_id}"
+        if not settings.entity:
+            settings.entity = "dummy"
+
         return noop_run.init_noop_run(
-            settings=Settings(
-                mode="disabled",
-                root_dir=tempfile.gettempdir(),
-                run_id=run_id,
-                run_tags=tuple(),
-                run_notes=None,
-                run_group=None,
-                run_name=f"dummy-{run_id}",
-                project="dummy",
-                entity="dummy",
-            ),
+            settings=settings,
             config={**config.base_no_artifacts, **config.sweep_no_artifacts},
         )
 
@@ -921,11 +937,6 @@ class _WandbInit:
         if not (settings.disable_git or settings.x_disable_machine_info):
             run._populate_git_info()
 
-        if settings._offline and settings.resume:
-            wandb.termwarn(
-                "`resume` will be ignored since W&B syncing is set to `offline`. "
-                f"Starting a new run with run id {run.id}."
-            )
         error: wandb.Error | None = None
 
         timeout = settings.init_timeout
@@ -934,32 +945,24 @@ class _WandbInit:
             f"communicating run to backend with {timeout} second timeout",
         )
 
-        run_init_handle = interface.deliver_run(run)
-
-        try:
-            with progress.progress_printer(
-                run_printer,
-                default_text="Waiting for wandb.init()...",
-            ) as progress_printer:
-                result = wait_with_progress(
-                    run_init_handle,
-                    timeout=timeout,
-                    display_progress=functools.partial(
-                        progress.loop_printing_operation_stats,
-                        progress_printer,
-                        interface,
-                    ),
-                )
-
-        except TimeoutError:
-            # This may either be an issue with the W&B server (a CommError)
-            # or a bug in the SDK (an Error). We cannot distinguish between
-            # the two causes here.
-            raise CommError(
-                f"Run initialization has timed out after {timeout} sec."
-                + " Please try increasing the timeout with the `init_timeout`"
-                + " setting: `wandb.init(settings=wandb.Settings(init_timeout=120))`."
-            ) from None
+        with progress.progress_printer(
+            run_printer,
+            default_text="Waiting for wandb.init()...",
+        ) as progress_printer:
+            result = wait_with_progress(
+                interface.deliver_run(run),
+                # We expect the service process to respect the init timeout
+                # setting and promptly return a `run_result.error` on timeout.
+                #
+                # If the grace period expires, we treat that like an SDK bug
+                # and don't give special treatment to the exception.
+                timeout=timeout + _INIT_TIMEOUT_GRACE_SECONDS,
+                display_progress=functools.partial(
+                    progress.loop_printing_operation_stats,
+                    progress_printer,
+                    interface,
+                ),
+            )
 
         assert result.run_result
 
@@ -975,15 +978,7 @@ class _WandbInit:
                 tel.feature.resumed = result.run_result.run.resumed
         run._set_run_obj(result.run_result.run)
 
-        self._logger.info("starting run threads in backend")
-
-        run_start_handle = interface.deliver_run_start(run)
-        try:
-            # TODO: add progress to let user know we are doing something
-            run_start_handle.wait_or(timeout=30)
-        except TimeoutError:
-            pass
-
+        # TODO: Probe environment automatically after initializing the run.
         interface.publish_probe_system_info()
 
         assert self._wl is not None
@@ -1052,7 +1047,7 @@ def _attach(
     except Exception as e:
         raise UsageError(f"Unable to attach to run {attach_id}") from e
 
-    settings = _wl.settings.model_copy()
+    settings = _wl.settings.clone()
     settings.update_from_dict(
         {
             "run_id": attach_id,
@@ -1222,7 +1217,7 @@ def init(  # noqa: C901
     be tracked as a run in W&B.
 
     `wandb.init()` spawns a new background process to log data to a run, and it
-    also syncs data to https://wandb.ai by default, so you can see your results
+    also syncs data to https://forge.coreweave.com/wandb by default, so you can see your results
     in real-time. When you're done logging data, call `run.finish()` to
     end the run, or use the run as a context manager to call it automatically:
 
@@ -1317,6 +1312,16 @@ def init(  # noqa: C901
             switching to offline mode if the user is not logged in.
         reinit: Shorthand for the "reinit" setting. Determines the behavior of
             `wandb.init()` when a run is active.
+        - `"default"`: Use "finish_previous" in notebooks and "return_previous"
+            otherwise.
+        - `"return_previous"`: Return the most recently created run
+            that is not yet finished. This does not update `wandb.run`; see
+            the "create_new" option.
+        - `"finish_previous"`: Finish all active runs, then return a new run.
+        - `"create_new"`: Create a new run without modifying other active runs.
+            Does not update `wandb.run` and top-level functions like `wandb.log`.
+            Because of this, some older integrations that rely on the global run
+            will not work.
         resume: Controls the behavior when resuming a run with the specified `id`.
             Available options are:
         - `"allow"`: If a run with the specified `id` exists, it will resume
@@ -1336,8 +1341,8 @@ def init(  # noqa: C901
             using the format `{run_id}?_step={step}`. This allows users to truncate
             the history logged to a run at an intermediate step and resume logging
             from that step. The target run must be in the same project.
-            If an `id` argument is also provided, the `resume_from` argument will
-            take precedence.
+            If an `id` argument is also provided, it must match the run ID in
+            `resume_from`; otherwise a `ValueError` is raised.
             `resume`, `resume_from` and `fork_from` cannot be used together, only
             one of them can be used at a time.
             Note that this feature is in beta and may change in the future.
@@ -1395,7 +1400,7 @@ def init(  # noqa: C901
     if isinstance(settings, dict):
         init_settings = Settings(**settings)
     elif isinstance(settings, Settings):
-        init_settings = settings
+        init_settings = settings.clone()
 
     # Explicit function arguments take precedence over settings
     if job_type is not None:
@@ -1443,6 +1448,10 @@ def init(  # noqa: C901
 
     wl: wandb_setup._WandbSetup | None = None
 
+    # Create a temporary telemetry recorder while do not know run specific settings,
+    # such as the url to send telemetry to.
+    telemetry_recorder = get_telemetry_recorder()
+
     try:
         wl = wandb_setup.singleton()
 
@@ -1450,6 +1459,12 @@ def init(  # noqa: C901
 
         wi.maybe_login(init_settings)
         run_settings, show_warnings = wi.make_run_settings(init_settings)
+
+        # Create a telemetry recorder once we know run specific settings,
+        # such as the url to send telemetry to.
+        telemetry_recorder = TelemetryRecorder(
+            open_telemetry_proxy=OpenTelemetryProxy.from_settings(settings=run_settings)
+        )
 
         if isinstance(run_settings.reinit, bool):
             wi.deprecated_features_used.append(
@@ -1494,7 +1509,7 @@ def init(  # noqa: C901
             )
 
             if run_settings._noop:
-                return wi.make_disabled_run(run_config)
+                return wi.make_disabled_run(run_settings, run_config)
 
             exit_stack.enter_context(wi.setup_run_log_directory(run_settings))
 
@@ -1511,9 +1526,6 @@ def init(  # noqa: C901
                 _monkeypatch_tensorboard()
                 init_telemetry.feature.tensorboard_sync = True
 
-            if run_settings.x_server_side_derived_summary:
-                init_telemetry.feature.server_side_derived_summary = True
-
             run = wi.init(run_settings, run_config, run_printer)
 
             # Set up automatic Weave integration if Weave is already imported
@@ -1527,8 +1539,13 @@ def init(  # noqa: C901
 
         raise
 
+    except UsageError as e:
+        if wl:
+            wl._get_logger().exception("error in wandb.init()", exc_info=e)
+        telemetry_recorder.log(str(e), severity=SeverityNumber.WARN)
+        raise
+
     except Exception as e:
         if wl:
             wl._get_logger().exception("error in wandb.init()", exc_info=e)
-
-        get_sentry().reraise(e)
+        telemetry_recorder.reraise(e)

@@ -46,6 +46,7 @@ from wandb.apis.paginator import SizedPaginator
 from wandb.apis.public import utils
 from wandb.apis.public.runs import Run
 from wandb.proto.wandb_api_pb2 import ApiRequest, DownloadFileRequest
+from wandb.sdk.lib.paths import validate_fspath
 from wandb.util import POW_2_BYTES, to_human_size
 
 if TYPE_CHECKING:
@@ -171,7 +172,7 @@ class Files(SizedPaginator["File"]):
         """
         Returns total number of files.
 
-        <!-- lazydoc-ignore: internal -->
+        <!-- lazydoc-ignore -->
         """
         if not self.last_response:
             self._load_page()
@@ -187,7 +188,7 @@ class Files(SizedPaginator["File"]):
     def more(self) -> bool:
         """Returns whether there are more files to fetch.
 
-        <!-- lazydoc-ignore: internal -->
+        <!-- lazydoc-ignore -->
         """
         if not self.last_response:
             return True
@@ -202,7 +203,7 @@ class Files(SizedPaginator["File"]):
     def cursor(self) -> str | None:
         """Returns the cursor position for pagination of file results.
 
-        <!-- lazydoc-ignore: internal -->
+        <!-- lazydoc-ignore -->
         """
         if not self.last_response:
             return None
@@ -220,14 +221,14 @@ class Files(SizedPaginator["File"]):
     def update_variables(self) -> None:
         """Updates the GraphQL query variables for pagination.
 
-        <!-- lazydoc-ignore: internal -->
+        <!-- lazydoc-ignore -->
         """
         self.variables.update({"fileLimit": self.per_page, "fileCursor": self.cursor})
 
     def convert_objects(self) -> list[File]:
         """Converts GraphQL edges to File objects.
 
-        <!-- lazydoc-ignore: internal -->
+        <!-- lazydoc-ignore -->
         """
         if not self.last_response:
             return []
@@ -337,7 +338,7 @@ class File(Attrs):
             `ValueError` if file already exists, `replace=False` and
             `exist_ok=False`.
         """
-        path = os.path.join(root, self.name)
+        path = validate_fspath(root, self.name)
         if os.path.exists(path) and not replace:
             if exist_ok:
                 return open(path)

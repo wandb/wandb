@@ -1,9 +1,19 @@
 -r requirements_test.txt
 
+# https://github.com/pallets/click/issues/3572 breaks tests
+click!=8.4.0,!=8.4.1,!=8.4.2
+
 cloudpickle
 filelock
 
-Pillow
+# Security fixes needed even when regenerating with the release-age cutoff.
+aiohttp>=3.14.4
+certifi>=2026.10.19
+
+# Pillow 13 contains security fixes but requires Python >=3.11. There is no
+# patched release for Python 3.10 yet.
+Pillow>=13.0.0; python_version >= '3.11'
+Pillow; python_version < '3.11'
 polars
 # Version 2.0.0 removes moviepy.editor, used by TensorBoard in some tests
 # to log videos.
@@ -29,8 +39,8 @@ tensorflow~=2.20; sys_platform != 'darwin'
 numpy<2.4.0  # tensorflow==2.20.0 uses deprecated args removed in numpy==2.4.0
 
 scikit-learn
-torch
-torchvision
+torch==2.11.0        # Newer versions have a segfault
+torchvision==0.26.0  # Same
 jax[cpu]
 lightning
 
@@ -53,7 +63,4 @@ responses
 ariadne-codegen
 
 .[launch]
-.[sweeps] ; sys_platform != 'darwin' or (sys_platform == 'darwin' and platform.machine != 'arm64')
-
-# Sandbox tests need the upstream client, but it only supports Python 3.11+.
-cwsandbox[cli]>=0.20.0; python_version >= '3.11'
+.[sandbox]

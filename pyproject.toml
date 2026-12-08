@@ -13,13 +13,17 @@ requires-python = ">=3.10"
 dependencies = [
     "Click>=8.2.0",
     "requests>=2.0.0,<3",
-    "sentry-sdk>=2.0.0",
     "protobuf>=5,!=5.28.0,!=5.29.0,<8",
     "PyYAML",
     "platformdirs",
-    "typing_extensions>=4.8,<5",
+    "typing_extensions>=4.10,<5",
     "pydantic>=2.6,<3",
     "packaging",
+    "opentelemetry-api>=1.43.0",
+    "opentelemetry-sdk>=1.43.0",
+    "opentelemetry-exporter-otlp-proto-common>=1.43.0",
+    "xxhash>=3.0.0",
+    "cwevals==0.0.1b3",
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -33,6 +37,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Go",
     "Programming Language :: Rust",
@@ -75,6 +80,8 @@ media = [
     "rdkit",
 ]
 sweeps = ["sweeps>=0.2.0"]
+optuna = ["optuna>=4.0.0"]
+ax = ["ax-platform>=1.3.1; python_version >= '3.11'"]
 launch = [
     "wandb[aws]",
     "awscli",
@@ -103,7 +110,7 @@ launch = [
 models = ["cloudpickle"]
 workspaces = ["wandb-workspaces"]
 # cwsandbox requires Python >=3.11, so this extra is unavailable on 3.10.
-sandbox = ["cwsandbox[cli]>=0.20.0; python_version >= '3.11'"]
+sandbox = ["cwsandbox[cli]>=1.0.0; python_version >= '3.11'"]
 eval-table = [ # wandb.EvalTable support (private testing only)
     "weave>=0.52.41",
 ]
@@ -135,14 +142,8 @@ filterwarnings = ["ignore::DeprecationWarning", "error:ResourceWarning"]
 testpaths = "tests"
 # The testpaths setting is ignored by VSCode's usage of pytest --collect-only,
 # causing it to execute files named test_*.py while trying to do pytest
-# discovery. Some of these files, in particular old "yea" tests, execute
-# code at the top-level.
+# discovery.
 norecursedirs = [
-    # Custom directories to ignore:
-    "vendor",
-    "wandb/vendor",
-    "landfill",
-    # Standard directories to ignore:
     ".*",
     "build",
     "dist",
@@ -154,19 +155,17 @@ wandb = ["wandb/", "**/site-packages/wandb/"]
 
 [tool.coverage.run]
 concurrency = ["multiprocessing", "thread"]
-omit = ["**/wandb/vendor/**", "**/wandb/proto/**"]
+omit = ["**/wandb/proto/**"]
 
 [tool.coverage.report]
 exclude_also = ["if TYPE_CHECKING:", "@abstractmethod"]
-omit = ["**/wandb/vendor/**", "**/wandb/proto/**"]
+omit = ["**/wandb/proto/**"]
 ignore_errors = true
 
 
 [tool.ruff]
 extend-exclude = [
-    "landfill/**",
     "wandb/__init__.py",
-    "wandb/vendor/**",
     "wandb/proto/**",
 ]
 target-version = "py310"
@@ -295,14 +294,13 @@ ignore-decorators = [
 "wandb/apis/public/**" = ["UP032"]
 
 # TODO: Fix these lints and remove the ignores.
-"xpu/hatch.py" = ["W505"]
+"symon/hatch.py" = ["W505"]
 "noxfile.py" = ["W505"]
 "wandb/cli/cli.py" = ["C901", "W505"]
 "wandb/integration/metaflow/metaflow.py" = ["F811"]
 "wandb/old/**" = ["B006", "B020", "D", "F822", "W505"]
 "wandb/plot/**" = ["D", "B007", "F401", "N812", "F841", "UP031", "W505"]
 "wandb/sdk/internal/file_stream.py" = ["TRY300"]
-"wandb/sdk/internal/internal_api.py" = ["TRY300"]
 "wandb/sdk/launch/**" = ["T20", "W505"]
 "wandb/sdk/launch/agent/agent.py" = ["TRY300"]
 "wandb/sdk/launch/builder/templates/_wandb_bootstrap.py" = ["TRY300"]
@@ -351,26 +349,21 @@ ignore-decorators = [
 # Generated code names may not respect PEP8.
 "wandb/**/_generated/**/*.py" = ["N8"]
 
-# TODO: Remove the landfill/ directory.
-"landfill/**" = ["F405", "N806", "D415"]
-
 [tool.ty.environment]
 python-version = "3.10"
 
 [tool.ty.src]
 include = ["wandb"]
-exclude = ["wandb/vendor", "wandb/proto", "wandb/integration"]
+exclude = ["wandb/proto", "wandb/integration"]
 
 [tool.ty.rules]
 unresolved-attribute = "ignore"
 invalid-argument-type = "ignore"
 unused-type-ignore-comment = "ignore"
 possibly-missing-submodule = "ignore"
-unknown-argument = "ignore"
 unresolved-import = "ignore"
 invalid-assignment = "ignore"
 invalid-method-override = "ignore"
-missing-argument = "ignore"
 call-non-callable = "ignore"
 not-subscriptable = "ignore"
 deprecated = "ignore"
@@ -378,124 +371,7 @@ no-matching-overload = "ignore"
 invalid-attribute-override = "ignore"
 invalid-type-form = "ignore"
 invalid-key = "ignore"
-not-iterable = "ignore"
-unresolved-reference = "ignore"
-invalid-frozen-dataclass-subclass = "ignore"
 call-top-callable = "ignore"
-redundant-cast = "ignore"
-
-[tool.mypy]
-plugins = ["pydantic.mypy"]
-warn_redundant_casts = true
-exclude = '''
-   (?x)(
-      wandb/vendor/.
-   )
-'''
-# wandb.*
-[[tool.mypy.overrides]]
-module = "wandb.*"
-ignore_errors = false
-
-[[tool.mypy.overrides]]
-module = [
-    "wandb.integration.*",
-    "wandb.apis",
-    "wandb.apis.internal",
-    "wandb.apis.normalize",
-    "wandb.apis.paginator",
-    "wandb.apis.public.api",
-    "wandb.apis.public.artifacts",
-    "wandb.apis.public.files",
-    "wandb.apis.public.history",
-    "wandb.apis.public.jobs",
-    "wandb.apis.public.integrations",
-    "wandb.apis.public.projects",
-    "wandb.apis.public.registries._freezable_list",
-    "wandb.apis.public.registries._members",
-    "wandb.apis.public.registries._utils",
-    "wandb.apis.public.registries.registries_search",
-    "wandb.apis.public.registries.registry",
-    "wandb.apis.public.reports",
-    "wandb.apis.public.runs",
-    "wandb.apis.public.sweeps",
-    "wandb.apis.public.users",
-    "wandb.apis.reports.v1",
-    "wandb.apis.reports.v2",
-    "wandb.apis.workspaces",
-    "wandb.proto.*",
-    "wandb.cli.*",
-    "wandb.wandb_torch.*",
-    "wandb.wandb_controller.*",
-    "wandb.wandb_agent.*",
-    "wandb.sdk.verify.*",
-    "wandb.trigger.*",
-    "wandb.wandb_summary.*",
-    "wandb.sync.*",
-    "wandb.sdk.integration_utils.*",
-    "wandb.plot.*",
-    "wandb.old.*",
-    "wandb.*._generated.*",
-]
-ignore_errors = true
-
-# wandb/env
-[[tool.mypy.overrides]]
-module = "wandb.env"
-ignore_errors = false
-disallow_incomplete_defs = true
-disallow_untyped_defs = true
-warn_unused_ignores = true
-warn_return_any = true
-warn_unreachable = true
-check_untyped_defs = true
-disallow_untyped_decorators = true
-strict_equality = true
-implicit_reexport = false
-
-# wandb/filesync.*
-[[tool.mypy.overrides]]
-module = "wandb.filesync.*"
-ignore_errors = false
-disallow_incomplete_defs = true
-disallow_untyped_defs = true
-warn_unused_ignores = true
-warn_return_any = true
-warn_unreachable = true
-check_untyped_defs = true
-disallow_untyped_calls = false
-disallow_untyped_decorators = true
-strict_equality = true
-implicit_reexport = false
-
-# More wandb/ modules can be added in a similar manner as overrides
-
-# wandb/automations.*
-[[tool.mypy.overrides]]
-module = "wandb.automations.*"
-disallow_any_generics = true
-disallow_subclassing_any = true
-disallow_untyped_calls = true
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
-check_untyped_defs = true
-disallow_untyped_decorators = true
-warn_unused_ignores = true
-warn_return_any = true
-no_implicit_reexport = true
-strict_equality = true
-
-# External libraries
-[[tool.mypy.overrides]]
-module = [
-    "psutil.*",
-    "tensorboard.*",
-    "grpc.*",
-    "ultralytics.*",
-    "wandb.vendor.*",
-]
-ignore_missing_imports = true
-
 
 [tool.basedpyright]
 pythonVersion = "3.10"
@@ -526,6 +402,9 @@ reportUnusedCallResult = false
 reportExplicitAny = "hint"
 
 [tool.cibuildwheel.linux]
+# The release workflow relies on this table and the musllinux override below.
+# Do not replace it with CIBW_ENVIRONMENT_LINUX: environment variables take
+# precedence over pyproject.toml, including over the CGO override.
 environment = { PATH = "$PATH:/usr/local/go/bin:/root/.cargo/bin" }
 
 [[tool.cibuildwheel.overrides]]

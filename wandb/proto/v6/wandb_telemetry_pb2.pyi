@@ -239,7 +239,7 @@ class Imports(_message.Message):
     def __init__(self, torch: bool = ..., keras: bool = ..., tensorflow: bool = ..., fastai: bool = ..., sklearn: bool = ..., xgboost: bool = ..., catboost: bool = ..., lightgbm: bool = ..., pytorch_lightning: bool = ..., ignite: bool = ..., transformers: bool = ..., jax: bool = ..., metaflow: bool = ..., allennlp: bool = ..., autogluon: bool = ..., autokeras: bool = ..., catalyst: bool = ..., deepchem: bool = ..., deepctr: bool = ..., pycaret: bool = ..., pytorchvideo: bool = ..., ray: bool = ..., simpletransformers: bool = ..., skorch: bool = ..., spacy: bool = ..., flash: bool = ..., optuna: bool = ..., recbole: bool = ..., mmcv: bool = ..., mmdet: bool = ..., torchdrug: bool = ..., torchtext: bool = ..., torchvision: bool = ..., elegy: bool = ..., detectron2: bool = ..., flair: bool = ..., flax: bool = ..., syft: bool = ..., TTS: bool = ..., monai: bool = ..., huggingface_hub: bool = ..., hydra: bool = ..., datasets: bool = ..., sacred: bool = ..., joblib: bool = ..., dask: bool = ..., paddleocr: bool = ..., ppdet: bool = ..., paddleseg: bool = ..., paddlenlp: bool = ..., mmseg: bool = ..., mmocr: bool = ..., mmcls: bool = ..., timm: bool = ..., fairseq: bool = ..., deepchecks: bool = ..., composer: bool = ..., sparseml: bool = ..., anomalib: bool = ..., zenml: bool = ..., colossalai: bool = ..., accelerate: bool = ..., merlin: bool = ..., nanodet: bool = ..., segmentation_models_pytorch: bool = ..., sentence_transformers: bool = ..., dgl: bool = ..., torch_geometric: bool = ..., jina: bool = ..., kornia: bool = ..., albumentations: bool = ..., keras_cv: bool = ..., mmengine: bool = ..., diffusers: bool = ..., trl: bool = ..., trlx: bool = ..., langchain: bool = ..., llama_index: bool = ..., stability_sdk: bool = ..., prefect: bool = ..., prefect_ray: bool = ..., pinecone: bool = ..., chromadb: bool = ..., weaviate: bool = ..., promptlayer: bool = ..., openai: bool = ..., cohere: bool = ..., anthropic: bool = ..., peft: bool = ..., optimum: bool = ..., evaluate: bool = ..., langflow: bool = ..., keras_core: bool = ..., lightning_fabric: bool = ..., curated_transformers: bool = ..., orjson: bool = ..., lightning: bool = ..., dspy: bool = ...) -> None: ...
 
 class Feature(_message.Message):
-    __slots__ = ("watch", "finish", "finish_timeout", "finish_timeout_raises", "save", "offline", "resumed", "grpc", "metric", "keras", "sagemaker", "artifact_incremental", "metaflow", "prodigy", "set_init_name", "set_init_id", "set_init_tags", "set_init_config", "set_run_name", "set_run_tags", "set_config_item", "launch", "torch_profiler_trace", "sb3", "init_return_run", "lightgbm_wandb_callback", "lightgbm_log_summary", "catboost_wandb_callback", "catboost_log_summary", "tensorboard_log", "estimator_hook", "xgboost_wandb_callback", "xgboost_old_wandb_callback", "attach", "tensorboard_patch", "tensorboard_sync", "kfp_wandb_log", "maybe_run_overwrite", "keras_metrics_logger", "keras_model_checkpoint", "keras_wandb_eval_callback", "flow_control_overflow", "sync", "sync2", "flow_control_disabled", "flow_control_custom", "open_metrics", "ultralytics_yolov8", "sync_tfevents", "async_uploads", "openai_autolog", "langchain_tracer", "cohere_autolog", "hf_pipeline_autolog", "lib_c", "lib_cpp", "openai_finetuning", "diffusers_autolog", "lightning_fabric_logger", "set_step_log", "set_summary", "metric_summary", "metric_goal", "metric_hidden", "metric_step_sync", "shared_mode", "server_side_derived_summary", "user_provided_label", "dcgm_profiling_enabled", "fork_mode", "rewind_mode", "dspy_callback")
+    __slots__ = ("watch", "finish", "finish_timeout", "finish_timeout_raises", "save", "offline", "resumed", "grpc", "metric", "keras", "sagemaker", "artifact_incremental", "metaflow", "prodigy", "set_init_name", "set_init_id", "set_init_tags", "set_init_config", "set_run_name", "set_run_tags", "set_config_item", "launch", "torch_profiler_trace", "sb3", "init_return_run", "lightgbm_wandb_callback", "lightgbm_log_summary", "catboost_wandb_callback", "catboost_log_summary", "tensorboard_log", "estimator_hook", "xgboost_wandb_callback", "xgboost_old_wandb_callback", "attach", "tensorboard_patch", "tensorboard_sync", "kfp_wandb_log", "maybe_run_overwrite", "keras_metrics_logger", "keras_model_checkpoint", "keras_wandb_eval_callback", "flow_control_overflow", "sync", "sync2", "flow_control_disabled", "flow_control_custom", "open_metrics", "ultralytics_yolov8", "sync_tfevents", "async_uploads", "openai_autolog", "langchain_tracer", "cohere_autolog", "hf_pipeline_autolog", "lib_c", "lib_cpp", "openai_finetuning", "diffusers_autolog", "lightning_fabric_logger", "set_step_log", "set_summary", "metric_summary", "metric_goal", "metric_hidden", "metric_step_sync", "shared_mode", "server_side_derived_summary", "user_provided_label", "dcgm_profiling_enabled", "fork_mode", "rewind_mode", "dspy_callback", "eval_table", "table", "incremental_table", "dcgm_exporter", "eval_table_weave", "eval_table_ces")
     WATCH_FIELD_NUMBER: _ClassVar[int]
     FINISH_FIELD_NUMBER: _ClassVar[int]
     FINISH_TIMEOUT_FIELD_NUMBER: _ClassVar[int]
@@ -312,6 +312,12 @@ class Feature(_message.Message):
     FORK_MODE_FIELD_NUMBER: _ClassVar[int]
     REWIND_MODE_FIELD_NUMBER: _ClassVar[int]
     DSPY_CALLBACK_FIELD_NUMBER: _ClassVar[int]
+    EVAL_TABLE_FIELD_NUMBER: _ClassVar[int]
+    TABLE_FIELD_NUMBER: _ClassVar[int]
+    INCREMENTAL_TABLE_FIELD_NUMBER: _ClassVar[int]
+    DCGM_EXPORTER_FIELD_NUMBER: _ClassVar[int]
+    EVAL_TABLE_WEAVE_FIELD_NUMBER: _ClassVar[int]
+    EVAL_TABLE_CES_FIELD_NUMBER: _ClassVar[int]
     watch: bool
     finish: bool
     finish_timeout: bool
@@ -384,31 +390,41 @@ class Feature(_message.Message):
     fork_mode: bool
     rewind_mode: bool
     dspy_callback: bool
-    def __init__(self, watch: bool = ..., finish: bool = ..., finish_timeout: bool = ..., finish_timeout_raises: bool = ..., save: bool = ..., offline: bool = ..., resumed: bool = ..., grpc: bool = ..., metric: bool = ..., keras: bool = ..., sagemaker: bool = ..., artifact_incremental: bool = ..., metaflow: bool = ..., prodigy: bool = ..., set_init_name: bool = ..., set_init_id: bool = ..., set_init_tags: bool = ..., set_init_config: bool = ..., set_run_name: bool = ..., set_run_tags: bool = ..., set_config_item: bool = ..., launch: bool = ..., torch_profiler_trace: bool = ..., sb3: bool = ..., init_return_run: bool = ..., lightgbm_wandb_callback: bool = ..., lightgbm_log_summary: bool = ..., catboost_wandb_callback: bool = ..., catboost_log_summary: bool = ..., tensorboard_log: bool = ..., estimator_hook: bool = ..., xgboost_wandb_callback: bool = ..., xgboost_old_wandb_callback: bool = ..., attach: bool = ..., tensorboard_patch: bool = ..., tensorboard_sync: bool = ..., kfp_wandb_log: bool = ..., maybe_run_overwrite: bool = ..., keras_metrics_logger: bool = ..., keras_model_checkpoint: bool = ..., keras_wandb_eval_callback: bool = ..., flow_control_overflow: bool = ..., sync: bool = ..., sync2: bool = ..., flow_control_disabled: bool = ..., flow_control_custom: bool = ..., open_metrics: bool = ..., ultralytics_yolov8: bool = ..., sync_tfevents: bool = ..., async_uploads: bool = ..., openai_autolog: bool = ..., langchain_tracer: bool = ..., cohere_autolog: bool = ..., hf_pipeline_autolog: bool = ..., lib_c: bool = ..., lib_cpp: bool = ..., openai_finetuning: bool = ..., diffusers_autolog: bool = ..., lightning_fabric_logger: bool = ..., set_step_log: bool = ..., set_summary: bool = ..., metric_summary: bool = ..., metric_goal: bool = ..., metric_hidden: bool = ..., metric_step_sync: bool = ..., shared_mode: bool = ..., server_side_derived_summary: bool = ..., user_provided_label: bool = ..., dcgm_profiling_enabled: bool = ..., fork_mode: bool = ..., rewind_mode: bool = ..., dspy_callback: bool = ...) -> None: ...
+    eval_table: bool
+    table: bool
+    incremental_table: bool
+    dcgm_exporter: bool
+    eval_table_weave: bool
+    eval_table_ces: bool
+    def __init__(self, watch: bool = ..., finish: bool = ..., finish_timeout: bool = ..., finish_timeout_raises: bool = ..., save: bool = ..., offline: bool = ..., resumed: bool = ..., grpc: bool = ..., metric: bool = ..., keras: bool = ..., sagemaker: bool = ..., artifact_incremental: bool = ..., metaflow: bool = ..., prodigy: bool = ..., set_init_name: bool = ..., set_init_id: bool = ..., set_init_tags: bool = ..., set_init_config: bool = ..., set_run_name: bool = ..., set_run_tags: bool = ..., set_config_item: bool = ..., launch: bool = ..., torch_profiler_trace: bool = ..., sb3: bool = ..., init_return_run: bool = ..., lightgbm_wandb_callback: bool = ..., lightgbm_log_summary: bool = ..., catboost_wandb_callback: bool = ..., catboost_log_summary: bool = ..., tensorboard_log: bool = ..., estimator_hook: bool = ..., xgboost_wandb_callback: bool = ..., xgboost_old_wandb_callback: bool = ..., attach: bool = ..., tensorboard_patch: bool = ..., tensorboard_sync: bool = ..., kfp_wandb_log: bool = ..., maybe_run_overwrite: bool = ..., keras_metrics_logger: bool = ..., keras_model_checkpoint: bool = ..., keras_wandb_eval_callback: bool = ..., flow_control_overflow: bool = ..., sync: bool = ..., sync2: bool = ..., flow_control_disabled: bool = ..., flow_control_custom: bool = ..., open_metrics: bool = ..., ultralytics_yolov8: bool = ..., sync_tfevents: bool = ..., async_uploads: bool = ..., openai_autolog: bool = ..., langchain_tracer: bool = ..., cohere_autolog: bool = ..., hf_pipeline_autolog: bool = ..., lib_c: bool = ..., lib_cpp: bool = ..., openai_finetuning: bool = ..., diffusers_autolog: bool = ..., lightning_fabric_logger: bool = ..., set_step_log: bool = ..., set_summary: bool = ..., metric_summary: bool = ..., metric_goal: bool = ..., metric_hidden: bool = ..., metric_step_sync: bool = ..., shared_mode: bool = ..., server_side_derived_summary: bool = ..., user_provided_label: bool = ..., dcgm_profiling_enabled: bool = ..., fork_mode: bool = ..., rewind_mode: bool = ..., dspy_callback: bool = ..., eval_table: bool = ..., table: bool = ..., incremental_table: bool = ..., dcgm_exporter: bool = ..., eval_table_weave: bool = ..., eval_table_ces: bool = ...) -> None: ...
 
 class Env(_message.Message):
-    __slots__ = ("jupyter", "kaggle", "windows", "m1_gpu", "trainium", "pex", "colab", "ipython", "aws_lambda", "amd_gpu")
+    __slots__ = ("jupyter", "kaggle", "windows", "trainium", "pex", "colab", "ipython", "aws_lambda", "amd_gpu", "apple_gpu", "nvidia_gpu", "tpu")
     JUPYTER_FIELD_NUMBER: _ClassVar[int]
     KAGGLE_FIELD_NUMBER: _ClassVar[int]
     WINDOWS_FIELD_NUMBER: _ClassVar[int]
-    M1_GPU_FIELD_NUMBER: _ClassVar[int]
     TRAINIUM_FIELD_NUMBER: _ClassVar[int]
     PEX_FIELD_NUMBER: _ClassVar[int]
     COLAB_FIELD_NUMBER: _ClassVar[int]
     IPYTHON_FIELD_NUMBER: _ClassVar[int]
     AWS_LAMBDA_FIELD_NUMBER: _ClassVar[int]
     AMD_GPU_FIELD_NUMBER: _ClassVar[int]
+    APPLE_GPU_FIELD_NUMBER: _ClassVar[int]
+    NVIDIA_GPU_FIELD_NUMBER: _ClassVar[int]
+    TPU_FIELD_NUMBER: _ClassVar[int]
     jupyter: bool
     kaggle: bool
     windows: bool
-    m1_gpu: bool
     trainium: bool
     pex: bool
     colab: bool
     ipython: bool
     aws_lambda: bool
     amd_gpu: bool
-    def __init__(self, jupyter: bool = ..., kaggle: bool = ..., windows: bool = ..., m1_gpu: bool = ..., trainium: bool = ..., pex: bool = ..., colab: bool = ..., ipython: bool = ..., aws_lambda: bool = ..., amd_gpu: bool = ...) -> None: ...
+    apple_gpu: bool
+    nvidia_gpu: bool
+    tpu: bool
+    def __init__(self, jupyter: bool = ..., kaggle: bool = ..., windows: bool = ..., trainium: bool = ..., pex: bool = ..., colab: bool = ..., ipython: bool = ..., aws_lambda: bool = ..., amd_gpu: bool = ..., apple_gpu: bool = ..., nvidia_gpu: bool = ..., tpu: bool = ...) -> None: ...
 
 class Labels(_message.Message):
     __slots__ = ("code_string", "repo_string", "code_version")
@@ -421,7 +437,7 @@ class Labels(_message.Message):
     def __init__(self, code_string: _Optional[str] = ..., repo_string: _Optional[str] = ..., code_version: _Optional[str] = ...) -> None: ...
 
 class Deprecated(_message.Message):
-    __slots__ = ("plots", "init__config_include_keys", "init__config_exclude_keys", "artifact__get_path", "artifactmanifestentry__name", "api__artifact_versions", "artifact_collection__change_type", "run__define_metric_copy", "run_disabled", "run__define_metric_best_goal", "run__finish_quiet", "run__reinit_bool", "run__get_url", "run__project_name", "run__get_project_url", "run__get_sweep_url", "run__use_artifact_use_as", "artifact__use_as", "artifact__init_use_as", "kfp_v1_wandb_log")
+    __slots__ = ("plots", "init__config_include_keys", "init__config_exclude_keys", "artifact__get_path", "artifactmanifestentry__name", "api__artifact_versions", "artifact_collection__change_type", "run__define_metric_copy", "run_disabled", "run__reinit_bool", "run__use_artifact_use_as", "artifact__use_as", "artifact__init_use_as", "kfp_v1_wandb_log", "wandb_api")
     PLOTS_FIELD_NUMBER: _ClassVar[int]
     INIT__CONFIG_INCLUDE_KEYS_FIELD_NUMBER: _ClassVar[int]
     INIT__CONFIG_EXCLUDE_KEYS_FIELD_NUMBER: _ClassVar[int]
@@ -431,17 +447,12 @@ class Deprecated(_message.Message):
     ARTIFACT_COLLECTION__CHANGE_TYPE_FIELD_NUMBER: _ClassVar[int]
     RUN__DEFINE_METRIC_COPY_FIELD_NUMBER: _ClassVar[int]
     RUN_DISABLED_FIELD_NUMBER: _ClassVar[int]
-    RUN__DEFINE_METRIC_BEST_GOAL_FIELD_NUMBER: _ClassVar[int]
-    RUN__FINISH_QUIET_FIELD_NUMBER: _ClassVar[int]
     RUN__REINIT_BOOL_FIELD_NUMBER: _ClassVar[int]
-    RUN__GET_URL_FIELD_NUMBER: _ClassVar[int]
-    RUN__PROJECT_NAME_FIELD_NUMBER: _ClassVar[int]
-    RUN__GET_PROJECT_URL_FIELD_NUMBER: _ClassVar[int]
-    RUN__GET_SWEEP_URL_FIELD_NUMBER: _ClassVar[int]
     RUN__USE_ARTIFACT_USE_AS_FIELD_NUMBER: _ClassVar[int]
     ARTIFACT__USE_AS_FIELD_NUMBER: _ClassVar[int]
     ARTIFACT__INIT_USE_AS_FIELD_NUMBER: _ClassVar[int]
     KFP_V1_WANDB_LOG_FIELD_NUMBER: _ClassVar[int]
+    WANDB_API_FIELD_NUMBER: _ClassVar[int]
     plots: bool
     init__config_include_keys: bool
     init__config_exclude_keys: bool
@@ -451,15 +462,10 @@ class Deprecated(_message.Message):
     artifact_collection__change_type: bool
     run__define_metric_copy: bool
     run_disabled: bool
-    run__define_metric_best_goal: bool
-    run__finish_quiet: bool
     run__reinit_bool: bool
-    run__get_url: bool
-    run__project_name: bool
-    run__get_project_url: bool
-    run__get_sweep_url: bool
     run__use_artifact_use_as: bool
     artifact__use_as: bool
     artifact__init_use_as: bool
     kfp_v1_wandb_log: bool
-    def __init__(self, plots: bool = ..., init__config_include_keys: bool = ..., init__config_exclude_keys: bool = ..., artifact__get_path: bool = ..., artifactmanifestentry__name: bool = ..., api__artifact_versions: bool = ..., artifact_collection__change_type: bool = ..., run__define_metric_copy: bool = ..., run_disabled: bool = ..., run__define_metric_best_goal: bool = ..., run__finish_quiet: bool = ..., run__reinit_bool: bool = ..., run__get_url: bool = ..., run__project_name: bool = ..., run__get_project_url: bool = ..., run__get_sweep_url: bool = ..., run__use_artifact_use_as: bool = ..., artifact__use_as: bool = ..., artifact__init_use_as: bool = ..., kfp_v1_wandb_log: bool = ...) -> None: ...
+    wandb_api: bool
+    def __init__(self, plots: bool = ..., init__config_include_keys: bool = ..., init__config_exclude_keys: bool = ..., artifact__get_path: bool = ..., artifactmanifestentry__name: bool = ..., api__artifact_versions: bool = ..., artifact_collection__change_type: bool = ..., run__define_metric_copy: bool = ..., run_disabled: bool = ..., run__reinit_bool: bool = ..., run__use_artifact_use_as: bool = ..., artifact__use_as: bool = ..., artifact__init_use_as: bool = ..., kfp_v1_wandb_log: bool = ..., wandb_api: bool = ...) -> None: ...

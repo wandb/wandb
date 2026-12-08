@@ -6,8 +6,10 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/hashicorp/go-retryablehttp"
 
@@ -59,6 +61,7 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 		err := file.Close()
 		if err != nil {
 			ft.logger.CaptureError(
+				"filetransfer",
 				fmt.Errorf(
 					"file transfer: upload: error closing file %s: %v",
 					task.Path,
@@ -130,7 +133,7 @@ func (ft *DefaultFileTransfer) Download(task *DefaultDownloadTask) error {
 		return err
 	}
 
-	req, err := retryablehttp.NewRequest(http.MethodGet, task.Url, nil)
+	req, err := retryablehttp.NewRequest(http.MethodGet, ensureSafeURL(task.Url), nil)
 	if err != nil {
 		return err
 	}
@@ -161,6 +164,7 @@ func (ft *DefaultFileTransfer) Download(task *DefaultDownloadTask) error {
 	defer func(file *os.File) {
 		if err := file.Close(); err != nil {
 			ft.logger.CaptureError(
+				"filetransfer",
 				fmt.Errorf(
 					"file transfer: download: error closing file %s: %v",
 					task.Path,
@@ -171,7 +175,10 @@ func (ft *DefaultFileTransfer) Download(task *DefaultDownloadTask) error {
 
 	progress, err := wboperation.Get(task.Context).NewProgress()
 	if err != nil {
-		ft.logger.CaptureError(fmt.Errorf("file transfer: download: %v", err))
+		ft.logger.CaptureError(
+			"filetransfer",
+			fmt.Errorf("file transfer: download: %v", err),
+		)
 	}
 
 	// If Size is not set, try to get it from Content-Length header
@@ -250,7 +257,10 @@ func getUploadRequestBody(
 
 		progress, err := wboperation.Get(task.Context).NewProgress()
 		if err != nil {
-			logger.CaptureError(fmt.Errorf("file transfer: %v", err))
+			logger.CaptureError(
+				"filetransfer",
+				fmt.Errorf("file transfer: %v", err),
+			)
 		}
 
 		requestBody = NewProgressReader(
@@ -273,4 +283,15 @@ func getUploadRequestBody(
 		)
 	}
 	return requestBody, nil
+}
+
+// ensureSafeURL returns a download URL that is safe to use.
+//
+// A URL that net/url already accepts is returned unchanged. Otherwise the
+// URL is repaired by percent-encoding every '%' as "%25".
+func ensureSafeURL(rawURL string) string {
+	if _, err := url.Parse(rawURL); err == nil {
+		return rawURL
+	}
+	return strings.ReplaceAll(rawURL, "%", "%25")
 }

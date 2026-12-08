@@ -65,8 +65,6 @@ SYMBOLS_ROOT_OTHER = {
     "CommError",
     "Config",
     "Error",
-    "InternalApi",
-    "PublicApi",
     "Settings",
     "UsageError",
     "absolute_import",
@@ -103,7 +101,6 @@ SYMBOLS_ROOT_OTHER = {
     "sandbox",
     "save",
     "sdk",
-    "set_trace",
     "os",
     "setup",
     "sklearn",
@@ -211,7 +208,6 @@ SYMBOLS_RUN = {
 
 # symbols having to do with resuming, we should clean this up
 SYMBOLS_RUN_RESUME = {
-    "starting_step",
     "step",
     "resumed",
 }
@@ -229,6 +225,7 @@ SYMBOLS_RUN_OTHER = {
     "start_time",
     "path",
     "dir",
+    "sync_dir",
 }
 
 

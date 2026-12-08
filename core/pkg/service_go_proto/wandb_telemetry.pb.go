@@ -1010,7 +1010,7 @@ func (x *Imports) GetDspy() bool {
 	return false
 }
 
-// Next ID: 77
+// Next ID: 83
 type Feature struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	Watch               bool                   `protobuf:"varint,1,opt,name=watch,proto3" json:"watch,omitempty"`                                                           // wandb.watch() called
@@ -1035,15 +1035,18 @@ type Feature struct {
 	SetRunTags          bool                   `protobuf:"varint,18,opt,name=set_run_tags,json=setRunTags,proto3" json:"set_run_tags,omitempty"`                            // user sets run name via wandb.run.tags = ...
 	SetConfigItem       bool                   `protobuf:"varint,19,opt,name=set_config_item,json=setConfigItem,proto3" json:"set_config_item,omitempty"`                   // users set key in run config via run.config.key
 	// or run.config["key"]
-	Launch                   bool `protobuf:"varint,20,opt,name=launch,proto3" json:"launch,omitempty"`                                                                         // run is created through wandb launch
-	TorchProfilerTrace       bool `protobuf:"varint,21,opt,name=torch_profiler_trace,json=torchProfilerTrace,proto3" json:"torch_profiler_trace,omitempty"`                     // wandb.profiler.torch_trace_handler() called
-	Sb3                      bool `protobuf:"varint,22,opt,name=sb3,proto3" json:"sb3,omitempty"`                                                                               // Using stable_baselines3 integration
-	InitReturnRun            bool `protobuf:"varint,24,opt,name=init_return_run,json=initReturnRun,proto3" json:"init_return_run,omitempty"`                                    // wandb.init() called in the same process returning previous run
-	LightgbmWandbCallback    bool `protobuf:"varint,25,opt,name=lightgbm_wandb_callback,json=lightgbmWandbCallback,proto3" json:"lightgbm_wandb_callback,omitempty"`            // lightgbm callback used
-	LightgbmLogSummary       bool `protobuf:"varint,26,opt,name=lightgbm_log_summary,json=lightgbmLogSummary,proto3" json:"lightgbm_log_summary,omitempty"`                     // lightgbm log summary used
-	CatboostWandbCallback    bool `protobuf:"varint,27,opt,name=catboost_wandb_callback,json=catboostWandbCallback,proto3" json:"catboost_wandb_callback,omitempty"`            // catboost callback used
-	CatboostLogSummary       bool `protobuf:"varint,28,opt,name=catboost_log_summary,json=catboostLogSummary,proto3" json:"catboost_log_summary,omitempty"`                     // catboost log summary used
-	TensorboardLog           bool `protobuf:"varint,29,opt,name=tensorboard_log,json=tensorboardLog,proto3" json:"tensorboard_log,omitempty"`                                   // wandb.tensorflow.log or wandb.tensorboard.log used
+	Launch                bool `protobuf:"varint,20,opt,name=launch,proto3" json:"launch,omitempty"`                                                              // run is created through wandb launch
+	TorchProfilerTrace    bool `protobuf:"varint,21,opt,name=torch_profiler_trace,json=torchProfilerTrace,proto3" json:"torch_profiler_trace,omitempty"`          // wandb.profiler.torch_trace_handler() called
+	Sb3                   bool `protobuf:"varint,22,opt,name=sb3,proto3" json:"sb3,omitempty"`                                                                    // Using stable_baselines3 integration
+	InitReturnRun         bool `protobuf:"varint,24,opt,name=init_return_run,json=initReturnRun,proto3" json:"init_return_run,omitempty"`                         // wandb.init() called in the same process returning previous run
+	LightgbmWandbCallback bool `protobuf:"varint,25,opt,name=lightgbm_wandb_callback,json=lightgbmWandbCallback,proto3" json:"lightgbm_wandb_callback,omitempty"` // lightgbm callback used
+	LightgbmLogSummary    bool `protobuf:"varint,26,opt,name=lightgbm_log_summary,json=lightgbmLogSummary,proto3" json:"lightgbm_log_summary,omitempty"`          // lightgbm log summary used
+	CatboostWandbCallback bool `protobuf:"varint,27,opt,name=catboost_wandb_callback,json=catboostWandbCallback,proto3" json:"catboost_wandb_callback,omitempty"` // catboost callback used
+	CatboostLogSummary    bool `protobuf:"varint,28,opt,name=catboost_log_summary,json=catboostLogSummary,proto3" json:"catboost_log_summary,omitempty"`          // catboost log summary used
+	// wandb.tensorflow.log or wandb.tensorboard.log used, in an old SDK.
+	//
+	// These functions have been removed.
+	TensorboardLog           bool `protobuf:"varint,29,opt,name=tensorboard_log,json=tensorboardLog,proto3" json:"tensorboard_log,omitempty"`
 	EstimatorHook            bool `protobuf:"varint,30,opt,name=estimator_hook,json=estimatorHook,proto3" json:"estimator_hook,omitempty"`                                      // wandb.tensorflow.WandbHook used
 	XgboostWandbCallback     bool `protobuf:"varint,31,opt,name=xgboost_wandb_callback,json=xgboostWandbCallback,proto3" json:"xgboost_wandb_callback,omitempty"`               // xgboost callback used
 	XgboostOldWandbCallback  bool `protobuf:"varint,32,opt,name=xgboost_old_wandb_callback,json=xgboostOldWandbCallback,proto3" json:"xgboost_old_wandb_callback,omitempty"`    // xgboost old callback used (to be depreciated)
@@ -1086,6 +1089,12 @@ type Feature struct {
 	ForkMode                 bool `protobuf:"varint,71,opt,name=fork_mode,json=forkMode,proto3" json:"fork_mode,omitempty"`                                                     // User created a forked run
 	RewindMode               bool `protobuf:"varint,72,opt,name=rewind_mode,json=rewindMode,proto3" json:"rewind_mode,omitempty"`                                               // User created a rewound run
 	DspyCallback             bool `protobuf:"varint,73,opt,name=dspy_callback,json=dspyCallback,proto3" json:"dspy_callback,omitempty"`                                         // User using WandbDSPyCallback
+	EvalTable                bool `protobuf:"varint,77,opt,name=eval_table,json=evalTable,proto3" json:"eval_table,omitempty"`                                                  // User logged an EvalTable via run.log()
+	Table                    bool `protobuf:"varint,78,opt,name=table,proto3" json:"table,omitempty"`                                                                           // User logged a regular (non-incremental) wandb.Table via run.log()
+	IncrementalTable         bool `protobuf:"varint,79,opt,name=incremental_table,json=incrementalTable,proto3" json:"incremental_table,omitempty"`                             // User logged an incremental wandb.Table via run.log()
+	DcgmExporter             bool `protobuf:"varint,80,opt,name=dcgm_exporter,json=dcgmExporter,proto3" json:"dcgm_exporter,omitempty"`                                         // Consuming GPU metrics from a DCGM exporter
+	EvalTableWeave           bool `protobuf:"varint,81,opt,name=eval_table_weave,json=evalTableWeave,proto3" json:"eval_table_weave,omitempty"`                                 // User logged a Weave-backed EvalTable via run.log()
+	EvalTableCes             bool `protobuf:"varint,82,opt,name=eval_table_ces,json=evalTableCes,proto3" json:"eval_table_ces,omitempty"`                                       // User logged a CES-backed EvalTable via run.log()
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
@@ -1624,18 +1633,63 @@ func (x *Feature) GetDspyCallback() bool {
 	return false
 }
 
+func (x *Feature) GetEvalTable() bool {
+	if x != nil {
+		return x.EvalTable
+	}
+	return false
+}
+
+func (x *Feature) GetTable() bool {
+	if x != nil {
+		return x.Table
+	}
+	return false
+}
+
+func (x *Feature) GetIncrementalTable() bool {
+	if x != nil {
+		return x.IncrementalTable
+	}
+	return false
+}
+
+func (x *Feature) GetDcgmExporter() bool {
+	if x != nil {
+		return x.DcgmExporter
+	}
+	return false
+}
+
+func (x *Feature) GetEvalTableWeave() bool {
+	if x != nil {
+		return x.EvalTableWeave
+	}
+	return false
+}
+
+func (x *Feature) GetEvalTableCes() bool {
+	if x != nil {
+		return x.EvalTableCes
+	}
+	return false
+}
+
+// Next ID: 19
 type Env struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Jupyter       bool                   `protobuf:"varint,1,opt,name=jupyter,proto3" json:"jupyter,omitempty"`                       // jupyter env detected
 	Kaggle        bool                   `protobuf:"varint,2,opt,name=kaggle,proto3" json:"kaggle,omitempty"`                         // kaggle env detected
 	Windows       bool                   `protobuf:"varint,3,opt,name=windows,proto3" json:"windows,omitempty"`                       // windows detected
-	M1Gpu         bool                   `protobuf:"varint,4,opt,name=m1_gpu,json=m1Gpu,proto3" json:"m1_gpu,omitempty"`              // apple silicon M1 gpu found
-	Trainium      bool                   `protobuf:"varint,10,opt,name=trainium,proto3" json:"trainium,omitempty"`                    // AWS Trainium env detected
+	Trainium      bool                   `protobuf:"varint,10,opt,name=trainium,proto3" json:"trainium,omitempty"`                    // AWS Trainium monitored
 	Pex           bool                   `protobuf:"varint,11,opt,name=pex,proto3" json:"pex,omitempty"`                              // pex env detected
 	Colab         bool                   `protobuf:"varint,12,opt,name=colab,proto3" json:"colab,omitempty"`                          // colab env detected
 	Ipython       bool                   `protobuf:"varint,13,opt,name=ipython,proto3" json:"ipython,omitempty"`                      // ipython env detected
 	AwsLambda     bool                   `protobuf:"varint,14,opt,name=aws_lambda,json=awsLambda,proto3" json:"aws_lambda,omitempty"` // running in AWS Lambda
-	AmdGpu        bool                   `protobuf:"varint,15,opt,name=amd_gpu,json=amdGpu,proto3" json:"amd_gpu,omitempty"`          // AMD GPU detected
+	AmdGpu        bool                   `protobuf:"varint,15,opt,name=amd_gpu,json=amdGpu,proto3" json:"amd_gpu,omitempty"`          // AMD GPU monitored
+	AppleGpu      bool                   `protobuf:"varint,16,opt,name=apple_gpu,json=appleGpu,proto3" json:"apple_gpu,omitempty"`    // Apple Silicon GPU monitored
+	NvidiaGpu     bool                   `protobuf:"varint,17,opt,name=nvidia_gpu,json=nvidiaGpu,proto3" json:"nvidia_gpu,omitempty"` // NVIDIA GPU monitored, locally or through a DCGM exporter
+	Tpu           bool                   `protobuf:"varint,18,opt,name=tpu,proto3" json:"tpu,omitempty"`                              // Google TPU monitored
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1691,13 +1745,6 @@ func (x *Env) GetWindows() bool {
 	return false
 }
 
-func (x *Env) GetM1Gpu() bool {
-	if x != nil {
-		return x.M1Gpu
-	}
-	return false
-}
-
 func (x *Env) GetTrainium() bool {
 	if x != nil {
 		return x.Trainium
@@ -1736,6 +1783,27 @@ func (x *Env) GetAwsLambda() bool {
 func (x *Env) GetAmdGpu() bool {
 	if x != nil {
 		return x.AmdGpu
+	}
+	return false
+}
+
+func (x *Env) GetAppleGpu() bool {
+	if x != nil {
+		return x.AppleGpu
+	}
+	return false
+}
+
+func (x *Env) GetNvidiaGpu() bool {
+	if x != nil {
+		return x.NvidiaGpu
+	}
+	return false
+}
+
+func (x *Env) GetTpu() bool {
+	if x != nil {
+		return x.Tpu
 	}
 	return false
 }
@@ -1812,21 +1880,15 @@ type Deprecated struct {
 	ArtifactCollection_ChangeType bool `protobuf:"varint,14,opt,name=artifact_collection__change_type,json=artifactCollectionChangeType,proto3" json:"artifact_collection__change_type,omitempty"`
 	// wandb.run.define_metric() called with summary="copy"
 	Run_DefineMetricCopy bool `protobuf:"varint,15,opt,name=run__define_metric_copy,json=runDefineMetricCopy,proto3" json:"run__define_metric_copy,omitempty"`
-	RunDisabled          bool `protobuf:"varint,16,opt,name=run_disabled,json=runDisabled,proto3" json:"run_disabled,omitempty"` // wandb.sdk.lib.disabled.RunDisabled used
-	// wandb.run.define_metric() called with summary="best" and goal="maximize/minimize"
-	Run_DefineMetricBestGoal bool `protobuf:"varint,18,opt,name=run__define_metric_best_goal,json=runDefineMetricBestGoal,proto3" json:"run__define_metric_best_goal,omitempty"`
-	Run_FinishQuiet          bool `protobuf:"varint,19,opt,name=run__finish_quiet,json=runFinishQuiet,proto3" json:"run__finish_quiet,omitempty"`                    // wandb.run.finish(quiet=...) called
-	Run_ReinitBool           bool `protobuf:"varint,20,opt,name=run__reinit_bool,json=runReinitBool,proto3" json:"run__reinit_bool,omitempty"`                       // reinit setting set to a boolean value
-	Run_GetUrl               bool `protobuf:"varint,21,opt,name=run__get_url,json=runGetUrl,proto3" json:"run__get_url,omitempty"`                                   // wandb.run.get_url() called
-	Run_ProjectName          bool `protobuf:"varint,22,opt,name=run__project_name,json=runProjectName,proto3" json:"run__project_name,omitempty"`                    // wandb.run.project_name() called
-	Run_GetProjectUrl        bool `protobuf:"varint,23,opt,name=run__get_project_url,json=runGetProjectUrl,proto3" json:"run__get_project_url,omitempty"`            // wandb.run.get_project_url() called
-	Run_GetSweepUrl          bool `protobuf:"varint,24,opt,name=run__get_sweep_url,json=runGetSweepUrl,proto3" json:"run__get_sweep_url,omitempty"`                  // wandb.run.get_sweep_url() called
-	Run_UseArtifactUseAs     bool `protobuf:"varint,25,opt,name=run__use_artifact_use_as,json=runUseArtifactUseAs,proto3" json:"run__use_artifact_use_as,omitempty"` // wandb.run.use_artifact(use_as=...) called
-	Artifact_UseAs           bool `protobuf:"varint,26,opt,name=artifact__use_as,json=artifactUseAs,proto3" json:"artifact__use_as,omitempty"`                       // wandb.sdk.artifacts.artifact.Artifact.use_as() called
-	Artifact_InitUseAs       bool `protobuf:"varint,27,opt,name=artifact__init_use_as,json=artifactInitUseAs,proto3" json:"artifact__init_use_as,omitempty"`         // wandb.sdk.artifacts.artifact.Artifact(use_as=...) called
-	KfpV1WandbLog            bool `protobuf:"varint,31,opt,name=kfp_v1_wandb_log,json=kfpV1WandbLog,proto3" json:"kfp_v1_wandb_log,omitempty"`                       // wandb.integration.kfp.wandb_log used with kfp<2.0.0
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	RunDisabled          bool `protobuf:"varint,16,opt,name=run_disabled,json=runDisabled,proto3" json:"run_disabled,omitempty"`                                 // wandb.sdk.lib.disabled.RunDisabled used
+	Run_ReinitBool       bool `protobuf:"varint,20,opt,name=run__reinit_bool,json=runReinitBool,proto3" json:"run__reinit_bool,omitempty"`                       // reinit setting set to a boolean value
+	Run_UseArtifactUseAs bool `protobuf:"varint,25,opt,name=run__use_artifact_use_as,json=runUseArtifactUseAs,proto3" json:"run__use_artifact_use_as,omitempty"` // wandb.run.use_artifact(use_as=...) called
+	Artifact_UseAs       bool `protobuf:"varint,26,opt,name=artifact__use_as,json=artifactUseAs,proto3" json:"artifact__use_as,omitempty"`                       // wandb.sdk.artifacts.artifact.Artifact.use_as() called
+	Artifact_InitUseAs   bool `protobuf:"varint,27,opt,name=artifact__init_use_as,json=artifactInitUseAs,proto3" json:"artifact__init_use_as,omitempty"`         // wandb.sdk.artifacts.artifact.Artifact(use_as=...) called
+	KfpV1WandbLog        bool `protobuf:"varint,31,opt,name=kfp_v1_wandb_log,json=kfpV1WandbLog,proto3" json:"kfp_v1_wandb_log,omitempty"`                       // wandb.integration.kfp.wandb_log used with kfp<2.0.0
+	WandbApi             bool `protobuf:"varint,32,opt,name=wandb_api,json=wandbApi,proto3" json:"wandb_api,omitempty"`                                          // wandb.api or wandb.ensure_configured() used
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *Deprecated) Reset() {
@@ -1922,51 +1984,9 @@ func (x *Deprecated) GetRunDisabled() bool {
 	return false
 }
 
-func (x *Deprecated) GetRun_DefineMetricBestGoal() bool {
-	if x != nil {
-		return x.Run_DefineMetricBestGoal
-	}
-	return false
-}
-
-func (x *Deprecated) GetRun_FinishQuiet() bool {
-	if x != nil {
-		return x.Run_FinishQuiet
-	}
-	return false
-}
-
 func (x *Deprecated) GetRun_ReinitBool() bool {
 	if x != nil {
 		return x.Run_ReinitBool
-	}
-	return false
-}
-
-func (x *Deprecated) GetRun_GetUrl() bool {
-	if x != nil {
-		return x.Run_GetUrl
-	}
-	return false
-}
-
-func (x *Deprecated) GetRun_ProjectName() bool {
-	if x != nil {
-		return x.Run_ProjectName
-	}
-	return false
-}
-
-func (x *Deprecated) GetRun_GetProjectUrl() bool {
-	if x != nil {
-		return x.Run_GetProjectUrl
-	}
-	return false
-}
-
-func (x *Deprecated) GetRun_GetSweepUrl() bool {
-	if x != nil {
-		return x.Run_GetSweepUrl
 	}
 	return false
 }
@@ -1995,6 +2015,13 @@ func (x *Deprecated) GetArtifact_InitUseAs() bool {
 func (x *Deprecated) GetKfpV1WandbLog() bool {
 	if x != nil {
 		return x.KfpV1WandbLog
+	}
+	return false
+}
+
+func (x *Deprecated) GetWandbApi() bool {
+	if x != nil {
+		return x.WandbApi
 	}
 	return false
 }
@@ -2134,7 +2161,7 @@ const file_wandb_proto_wandb_telemetry_proto_rawDesc = "" +
 	"\x14curated_transformers\x18h \x01(\bR\x13curatedTransformers\x12\x16\n" +
 	"\x06orjson\x18i \x01(\bR\x06orjson\x12\x1c\n" +
 	"\tlightning\x18j \x01(\bR\tlightning\x12\x12\n" +
-	"\x04dspy\x18k \x01(\bR\x04dspyJ\x04\b\x11\x10\x12J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b7\x108\"\x83\x16\n" +
+	"\x04dspy\x18k \x01(\bR\x04dspyJ\x04\b\x11\x10\x12J\x04\b\x13\x10\x14J\x04\b\x14\x10\x15J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x19\x10\x1aJ\x04\b\x1a\x10\x1bJ\x04\b\x1b\x10\x1cJ\x04\b7\x108\"\xda\x17\n" +
 	"\aFeature\x12\x14\n" +
 	"\x05watch\x18\x01 \x01(\bR\x05watch\x12\x16\n" +
 	"\x06finish\x18\x02 \x01(\bR\x06finish\x12%\n" +
@@ -2215,12 +2242,18 @@ const file_wandb_proto_wandb_telemetry_proto_rawDesc = "" +
 	"\tfork_mode\x18G \x01(\bR\bforkMode\x12\x1f\n" +
 	"\vrewind_mode\x18H \x01(\bR\n" +
 	"rewindMode\x12#\n" +
-	"\rdspy_callback\x18I \x01(\bR\fdspyCallbackJ\x04\b\x17\x10\x18J\x04\b-\x10.J\x04\b0\x101J\x04\b7\x108\"\x9c\x02\n" +
+	"\rdspy_callback\x18I \x01(\bR\fdspyCallback\x12\x1d\n" +
+	"\n" +
+	"eval_table\x18M \x01(\bR\tevalTable\x12\x14\n" +
+	"\x05table\x18N \x01(\bR\x05table\x12+\n" +
+	"\x11incremental_table\x18O \x01(\bR\x10incrementalTable\x12#\n" +
+	"\rdcgm_exporter\x18P \x01(\bR\fdcgmExporter\x12(\n" +
+	"\x10eval_table_weave\x18Q \x01(\bR\x0eevalTableWeave\x12$\n" +
+	"\x0eeval_table_ces\x18R \x01(\bR\fevalTableCesJ\x04\b\x17\x10\x18J\x04\b-\x10.J\x04\b0\x101J\x04\b7\x108\"\xd9\x02\n" +
 	"\x03Env\x12\x18\n" +
 	"\ajupyter\x18\x01 \x01(\bR\ajupyter\x12\x16\n" +
 	"\x06kaggle\x18\x02 \x01(\bR\x06kaggle\x12\x18\n" +
-	"\awindows\x18\x03 \x01(\bR\awindows\x12\x15\n" +
-	"\x06m1_gpu\x18\x04 \x01(\bR\x05m1Gpu\x12\x1a\n" +
+	"\awindows\x18\x03 \x01(\bR\awindows\x12\x1a\n" +
 	"\btrainium\x18\n" +
 	" \x01(\bR\btrainium\x12\x10\n" +
 	"\x03pex\x18\v \x01(\bR\x03pex\x12\x14\n" +
@@ -2228,14 +2261,18 @@ const file_wandb_proto_wandb_telemetry_proto_rawDesc = "" +
 	"\aipython\x18\r \x01(\bR\aipython\x12\x1d\n" +
 	"\n" +
 	"aws_lambda\x18\x0e \x01(\bR\tawsLambda\x12\x17\n" +
-	"\aamd_gpu\x18\x0f \x01(\bR\x06amdGpuJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"\aamd_gpu\x18\x0f \x01(\bR\x06amdGpu\x12\x1b\n" +
+	"\tapple_gpu\x18\x10 \x01(\bR\bappleGpu\x12\x1d\n" +
+	"\n" +
+	"nvidia_gpu\x18\x11 \x01(\bR\tnvidiaGpu\x12\x10\n" +
+	"\x03tpu\x18\x12 \x01(\bR\x03tpuJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"\"m\n" +
 	"\x06Labels\x12\x1f\n" +
 	"\vcode_string\x18\x01 \x01(\tR\n" +
 	"codeString\x12\x1f\n" +
 	"\vrepo_string\x18\x02 \x01(\tR\n" +
 	"repoString\x12!\n" +
-	"\fcode_version\x18\x03 \x01(\tR\vcodeVersion\"\x91\b\n" +
+	"\fcode_version\x18\x03 \x01(\tR\vcodeVersion\"\xc0\x06\n" +
 	"\n" +
 	"Deprecated\x12\x14\n" +
 	"\x05plots\x18\x05 \x01(\bR\x05plots\x128\n" +
@@ -2246,20 +2283,15 @@ const file_wandb_proto_wandb_telemetry_proto_rawDesc = "" +
 	"\x16api__artifact_versions\x18\r \x01(\bR\x13apiArtifactVersions\x12F\n" +
 	" artifact_collection__change_type\x18\x0e \x01(\bR\x1cartifactCollectionChangeType\x124\n" +
 	"\x17run__define_metric_copy\x18\x0f \x01(\bR\x13runDefineMetricCopy\x12!\n" +
-	"\frun_disabled\x18\x10 \x01(\bR\vrunDisabled\x12=\n" +
-	"\x1crun__define_metric_best_goal\x18\x12 \x01(\bR\x17runDefineMetricBestGoal\x12)\n" +
-	"\x11run__finish_quiet\x18\x13 \x01(\bR\x0erunFinishQuiet\x12'\n" +
-	"\x10run__reinit_bool\x18\x14 \x01(\bR\rrunReinitBool\x12\x1f\n" +
-	"\frun__get_url\x18\x15 \x01(\bR\trunGetUrl\x12)\n" +
-	"\x11run__project_name\x18\x16 \x01(\bR\x0erunProjectName\x12.\n" +
-	"\x14run__get_project_url\x18\x17 \x01(\bR\x10runGetProjectUrl\x12*\n" +
-	"\x12run__get_sweep_url\x18\x18 \x01(\bR\x0erunGetSweepUrl\x125\n" +
+	"\frun_disabled\x18\x10 \x01(\bR\vrunDisabled\x12'\n" +
+	"\x10run__reinit_bool\x18\x14 \x01(\bR\rrunReinitBool\x125\n" +
 	"\x18run__use_artifact_use_as\x18\x19 \x01(\bR\x13runUseArtifactUseAs\x12'\n" +
 	"\x10artifact__use_as\x18\x1a \x01(\bR\rartifactUseAs\x120\n" +
 	"\x15artifact__init_use_as\x18\x1b \x01(\bR\x11artifactInitUseAs\x12'\n" +
-	"\x10kfp_v1_wandb_log\x18\x1f \x01(\bR\rkfpV1WandbLogJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x06\x10\aJ\x04\b\t\x10\n" +
+	"\x10kfp_v1_wandb_log\x18\x1f \x01(\bR\rkfpV1WandbLog\x12\x1b\n" +
+	"\twandb_api\x18  \x01(\bR\bwandbApiJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x06\x10\aJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
-	"\x10\vJ\x04\b\x11\x10\x12J\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eJ\x04\b\x1e\x10\x1fB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
+	"\x10\vJ\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14J\x04\b\x15\x10\x16J\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b\x18\x10\x19J\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eJ\x04\b\x1e\x10\x1fB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
 
 var (
 	file_wandb_proto_wandb_telemetry_proto_rawDescOnce sync.Once

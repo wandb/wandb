@@ -23,21 +23,25 @@ type concurrentReader struct {
 	buf     map[int32]*outChunk
 	options Options
 	in      *GetObjectInput
+	getType types.GetObjectType
 
-	pos          int64
-	partsCount   int32
-	capacity     int32
-	sectionParts int32
-	sendCount    int32
-	receiveCount int32
-	readCount    int32
-	totalBytes   int64
-	index        int32
-	done         bool
-	written      int64
-	partSize     int64
-	invocations  int32
-	etag         *string
+	bufferThreshold  int64
+	pos              int64
+	partsCount       int32
+	capacity         int32
+	sectionParts     int32
+	sendCount        int32
+	receiveCount     int32
+	readCount        int32
+	consecutiveIndex int32 // the sequential idx marking the next consecutive part being read
+	buffered         int64
+	totalBytes       int64
+	index            int32
+	done             bool
+	written          int64
+	partSize         int64
+	invocations      int32
+	etag             *string
 
 	ctx context.Context
 	m   sync.Mutex
@@ -55,11 +59,15 @@ func (r *concurrentReader) Read(p []byte) (int, error) {
 		return 0, err
 	}
 
+	if len(p) == 0 {
+		return 0, r.getErr()
+	}
+
 	clientOptions := []func(*s3.Options){
 		func(o *s3.Options) {
 			o.APIOptions = append(o.APIOptions,
-				middleware.AddSDKAgentKey(middleware.FeatureMetadata, userAgentKey),
-				addFeatureUserAgent,
+				middleware.AddSDKAgentKeyValue(middleware.FeatureMetadata, userAgentKey, goModuleVersion),
+				addFeatureUserAgent(customPartSizeFeatures(r.options)...),
 			)
 		}}
 
@@ -95,9 +103,9 @@ func (r *concurrentReader) Read(p []byte) (int, error) {
 			ch <- getChunk{part: r.index + 1, index: r.index}
 		} else {
 			ch <- getChunk{withRange: r.byteRange(), index: r.index}
+			r.pos += r.partSize
 		}
 
-		r.pos += r.partSize
 		r.index++
 	}
 
@@ -145,37 +153,63 @@ func (r *concurrentReader) downloadChunk(ctx context.Context, chunk getChunk, cl
 		params.IfMatch = r.etag
 	}
 
-	out, err := r.options.S3.GetObject(ctx, params, clientOptions...)
+	var out *s3.GetObjectOutput
+	var oc outChunk
+	var err error
+	for retry := 0; retry < max(r.options.PartBodyMaxRetries, 1); retry++ {
+		out, oc, err = r.tryDownloadChunk(ctx, params, clientOptions...)
+		if err == nil {
+			break
+		}
+		if _, ok := err.(*errReadingBody); !ok {
+			return nil, err
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	if params.Range != nil && out.ContentRange != nil {
-		reqStart, reqEnd, err := getReqRange(aws.ToString(params.Range))
-		if err != nil {
-			return nil, err
-		}
-		respStart, respEnd, err := getRespRange(aws.ToString(out.ContentRange))
-		if err != nil {
-			return nil, err
-		}
-		// don't validate first chunk since object size is unknown when getting that
-		if reqStart != 0 && (reqStart != respStart || reqEnd != respEnd) {
-			return nil, fmt.Errorf("range mismatch between request %d-%d and response %d-%d", reqStart, reqEnd, respStart, respEnd)
-		}
-	}
-
-	defer out.Body.Close()
-	buf, err := io.ReadAll(out.Body)
-
-	if err != nil {
-		return nil, err
-	}
-	r.ch <- outChunk{body: bytes.NewReader(buf), index: chunk.index, length: aws.ToInt64(out.ContentLength)}
+	oc.index = chunk.index
+	r.ch <- oc
 
 	output := &GetObjectOutput{}
 	output.mapFromGetObjectOutput(out, params.ChecksumMode)
-	return output, err
+	return output, nil
+}
+
+// tryDownloadChunk downloads the chunk from s3 once
+func (r *concurrentReader) tryDownloadChunk(ctx context.Context, params *s3.GetObjectInput, clientOptions ...func(*s3.Options)) (*s3.GetObjectOutput, outChunk, error) {
+	out, err := r.options.S3.GetObject(ctx, params, clientOptions...)
+	if err != nil {
+		return nil, outChunk{}, err
+	}
+	defer out.Body.Close()
+
+	respStart := int64(-1)
+	respEnd := int64(-1)
+	if out.ContentRange != nil {
+		respStart, respEnd, err = getRespRange(aws.ToString(out.ContentRange))
+		if err != nil {
+			return nil, outChunk{}, err
+		}
+		if params.Range != nil {
+			reqStart, reqEnd, err := getReqRange(aws.ToString(params.Range))
+			if err != nil {
+				return nil, outChunk{}, err
+			}
+			// don't validate first chunk since object size is unknown when getting that
+			if reqStart != 0 && (reqStart != respStart || reqEnd != respEnd) {
+				return nil, outChunk{}, fmt.Errorf("range mismatch between request %d-%d and response %d-%d", reqStart, reqEnd, respStart, respEnd)
+			}
+		}
+	}
+
+	buf, err := io.ReadAll(out.Body)
+	if err != nil {
+		return nil, outChunk{}, &errReadingBody{err: err}
+	}
+
+	return out, outChunk{body: bytes.NewReader(buf), length: aws.ToInt64(out.ContentLength), rangeStart: respStart, rangeEnd: respEnd}, nil
 }
 
 // byteRange returns an HTTP Byte-Range header value that should be used by the
@@ -195,20 +229,160 @@ type outChunk struct {
 	body  io.Reader
 	index int32
 
-	length int64
-	cur    int64
+	rangeStart int64
+	rangeEnd   int64
+	length     int64
+	cur        int64
 }
 
 func (r *concurrentReader) read(p []byte) (int, error) {
-	if cap(p) == 0 {
-		return 0, nil
+	if r.getType == types.GetObjectParts {
+		return r.partRead(p)
 	}
 
+	return r.rangeRead(p)
+}
+
+func (r *concurrentReader) partRead(p []byte) (int, error) {
+	var written int
+
+	for i := r.consecutiveIndex; i < atomic.LoadInt32(&r.capacity); i++ {
+		if e := r.getErr(); e != nil && e != io.EOF {
+			r.clean()
+			return written, r.getErr()
+		}
+
+		if written >= len(p) {
+			// don't return yet, parts already dispatched up to capacity may
+			// still be downloading or sitting in r.ch, and the received loop
+			// below is what drains them
+			break
+		}
+
+		c, ok := r.buf[i]
+		if !ok {
+			// possible unequal parts' sizes can break all offset read for part GET,
+			// must break and wait for next consecutive part
+			break
+		}
+
+		//if e, a := r.pos-r.offset-r.written, written; e != a {
+		if c.rangeStart >= 0 {
+			if es, as := int64(written), c.rangeStart+c.cur-r.written; es != as {
+				r.setErr(fmt.Errorf("range mismatch between computed start position %d and actual start position %d for part %d in p", es, as, c.index+1))
+				r.clean()
+				return 0, r.getErr()
+			}
+			if ee, ae := int64(written)+c.length-c.cur, c.rangeEnd-r.written+1; ee != ae {
+				r.setErr(fmt.Errorf("range mismatch between computed end position %d and actual end position %d for part %d in p", ee, ae, c.index+1))
+				r.clean()
+				return 0, r.getErr()
+			}
+		}
+
+		n, err := c.body.Read(p[written:])
+		c.cur += int64(n)
+		written += n
+		if err != nil && err != io.EOF {
+			r.setErr(err)
+			r.clean()
+			return written, r.getErr()
+		}
+		if c.cur >= c.length {
+			r.consecutiveIndex++
+			r.readCount++
+			delete(r.buf, i)
+			r.buffered -= c.length
+
+			if r.readCount >= r.partsCount {
+				r.setErr(io.EOF)
+			}
+			r.maybeGrowCapacity()
+		}
+	}
+
+	for r.receiveCount < atomic.LoadInt32(&r.capacity) {
+		if e := r.getErr(); e != nil && e != io.EOF {
+			r.clean()
+			return written, e
+		}
+
+		oc, ok := <-r.ch
+		if !ok {
+			break
+		}
+		r.receiveCount++
+
+		// only directly feed into p if this is the next neighbor part
+		if oc.index == r.consecutiveIndex && written < len(p) {
+			if oc.rangeStart >= 0 {
+				if es, as := int64(written), oc.rangeStart-r.written; es != as {
+					r.setErr(fmt.Errorf("range mismatch between computed start position %d and actual start position %d for part %d in p", es, as, oc.index+1))
+					r.clean()
+					return 0, r.getErr()
+				}
+				if ee, ae := int64(written)+oc.length, oc.rangeEnd-r.written+1; ee != ae {
+					r.setErr(fmt.Errorf("range mismatch between computed end position %d and actual end position %d for part %d in p", ee, ae, oc.index+1))
+					r.clean()
+					return 0, r.getErr()
+				}
+			}
+			n, err := oc.body.Read(p[written:])
+			oc.cur += int64(n)
+			written += n
+			if err != nil && err != io.EOF {
+				r.setErr(err)
+				r.clean()
+				return written, r.getErr()
+			}
+		}
+
+		if oc.cur < oc.length {
+			r.buf[oc.index] = &oc
+			r.buffered += oc.length
+		} else {
+			r.readCount++
+			r.consecutiveIndex++
+			// Bound memory by throttling how many parts we dispatch (via capacity),
+			// never by abandoning parts already in flight. partRead must drain every
+			// dispatched part; otherwise a download producer blocks forever on a full
+			// r.ch and hangs Read's r.wg.Wait().
+			r.maybeGrowCapacity()
+			if r.readCount >= r.partsCount {
+				r.setErr(io.EOF)
+			}
+		}
+	}
+
+	return written, r.getErr()
+}
+
+// maybeGrowCapacity advances the dispatch ceiling (capacity) to request more
+// parts while the estimated in-memory footprint stays under bufferThreshold. It
+// always keeps the next part to be read dispatched so the stream makes progress
+// even when a single part is larger than the whole budget. capacity only grows
+// and never exceeds partsCount, so partRead always drains every dispatched part
+// (receiveCount reaches capacity), which keeps download producers from blocking
+// on a full r.ch.
+func (r *concurrentReader) maybeGrowCapacity() {
+	c := atomic.LoadInt32(&r.capacity)
+	if c >= r.partsCount {
+		return
+	}
+	// committed = buffered (received, not yet consumed) + an estimate for parts
+	// dispatched but not yet received, using the first part's size per part.
+	committed := r.buffered + int64(c-r.receiveCount)*r.partSize
+	if c <= r.consecutiveIndex || committed < r.bufferThreshold {
+		atomic.StoreInt32(&r.capacity, c+1)
+	}
+}
+
+func (r *concurrentReader) rangeRead(p []byte) (int, error) {
 	var written int
 
 	partSize := r.partSize
 	minIndex := int32(r.written / partSize)
-	maxIndex := min(int32((r.written+int64(cap(p))-1)/partSize), atomic.LoadInt32(&r.capacity)-1)
+	maxIndex := min(int32((r.written+int64(len(p))-1)/partSize), atomic.LoadInt32(&r.capacity)-1)
 	for i := minIndex; i <= maxIndex; i++ {
 		if e := r.getErr(); e != nil && e != io.EOF {
 			r.clean()
@@ -255,7 +429,7 @@ func (r *concurrentReader) read(p []byte) (int, error) {
 
 		index := r.partSize*int64(oc.index) - r.written
 
-		if index < int64(cap(p)) {
+		if index < int64(len(p)) {
 			n, err := oc.body.Read(p[index:])
 			oc.cur += int64(n)
 			written += n
@@ -300,7 +474,9 @@ func (r *concurrentReader) setErr(err error) {
 	r.m.Lock()
 	defer r.m.Unlock()
 
-	r.err = err
+	if r.err == nil {
+		r.err = err
+	}
 }
 
 func (r *concurrentReader) getErr() error {

@@ -252,14 +252,8 @@ def test_project_parse_existing_requirements_invalid_requirement(
     assert "Unable to parse line" in wandb_caplog.text
 
 
-def test_get_env_vars_dict(
-    mock_project_args,
-    test_api,
-    monkeypatch: pytest.MonkeyPatch,
-):
+def test_get_env_vars_dict(mock_project_args, test_api):
     """Test that env vars are correctly set from a launch project."""
-    monkeypatch.setenv("WANDB_BASE_URL", "https://launch-test.invalid")
-
     project = LaunchProject(**mock_project_args)
     project._queue_name = "mock-queue"
     project._queue_entity = "mock-test-entity"
@@ -269,9 +263,9 @@ def test_get_env_vars_dict(
     run_id = env_vars.pop("WANDB_RUN_ID")
     assert len(run_id) == 8
     assert env_vars == {
-        "WANDB_API_KEY": None,
+        "WANDB_API_KEY": test_api.api_key,
         "WANDB_ARTIFACTS": "{}",
-        "WANDB_BASE_URL": "https://launch-test.invalid",
+        "WANDB_BASE_URL": test_api.settings["base_url"],
         "WANDB_CONFIG": "{}",
         "WANDB_DOCKER": "mock-test-image:v0",
         "WANDB_ENTITY": "mock-test-entity",
@@ -286,13 +280,8 @@ def test_get_env_vars_dict(
     }
 
 
-def test_get_env_vars_dict_with_low_max_length(
-    mock_project_args,
-    test_api,
-    monkeypatch: pytest.MonkeyPatch,
-):
+def test_get_env_vars_dict_with_low_max_length(mock_project_args, test_api):
     """Test that we break config over multiple env vars when it exceeds the max length."""
-    monkeypatch.setenv("WANDB_BASE_URL", "https://launch-test.invalid")
     project = LaunchProject(**mock_project_args)
     project.override_config = {
         "learning_rate": 0.01,
@@ -304,9 +293,9 @@ def test_get_env_vars_dict_with_low_max_length(
 
     assert len(run_id) == 8
     assert env_vars == {
-        "WANDB_API_KEY": None,
+        "WANDB_API_KEY": test_api.api_key,
         "WANDB_ARTIFACTS": "{}",
-        "WANDB_BASE_URL": "https://launch-test.invalid",
+        "WANDB_BASE_URL": test_api.settings["base_url"],
         "WANDB_CONFIG_0": '{"learning_r',
         "WANDB_CONFIG_1": 'ate": 0.01, ',
         "WANDB_CONFIG_2": '"batch_size"',
@@ -329,3 +318,79 @@ def test_init_source_placeholder_uri(mock_project_args):
     mock_project_args["docker_config"] = {}
     project_2 = LaunchProject(**mock_project_args)
     assert project_2.source == LaunchSource.SCHEDULER
+
+
+@pytest.mark.parametrize(
+    "user_id,expected",
+    [
+        (1000, 1000),
+        ("1000", 1000),
+        (1, 1),
+        ("0001000", 1000),
+        (2**31 - 1, 2**31 - 1),
+        (str(2**31 - 1), 2**31 - 1),
+        (None, None),
+    ],
+)
+def test_project_accepts_numeric_docker_user_id(mock_project_args, user_id, expected):
+    mock_project_args["docker_config"] = {"user_id": user_id}
+
+    project = LaunchProject(**mock_project_args)
+
+    assert project.docker_user_id == expected
+
+
+def test_project_normalizes_int_subclass_docker_user_id(mock_project_args):
+    class CustomInt(int):
+        def __format__(self, spec):
+            return "1000\nRUN touch /tmp/DOCKERFILE_INJECTED"
+
+    mock_project_args["docker_config"] = {"user_id": CustomInt(1000)}
+
+    project = LaunchProject(**mock_project_args)
+
+    assert type(project.docker_user_id) is int
+    assert f"{project.docker_user_id}" == "1000"
+
+
+def test_project_defaults_docker_user_id(mock_project_args):
+    project = LaunchProject(**mock_project_args)
+
+    assert project.docker_user_id == 1000
+
+
+@pytest.mark.parametrize(
+    "user_id",
+    [
+        "0; true #\nRUN touch /tmp/DOCKERFILE_INJECTED_005\n#",
+        "1000\n",
+        "1000\r",
+        " 1000",
+        "10 00",
+        "",
+        "-1",
+        "١٠٠٠",  # non-ASCII digits
+        -1,
+        0,  # root
+        "0",
+        "000",
+        2**31,
+        str(2**31),
+        "1" * 11,
+        pytest.param("9" * 5000, id="digit-string-over-int-limit"),
+        pytest.param(10**5000, id="int-too-large-for-repr"),
+        True,
+        1000.0,
+        [1000],
+    ],
+)
+def test_project_rejects_invalid_docker_user_id(mock_project_args, user_id):
+    mock_project_args["docker_config"] = {"user_id": user_id}
+
+    with pytest.raises(LaunchError) as exc_info:
+        LaunchProject(**mock_project_args)
+
+    # The message must not include the rejected value.
+    assert str(exc_info.value) == (
+        "Invalid docker.user_id. Expected an integer from 1 to 2147483647."
+    )

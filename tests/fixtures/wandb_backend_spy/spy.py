@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import gzip
 import json
 import threading
 from collections.abc import Generator
 from typing import Any
 
 import fastapi
+from starlette.datastructures import Headers
 from typing_extensions import NamedTuple
 
 from . import gql_match
@@ -21,6 +23,12 @@ class WandbBackendSpy:
         self._runs: _Runs = _Runs()
         self._gql_stubs: list[gql_match.GQLStub] = []
         self._filestream_stubs: list[_FileStreamResponse] = []
+
+        # The operation names and headers of all GraphQL requests.
+        #
+        # There's no general way to identify the run targeted by a GraphQL
+        # request, so we store them all here instead of on self._runs.
+        self._gql_request_headers: list[tuple[str, Headers]] = []
 
     @contextlib.contextmanager
     def freeze(self) -> Generator[WandbBackendSnapshot]:
@@ -135,6 +143,7 @@ class WandbBackendSpy:
     def post_graphql(
         self,
         request_raw: bytes,
+        request_headers: Headers,
         response_raw: bytes,
         response_code: int,
     ) -> None:
@@ -146,6 +155,9 @@ class WandbBackendSpy:
             variables: dict[str, Any] | None = request.get("variables")
             if query is None or variables is None:
                 return
+
+            operation_name = gql_match.get_operation_name(query)
+            self._gql_request_headers.append((operation_name, request_headers))
 
             if 200 <= response_code < 300:
                 response: dict[str, Any] = json.loads(response_raw)
@@ -228,6 +240,7 @@ class WandbBackendSpy:
     def post_file_stream(
         self,
         request_raw: bytes,
+        request_headers: Headers,
         response_raw: bytes,
         *,
         entity: str,
@@ -235,10 +248,13 @@ class WandbBackendSpy:
         run_id: str,
     ) -> None:
         """Spy on a FileStream request and response."""
+        if request_headers.get("content-encoding") == "gzip":
+            request_raw = gzip.decompress(request_raw)
         request = json.loads(request_raw)
 
         with self._lock:
             run = self._runs.setdefault(entity, project, run_id, _RunData())
+            run._file_stream_headers.append(request_headers)
 
             run._was_ever_preempting |= request.get("preempting", False)
             run._uploaded_files |= set(request.get("uploaded", []))
@@ -300,6 +316,24 @@ class WandbBackendSnapshot:
             history_parsed[offset] = json.loads(line)
         return history_parsed
 
+    def gql_request_headers(self) -> list[tuple[str, Headers]]:
+        """Returns the operation names and headers of all GraphQL requests."""
+        spy = self._assert_valid()
+        return list(spy._gql_request_headers)
+
+    def file_stream_headers(self, *, run_id: str) -> list[Headers]:
+        """Returns the headers of all FileStream requests in order."""
+        spy = self._assert_valid()
+        run = spy._runs.get(run_id)
+        return list(run._file_stream_headers)
+
+    def file_stream_content_encodings(self, *, run_id: str) -> list[str]:
+        """Returns the Content-Encoding of each successful FileStream request."""
+        spy = self._assert_valid()
+        run = spy._runs.get(run_id)
+        headers = run._file_stream_headers
+        return [header.get("content-encoding") or "" for header in headers]
+
     def output(self, *, run_id: str) -> dict[int, str]:
         """Returns the run's console logs uploaded via FileStream.
 
@@ -317,7 +351,7 @@ class WandbBackendSnapshot:
 
         return dict(run._file_stream_files.get("output.log", {}))
 
-    def summary(self, *, run_id: str) -> Any:
+    def summary(self, *, run_id: str) -> dict[str, Any]:
         """Returns the summary for the run as a JSON object.
 
         Args:
@@ -388,7 +422,7 @@ class WandbBackendSnapshot:
         except KeyError as e:
             raise AssertionError(f"No telemetry for run {run_id}") from e
 
-    def metrics(self, *, run_id: str) -> dict[str, Any]:
+    def metrics(self, *, run_id: str) -> list[dict[str, Any]]:
         """Returns the metrics for the run as a JSON object.
 
         Args:
@@ -568,6 +602,7 @@ class _RunData:
         self._was_ever_preempting = False
         self._uploaded_files: set[str] = set()
         self._file_stream_files: dict[str, dict[int, str]] = {}
+        self._file_stream_headers: list[Headers] = []
         self._config_json_string: str | None = None
         self._job_type: str | None = None
         self._tags: list[str] = []

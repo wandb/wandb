@@ -449,13 +449,11 @@ async def test_build_image_success(
     elastic_container_registry,
     runner,
     mock_boto3,
-    test_settings,
+    test_api,
     capsys,
     tmp_path,
 ):
-    api = wandb.sdk.internal.internal_api.Api(
-        default_settings=test_settings(), load_settings=False
-    )
+    api = test_api
     monkeypatch.setattr(
         wandb.sdk.launch._project_spec.LaunchProject, "build_required", lambda x: True
     )
@@ -532,3 +530,48 @@ def test_get_pod_name():
         kind="Job",
     )
     assert get_pod_name_safe(job) is None
+
+
+@pytest.mark.asyncio
+async def test_upload_build_context_removes_tarball(tmp_path, aws_environment, mocker):
+    uploaded = []
+
+    async def upload_file(source, destination):
+        uploaded.append(source)
+
+    mocker.patch.object(aws_environment, "upload_file", upload_file)
+    builder = KanikoBuilder(
+        aws_environment, MagicMock(), build_context_store="s3://bucket/prefix"
+    )
+    (tmp_path / "Dockerfile.wandb").write_text("FROM python")
+
+    await builder._upload_build_context("run-id", str(tmp_path))
+
+    assert len(uploaded) == 1 and not os.path.exists(uploaded[0])
+
+
+@pytest.mark.asyncio
+async def test_upload_build_context_removes_partial_archive(
+    tmp_path, aws_environment, mocker
+):
+    created = []
+    named_temporary_file = kaniko_builder.tempfile.NamedTemporaryFile
+
+    def tracking_temporary_file(*args, **kwargs):
+        f = named_temporary_file(*args, **kwargs)
+        created.append(f.name)
+        return f
+
+    mocker.patch.object(
+        kaniko_builder.tempfile, "NamedTemporaryFile", tracking_temporary_file
+    )
+    mocker.patch.object(
+        kaniko_builder.tarfile.TarFile, "open", side_effect=OSError("disk full")
+    )
+    builder = KanikoBuilder(
+        aws_environment, MagicMock(), build_context_store="s3://bucket/prefix"
+    )
+
+    with pytest.raises(OSError, match="disk full"):
+        await builder._upload_build_context("run-id", str(tmp_path))
+    assert len(created) == 1 and not os.path.exists(created[0])

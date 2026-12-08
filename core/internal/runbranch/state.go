@@ -73,7 +73,7 @@ type RunParams struct {
 
 	// run state fields based on response from the server
 	StartingStep int64
-	Runtime      int32
+	Runtime      time.Duration
 
 	Tags []string
 
@@ -86,8 +86,16 @@ type RunParams struct {
 	// TODO: Untangle Summary logic and remove this field.
 	Summary map[string]any
 
+	// Resume is whether the run is expected to resume an existing run.
+	//
+	// This is distinct from Resumed: Resume is what the user asked for,
+	// while Resumed reflects whether the backend actually resumed the run.
+	// It is persisted on the RunRecord so that offline runs can defer resume
+	// reconciliation to sync time.
+	Resume bool
+
 	Resumed bool
-	Forked  bool
+	Forked  bool // TODO: remove, used only in tests
 
 	StartTime time.Time
 
@@ -140,9 +148,6 @@ func (r *RunParams) SetOnProto(record *spb.RunRecord) {
 	record.JobType = r.JobType
 	record.SweepId = r.SweepID
 
-	record.StartingStep = r.StartingStep
-	record.Runtime = r.Runtime
-
 	record.Tags = slices.Clone(r.Tags)
 
 	record.Summary = &spb.SummaryRecord{}
@@ -154,8 +159,9 @@ func (r *RunParams) SetOnProto(record *spb.RunRecord) {
 		})
 	}
 
+	record.Resume = r.Resume
+
 	record.Resumed = r.Resumed
-	record.Forked = r.Forked
 
 	record.StartTime = timestamppb.New(r.StartTime)
 }
@@ -164,6 +170,8 @@ func (r *RunParams) SetOnProto(record *spb.RunRecord) {
 //
 // The record may be partially filled, in which case only non-empty fields are
 // used.
+//
+//nolint:gocyclo // Update copies most fields one by one. A split would make that harder to read.
 func (r *RunParams) Update(
 	record *spb.RunRecord,
 	runSettings *settings.Settings,
@@ -214,24 +222,18 @@ func (r *RunParams) Update(
 		r.SweepID = record.SweepId
 	}
 
-	if record.StartingStep != 0 {
-		r.StartingStep = record.StartingStep
-	}
-	if record.Runtime != 0 {
-		r.Runtime = record.Runtime
-	}
-
 	if len(record.Tags) > 0 {
 		r.Tags = slices.Clone(record.Tags)
 	}
 
 	// NOTE: Summary is ignored; see comment on the field.
 
+	if record.Resume {
+		r.Resume = true
+	}
+
 	if record.Resumed {
 		r.Resumed = true
-	}
-	if record.Forked {
-		r.Forked = true
 	}
 
 	if startTime := record.StartTime.AsTime(); !startTime.IsZero() {

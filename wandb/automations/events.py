@@ -4,30 +4,37 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated, Any, Literal, get_args
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, BeforeValidator, Discriminator, Field
 
+from wandb._filters import And, FilterableField, MongoLikeFilter
 from wandb._pydantic import GQLBase, model_validator, pydantic_isinstance
 from wandb._strutils import nameof
 
-from ._filters import And, MongoLikeFilter
-from ._filters.expressions import FilterableField
-from ._filters.run_metrics import (
+from ._generated import FilterEventFields
+from ._run_metric_filters import (
     MetricChangeFilter,
     MetricThresholdFilter,
     MetricVal,
     MetricZScoreFilter,
 )
-from ._filters.run_states import StateFilter, StateOperand
-from ._generated import FilterEventFields
+from ._run_state_filters import StateFilter, StateOperand
+from ._sandbox_state_filters import SandboxState, SandboxStateField
 from ._validators import (
     JsonEncoded,
     LenientStrEnum,
     ensure_json,
+    parse_scope,
     wrap_mutation_event_filter,
     wrap_run_filter,
 )
 from .actions import InputAction, InputActionTypes, SavedActionTypes
-from .scopes import ArtifactCollectionScope, AutomationScope, ProjectScope
+from .scopes import (
+    ArtifactCollectionScope,
+    AutomationScope,
+    EntityScope,
+    ProjectScope,
+    TeamScope,
+)
 
 if TYPE_CHECKING:
     from .automations import NewAutomation
@@ -53,14 +60,20 @@ class EventType(LenientStrEnum):
     # Note: "LINK_MODEL" is the (legacy) value expected by the backend, but we
     # name it "LINK_ARTIFACT" here in the public API for clarity and consistency.
     LINK_ARTIFACT = "LINK_MODEL"
+    LINK_MODEL = LINK_ARTIFACT
     UNLINK_ARTIFACT = "UNLINK_ARTIFACT"
 
     # ---------------------------------------------------------------------------
     # Events triggered by run conditions
     RUN_METRIC_THRESHOLD = "RUN_METRIC"
+    RUN_METRIC = RUN_METRIC_THRESHOLD
     RUN_METRIC_CHANGE = "RUN_METRIC_CHANGE"
     RUN_METRIC_ZSCORE = "RUN_METRIC_ZSCORE"
     RUN_STATE = "RUN_STATE"
+
+    # ---------------------------------------------------------------------------
+    # Events reported by the sandboxes service
+    SANDBOX_STATE = "SANDBOX_STATE"
 
 
 # ------------------------------------------------------------------------------
@@ -360,8 +373,12 @@ class OnCreateArtifact(_BaseMutationEventInput):
 # ------------------------------------------------------------------------------
 # Events that trigger on run conditions
 class _BaseRunEventInput(_BaseEventInput):
-    scope: ProjectScope
-    """The scope of the event: must be a project."""
+    scope: Annotated[
+        ProjectScope | EntityScope,
+        BeforeValidator(parse_scope),
+        Discriminator("typename__"),
+    ]
+    """The scope of the event: must be a project or a team/org entity."""
 
 
 class OnRunMetric(_BaseRunEventInput):
@@ -438,6 +455,49 @@ class OnRunState(_BaseRunEventInput):
     """Run state condition(s) that must be satisfied for this event to trigger."""
 
 
+# ------------------------------------------------------------------------------
+# Events that trigger on sandbox lifecycle changes
+class OnSandboxState(_BaseEventInput):
+    """A sandbox is created, completes, or fails.
+
+    A sandbox that exits cleanly or is stopped completes. One that fails to
+    start, exits with an error, or reaches its maximum lifetime fails.
+
+    Examples:
+    Define an event that triggers for any sandbox created in project
+    "my-project" when it completes or fails:
+
+    ```python
+    from wandb import Api
+    from wandb.automations import OnSandboxState, SandboxEvent
+
+    api = Api()
+    project = api.project(name="my-project")
+
+    event = OnSandboxState(
+        scope=project,
+        filter=SandboxEvent.state.in_(["completed", "failed"]),
+    )
+    ```
+    """
+
+    event_type: Literal[EventType.SANDBOX_STATE] = EventType.SANDBOX_STATE
+
+    scope: Annotated[
+        ProjectScope | TeamScope,
+        BeforeValidator(parse_scope),
+        Discriminator("typename__"),
+    ]
+    """The scope of the event: a project, or a team to cover all of its projects.
+
+    The event matches sandboxes by the project they were created in, so an
+    organization scope is not supported.
+    """
+
+    filter: JsonEncoded[MongoLikeFilter]
+    """Sandbox state condition(s) that must be satisfied for this event to trigger."""
+
+
 # for type annotations
 InputEvent = Annotated[
     OnLinkArtifact
@@ -449,7 +509,8 @@ InputEvent = Annotated[
     | OnCreateArtifact
     | OnUnlinkArtifact
     | OnRunMetric
-    | OnRunState,
+    | OnRunState
+    | OnSandboxState,
     Field(discriminator="event_type"),
 ]
 # for runtime type checks
@@ -478,11 +539,17 @@ class ArtifactEvent:
     tag = FilterableField()
 
 
+class SandboxEvent:
+    state = SandboxStateField()
+
+
 __all__ = [
     "EventType",
     *(nameof(cls) for cls in InputEventTypes),
     "RunEvent",
     "ArtifactEvent",
+    "SandboxEvent",
+    "SandboxState",
     "MetricThresholdFilter",
     "MetricChangeFilter",
     "MetricZScoreFilter",

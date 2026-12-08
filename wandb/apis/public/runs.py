@@ -53,14 +53,14 @@ from wandb.apis import public
 from wandb.apis._generated import GET_AGENT_RUNS_GQL
 from wandb.apis._generated.get_agent_runs import GetAgentRuns
 from wandb.apis.attrs import Attrs
-from wandb.apis.internal import Api as InternalApi
 from wandb.apis.normalize import normalize_exceptions
 from wandb.apis.paginator import SizedPaginator
-from wandb.apis.public.const import RETRY_TIMEDELTA
 from wandb.apis.public.service_api import ServiceApi
+from wandb.errors import CommError
 from wandb.proto import wandb_api_pb2 as apb
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk import wandb_setup
+from wandb.sdk.artifacts._gqlutils import create_artifact_version, record_artifact_use
 from wandb.sdk.lib import ipython, json_util
 from wandb.sdk.lib.paths import LogicalPath
 from wandb.sdk.lib.service.service_connection import WandbApiFailedError
@@ -254,7 +254,7 @@ class Runs(SizedPaginator["Run"]):
     def _length(self) -> int:
         """Returns the total number of runs.
 
-        <!-- lazydoc-ignore: internal -->
+        <!-- lazydoc-ignore -->
         """
         if not self.last_response:
             self._load_page()
@@ -269,7 +269,7 @@ class Runs(SizedPaginator["Run"]):
     def more(self) -> bool:
         """Returns whether there are more runs to fetch.
 
-        <!-- lazydoc-ignore: internal -->
+        <!-- lazydoc-ignore -->
         """
         if not self.last_response:
             return True
@@ -283,7 +283,7 @@ class Runs(SizedPaginator["Run"]):
     def cursor(self):
         """Returns the cursor position for pagination of runs results.
 
-        <!-- lazydoc-ignore: internal -->
+        <!-- lazydoc-ignore -->
         """
         if not self.last_response:
             return None
@@ -300,7 +300,7 @@ class Runs(SizedPaginator["Run"]):
     def convert_objects(self) -> list[Run]:
         """Converts GraphQL edges to Runs objects.
 
-        <!-- lazydoc-ignore: internal -->
+        <!-- lazydoc-ignore -->
         """
         objs = []
         if self.last_response is None or self.last_response.get("project") is None:
@@ -478,10 +478,7 @@ class Runs(SizedPaginator["Run"]):
 
 
 class AgentRuns(SizedPaginator["Run"]):
-    """A lazy iterator of `Run` objects for a single sweep agent.
-
-    <!-- lazydoc-ignore-class: internal -->
-    """
+    """A lazy iterator of `Run` objects for a single sweep agent."""
 
     def __init__(
         self,
@@ -1080,7 +1077,7 @@ class Run(Attrs):
     def json_config(self) -> str:
         """Return the run config as a JSON string.
 
-        <!-- lazydoc-ignore: internal -->
+        <!-- lazydoc-ignore -->
         """
         config = {}
         if "_wandb" in self.rawconfig:
@@ -1174,6 +1171,61 @@ class Run(Attrs):
         """
         return public.Files(self._service_api, self, [name])[0]
 
+    def console_logs(
+        self,
+        *,
+        per_page: int = 1000,
+        last: int | None = None,
+    ) -> public.ConsoleLogs:
+        """Return the run's captured console output.
+
+        While a run is running, W&B captures what its process writes to
+        stdout and stderr and records it as the run's console log — the
+        same log shown in the "Logs" tab of the run page in the W&B App.
+        This reads that log back, for finished and still-running runs
+        alike.
+
+        Args:
+            per_page: Number of lines to fetch per request when reading
+                the log from the beginning. Ignored when `last` is given.
+            last: If set, fetch only the last N lines of
+                the log in a single request — useful for checking on a
+                live run or diagnosing a crash. The backend caps how many
+                lines one request returns, so a larger tail comes back
+                truncated to the newest lines.
+
+        Returns:
+            A `ConsoleLogs` object: an iterator over `ConsoleLogLine`
+            objects in ascending line order, with fields `number`,
+            `timestamp`, `level`, `label`, and `content`.
+
+        Raises:
+            CommError: When iterating, if a request fails. Reading the
+                log from the beginning requires W&B server 0.77 or
+                newer; on older servers, read the last N lines instead.
+
+        Example:
+        ```python
+        import wandb
+
+        run = wandb.Api().run("entity/project/run_id")
+
+        # Read the whole log, oldest line first.
+        for line in run.console_logs():
+            print(line.content)
+
+        # Read only the last 100 lines.
+        for line in run.console_logs(last=100):
+            print(line.timestamp, line.content)
+        ```
+        """
+        return public.ConsoleLogs(
+            self._service_api,
+            self,
+            per_page=per_page,
+            last=last,
+        )
+
     @normalize_exceptions
     def upload_file(self, path: str, root: str = ".") -> public.File:
         """Upload a local file to W&B, associating it with this run.
@@ -1188,16 +1240,50 @@ class Run(Attrs):
         Returns:
             A `File` object representing the uploaded file.
         """
-        api = InternalApi(
-            default_settings={"entity": self.entity, "project": self.project},
-            retry_timedelta=RETRY_TIMEDELTA,
-        )
-        api.set_current_run_id(self.id)
         root = os.path.abspath(root)
         name = os.path.relpath(path, root)
-        upload_path = util.make_file_path_upload_safe(name)
-        with open(os.path.join(root, name), "rb") as f:
-            api.push({LogicalPath(upload_path): f})
+        upload_path = str(LogicalPath(util.make_file_path_upload_safe(name)))
+        mutation = """
+        mutation CreateRunFiles($entity: String!, $project: String!, $run: String!, $files: [String!]!) {
+            createRunFiles(input: {entityName: $entity, projectName: $project, runName: $run, files: $files}) {
+                runID
+                uploadHeaders
+                files {
+                    name
+                    uploadUrl
+                }
+            }
+        }
+        """
+        result = self._service_api.execute_graphql(
+            mutation,
+            {
+                "entity": self.entity,
+                "project": self.project,
+                "run": self.id,
+                "files": [upload_path],
+            },
+        )["createRunFiles"]
+        if not result["runID"]:
+            raise CommError(
+                f"Error uploading files to {self.entity}/{self.project}/{self.id}. "
+                "Check that this project exists and you have access to this entity and project"
+            )
+        (file_info,) = result["files"]
+        upload_url = file_info["uploadUrl"]
+        if upload_url.startswith("/"):
+            upload_url = f"{self._service_api.base_url}{upload_url}"
+        self._service_api.send_api_request(
+            apb.ApiRequest(
+                upload_file_request=apb.UploadFileRequest(
+                    url=upload_url,
+                    path=os.path.join(root, name),
+                    headers=dict(
+                        header.split(":", 1) for header in result["uploadHeaders"]
+                    ),
+                )
+            )
+        )
 
         # Uploading the bytes to the (presigned) destination URL doesn't notify
         # the backend that the file is committed. SaaS finalizes it via native
@@ -1216,7 +1302,7 @@ class Run(Attrs):
                         entity=self.entity,
                         project=self.project,
                         run_id=self.id,
-                        files=[str(upload_path)],
+                        files=[upload_path],
                     )
                 )
             )
@@ -1281,8 +1367,11 @@ class Run(Attrs):
         """Returns an iterable collection of all history records for a run.
 
         Args:
-            keys: list of metrics to read from the run's history.
-                if no keys are provided then all metrics will be returned.
+            keys: List of metrics to read from the run's history. The scan only
+                returns rows that contain all of the requested keys. If the keys
+                were logged at different steps, use separate calls for each key
+                or omit this argument. If no keys are provided, all metrics are
+                returned.
             page_size: the number of history records to read at a time.
             min_step: The minimum step to start reading history from (inclusive).
             max_step: The maximum step to read history up to (exclusive).
@@ -1304,7 +1393,7 @@ class Run(Attrs):
             raise ValueError("keys argument must be a list of strings")
 
         if self._service_api is None:
-            settings = wandb_setup.singleton().settings.model_copy()
+            settings = wandb_setup.singleton().settings.clone()
             self._service_api = ServiceApi(settings=settings)
 
         last_step = self.lastHistoryStep
@@ -1416,18 +1505,16 @@ class Run(Attrs):
         Returns:
             An `Artifact` object.
         """
-        api = InternalApi(
-            default_settings={"entity": self.entity, "project": self.project},
-            retry_timedelta=RETRY_TIMEDELTA,
-        )
-        api.set_current_run_id(self.id)
-
         if isinstance(artifact, wandb.Artifact) and not artifact.is_draft():
-            api.use_artifact(
-                artifact.id,
-                use_as=use_as or artifact.name,
+            record_artifact_use(
+                self._service_api,
+                artifact_id=artifact.id,
+                entity_name=self.entity,
+                project_name=self.project,
+                run_name=self.id,
                 artifact_entity_name=artifact.entity,
                 artifact_project_name=artifact.project,
+                use_as=use_as or artifact.name,
             )
             return artifact
         elif isinstance(artifact, wandb.Artifact) and artifact.is_draft():
@@ -1456,12 +1543,6 @@ class Run(Attrs):
         Returns:
             A `Artifact` object.
         """
-        api = InternalApi(
-            default_settings={"entity": self.entity, "project": self.project},
-            retry_timedelta=RETRY_TIMEDELTA,
-        )
-        api.set_current_run_id(self.id)
-
         if not isinstance(artifact, wandb.Artifact):
             raise TypeError("You must pass a wandb.Api().artifact() to use_artifact")
         if artifact.is_draft():
@@ -1476,14 +1557,20 @@ class Run(Attrs):
             raise ValueError("A run can't log an artifact to a different project.")
 
         artifact_collection_name = artifact.source_name.split(":")[0]
-        api.create_artifact(
-            artifact.type,
-            artifact_collection_name,
-            artifact.digest,
+        create_artifact_version(
+            self._service_api,
+            artifact_type_name=artifact.type,
+            artifact_collection_name=artifact_collection_name,
+            digest=artifact.digest,
+            digest_algorithm=artifact.digest_algorithm,
             entity_name=self.entity,
             project_name=self.project,
-            aliases=aliases,
-            tags=tags,
+            run_name=self.id,
+            aliases=[
+                {"artifactCollectionName": artifact_collection_name, "alias": alias}
+                for alias in aliases or []
+            ],
+            tags=[{"tagName": tag} for tag in tags or []],
         )
         return artifact
 
@@ -1625,7 +1712,7 @@ class Run(Attrs):
         """The URL of the run.
 
         The run URL is generated from the entity, project, and run_id. For
-        SaaS users, it takes the form of `https://wandb.ai/entity/project/run_id`.
+        SaaS users, it takes the form of `https://forge.coreweave.com/wandb/entity/project/runs/run_id`.
         """
         path = self.path
         path.insert(2, "runs")

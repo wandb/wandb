@@ -3,8 +3,10 @@ syntax = "proto3";
 package wandb_internal;
 
 import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "wandb/proto/wandb_base.proto";
+import "wandb/proto/wandb_system_metrics.proto";
 import "wandb/proto/wandb_telemetry.proto";
 
 option go_package = "core/pkg/service_go_proto";
@@ -69,11 +71,12 @@ message Record {
 }
 
 message Control {
+  reserved 5;
+
   bool req_resp = 1;         // record is expecting a result
   bool local = 2;            // should not be persisted or synchronized
   string relay_id = 3;       // used by service transport to identify correct stream
   string mailbox_slot = 4;   // mailbox slot
-  bool always_send = 5;      // message to sender
   bool flow_control = 6;     // message should be passed to flow control
   int64 end_offset = 7;      // end of message offset of this written message
   string connection_id = 8;  // connection id
@@ -154,12 +157,16 @@ message BranchPoint {
 // the backend returns when creating a new online run), and some fields may be
 // updated (like `entity` and `project`, which are determined through a query
 // if not given).
-//
-// After creating a run, the values in RunUpdateResult must be propagated to
-// the RunStartRequest. This is a legacy pattern that wandb-core uses to
-// communicate with itself. The updated run record may be returned to another
-// process that "attaches" to the run via the AttachResponse.
 message RunRecord {
+  reserved 14, 20, 22;
+
+  // A unique ID for this run segment.
+  //
+  // This is essentially a unique ID for a transaction log. If a run consists
+  // of multiple resumed segments, each segment has a different ID. This is
+  // empty in older transaction logs.
+  string segment_id = 25;
+
   string run_id = 1;
   string entity = 2;
   string project = 3;
@@ -173,18 +180,21 @@ message RunRecord {
   SettingsRecord settings = 11;
   string sweep_id = 12;
   string host = 13;
-  int64 starting_step = 14;
 
   string storage_id = 16;
   google.protobuf.Timestamp start_time = 17;
   bool resumed = 18;
   TelemetryRecord telemetry = 19;
-  int32 runtime = 20;
   GitRepoRecord git = 21;
-  bool forked = 22;
 
   // Information about the source if this is a fork or rewind of another run.
   BranchPoint branch_point = 23;
+
+  // Whether syncing should resume an existing run.
+  //
+  // This stores pre-sync intention. Distinct from `resumed` which stores what
+  // actually happened.
+  bool resume = 24;
 
   _RecordInfo _info = 200;
 }
@@ -239,7 +249,22 @@ message RunExitRecord {
   // for a run sets its completion state.
   bool not_complete = 3;
 
+  // The total duration of the run in seconds.
+  //
+  // This is deprecated because it cannot be computed for offline resumed runs.
+  // The relative_time_ms should be used instead.
+  //
+  // This field is set only by older SDKs, and read only by newer SDKs.
+  // It is thus kept only for compatibility and can be removed when
+  // transaction log version 0 is unsupported.
   int32 runtime = 2;
+
+  // The duration of the run segment in milliseconds.
+  //
+  // In other words, this is relative to the start of the .wandb file (if one
+  // exists). In a resumed run, this is different from the "runtime", which is
+  // the time from the start of the run.
+  optional int64 relative_time_ms = 4;
 
   _RecordInfo _info = 200;
 }
@@ -286,6 +311,14 @@ message HistoryStep {
 message HistoryRecord {
   repeated HistoryItem item = 1;
   HistoryStep step = 2;
+
+  // The time the step was logged relative to the start of this run segment.
+  //
+  // In other words, this is relative to the start of the .wandb file (if one
+  // exists). In a resumed run, this is different from the "runtime", which is
+  // the time from the start of the run.
+  optional int64 relative_time_ms = 3;
+
   _RecordInfo _info = 200;
 }
 
@@ -299,6 +332,18 @@ message HistoryRecord {
 message HistoryItem {
   string key = 1;
   repeated string nested_key = 2;
+
+  // The typed form of `value_json`. A writer may set one,
+  // or both. A reader prefers `value` and falls back to `value_json`.
+  oneof value {
+    google.protobuf.NullValue none = 3;
+    bool boolean = 4;
+    sint64 integer = 5;
+    double number = 6;
+    string text = 7;
+    string json = 8;
+  }
+
   string value_json = 16;
 }
 
@@ -438,6 +483,12 @@ message SummaryItem {
   string key = 1;
   repeated string nested_key = 2;
   string value_json = 16;
+
+  // Whether this is exactly the key's latest history value.
+  //
+  // This is false for `define_metric(..., summary="last")` because the value
+  // in this case is the JSON `{"last": X}` instead of `X` itself.
+  bool latest_from_history = 3;
 }
 
 message SummaryResult {}
@@ -491,7 +542,10 @@ message StatsRecord {
   }
   StatsType stats_type = 1;
   google.protobuf.Timestamp timestamp = 2;
+  // The legacy string-keyed form of the sample.
   repeated StatsItem item = 3;
+  // The typed form of the same sample, stored when x_stats_typed is on.
+  SystemMetricsSample sample = 4;
   _RecordInfo _info = 200;
 }
 
@@ -523,6 +577,7 @@ message ArtifactRecord {
   string base_id = 17;
   int64 ttl_duration_seconds = 18;
   repeated string tags = 19;
+  string digest_algorithm = 20;
   bool incremental_beta1 = 100;
   _RecordInfo _info = 200;
 }
@@ -590,17 +645,20 @@ message TBRecord {
 
   // A directory containing tfevents files to watch.
   //
-  // This may be an absolute or relative path.
+  // This may be a filesystem path (in the native format, meaning backslashes
+  // on Windows) or one of the supported cloud paths (S3, GCS, Azure). Relative
+  // paths are allowed, but discouraged, since their interpretation depends on
+  // the wandb-core working directory.
   string log_dir = 1;
 
   // An optional path to an ancestor of `log_dir` used for namespacing.
   //
-  // This may be an absolute or relative path.
+  // The format is the same as `log_dir`.
   //
-  // If set, then each event from tfevents files under `log_dir` is
-  // prefixed by the file's path relative to this directory. Additionally,
-  // if `save` is true, then each file's upload path is also its path
-  // relative to `root_dir`.
+  // If `namespace` is not provided, then each event from tfevents files under
+  // `log_dir` is prefixed by the file's path relative to this directory.
+  // If `save_path` is not provided and `save` is true, then each file's upload
+  // path is also its path relative to `root_dir`.
   //
   // For example, with `root_dir` set as "tb/logs" and `log_dir` as
   // "tb/logs/train":
@@ -611,11 +669,44 @@ message TBRecord {
   // If this is unset, then it is inferred using unspecified rules.
   string root_dir = 3;
 
+  // A prefix to prepend to tfevents tags to create W&B metric keys.
+  //
+  // If present, it is used instead of guessing based on the `root_dir`.
+  // It may be set to an empty string, in which case TB tags are used as W&B
+  // keys without modification.
+  //
+  // The namespace is prepended with a forward slash as a separator,
+  // so this field should not end with a forward slash.
+  optional string namespace = 4;
+
   // Whether to save tfevents files with the run.
   //
   // When true, this uploads the tfevents files, enabling the "TensorBoard"
   // tab in W&B.
   bool save = 2;
+
+  // Path where to save tfevents files, if `save` is true.
+  //
+  // If set, it is used instead of guessing based on the `root_dir`.
+  //
+  // The path is relative to the run's files directory. It must use the system
+  // file separator (backslash on Windows, forward slash elsewhere). The "."
+  // path can be used to save at the root of the run's files.
+  string save_path = 5;
+
+  // Whether to skip filtering by timestamp.
+  //
+  // By default, only tfevents files newer than the run are parsed, based
+  // on the Unix timestamp in the filename. If this field is set, then
+  // timestamps are ignored.
+  bool ignore_timestamp = 6;
+
+  // Whether to skip filtering by hostname.
+  //
+  // By default, only tfevents files with a hostname component exactly matching
+  // the W&B hostname setting (which is the output of HOSTNAME(1)) are parsed.
+  // If this field is set, then hostnames are ignored.
+  bool ignore_hostname = 7;
 }
 
 message TBResult {}
@@ -646,9 +737,9 @@ message AlertResult {}
 // step with a PartialHistoryRequest, which produces artificial Records
 // when a step is committed).
 //
-// Next ID: 85
+// Next ID: 86
 message Request {
-  reserved 18, 22, 75, 76, 79, 80;
+  reserved 11, 18, 22, 75, 76, 79, 80;
 
   oneof request_type {
     StopStatusRequest stop_status = 1;
@@ -664,7 +755,6 @@ message Request {
     PartialHistoryRequest partial_history = 10;
     HistoryStepRequest history_step = 84;
 
-    RunStartRequest run_start = 11;
     CheckVersionRequest check_version = 12;
     LogArtifactRequest log_artifact = 13;
     DownloadArtifactRequest download_artifact = 14;
@@ -687,6 +777,7 @@ message Request {
     JobInputRequest job_input = 77;
     LinkArtifactRequest link_artifact = 78;
     SyncFinishRequest sync_finish = 81;
+    WaitForRunExitFlushRequest wait_for_run_exit_flush = 85;
 
     // Requests information about tasks the service is performing.
     OperationStatsRequest operations = 82;
@@ -701,10 +792,10 @@ message Request {
 /*
  * Response: all non persistent responses to Requests
  *
- * Next ID: 75
+ * Next ID: 77
  */
 message Response {
-  reserved 32, 72, 73;
+  reserved 28, 32, 72, 73;
 
   oneof response_type {
     KeepaliveResponse keepalive_response = 18;
@@ -717,7 +808,6 @@ message Response {
     SampledHistoryResponse sampled_history_response = 27;
     HistoryStepResponse history_step_response = 75;
 
-    RunStartResponse run_start_response = 28;
     CheckVersionResponse check_version_response = 29;
     LogArtifactResponse log_artifact_response = 30;
     DownloadArtifactResponse download_artifact_response = 31;
@@ -732,6 +822,7 @@ message Response {
     GetSystemMetricsResponse get_system_metrics_response = 69;
     LinkArtifactResponse link_artifact_response = 71;
     SyncResponse sync_response = 70;
+    WaitForRunExitFlushResponse wait_for_run_exit_flush_response = 76;
     OperationStatsResponse operations_response = 74;
     TestInjectResponse test_inject_response = 1000;
   }
@@ -1179,15 +1270,15 @@ message RunStatusResponse {
   // google.protobuf.Timestamp sync_history_time = 4;
 }
 
-/*
- * RunStartRequest: start the run
- */
-message RunStartRequest {
-  RunRecord run = 1;
-  _RequestInfo _info = 200;
-}
+// Waits until the transaction log has been flushed after the run's exit record.
+//
+// After this message is record has been received by a client
+// it signals that the transaction log file's contents are finalized and can be read by other programs,
+// for example to create a backup.
+message WaitForRunExitFlushRequest {}
 
-message RunStartResponse {}
+// Indicates the transaction log was successfully flushed.
+message WaitForRunExitFlushResponse {}
 
 /*
  * CheckVersion:
@@ -1346,6 +1437,7 @@ message MemoryInfo {
 message CpuInfo {
   uint32 count = 1;
   uint32 count_logical = 2;
+  string model = 3;
 }
 
 message AppleInfo {
@@ -1365,6 +1457,10 @@ message GpuNvidiaInfo {
   uint32 cuda_cores = 3;
   string architecture = 4;
   string uuid = 5;
+  // PCI bus ID as reported by NVML, e.g. "00000000:1B:00.0".
+  string pci_bus_id = 6;
+  // NUMA node the GPU is attached to, when known.
+  optional uint32 numa_node = 7;
 }
 
 message GpuAmdInfo {
@@ -1395,6 +1491,14 @@ message TPUInfo {
   uint32 hbm_gib = 2;
   uint32 devices_per_chip = 3;
   uint32 count = 4;
+
+  // This host's place in a multi-host or multi-slice job, from the
+  // TPU_WORKER_ID, TPU_WORKER_HOSTNAMES, MEGASCALE_SLICE_ID and
+  // MEGASCALE_NUM_SLICES environment variables; zero when they are unset.
+  uint32 worker_id = 5;
+  uint32 worker_count = 6;
+  uint32 slice_id = 7;
+  uint32 num_slices = 8;
 }
 
 // CoreWeaveInfo stores information about a CoreWeave compute environment.
@@ -1485,6 +1589,9 @@ message EnvironmentRecord {
   //
   // This ID distinguishes this writer's metadata from that of other writers
   // that may be contributing to the same run.
+  //
+  // Deprecated in favor of RunRecord.segment_id. For compatibility with past
+  // SDK versions, both fields are set to the same value.
   string writer_id = 199;
 
   _RecordInfo _info = 200;
@@ -1545,6 +1652,8 @@ message JobInputRequest {
 //
 // Each enum's name matches the name used in the backend server.
 enum ServerFeature {
+  reserved 8;
+
   SERVER_FEATURE_UNSPECIFIED = 0;
 
   // Indicates that the server supports recieving an array of filenames as metadata.
@@ -1571,9 +1680,6 @@ enum ServerFeature {
 
   // Indicates that the server supports passing the artifact's entity and project to the useArtifact mutation.
   USE_ARTIFACT_WITH_ENTITY_AND_PROJECT_INFORMATION = 7;
-
-  // Indicates that the server supports expanding defined metric globs on the server side.
-  EXPAND_DEFINED_METRIC_GLOBS = 8;
 
   // Indicates that the server supports automation event RUN_METRIC.
   AUTOMATION_EVENT_RUN_METRIC = 9;
@@ -1640,4 +1746,54 @@ enum ServerFeature {
 
   // Indicates that the server supports filtering sweeps when querying on a project.
   SWEEPS_QUERY_FILTERING = 30;
+
+  // Indicates that the server supports automation scope ENTITY.
+  AUTOMATION_SCOPE_ENTITY = 31;
+
+  // Indicates that the server supports Entity.triggers.
+  QUERY_AUTOMATIONS_ON_ENTITY = 32;
+
+  // Indicates that the server supports Organization.triggers.
+  AUTOMATIONS_ON_ORGANIZATION = 33;
+
+  // Indicates that the server supports gzip-compressed filestream request bodies.
+  FILESTREAM_GZIP = 34;
+
+  // Indicates that the server supports the enqueueSweepRun mutation, used by
+  // the local sweep scheduler to enqueue runs.
+  SWEEPS_LOCAL_SCHEDULER = 35;
+
+  // Indicates that the server supports queries for an artifact's digest algorithm.
+  ARTIFACT_DIGEST_ALGORITHM = 36;
+
+  // Indicates that the server supports automation action ARIA.
+  AUTOMATION_ACTION_ARIA = 37;
+
+  // Indicates that the server supports CoreWeave Evaluation Service.
+  EVAL_TABLES_CES = 38;
+
+  // Indicates that the server supports returning artifactMembership on the
+  // createArtifact, updateArtifact, and commitArtifact mutation payloads.
+  ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD = 39;
+
+  // Indicates that the server supports automation event SANDBOX_STATE.
+  AUTOMATION_EVENT_SANDBOX_STATE = 40;
+
+  // Indicates that the server supports paginating
+  // ArtifactCollectionMembership's aliases via `aliasesConnection`.
+  ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION = 41;
+
+  // Indicates that the server accepts typed system metrics
+  TYPED_SYSTEM_METRICS = 42;
+
+  // Indicates that the server supports Project.acceptsSummaryDelta, which says
+  // whether a run's filestream may send its summary as deltas.
+  FILESTREAM_SUMMARY_DELTA = 43;
+
+  // Indicates that the server marks every API response with the
+  // `X-Wandb-Server: gorilla` header.
+  //
+  // A filestream 404 without that header then likely came from something in
+  // front of the server, like a load balancer, rather than from the server.
+  RESPONSE_ORIGIN_HEADER = 44;
 }

@@ -20,13 +20,12 @@ from enum import IntEnum
 from types import TracebackType
 from typing import TYPE_CHECKING, Concatenate, Literal, TextIO, TypeVar
 
-from typing_extensions import Any, NamedTuple, ParamSpec
+from typing_extensions import Any, NamedTuple, ParamSpec, deprecated
 
 import wandb
 import wandb.env
 import wandb.util
 from wandb import trigger
-from wandb.analytics import get_sentry
 from wandb.errors import CommError, UsageError
 from wandb.errors.links import url_registry
 from wandb.integration.torch import wandb_torch
@@ -34,6 +33,7 @@ from wandb.plot import CustomChart, Visualize
 from wandb.proto.wandb_internal_pb2 import (
     MetricRecord,
     PollExitResponse,
+    Record,
     Result,
     RunRecord,
 )
@@ -138,7 +138,6 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger("wandb")
-EXIT_TIMEOUT = 60
 RE_LABEL = re.compile(r"[a-zA-Z0-9_-]+$")
 
 
@@ -170,12 +169,10 @@ class RunStatusChecker:
         interface: InterfaceBase,
         settings: Settings,
         retry_polling_interval: int = 5,
-        internal_messages_polling_interval: int = 10,
     ) -> None:
         self._run_id = run_id
         self._interface = interface
         self._retry_polling_interval = retry_polling_interval
-        self._internal_messages_polling_interval = internal_messages_polling_interval
         self._settings = settings
 
         self._join_event = threading.Event()
@@ -193,12 +190,10 @@ class RunStatusChecker:
             interface,
             settings.stop_fn or interrupt.interrupt_main,
         )
-        self._internal_messages = run_messages.RunMessages(asyncer, interface)
 
     def start(self) -> None:
         self._stop_checker.start()
         self._network_status_thread.start()
-        self._internal_messages.start()
 
     @staticmethod
     def _abandon_status_check(
@@ -294,7 +289,6 @@ class RunStatusChecker:
 
         self._stop_checker.stop_soon()
         self._network_status_thread.join()
-        self._internal_messages.stop(timeout=5)  # TODO: use finish timeout
 
 
 _P = ParamSpec("_P")
@@ -470,6 +464,8 @@ class Run:
     _exit_code: int | None
 
     _run_status_checker: RunStatusChecker | None
+    _run_messages: run_messages.RunMessages | None
+    _backup_sync_dir_handle: MailboxHandle[Result] | None
 
     _sampled_history: SampledHistoryResponse | None
     _final_summary: GetSummaryResponse | None
@@ -487,8 +483,6 @@ class Run:
     _is_attached: bool
     _is_finished: bool
     _settings: Settings
-
-    _forked: bool
 
     _launch_artifacts: dict[str, Any] | None
     _printer: printer.Printer
@@ -546,12 +540,10 @@ class Run:
         # namespacing filenames when logging media (for example, an image logged
         # at step 5 will include "5" in its filename).
         #
-        # It is incorrect in shared mode or for "attached" runs (run objects
-        # shared through multiprocessing).
+        # It is incorrect for resumed / forked runs, for shared mode, and for
+        # "attached" runs (run objects shared through multiprocessing).
         self._local_step = 0
 
-        self._starting_step = 0
-        self._start_runtime = 0
         # TODO: eventually would be nice to make this configurable using self._settings._start_time
         #  need to test (jhr): if you set start time to 2 days ago and run a test for 15 minutes,
         #  does the total time get calculated right (not as 2 days and 15 minutes)?
@@ -582,6 +574,8 @@ class Run:
 
         # Created when the run "starts".
         self._run_status_checker = None
+        self._run_messages = None
+        self._backup_sync_dir_handle = None
 
         self._sampled_history = None
         self._final_summary = None
@@ -596,13 +590,6 @@ class Run:
         self._telemetry_obj_dirty = False
 
         self._atexit_cleanup_called = False
-
-        # Initial scope setup for sentry.
-        # This might get updated when the actual run comes back.
-        get_sentry().configure_scope(
-            tags=dict(self._settings),
-            process_context="user",
-        )
 
         self._launch_artifact_mapping: dict[str, Any] = {}
         self._unique_launch_artifact_sequence_names: dict[str, Any] = {}
@@ -639,7 +626,6 @@ class Run:
         self._is_finished = False
 
         self._attach_pid = os.getpid()
-        self._forked = False
         # for now, use runid as attach id, this could/should be versioned in the future
         self._attach_id = self._settings.run_id
 
@@ -753,14 +739,29 @@ class Run:
     @_attach
     def settings(self) -> Settings:
         """A frozen copy of run's Settings object."""
-        return self._settings.model_copy(deep=True)
+        return self._settings.clone()
 
     @property
     @_log_to_run
     @_attach
     def dir(self) -> str:
-        """The directory where files associated with the run are saved."""
+        """The directory where a run's files are saved.
+
+        This refers to files saved with `run.save()`, including automatically
+        created files for certain data types passed to `run.log()`. For the
+        directory containing all of a run's data, see `run.sync_dir`.
+        """
         return self._settings.files_dir
+
+    @property
+    @_log_to_run
+    @_attach
+    def sync_dir(self) -> str:
+        """The directory containing all of a run's data.
+
+        This can be passed to `wandb sync` to upload or re-upload the run.
+        """
+        return self._settings.sync_dir
 
     @property
     @_log_to_run
@@ -885,19 +886,10 @@ class Run:
     @property
     @_log_to_run
     @_attach
+    @deprecated("start_time be removed in a future version")
     def start_time(self) -> float:
-        """Unix timestamp (in seconds) of when the run started."""
+        """Unix timestamp (in seconds) of when `wandb.init()` was called."""
         return self._start_time
-
-    @property
-    @_log_to_run
-    @_attach
-    def starting_step(self) -> int:
-        """The first step of the run.
-
-        <!-- lazydoc-ignore: internal -->
-        """
-        return self._starting_step
 
     @property
     @_log_to_run
@@ -972,22 +964,6 @@ class Run:
         """
         return self._settings.run_job_type or ""
 
-    def project_name(self) -> str:
-        """This method is deprecated and will be removed in a future release. Use `run.project` instead.
-
-        Name of the W&B project associated with the run.
-
-        <!-- lazydoc-ignore: internal -->
-        """
-        deprecation.warn_and_record_deprecation(
-            feature=Deprecated(run__project_name=True),
-            message=(
-                "The project_name method is deprecated and will be removed in a"
-                " future release. Please use `run.project` instead."
-            ),
-        )
-        return self.project
-
     @property
     @_log_to_run
     @_attach
@@ -995,24 +971,6 @@ class Run:
         """Name of the W&B project associated with the run."""
         assert self._settings.project is not None
         return self._settings.project
-
-    @_log_to_run
-    def get_project_url(self) -> str | None:
-        """This method is deprecated and will be removed in a future release. Use `run.project_url` instead.
-
-        URL of the W&B project associated with the run, if there is one.
-        Offline runs do not have a project URL.
-
-        <!-- lazydoc-ignore: internal -->
-        """
-        deprecation.warn_and_record_deprecation(
-            feature=Deprecated(run__get_project_url=True),
-            message=(
-                "The get_project_url method is deprecated and will be removed in a"
-                " future release. Please use `run.project_url` instead."
-            ),
-        )
-        return self.project_url
 
     @property
     @_log_to_run
@@ -1132,24 +1090,6 @@ class Run:
 
         return artifact
 
-    @_log_to_run
-    def get_sweep_url(self) -> str | None:
-        """This method is deprecated and will be removed in a future release. Use `run.sweep_url` instead.
-
-        The URL of the sweep associated with the run, if there is one.
-        Offline runs do not have a sweep URL.
-
-        <!-- lazydoc-ignore: internal -->
-        """
-        deprecation.warn_and_record_deprecation(
-            feature=Deprecated(run__get_sweep_url=True),
-            message=(
-                "The get_sweep_url method is deprecated and will be removed in a"
-                " future release. Please use `run.sweep_url` instead."
-            ),
-        )
-        return self.sweep_url
-
     @property
     @_attach
     def sweep_url(self) -> str | None:
@@ -1161,23 +1101,6 @@ class Run:
             wandb.termwarn("URL not available in offline run")
             return None
         return self._settings.sweep_url
-
-    @_log_to_run
-    def get_url(self) -> str | None:
-        """This method is deprecated and will be removed in a future release. Use `run.url` instead.
-
-        URL of the W&B run, if there is one. Offline runs do not have a URL.
-
-        <!-- lazydoc-ignore: internal -->
-        """
-        deprecation.warn_and_record_deprecation(
-            feature=Deprecated(run__get_url=True),
-            message=(
-                "The get_url method is deprecated and will be removed in a"
-                " future release. Please use `run.url` instead."
-            ),
-        )
-        return self.url
 
     @property
     @_log_to_run
@@ -1315,7 +1238,7 @@ class Run:
         If the run is being displayed in a VSCode notebook,
         the string representation of the run is returned instead.
 
-        <!-- lazydoc-ignore: internal -->
+        <!-- lazydoc-ignore -->
         """
         if ipython.in_vscode_notebook():
             import html
@@ -1466,6 +1389,9 @@ class Run:
 
         This function will return a mapping of the charts and a dot-separated
         key for each chart. Indicating the path to the chart in the data dictionary.
+
+        Nested dictionaries are replaced with copies, so that `data` is
+        the only dictionary modified here or by later processing.
         """
         keys_to_remove = set()
         charts: dict[str, Any] = {}
@@ -1478,7 +1404,8 @@ class Run:
                 keys_to_remove.add(k)
                 charts[key] = v
             elif isinstance(v, dict):
-                nested_charts = self._pop_all_charts(v, key)
+                data[k] = nested = v.copy()
+                nested_charts = self._pop_all_charts(nested, key)
                 charts.update(nested_charts)
 
         for k in keys_to_remove:
@@ -1588,16 +1515,6 @@ class Run:
         self._teardown_hooks = hooks
 
     def _set_run_obj(self, run_obj: RunRecord) -> None:  # noqa: C901
-        if run_obj.starting_step:
-            self._starting_step = run_obj.starting_step
-            self._local_step = run_obj.starting_step
-
-        if run_obj.start_time:
-            self._start_time = run_obj.start_time.ToMicroseconds() / 1e6
-
-        if run_obj.runtime:
-            self._start_runtime = run_obj.runtime
-
         # Grab the config from resuming
         if run_obj.config:
             c_dict = config_util.dict_no_value_from_proto_list(run_obj.config.update)
@@ -1639,14 +1556,6 @@ class Run:
                 self._settings.git_remote_url = run_obj.git.remote_url
             if run_obj.git.commit:
                 self._settings.git_commit = run_obj.git.commit
-
-        if run_obj.forked:
-            self._forked = run_obj.forked
-
-        get_sentry().configure_scope(
-            process_context="user",
-            tags=dict(self._settings),
-        )
 
     def _populate_git_info(self) -> None:
         from .lib.gitlib import GitRepo
@@ -1759,7 +1668,7 @@ class Run:
         The previous code snippet saves the loss and accuracy to the run's
         history and updates the summary values for these metrics.
 
-        Visualize logged data in a workspace at [wandb.ai](https://wandb.ai),
+        Visualize logged data in a workspace at [CoreWeave Forge](https://forge.coreweave.com/wandb),
         or locally on a [self-hosted instance](https://docs.wandb.ai/platform/hosting)
         of the W&B app, or export data to visualize and explore locally, such as in a
         Jupyter notebook, with the [Public API](https://docs.wandb.ai/models/track/public-api-guide).
@@ -1935,7 +1844,7 @@ class Run:
                 size=(10, 3, 100, 100),
                 dtype=np.uint8,
             )
-            run.log({"video": wandb.Video(frames, fps=4)})
+            run.log({"video": wandb.Video(frames, format="mp4", fps=4)})
         ```
 
         Matplotlib plot
@@ -2032,6 +1941,7 @@ class Run:
         glob_str: str | os.PathLike,
         base_path: str | os.PathLike | None = None,
         policy: PolicyName = "live",
+        glob: bool = True,
     ) -> bool | list[str]:
         """Sync one or more files to W&B.
 
@@ -2040,6 +1950,16 @@ class Run:
         A Unix glob, such as "myfiles/*", is expanded at the time `save` is
         called regardless of the `policy`. In particular, new files are not
         picked up automatically.
+
+        `glob_str` is expanded using Python's `glob` module: see
+        https://docs.python.org/3/library/glob.html for the exact syntax and
+        behavior. Notably, the characters `*`, `?`, and `[]` are treated as
+        glob metacharacters, not literal characters, even if they appear in a
+        real filename (e.g. "myfile[1].txt"). If your file's name contains
+        any of these characters and you want to match it literally rather
+        than as a pattern, either escape it yourself with `glob.escape()`
+        before calling `save`, or pass `glob=False` to disable pattern
+        expansion entirely and treat `glob_str` as a literal path.
 
         A `base_path` may be provided to control the directory structure of
         uploaded files. It should be a prefix of `glob_str`, and the directory
@@ -2058,6 +1978,11 @@ class Run:
             - live: upload the file as it changes, overwriting the previous version
             - now: upload the file once now
             - end: upload file when the run ends
+            glob: Whether to treat `glob_str` as a glob pattern. Defaults to
+                `True` for backward compatibility. Set to `False` to treat
+                `glob_str` as a literal path, e.g. when its name contains
+                glob metacharacters like `[`, `]`, `*`, or `?` that you don't
+                want interpreted as a pattern.
 
         Returns:
             Paths to the symlinks created for the matched files.
@@ -2084,6 +2009,10 @@ class Run:
         run.save("files/*/saveme.txt")
         # => Saves each "saveme.txt" file in an appropriate subdirectory
         #    of "files/".
+
+        run.save("files/myfile[1].txt", glob=False)
+        # => Saves the literal file "files/myfile[1].txt" without
+        #    interpreting "[1]" as a glob character class.
 
         # Explicitly finish the run since a context manager is not used.
         run.finish()
@@ -2127,6 +2056,7 @@ class Run:
             resolved_glob_path,
             resolved_base_path,
             policy,
+            glob,
         )
 
     def _save(
@@ -2134,6 +2064,7 @@ class Run:
         glob_path: pathlib.PurePath,
         base_path: pathlib.PurePath,
         policy: PolicyName,
+        expand_glob: bool = True,
     ) -> list[str]:
         """Materialize matched files into the run's files/ dir for syncing.
 
@@ -2143,9 +2074,12 @@ class Run:
         3) Else copy and, if requested policy == "live", downgrade those files to "now".
 
         Args:
-            glob_path: Absolute path glob pattern for files to save.
+            glob_path: Absolute path, or glob pattern if `expand_glob`, for
+                files to save.
             base_path: Base path to determine relative directory structure.
             policy: Upload policy - "live", "now", or "end".
+            expand_glob: Whether to treat `glob_path` as a glob pattern
+                (using Python's `glob` module) or as a literal path.
 
         Returns:
             List of absolute paths to files in the wandb run directory.
@@ -2156,23 +2090,103 @@ class Run:
         validate_glob_path(glob_path, base_path)
 
         relative_glob = glob_path.relative_to(base_path)
-        relative_glob_str = GlobStr(str(relative_glob))
 
         with telemetry.context(run=self) as tel:
             tel.feature.save = True
 
         files_root = pathlib.Path(self._settings.files_dir)
-        preexisting = set(files_root.glob(relative_glob_str))
 
-        # Expand sources deterministically.
+        if expand_glob:
+            src_paths, preexisting = self._expand_glob(
+                base_path, relative_glob, files_root
+            )
+        else:
+            src_paths, preexisting = self._find_literal(
+                base_path, relative_glob, files_root
+            )
+
+        publish_entries, stats = self._materialize_saved_files(
+            src_paths, preexisting, base_path, files_root, policy
+        )
+
+        stats.emit_warnings()
+
+        files_dict: FilesDict = {"files": publish_entries}
+        if self._interface:
+            self._interface.publish_files(files_dict)
+
+        abs_targets = {files_root / pathlib.Path(g) for (g, _pol) in publish_entries}
+        return [str(p) for p in sorted(abs_targets)]
+
+    @staticmethod
+    def _expand_glob(
+        base_path: pathlib.PurePath,
+        relative_glob: pathlib.PurePath,
+        files_root: pathlib.Path,
+    ) -> tuple[list[pathlib.Path], set[pathlib.Path]]:
+        """Resolves glob-matched source paths.
+
+        Returns the matching source paths and pre-existing matches in files_root.
+        """
+        relative_glob_str = str(relative_glob)
+        preexisting = set(files_root.glob(relative_glob_str))
         src_paths = [
             pathlib.Path(p).absolute()
-            for p in sorted(glob.glob(GlobStr(str(base_path / relative_glob_str))))
+            for p in sorted(glob.glob(str(base_path / relative_glob)))
         ]
+        if not src_paths and os.path.lexists(base_path / relative_glob):
+            wandb.termwarn(
+                f"No files found at glob pattern {str(relative_glob)!r}, "
+                "but a file exists at that literal path. If you meant to "
+                "match it literally rather than as a glob pattern, call "
+                "save() with glob=False.",
+                repeat=False,
+            )
+        return src_paths, preexisting
 
+    @staticmethod
+    def _find_literal(
+        base_path: pathlib.PurePath,
+        relative_path: pathlib.PurePath,
+        files_root: pathlib.Path,
+    ) -> tuple[list[pathlib.Path], set[pathlib.Path]]:
+        """Resolves literal source paths matching relative_path.
+
+        Returns the matching source paths and pre-existing matches in files_root.
+        """
+        literal_dst = files_root / relative_path
+        preexisting = {literal_dst} if os.path.lexists(literal_dst) else set()
+
+        literal_src = base_path / relative_path
+        if os.path.lexists(literal_src):
+            src_paths = [pathlib.Path(literal_src).absolute()]
+        else:
+            src_paths = []
+            if glob.escape(str(relative_path)) != str(relative_path):
+                wandb.termwarn(
+                    f"No file found at literal path {str(literal_src)!r}, "
+                    "and it looks like it contains glob metacharacters "
+                    "('*', '?', or '[]'). If you meant to use a glob "
+                    "pattern, call save() with glob=True (the default).",
+                    repeat=False,
+                )
+        return src_paths, preexisting
+
+    def _materialize_saved_files(
+        self,
+        src_paths: list[pathlib.Path],
+        preexisting: set[pathlib.Path],
+        base_path: pathlib.PurePath,
+        files_root: pathlib.Path,
+        policy: PolicyName,
+    ) -> tuple[list[tuple[GlobStr, PolicyName]], LinkStats]:
+        """Link or copy each source into files_root.
+
+        Returns entries to publish and link statistics.
+        """
         stats = LinkStats()
-        publish_entries = []
-        created_targets = set()
+        publish_entries: list[tuple[GlobStr, PolicyName]] = []
+        created_targets: set[pathlib.Path] = set()
 
         for src in src_paths:
             # Preserve directory structure under base_path.
@@ -2205,14 +2219,7 @@ class Run:
                     (GlobStr(str(p.relative_to(files_root))), policy)
                 )
 
-        stats.emit_warnings()
-
-        files_dict: FilesDict = {"files": publish_entries}
-        if self._interface:
-            self._interface.publish_files(files_dict)
-
-        abs_targets = {files_root / pathlib.Path(g) for (g, _pol) in publish_entries}
-        return [str(p) for p in sorted(abs_targets)]
+        return publish_entries, stats
 
     @_log_to_run
     @_attach
@@ -2235,7 +2242,6 @@ class Run:
     def finish(
         self,
         exit_code: int | None = None,
-        quiet: bool | None = None,
     ) -> None:
         """Finish a run and upload any remaining data.
 
@@ -2252,18 +2258,7 @@ class Run:
         Args:
             exit_code: Integer indicating the run's exit status. Use 0 for success,
                 any other value marks the run as failed.
-            quiet: Deprecated. Configure logging verbosity using `wandb.Settings(quiet=...)`.
         """
-        if quiet is not None:
-            deprecation.warn_and_record_deprecation(
-                feature=Deprecated(run__finish_quiet=True),
-                message=(
-                    "The `quiet` argument to `wandb.run.finish()` is deprecated, "
-                    "use `wandb.Settings(quiet=...)` to set this instead."
-                ),
-                run=self,
-            )
-
         self._finish(exit_code)
 
     @_log_to_run
@@ -2317,7 +2312,6 @@ class Run:
         finally:
             if wandb.run is self:
                 module.unset_globals()
-            get_sentry().end_session()
 
         if self._finish_timed_out and self.settings.finish_timeout_raises:
             # NOTE: A timeout is theoretically possible in offline mode, so
@@ -2349,15 +2343,6 @@ class Run:
             sync_items_pending=sync_data.sync_items_pending,
             sync_time=sync_time,
         )
-
-    def _add_panel(
-        self, visualize_key: str, panel_type: str, panel_config: dict
-    ) -> None:
-        config = {
-            "panel_type": panel_type,
-            "panel_config": panel_config,
-        }
-        self._config_callback(val=config, key=("_wandb", "visualize", visualize_key))
 
     def _redirect(
         self,
@@ -2571,15 +2556,30 @@ class Run:
             )
             self._interface.publish_python_packages(working_set())
 
-        if self._interface and not self._settings._offline:
-            assert self._settings.run_id
-            self._run_status_checker = RunStatusChecker(
-                self._settings.run_id,
-                asyncer=self._wl.asyncer,
-                interface=self._interface,
-                settings=self._settings,
+        if self._interface:
+            if self._settings.backup_sync_dir_fn is not None:
+                record = Record()
+                record.request.wait_for_run_exit_flush.SetInParent()
+                interface = self._interface
+                self._backup_sync_dir_handle = self._wl.asyncer.run(
+                    lambda: interface.deliver_async(record)
+                )
+
+            self._run_messages = run_messages.RunMessages(
+                self._wl.asyncer,
+                self._interface,
             )
-            self._run_status_checker.start()
+            self._run_messages.start()
+
+            if not self._settings._offline:
+                assert self._settings.run_id
+                self._run_status_checker = RunStatusChecker(
+                    self._settings.run_id,
+                    asyncer=self._wl.asyncer,
+                    interface=self._interface,
+                    settings=self._settings,
+                )
+                self._run_status_checker.start()
 
         self._console_start()
         self._begin_capturing_loggers()
@@ -2642,10 +2642,14 @@ class Run:
             os.remove(self._settings.resume_fname)
 
     def _detect_and_apply_job_inputs(self) -> None:
-        """If the user has staged launch inputs, apply them to the run."""
-        from wandb.sdk.launch.inputs.internal import StagedLaunchInputs
+        """Apply launch inputs staged before the run started.
 
-        StagedLaunchInputs().apply(self)
+        Inputs are staged through `wandb.sdk.launch.inputs.internal`. If that
+        module was never imported, nothing is staged, and importing it here
+        would load all of `wandb.sdk.launch`.
+        """
+        if internal := sys.modules.get("wandb.sdk.launch.inputs.internal"):
+            internal.StagedLaunchInputs().apply(self)
 
     def _make_job_source_reqs(self) -> tuple[list[str], dict[str, Any], dict[str, Any]]:
         from wandb.util import working_set
@@ -2725,6 +2729,37 @@ class Run:
         else:
             return artifact
 
+    def _start_backup_sync_dir(self) -> threading.Thread | None:
+        handle = self._backup_sync_dir_handle
+        backup_fn = self._settings.backup_sync_dir_fn
+        if handle is None or backup_fn is None:
+            return None
+
+        sync_dir = pathlib.Path(self._settings.sync_dir)
+
+        def wait_for_exit_flush() -> None:
+            result = handle.wait_or(timeout=None)
+            if not result.response.HasField("wait_for_run_exit_flush_response"):
+                raise RuntimeError("Unexpected exit flush response")
+
+        def backup_sync_dir() -> None:
+            try:
+                wait_for_exit_flush()
+
+                backup_fn(sync_dir)
+            except Exception as exc:
+                logger.exception("Failed to back up the run's sync directory")
+                wandb.termerror(f"Failed to back up the run's sync directory: {exc}")
+
+        backup_thread = threading.Thread(
+            target=backup_sync_dir,
+            name="wandb-sync-dir-backup",
+            daemon=True,
+        )
+        backup_thread.start()
+
+        return backup_thread
+
     def _on_finish(self) -> None:
         """Shut down the run.
 
@@ -2750,6 +2785,8 @@ class Run:
 
         exit_handle = self._interface.deliver_exit(self._exit_code)
 
+        backup_thread = self._start_backup_sync_dir()
+
         with progress.progress_printer(
             self._printer,
             default_text="Finishing up...",
@@ -2764,6 +2801,9 @@ class Run:
                     self._interface,
                 ),
             )
+
+        if backup_thread is not None:
+            backup_thread.join()
 
         self._finish_timed_out = result.exit_result.timed_out
 
@@ -2781,6 +2821,9 @@ class Run:
 
         result = final_summary_handle.wait_or(timeout=None)
         self._final_summary = result.response.get_summary_response
+
+        if self._run_messages:
+            self._run_messages.stop(timeout=5)  # TODO: use finish timeout
 
         if self._interface:
             self._interface.join()
@@ -2807,7 +2850,6 @@ class Run:
         step_sync: bool | None = None,
         hidden: bool | None = None,
         summary: str | None = None,
-        goal: str | None = None,
         overwrite: bool | None = None,
     ) -> wandb_metric.Metric:
         """Customize metrics logged with `wandb.Run.log()`.
@@ -2822,14 +2864,9 @@ class Run:
             hidden: Hide this metric from automatic plots.
             summary: Specify aggregate metrics added to summary.
                 Supported aggregations include "min", "max", "mean", "last",
-                "first", "best", "copy" and "none". "none" prevents a summary
-                from being generated. "best" is used together with the goal
-                parameter, "best" is deprecated and should not be used, use
-                "min" or "max" instead. "copy" is deprecated and should not be
+                "first", "copy" and "none". "none" prevents a summary
+                from being generated. "copy" is deprecated and should not be
                 used.
-            goal: Specify how to interpret the "best" summary type.
-                Supported options are "minimize" and "maximize". "goal" is
-                deprecated and should not be used, use "min" or "max" instead.
             overwrite: If false, then this call is merged with previous
                 `define_metric` calls for the same metric by using their
                 values for any unspecified parameters. If true, then
@@ -2846,21 +2883,12 @@ class Run:
                 run=self,
             )
 
-        if (summary and "best" in summary) or goal is not None:
-            deprecation.warn_and_record_deprecation(
-                feature=Deprecated(run__define_metric_best_goal=True),
-                message="define_metric(summary='best', goal=...) is deprecated and will be removed. "
-                "Use define_metric(summary='min') or define_metric(summary='max') instead.",
-                run=self,
-            )
-
         return self._define_metric(
             name,
             step_metric,
             step_sync,
             hidden,
             summary,
-            goal,
             overwrite,
         )
 
@@ -2871,7 +2899,6 @@ class Run:
         step_sync: bool | None = None,
         hidden: bool | None = None,
         summary: str | None = None,
-        goal: str | None = None,
         overwrite: bool | None = None,
     ) -> wandb_metric.Metric:
         if not name:
@@ -2884,7 +2911,6 @@ class Run:
             ("step_sync", step_sync, bool),
             ("hidden", hidden, bool),
             ("summary", summary, str),
-            ("goal", goal, str),
             ("overwrite", overwrite, bool),
         ):
             # NOTE: type checking is broken for isinstance and str
@@ -2902,23 +2928,14 @@ class Run:
         if summary:
             summary_items = [s.lower() for s in summary.split(",")]
             summary_ops = []
-            valid = {"min", "max", "mean", "best", "last", "copy", "none", "first"}
-            # TODO: deprecate copy and best
+            valid = {"min", "max", "mean", "last", "copy", "none", "first"}
+            # TODO: remove copy, which is deprecated
             for i in summary_items:
                 if i not in valid:
                     raise wandb.Error(f"Unhandled define_metric() arg: summary op: {i}")
                 summary_ops.append(i)
             with telemetry.context(run=self) as tel:
                 tel.feature.metric_summary = True
-        # TODO: deprecate goal
-        goal_cleaned: str | None = None
-        if goal is not None:
-            goal_cleaned = goal[:3].lower()
-            valid_goal = {"min", "max"}
-            if goal_cleaned not in valid_goal:
-                raise wandb.Error(f"Unhandled define_metric() arg: goal: {goal}")
-            with telemetry.context(run=self) as tel:
-                tel.feature.metric_goal = True
         if hidden:
             with telemetry.context(run=self) as tel:
                 tel.feature.metric_hidden = True
@@ -2935,7 +2952,6 @@ class Run:
             step_sync=step_sync,
             summary=summary_ops,
             hidden=hidden,
-            goal=goal_cleaned,
             overwrite=overwrite,
         )
         m._set_callback(self._metric_callback)
@@ -3014,6 +3030,31 @@ class Run:
         Returns:
             The linked artifact.
 
+        Examples:
+        ```python
+        import wandb
+
+        entity = "team_entity"
+        project = "project_name"
+
+        artifact_name = "artifact_name"
+        artifact_type = "artifact_type"
+        local_path = "path/to/local/file"
+
+        registry_name = "registry_name"
+        collection_name = "collection_name"
+        target_path = f"wandb-registry-{registry_name}/{collection_name}"
+
+        with wandb.init(entity=entity, project=project) as run:
+            # Create an artifact object
+            artifact = wandb.Artifact(name=artifact_name, type=artifact_type)
+
+            # Add the file to the artifact object.
+            artifact.add_file(local_path=local_path)
+
+            # Link the artifact to the collection
+            run.link_artifact(artifact=artifact, target_path=target_path)
+        ```
         """
         from .artifacts._validators import ArtifactPath
 
@@ -3092,19 +3133,11 @@ class Run:
         ```
 
         """
-        from wandb.apis import internal
+        from wandb.sdk.artifacts._gqlutils import record_artifact_use
         from wandb.sdk.artifacts.artifact import Artifact
 
         if self._settings._offline:
             raise TypeError("Cannot use artifact when in offline mode.")
-
-        api = internal.Api(
-            default_settings={
-                "entity": self._settings.entity,
-                "project": self._settings.project,
-            }
-        )
-        api.set_current_run_id(self._settings.run_id)
 
         if use_as is not None:
             deprecation.warn_and_record_deprecation(
@@ -3122,10 +3155,12 @@ class Run:
                 raise ValueError(
                     f"Supplied type {type} does not match type {artifact.type} of artifact {artifact.name}"
                 )
-            api.use_artifact(
-                artifact.id,
+            record_artifact_use(
+                public_api._service_api,
+                artifact_id=artifact.id,
                 entity_name=self._settings.entity,
                 project_name=self._settings.project,
+                run_name=self._settings.run_id,
                 artifact_entity_name=artifact.entity,
                 artifact_project_name=artifact.project,
             )
@@ -3148,8 +3183,12 @@ class Run:
                 )
                 artifact.wait()
             elif isinstance(artifact, Artifact) and not artifact.is_draft():
-                api.use_artifact(
-                    artifact.id,
+                record_artifact_use(
+                    self._public_api()._service_api,
+                    artifact_id=artifact.id,
+                    entity_name=self._settings.entity,
+                    project_name=self._settings.project,
+                    run_name=self._settings.run_id,
                     artifact_entity_name=artifact.entity,
                     artifact_project_name=artifact.project,
                 )
@@ -3753,7 +3792,9 @@ class Run:
         self._printer.display(f"Tracking run with wandb version {wandb.__version__}")
 
     def _header_sync_info(self) -> None:
-        sync_location_msg = f"Run data is saved locally in {self._printer.files(self._settings.sync_dir)}"
+        sync_location_msg = (
+            f"Run data is saved locally in {self._printer.files(self.sync_dir)}"
+        )
 
         if self._settings._offline:
             offline_warning = (
@@ -4091,7 +4132,6 @@ except AttributeError:
 
 def finish(
     exit_code: int | None = None,
-    quiet: bool | None = None,
 ) -> None:
     """Finish a run and upload any remaining data.
 
@@ -4107,7 +4147,6 @@ def finish(
     Args:
         exit_code: Integer indicating the run's exit status. Use 0 for success,
             any other value marks the run as failed.
-        quiet: Deprecated. Configure logging verbosity using `wandb.Settings(quiet=...)`.
     """
     if wandb.run:
-        wandb.run.finish(exit_code=exit_code, quiet=quiet)
+        wandb.run.finish(exit_code=exit_code)

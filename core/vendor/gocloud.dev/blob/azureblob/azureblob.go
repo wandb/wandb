@@ -49,11 +49,33 @@
 // AZURE_STORAGE_PROTOCOL, AZURE_STORAGE_IS_CDN, and AZURE_STORAGE_IS_LOCAL_EMULATOR
 // can be used to configure how the default URLOpener generates the Azure
 // Service URL via ServiceURLOptions. These can all be configured via URL
-// parameters as well. See ServiceURLOptions and NewDefaultServiceURL
-// for more details.
+// parameters as well. See ServiceURLOptions and NewDefaultServiceURL for more
+// details. When AZURE_STORAGE_SAS_TOKEN is set, bucket URLs cannot change the
+// service endpoint; use the environment variables above instead.
 //
 // To customize the URL opener, or for more details on the URL format,
 // see URLOpener.
+//
+// The default URL opener calls the URLOpenerOptions.ConfigureHTTPTransport
+// function set on blob.DefaultURLMux with the HTTP transport used for requests
+// to Azure Storage. The Azure SDK's own default transport is not exported, so
+// the transport starts as a clone of http.DefaultTransport, with Go's defaults
+// rather than the SDK's: for example, MaxIdleConnsPerHost is 2 instead of 10,
+// and there are no HTTP/2 health-check pings. Set the fields you need in the
+// function. If no function is set, the Azure SDK's default transport is used.
+// If http.DefaultTransport is not an *http.Transport (for example, because it
+// was replaced with a wrapper), the function is not called and the Azure SDK's
+// default transport is used.
+//
+// The default URL opener builds its client the first time it opens a bucket,
+// and reuses that client for every later bucket. As a result:
+//   - the function is called once, not once per bucket;
+//   - all buckets it opens share one transport, and so one connection pool;
+//   - options set with SetOptions after that first open have no effect, even
+//     for buckets opened later.
+//
+// A URLOpener you create ignores the function, since its MakeClient builds
+// the client.
 //
 // See https://gocloud.dev/concepts/urls/ for background information.
 //
@@ -83,6 +105,7 @@
 //   - Reader.BeforeRead: *azblob.DownloadStreamOptions
 //   - Attributes: azblobblob.GetPropertiesResponse
 //   - CopyOptions.BeforeCopy: *azblobblob.StartCopyFromURLOptions
+//   - DeleteOptions.BeforeDelete: *azblobblob.DeleteOptions
 //   - WriterOptions.BeforeWrite: *azblob.UploadStreamOptions
 //   - SignedURLOptions.BeforeSign: *sas.BlobPermissions
 package azureblob
@@ -92,7 +115,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"sort"
@@ -100,6 +125,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
@@ -125,6 +151,15 @@ const (
 	defaultUploadBuffers   = 5               // configure the number of rotating buffers that are used when uploading (for degree of parallelism)
 	defaultUploadBlockSize = 8 * 1024 * 1024 // configure the upload buffer size
 )
+
+// AllowedStorageDomains is a set of Azure domains that can be configured via URL.
+// It can be overridden by applications that needs to expand the set.
+var AllowedStorageDomains = map[string]bool{
+	"blob.core.windows.net":       true,
+	"blob.core.usgovcloudapi.net": true,
+	"blob.core.chinacloudapi.cn":  true,
+	"blob.core.cloudapi.de":       true,
+}
 
 // ptrVal returns the value pointed to by p, or the zero value if p is nil.
 func ptrVal[T any](p *T) (v T) {
@@ -167,6 +202,7 @@ type ServiceURLOptions struct {
 	// domain to target for the blob storage account (i.e. public, government, china).
 	// Defaults to "blob.core.windows.net". Possible values will look similar
 	// to this but are different for each cloud (i.e. "blob.core.govcloudapi.net" for USGovernment).
+	// The set of allowed values is configured via AllowedStorageDomains.
 	// Check the Azure developer guide for the cloud environment where your bucket resides.
 	// See the docstring for NewServiceURL to see examples of how this is used
 	// along with the other Options fields.
@@ -188,6 +224,8 @@ type ServiceURLOptions struct {
 	// IsLocalEmulator should be set to true when targeting Local Storage Emulator (Azurite).
 	// See the docstring for NewServiceURL to see examples of how this is used
 	// along with the other Options fields.
+	// Note that if you want to use a local emulator with a StorageDomain other than
+	// localhost/127.0.0.1, you'll need to configure AllowedStorageDomains to allow it.
 	IsLocalEmulator bool
 }
 
@@ -260,6 +298,60 @@ func (o *ServiceURLOptions) withOverrides(urlValues url.Values) (*ServiceURLOpti
 	return &retval, nil
 }
 
+func isNumeric(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool {
+		return !unicode.IsNumber(r)
+	})
+}
+
+func isAlphanumeric(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+	})
+}
+
+func verifyLocalhost(domain string) error {
+	// Ensure the domain is a bare host[:port].
+	u, err := url.Parse("http://" + domain)
+	if err != nil {
+		return fmt.Errorf("failed to parse local emulator domain %q as a URL: %w", domain, err)
+	}
+	if u.Host != domain || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("local emulator domain %q must be a bare host[:port]", domain)
+	}
+	host := domain
+
+	// SplitHostPort fails if there is no port, so only overwrite host if it succeeds.
+	h, port, err := net.SplitHostPort(domain)
+	if err == nil {
+		host = h
+		if !isNumeric(port) {
+			return fmt.Errorf("local emulator domain %q port %q must be numeric", domain, port)
+		}
+	} else {
+		// Handle bracketed IPv6 without a port, e.g., "[::1]".
+		host = strings.Trim(host, "[]")
+	}
+
+	// Normalize case and trailing FQDN dot (e.g., "LOCALHOST.").
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+
+	// Check standard localhost domain names (RFC 6761).
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return nil
+	}
+
+	// Check if the host is a loopback IP (127.0.0.0/8 for IPv4, ::1 for IPv6).
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return fmt.Errorf("failed to netip.ParseAddr for local emulator domain %q host %q: %w", domain, host, err)
+	}
+	if !ip.IsLoopback() {
+		return fmt.Errorf("local emulator domain %q host %q refers to a non-loopback IP %v", domain, host, ip)
+	}
+	return nil
+}
+
 // NewServiceURL generates a URL for addressing an Azure Blob service
 // account. It uses several parameters, each of which can be specified
 // via ServiceURLOptions.
@@ -269,9 +361,12 @@ func (o *ServiceURLOptions) withOverrides(urlValues url.Values) (*ServiceURLOpti
 //   - If opts.SASToken is provided, it is appended to the URL as a query
 //     parameter.
 //   - If opts.IsCDN is true, the <account name> part is dropped.
-//   - If opts.IsLocalEmulator is true, or the domain starts with "localhost"
-//     or "127.0.0.1", the account name and domain are flipped, e.g.:
+//   - If opts.IsLocalEmulator is true, the account name and domain are flipped, e.g.:
 //     http://127.0.0.1:10000/myaccount
+//   - Protocol must be "http" or "https"; "http" is required iff opts.IsLocalEmulator is true.
+//   - Domain can only be overridden to an allowlist of domains, configured
+//     via AllowedStorageDomains. When opts.IsLocalEmulator is true, domain must be a loopback
+//     address.
 func NewServiceURL(opts *ServiceURLOptions) (ServiceURL, error) {
 	if opts == nil {
 		opts = &ServiceURLOptions{}
@@ -280,18 +375,38 @@ func NewServiceURL(opts *ServiceURLOptions) (ServiceURL, error) {
 	if accountName == "" {
 		return "", errors.New("azureblob: Options.AccountName is required")
 	}
-	domain := opts.StorageDomain
+	if !isAlphanumeric(accountName) {
+		return "", fmt.Errorf("azureblob: Options.AccountName %q contains a non-alphanumeric character", accountName)
+	}
+	domain := strings.ToLower(opts.StorageDomain)
 	if domain == "" {
 		domain = "blob.core.windows.net"
 	}
-	protocol := opts.Protocol
+	protocol := strings.ToLower(opts.Protocol)
 	if protocol == "" {
 		protocol = "https"
-	} else if protocol != "http" && protocol != "https" {
+	}
+	switch protocol {
+	case "http":
+		if !opts.IsLocalEmulator {
+			return "", fmt.Errorf("protocol %q only allowed when IsLocalEmulator is true", protocol)
+		}
+		if err := verifyLocalhost(domain); err != nil {
+			return "", err
+		}
+	case "https":
+		if opts.IsLocalEmulator {
+			return "", fmt.Errorf("protocol %q not allowed when IsLocalEmulator is true", protocol)
+		}
+		if !AllowedStorageDomains[domain] {
+			return "", fmt.Errorf("domain %q not allowed", domain)
+		}
+	default:
 		return "", fmt.Errorf("invalid protocol %q", protocol)
 	}
+
 	var svcURL string
-	if strings.HasPrefix(domain, "127.0.0.1") || strings.HasPrefix(domain, "localhost") || opts.IsLocalEmulator {
+	if opts.IsLocalEmulator {
 		svcURL = fmt.Sprintf("%s://%s/%s", protocol, domain, accountName)
 	} else if opts.IsCDN {
 		svcURL = fmt.Sprintf("%s://%s", protocol, domain)
@@ -313,6 +428,16 @@ type lazyOpener struct {
 func (o *lazyOpener) OpenBucketURL(ctx context.Context, u *url.URL) (*blob.Bucket, error) {
 	o.init.Do(func() {
 		credInfo := newCredInfoFromEnv()
+		if configure := blob.GetURLOpenerOptions(ctx).ConfigureHTTPTransport; configure != nil {
+			// Clone so that http.DefaultTransport is never modified. If it was
+			// replaced with a wrapper (for example, for tracing), there is no
+			// *http.Transport to configure, so keep the Azure SDK's default.
+			if base, ok := http.DefaultTransport.(*http.Transport); ok {
+				t := base.Clone()
+				configure(u.Scheme, t)
+				credInfo.Transport = &http.Client{Transport: t}
+			}
+		}
 		opts := NewDefaultServiceURLOptions()
 		o.opener = &URLOpener{
 			MakeClient:        credInfo.NewClient,
@@ -340,6 +465,10 @@ type credInfoT struct {
 
 	// For credTypeConnectionString
 	ConnectionString string
+
+	// Transport, if non-nil, sends the container client's HTTP requests
+	// instead of the Azure SDK default.
+	Transport policy.Transporter
 }
 
 func newCredInfoFromEnv() *credInfoT {
@@ -373,6 +502,9 @@ func (i *credInfoT) NewClient(svcURL ServiceURL, containerName ContainerName) (*
 	azClientOpts.Telemetry = policy.TelemetryOptions{
 		ApplicationID: useragent.AzureUserAgentPrefix("blob"),
 	}
+	if i.Transport != nil {
+		azClientOpts.Transport = i.Transport
+	}
 
 	containerURL, err := url.JoinPath(string(svcURL), string(containerName))
 	if err != nil {
@@ -382,13 +514,13 @@ func (i *credInfoT) NewClient(svcURL ServiceURL, containerName ContainerName) (*
 	case credTypeDefault:
 		cred, err := azidentity.NewDefaultAzureCredential(nil)
 		if err != nil {
-			return nil, fmt.Errorf("failed azidentity.NewDefaultAzureCredential: %v", err)
+			return nil, fmt.Errorf("failed azidentity.NewDefaultAzureCredential: %w", err)
 		}
 		return container.NewClient(containerURL, cred, azClientOpts)
 	case credTypeSharedKey:
 		sharedKeyCred, err := azblob.NewSharedKeyCredential(i.AccountName, i.AccountKey)
 		if err != nil {
-			return nil, fmt.Errorf("failed azblob.NewSharedKeyCredential: %v", err)
+			return nil, fmt.Errorf("failed azblob.NewSharedKeyCredential: %w", err)
 		}
 		return container.NewClientWithSharedKeyCredential(containerURL, sharedKeyCred, azClientOpts)
 	case credTypeSASViaNone:
@@ -462,14 +594,14 @@ func NewDefaultClient(svcURL ServiceURL, containerName ContainerName) (*containe
 // https://godoc.org/github.com/Azure/azure-storage-blob-go/azblob
 // for more details.
 func OpenBucket(ctx context.Context, client *container.Client, opts *Options) (*blob.Bucket, error) {
-	b, err := openBucket(ctx, client, opts)
+	b, err := openBucket(client, opts)
 	if err != nil {
 		return nil, err
 	}
 	return blob.NewBucket(b), nil
 }
 
-func openBucket(ctx context.Context, client *container.Client, opts *Options) (*bucket, error) {
+func openBucket(client *container.Client, opts *Options) (*bucket, error) {
 	if client == nil {
 		return nil, errors.New("azureblob.OpenBucket: client is required")
 	}
@@ -534,10 +666,23 @@ func (b *bucket) Copy(ctx context.Context, dstKey, srcKey string, opts *driver.C
 }
 
 // Delete implements driver.Delete.
-func (b *bucket) Delete(ctx context.Context, key string) error {
+func (b *bucket) Delete(ctx context.Context, key string, opts *driver.DeleteOptions) error {
 	key = escapeKey(key, false)
 	blobClient := b.client.NewBlobClient(key)
-	_, err := blobClient.Delete(ctx, nil)
+	azOpts := &azblobblob.DeleteOptions{}
+	if opts.BeforeDelete != nil {
+		asFunc := func(i any) bool {
+			if p, ok := i.(**azblobblob.DeleteOptions); ok {
+				*p = azOpts
+				return true
+			}
+			return false
+		}
+		if err := opts.BeforeDelete(asFunc); err != nil {
+			return err
+		}
+	}
+	_, err := blobClient.Delete(ctx, azOpts)
 	return err
 }
 
@@ -603,6 +748,8 @@ func (b *bucket) NewRangeReader(ctx context.Context, key string, offset, length 
 	}
 	var body io.ReadCloser
 	if length == 0 {
+		// The body isn't used, so close it now.
+		_ = blobDownloadResponse.Body.Close()
 		body = http.NoBody
 	} else {
 		body = blobDownloadResponse.Body
@@ -612,6 +759,69 @@ func (b *bucket) NewRangeReader(ctx context.Context, key string, offset, length 
 		attrs: attrs,
 		raw:   &blobDownloadResponse,
 	}, nil
+}
+
+var _ driver.DownloaderAt = (*bucket)(nil)
+
+// DownloadAt implements driver.DownloaderAt. When the destination is an
+// *os.File, it uses the azblob DownloadFile helper, which fetches the blob in
+// parallel blocks; DownloadFile is a method on the same *blob.Client the driver
+// already uses, so this adds no new import or dependency. For any other
+// io.WriterAt, azblob has no parallel download, so it falls back to a single
+// sequential stream.
+func (b *bucket) DownloadAt(ctx context.Context, key string, w io.WriterAt, opts *driver.ReaderOptions) error {
+	key = escapeKey(key, false)
+	blobClient := b.client.NewBlobClient(key)
+
+	if f, ok := w.(*os.File); ok {
+		downloadOpts := &azblobblob.DownloadFileOptions{}
+		if opts.BufferSize != 0 {
+			downloadOpts.BlockSize = int64(opts.BufferSize)
+		}
+		if opts.MaxConcurrency != 0 {
+			downloadOpts.Concurrency = uint16(opts.MaxConcurrency)
+		}
+		if opts.BeforeRead != nil {
+			asFunc := func(i any) bool {
+				if p, ok := i.(**azblobblob.DownloadFileOptions); ok {
+					*p = downloadOpts
+					return true
+				}
+				if p, ok := i.(**azblobblob.Client); ok {
+					*p = blobClient
+					return true
+				}
+				return false
+			}
+			if err := opts.BeforeRead(asFunc); err != nil {
+				return err
+			}
+		}
+		_, err := blobClient.DownloadFile(ctx, f, downloadOpts)
+		return err
+	}
+
+	// No native parallel download into a generic io.WriterAt; stream sequentially.
+	downloadOpts := &azblob.DownloadStreamOptions{}
+	if opts.BeforeRead != nil {
+		asFunc := func(i any) bool {
+			if p, ok := i.(**azblobblob.DownloadStreamOptions); ok {
+				*p = downloadOpts
+				return true
+			}
+			return false
+		}
+		if err := opts.BeforeRead(asFunc); err != nil {
+			return err
+		}
+	}
+	resp, err := blobClient.DownloadStream(ctx, downloadOpts)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	_, err = io.Copy(io.NewOffsetWriter(w, 0), resp.Body)
+	return err
 }
 
 func getSize(contentLength *int64, contentRange string) int64 {
@@ -1018,10 +1228,18 @@ func (w *writer) open(r io.Reader, closePipeOnError bool) {
 // Close completes the writer and closes it. Any error occurring during write will
 // be returned. If a writer is closed before any Write is called, Close will
 // create an empty file at the given key.
-func (w *writer) Close() error {
+func (w *writer) Close() (err error) {
 	if !w.upload {
 		if w.pr != nil {
-			defer w.pr.Close()
+			defer func() {
+				// The upload goroutine may have already closed w.pr
+				// (with an error) and set it to nil.
+				if w.pr != nil {
+					if e := w.pr.Close(); e != nil && err == nil {
+						err = e
+					}
+				}
+			}()
 		}
 		if w.pw == nil {
 			// We never got any bytes written. We'll write an http.NoBody.

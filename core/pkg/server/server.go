@@ -15,6 +15,7 @@ import (
 	"github.com/wandb/wandb/core/internal/monitor"
 	"github.com/wandb/wandb/core/internal/runsync"
 	"github.com/wandb/wandb/core/internal/stream"
+	"github.com/wandb/wandb/core/internal/sweeps/scheduler"
 	"github.com/wandb/wandb/core/pkg/server/listeners"
 )
 
@@ -22,10 +23,6 @@ const (
 	BufferSize                         = 32
 	IntervalCheckParentPidMilliseconds = 100
 )
-
-// ErrForcedShutdown is returned from Serve when the server shuts down without
-// waiting for in-flight work to finish.
-var ErrForcedShutdown = errors.New("forced shutdown")
 
 // Server is the top-level object for the wandb-core process.
 type Server struct {
@@ -40,12 +37,13 @@ type Server struct {
 	// stopServer cancels serverLifetimeCtx.
 	stopServer context.CancelFunc
 
-	// forceStopCtx is cancelled when the server should shut down immediately
-	// without waiting for in-flight work to finish.
-	forceStopCtx context.Context
+	// shutdownOnce selects the initial shutdown mode and exit code.
+	shutdownOnce sync.Once
+	exitCode     atomic.Int32
 
-	// forceStopCancelFunc cancels forceStopCtx.
-	forceStopCancelFunc context.CancelFunc
+	// forceShutdown interrupts graceful shutdown without waiting for work.
+	forceShutdown     chan struct{}
+	forceShutdownOnce sync.Once
 
 	// streamMux maps stream IDs to streams.
 	streamMux *stream.StreamMux
@@ -53,8 +51,11 @@ type Server struct {
 	// runSyncManager implements `wandb sync` operations.
 	runSyncManager *runsync.RunSyncManager
 
-	// xpuResourceManager manages costly resources for accelerator system metrics.
-	xpuResourceManager *monitor.XPUResourceManager
+	// sweepSchedBroker implements `wandb sweep-scheduler` sessions.
+	sweepSchedBroker *scheduler.IPCSessionBroker
+
+	// symonResourceManager manages the system metrics sidecar.
+	symonResourceManager *monitor.SymonResourceManager
 
 	// connectionsWG is the WaitGroup to wait for all connections to finish
 	// and for the serve goroutine to finish
@@ -99,10 +100,31 @@ type Server struct {
 	logLevel slog.Level
 }
 
-// Stop forces the server to shut down without waiting for in-flight work.
+// Shutdown requests a graceful server shutdown with the given run exit code.
+// It does not wait for connections or streams to finish.
+// The first shutdown request sets the exit code for streams still open.
+func (s *Server) Shutdown(exitCode int32) {
+	s.beginShutdown(exitCode, false)
+}
+
+func (s *Server) beginShutdown(exitCode int32, forceShutdown bool) {
+	s.shutdownOnce.Do(func() {
+		if forceShutdown {
+			s.interruptShutdown()
+		}
+		s.exitCode.Store(exitCode)
+		s.stopServer()
+	})
+}
+
+// ForceStop shuts down the server without waiting for in-flight work.
 func (s *Server) ForceStop() {
-	s.forceStopCancelFunc()
-	s.stopServer()
+	s.interruptShutdown()
+	s.Shutdown(1)
+}
+
+func (s *Server) interruptShutdown() {
+	s.forceShutdownOnce.Do(func() { close(s.forceShutdown) })
 }
 
 type ServerParams struct {
@@ -118,24 +140,23 @@ type ServerParams struct {
 
 func NewServer(params ServerParams) *Server {
 	serverLifetimeCtx, stopServer := context.WithCancel(context.Background())
-	forceStopCtx, forceStopCancelFunc := context.WithCancel(context.Background())
 
 	return &Server{
-		serverLifetimeCtx:   serverLifetimeCtx,
-		stopServer:          stopServer,
-		forceStopCtx:        forceStopCtx,
-		forceStopCancelFunc: forceStopCancelFunc,
-		streamMux:           stream.NewStreamMux(),
-		runSyncManager:      runsync.NewRunSyncManager(),
-		xpuResourceManager:  monitor.NewXPUResourceManager(params.EnableDCGMProfiling),
-		connectionsWG:       sync.WaitGroup{},
-		parentPID:           params.ParentPID,
-		detached:            params.Detached,
-		idleTimeout:         params.IdleTimeout,
-		commit:              params.Commit,
-		listenOnLocalhost:   params.ListenOnLocalhost,
-		loggerPath:          params.LoggerPath,
-		logLevel:            params.LogLevel,
+		serverLifetimeCtx:    serverLifetimeCtx,
+		stopServer:           stopServer,
+		forceShutdown:        make(chan struct{}),
+		streamMux:            stream.NewStreamMux(),
+		runSyncManager:       runsync.NewRunSyncManager(),
+		sweepSchedBroker:     scheduler.NewIPCSessionBroker(scheduler.NewTaskResolver),
+		symonResourceManager: monitor.NewSymonResourceManager(params.EnableDCGMProfiling),
+		connectionsWG:        sync.WaitGroup{},
+		parentPID:            params.ParentPID,
+		detached:             params.Detached,
+		idleTimeout:          params.IdleTimeout,
+		commit:               params.Commit,
+		listenOnLocalhost:    params.ListenOnLocalhost,
+		loggerPath:           params.LoggerPath,
+		logLevel:             params.LogLevel,
 	}
 }
 
@@ -147,11 +168,11 @@ func (s *Server) exitWhenParentIsGone() {
 		time.Sleep(IntervalCheckParentPidMilliseconds * time.Millisecond)
 	}
 
-	slog.Info("server: parent process exited, terminating service process")
+	slog.Info("server: parent process exited")
 
-	// The user process has exited, so there's no need to sync
-	// uncommitted data, and we can quit immediately.
-	s.ForceStop()
+	// Exit immediately if the parent was lost before shutdown began, but
+	// leave an existing graceful shutdown to finish on its own deadline.
+	s.beginShutdown(1, true)
 }
 
 func closeAll(listenerList []net.Listener) {
@@ -206,24 +227,24 @@ func (s *Server) Serve(portFile string) error {
 	// Stop accepting new connections.
 	closeListeners()
 
-	select {
-	case <-s.forceStopCtx.Done():
-		slog.Info("server: forced shutdown")
-		return ErrForcedShutdown
-	case <-s.waitForConnectionsToFinish():
-		slog.Info("server: all connections closed")
-		return nil
-	}
-}
-
-func (s *Server) waitForConnectionsToFinish() chan struct{} {
 	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		s.connectionsWG.Wait()
-		close(done)
+		select {
+		case <-s.forceShutdown:
+			return
+		default:
+		}
+		slog.Info("server: all connections closed")
+		s.streamMux.FinishAndCloseAllStreams(s.exitCode.Load())
 	}()
-
-	return done
+	select {
+	case <-s.forceShutdown:
+		slog.Info("server: forced shutdown")
+	case <-done:
+	}
+	return nil
 }
 
 // acceptConnections accepts incoming connections on the listener.
@@ -264,7 +285,7 @@ func (s *Server) acceptConnections(listener net.Listener) {
 		// Give up and shut down on any unexpected error.
 		if err != nil {
 			slog.Error("server: unknown error accepting connection", "error", err)
-			s.stopServer()
+			s.Shutdown(1)
 			return
 		}
 
@@ -289,16 +310,17 @@ func (s *Server) handleConnection(conn net.Conn) {
 
 	NewConnection(
 		s.serverLifetimeCtx,
-		s.stopServer,
+		func() { s.Shutdown(1) },
 		ConnectionParams{
-			ID:                 id,
-			Conn:               conn,
-			StreamMux:          s.streamMux,
-			RunSyncManager:     s.runSyncManager,
-			XPUResourceManager: s.xpuResourceManager,
-			Commit:             s.commit,
-			LoggerPath:         s.loggerPath,
-			LogLevel:           s.logLevel,
+			ID:                   id,
+			Conn:                 conn,
+			StreamMux:            s.streamMux,
+			RunSyncManager:       s.runSyncManager,
+			SweepSchedBroker:     s.sweepSchedBroker,
+			SymonResourceManager: s.symonResourceManager,
+			Commit:               s.commit,
+			LoggerPath:           s.loggerPath,
+			LogLevel:             s.logLevel,
 		},
 	).ManageConnectionData()
 }
@@ -341,9 +363,7 @@ func (s *Server) startIdleTimer() {
 		s.idleTimerMu.Unlock()
 
 		slog.Info("server: idle timeout reached, shutting down", "idle-timeout", s.idleTimeout)
-		s.stopServer()
-		// Gracefully finish and close all streams.
-		s.streamMux.FinishAndCloseAllStreams(0)
+		s.Shutdown(0)
 	})
 }
 

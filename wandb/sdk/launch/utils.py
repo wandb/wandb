@@ -5,23 +5,24 @@ import copy
 import json
 import logging
 import os
+import pathlib
 import platform
 import re
 import subprocess
 import sys
 from collections import defaultdict
 from collections.abc import Iterator
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import click
 
 import wandb
 import wandb.docker as docker
 from wandb import util
-from wandb.apis.internal import Api
 from wandb.sdk.launch.errors import LaunchError
 from wandb.sdk.launch.git_reference import GitReference
 from wandb.sdk.launch.wandb_reference import WandbReference
+from wandb.sdk.lib.paths import StrPath
 from wandb.sdk.wandb_config import Config
 
 from .builder.templates._wandb_bootstrap import (
@@ -35,6 +36,7 @@ FAILED_PACKAGES_REGEX = re.compile(
 
 if TYPE_CHECKING:  # pragma: no cover
     from wandb.sdk.launch.agent.job_status_tracker import JobAndRunStatusTracker
+    from wandb.sdk.launch.api import LaunchApi
 
 
 # TODO: this should be restricted to just Git repos and not S3 and stuff like that
@@ -148,9 +150,7 @@ def event_loop_thread_exec(func: Any) -> Any:
 
     async def wrapper(*args: Any, **kwargs: Any) -> Any:
         loop = asyncio.get_event_loop()
-        result = cast(
-            Any, await loop.run_in_executor(None, lambda: func(*args, **kwargs))
-        )
+        result = await loop.run_in_executor(None, lambda: func(*args, **kwargs))
         return result
 
     return wrapper
@@ -191,7 +191,7 @@ def get_project_from_job(job: str) -> str | None:
 def set_project_entity_defaults(
     uri: str | None,
     job: str | None,
-    api: Api,
+    api: LaunchApi,
     project: str | None,
     entity: str | None,
     launch_config: dict[str, Any] | None,
@@ -221,7 +221,7 @@ def set_project_entity_defaults(
     return project, entity
 
 
-def get_default_entity(api: Api, launch_config: dict[str, Any] | None):
+def get_default_entity(api: LaunchApi, launch_config: dict[str, Any] | None):
     config_entity = None
     if launch_config:
         config_entity = launch_config.get("entity")
@@ -240,7 +240,7 @@ def strip_resource_args_and_template_vars(launch_spec: dict[str, Any]) -> None:
 def construct_launch_spec(
     uri: str | None,
     job: str | None,
-    api: Api,
+    api: LaunchApi,
     name: str | None,
     project: str | None,
     entity: str | None,
@@ -603,19 +603,41 @@ def inject_restricted_security_context(manifest: Any) -> None:
                     )
 
 
-def validate_launch_resource_args(resource_args: dict[str, Any]) -> None:
+def validate_launch_resource_args(
+    resource_args: dict[str, Any],
+    *,
+    secure_mode: bool = False,
+) -> None:
+    """Validate runner-specific settings in the job's run spec.
+
+    Kubernetes and local-container runner-specific settings are always validated in
+    ``validate_kubernetes_resource_args`` and ``validate_local_container_resource_args``.
+
+    When ``secure_mode`` is True, arguments for runners other than ``kubernetes`` and ``local-container``
+    are rejected.
+
+    Args:
+        resource_args: Runner-specific settings from the job's run spec, keyed by runner name,
+            e.g. ``{"kubernetes": {...}}`` for Job manifest overrides or ``{"local-container": {...}}``
+            for ``docker run`` flags.
+        secure_mode: When True, arguments for runners other than ``kubernetes`` and ``local-container``
+            are rejected
+    """
     if not resource_args:
         return
     if not isinstance(resource_args, dict):
         raise LaunchError("resource_args must be a dictionary")
 
-    local_container_args = resource_args.get("local-container")
-    if local_container_args is not None:
-        validate_local_container_resource_args(local_container_args)
-
-    kubernetes_args = resource_args.get("kubernetes")
-    if kubernetes_args is not None:
-        validate_kubernetes_resource_args(kubernetes_args)
+    for runner, args in resource_args.items():
+        if runner == "kubernetes":
+            validate_kubernetes_resource_args(args or {})
+        elif runner == "local-container":
+            validate_local_container_resource_args(args or {})
+        elif secure_mode:
+            raise LaunchError(
+                f"Unsupported resource_args runner '{runner}' in secure mode: "
+                "no secure-mode resource argument policy is defined"
+            )
 
 
 def parse_wandb_uri(uri: str) -> tuple[str, str, str]:
@@ -717,10 +739,46 @@ def validate_wandb_python_deps(
     _logger.warning("Unable to validate local python dependencies")
 
 
+def ensure_path_within(root: StrPath, path: StrPath) -> pathlib.Path:
+    """Return `path` as a `pathlib.Path` if it resolves to a location inside `root`.
+
+    Symlinks are resolved on both sides, so this rejects absolute paths, `..`
+    segments and symlinks (including dangling ones) that point outside `root`.
+
+    Raises:
+        LaunchError: If `path` resolves outside of `root`.
+    """
+    root, path = pathlib.Path(root), pathlib.Path(path)
+    if not path.resolve().is_relative_to(root.resolve()):
+        raise LaunchError(f"Path {str(path)!r} resolves outside of {str(root)!r}")
+    return path
+
+
+def prepare_file_destination(root: StrPath, name: StrPath) -> pathlib.Path:
+    """Return the path `root/name`, ready to be written as a regular file.
+
+    `root` must be a directory the agent created (a job checkout or build
+    context). A symlink already at that path is removed so the write cannot
+    follow it, and a directory there is an error.
+
+    Raises:
+        LaunchError: If the parent directory resolves outside of `root` or
+            the path is a directory.
+    """
+    path = pathlib.Path(root) / name
+    ensure_path_within(root, path.parent)
+    if path.is_symlink():
+        path.unlink()
+    elif path.is_dir():
+        raise LaunchError(f"Expected a file at {str(name)!r} but found a directory")
+    return path
+
+
 def apply_patch(patch_string: str, dst_dir: str) -> None:
     """Applies a patch file to a directory."""
     _logger.info("Applying diff.patch")
-    with open(os.path.join(dst_dir, "diff.patch"), "w") as fp:
+    patch_path = prepare_file_destination(dst_dir, "diff.patch")
+    with open(patch_path, "w") as fp:
         fp.write(patch_string)
     try:
         subprocess.check_call(
@@ -763,7 +821,9 @@ def convert_jupyter_notebook_to_script(fname: str, project_dir: str) -> str:
 
     _logger.info("Converting notebook to script")
     new_name = fname.replace(".ipynb", ".py")
-    with open(os.path.join(project_dir, fname)) as fh:
+    notebook_path = ensure_path_within(project_dir, os.path.join(project_dir, fname))
+    script_path = prepare_file_destination(project_dir, new_name)
+    with open(notebook_path) as fh:
         nb = nbformat.reads(fh.read(), nbformat.NO_CONVERT)
         for cell in nb.cells:
             if cell.cell_type == "code":
@@ -777,7 +837,7 @@ def convert_jupyter_notebook_to_script(fname: str, project_dir: str) -> str:
     exporter = nbconvert.PythonExporter()
     source, meta = exporter.from_notebook_node(nb)
 
-    with open(os.path.join(project_dir, new_name), "w+") as fh:
+    with open(script_path, "w+") as fh:
         fh.writelines(source)
     return new_name
 
@@ -862,23 +922,6 @@ def resolve_build_and_registry_config(
     return resolved_build_config, resolved_registry_config
 
 
-def check_logged_in(api: Api) -> bool:
-    """Check if a user is logged in.
-
-    Raises an error if the viewer doesn't load (likely a broken API key). Expected time
-    cost is 0.1-0.2 seconds.
-    """
-    res = api.api.viewer()
-    if not res:
-        raise LaunchError(
-            "Could not connect with current API-key. "
-            "Please relogin using `wandb login --relogin`"
-            " and try again (see `wandb login --help` for more options)"
-        )
-
-    return True
-
-
 def make_name_dns_safe(name: str) -> str:
     resp = name.replace("_", "-").lower()
     resp = re.sub(r"[^a-z\.\-]", "", resp)
@@ -914,7 +957,7 @@ def make_k8s_label_safe(value: str) -> str:
 
 
 def warn_failed_packages_from_build_logs(
-    log: str, image_uri: str, api: Api, job_tracker: JobAndRunStatusTracker | None
+    log: str, image_uri: str, api: LaunchApi, job_tracker: JobAndRunStatusTracker | None
 ) -> None:
     match = FAILED_PACKAGES_REGEX.search(log)
     if match:
@@ -1058,6 +1101,36 @@ def get_current_python_version() -> tuple[str, str]:
     major = full_version[0]
     version = ".".join(full_version[:2]) if len(full_version) >= 2 else major + ".0"
     return version, major
+
+
+_PYTHON_BUILD_VERSION_RE = re.compile(r"[0-9]{1,2}\.[0-9]{1,3}")
+_PYTHON_RUNTIME_CHARS_RE = re.compile(r"[0-9A-Za-z.+_-]+")
+
+
+def get_python_build_version(python_version: str) -> tuple[str, str]:
+    """Return the ``(MAJOR.MINOR, MAJOR)`` pair used to build a job image.
+
+    The version is truncated to ``MAJOR.MINOR`` so a matching base image
+    exists (e.g. ``3.12.4`` and ``3.13.0rc2`` become ``3.12`` and ``3.13``).
+    The truncated value is interpolated into the generated Dockerfile and the
+    full value is written to ``runtime.txt``, so both are checked here.
+
+    Raises:
+        LaunchError: If the version is malformed.
+    """
+    # The value comes from job metadata or a launch spec (JSON/YAML), so it
+    # may not be a string despite the annotation.
+    if isinstance(python_version, str):
+        parts = python_version.split(".")[:2]
+        py_version = ".".join(parts)
+        if _PYTHON_BUILD_VERSION_RE.fullmatch(
+            py_version
+        ) and _PYTHON_RUNTIME_CHARS_RE.fullmatch(python_version):
+            return py_version, parts[0]
+    raise LaunchError(
+        f"Invalid Python version {python_version!r}. "
+        "Expected a version such as 3.10 or 3.10.12."
+    )
 
 
 def yield_containers(root: dict | list) -> Iterator[dict]:
