@@ -27,4 +27,8 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   hfRepoId hfRequestedRevision hfResolvedRevision
   entity { name } project { name } registryProject { name } registryCollectionName
   artifact { id } artifactRef registryRef
+  registryMembership {
+    versionIndex
+    artifactCollection { name project { name entity { name } } }
+  }
 }

@@ -417,11 +417,24 @@ class HuggingFaceImport:
         from wandb.sdk.artifacts._validators import FullArtifactPath
         from wandb.sdk.artifacts.artifact import Artifact
 
-        if (ref := self._current.registry_ref) is None:
+        if (
+            (membership := self._current.registry_membership) is not None
+            and (collection := membership.artifact_collection) is not None
+            and (project := collection.project) is not None
+            and membership.version_index is not None
+        ):
+            path = FullArtifactPath(
+                prefix=project.entity.name,
+                project=project.name,
+                name=f"{collection.name}:v{membership.version_index}",
+            )
+        elif (ref := self._current.registry_ref) is not None:
+            prefix, project_name, name = ref.split("/", 2)
+            path = FullArtifactPath(prefix=prefix, project=project_name, name=name)
+        else:
             return None
-        prefix, project, name = ref.split("/", 2)
         return Artifact._from_name(
-            path=FullArtifactPath(prefix=prefix, project=project, name=name),
+            path=path,
             service_api=self._service_api,
         )
 

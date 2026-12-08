@@ -52,6 +52,7 @@ def import_fragment_dict(
         "artifact": None,
         "artifactRef": None,
         "registryRef": None,
+        "registryMembership": None,
         "events": {"edges": [{"node": e} for e in (events or [])]},
     }
     fragment.update(overrides)
@@ -404,7 +405,29 @@ class TestHuggingFaceImports:
 
 
 class TestArtifactAccessors:
-    def test_registry_artifact_parses_ref(self, service_api, mocker: MockerFixture):
+    @mark.parametrize(
+        "membership,expected_path",
+        [
+            (None, ("acme", "wandb-registry-my-registry", "my-collection:v0")),
+            (
+                {
+                    "versionIndex": 0,
+                    "artifactCollection": {
+                        "__typename": "ArtifactPortfolio",
+                        "name": "renamed-collection",
+                        "project": {
+                            "name": "wandb-registry-renamed",
+                            "entity": {"name": "acme"},
+                        },
+                    },
+                },
+                ("acme", "wandb-registry-renamed", "renamed-collection:v0"),
+            ),
+        ],
+    )
+    def test_registry_artifact_parses_ref(
+        self, service_api, mocker: MockerFixture, membership, expected_path
+    ):
         from wandb.sdk.artifacts.artifact import Artifact
 
         artifact_id = "aXJ0aWZhY3Q6MTIz"
@@ -419,7 +442,7 @@ class TestArtifactAccessors:
         )
 
         def fetch_membership(*, path, service_api):
-            artifact = link if path.project == "wandb-registry-my-registry" else source
+            artifact = source if path.project == "huggingface-imports" else link
             artifact_instance_cache[artifact_id] = artifact
             return artifact
 
@@ -430,16 +453,13 @@ class TestArtifactAccessors:
             service_api,
             artifact={"id": artifact_id},
             registryRef="acme/wandb-registry-my-registry/my-collection:v0",
+            registryMembership=membership,
         )
 
         assert imp.registry_artifact() is link
 
         path = from_name.call_args.kwargs["path"]
-        assert (path.prefix, path.project, path.name) == (
-            "acme",
-            "wandb-registry-my-registry",
-            "my-collection:v0",
-        )
+        assert (path.prefix, path.project, path.name) == expected_path
 
         assert imp.artifact() is source
         path = from_name.call_args.kwargs["path"]

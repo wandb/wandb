@@ -1922,6 +1922,18 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   }
   artifactRef
   registryRef
+  registryMembership {
+    versionIndex
+    artifactCollection {
+      name
+      project {
+        name
+        entity {
+          name
+        }
+      }
+    }
+  }
 }
 """
 
@@ -1970,6 +1982,18 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   }
   artifactRef
   registryRef
+  registryMembership {
+    versionIndex
+    artifactCollection {
+      name
+      project {
+        name
+        entity {
+          name
+        }
+      }
+    }
+  }
 }
 """
 
@@ -2028,6 +2052,18 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   }
   artifactRef
   registryRef
+  registryMembership {
+    versionIndex
+    artifactCollection {
+      name
+      project {
+        name
+        entity {
+          name
+        }
+      }
+    }
+  }
 }
 """
 

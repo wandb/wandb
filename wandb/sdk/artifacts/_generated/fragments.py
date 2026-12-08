@@ -270,6 +270,9 @@ class RegistryHuggingFaceImportFragment(GQLResult):
     artifact: RegistryHuggingFaceImportFragmentArtifact | None
     artifact_ref: str | None = Field(alias="artifactRef")
     registry_ref: str | None = Field(alias="registryRef")
+    registry_membership: RegistryHuggingFaceImportFragmentRegistryMembership | None = (
+        Field(alias="registryMembership")
+    )
 
 
 class RegistryHuggingFaceImportFragmentEntity(GQLResult):
@@ -286,6 +289,37 @@ class RegistryHuggingFaceImportFragmentRegistryProject(GQLResult):
 
 class RegistryHuggingFaceImportFragmentArtifact(GQLResult):
     id: GQLId
+
+
+class RegistryHuggingFaceImportFragmentRegistryMembership(GQLResult):
+    version_index: int | None = Field(alias="versionIndex")
+    artifact_collection: (
+        RegistryHuggingFaceImportFragmentRegistryMembershipArtifactCollection | None
+    ) = Field(alias="artifactCollection")
+
+
+class RegistryHuggingFaceImportFragmentRegistryMembershipArtifactCollection(GQLResult):
+    typename__: Typename[
+        Literal["ArtifactCollection", "ArtifactPortfolio", "ArtifactSequence"]
+    ]
+    name: str
+    project: (
+        RegistryHuggingFaceImportFragmentRegistryMembershipArtifactCollectionProject
+        | None
+    )
+
+
+class RegistryHuggingFaceImportFragmentRegistryMembershipArtifactCollectionProject(
+    GQLResult
+):
+    name: str
+    entity: RegistryHuggingFaceImportFragmentRegistryMembershipArtifactCollectionProjectEntity
+
+
+class RegistryHuggingFaceImportFragmentRegistryMembershipArtifactCollectionProjectEntity(
+    GQLResult
+):
+    name: str
 
 
 class RegistryRoleFragment(GQLResult):
