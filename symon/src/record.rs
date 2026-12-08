@@ -3,8 +3,6 @@
 //! A sample covers every device and every process. A client sees only the
 //! GPUs it asked for, and the GPUs its process uses have the PROCESS binding.
 
-use std::collections::HashSet;
-
 use crate::metrics::{self, Field, Readings, Sample};
 use crate::wandb_internal::{AcceleratorType, Binding, SystemMetricsSample};
 
@@ -20,7 +18,6 @@ pub fn typed_record(
     pids: &[u32],
     gpu_device_ids: &[i32],
 ) -> SystemMetricsSample {
-    let gpus_in_use = gpus_in_use(sample, pids);
     let mut record = sample.record.clone();
     for (field, value) in values {
         field.set(&mut record, *value);
@@ -34,8 +31,10 @@ pub fn typed_record(
     });
     // Only NVML lists the processes on a device.
     for device in &mut record.accelerators {
-        if device.source == "nvml" && sample.gpu_pids.contains_key(&device.index) {
-            device.set_binding(if gpus_in_use.contains(&device.index) {
+        if device.source == "nvml"
+            && let Some(users) = sample.gpu_pids.get(&(device.index, device.uuid.clone()))
+        {
+            device.set_binding(if users.iter().any(|pid| pids.contains(pid)) {
                 Binding::Process
             } else {
                 Binding::Visible
@@ -47,16 +46,6 @@ pub fn typed_record(
         metrics::merge(&mut record, &readings.record);
     }
     record
-}
-
-/// The GPUs any of the processes in `pids` use, by device index.
-fn gpus_in_use(sample: &Sample, pids: &[u32]) -> HashSet<u32> {
-    sample
-        .gpu_pids
-        .iter()
-        .filter(|(_, users)| users.iter().any(|pid| pids.contains(pid)))
-        .map(|(device, _)| *device)
-        .collect()
 }
 
 #[cfg(test)]
@@ -78,7 +67,11 @@ mod tests {
                 accelerators: vec![gpu(0), gpu(1)],
                 ..Default::default()
             },
-            gpu_pids: [(0, vec![42]), (1, vec![7])].into(),
+            gpu_pids: [
+                ((0, String::new()), vec![42]),
+                ((1, String::new()), vec![7]),
+            ]
+            .into(),
             ..Default::default()
         };
         let values = [
