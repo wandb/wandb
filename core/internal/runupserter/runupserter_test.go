@@ -109,7 +109,6 @@ func TestInitRun_MakesCorrectRequest(t *testing.T) {
 					"test": {"value": 123},
 					"_wandb": {"value": {
 						"python_version": "test python",
-						"m": [],
 						"t": {
 							"4": "test python",
 							"12": "%s"
@@ -549,7 +548,7 @@ func TestUpdateConfig_Uploads(t *testing.T) {
 			requests[1],
 			gqlmock.GQLVar("config", gqlmock.JSONEq(fmt.Sprintf(`
 					{
-						"_wandb": {"value": {"m": [], "t": {"12": "%s"}}},
+						"_wandb": {"value": {"t": {"12": "%s"}}},
 						"test key": {"value": "test value"}
 					}
 				`, version.Version))))
@@ -573,7 +572,9 @@ func TestUpdateEnvironment_Uploads(t *testing.T) {
 			requests[1],
 			gqlmock.GQLVar("config", gqlmock.JSONEq(fmt.Sprintf(`
 					{
-						"_wandb": {"value": {"m": [], "e": {"test": {"writerId": "test"}}, "t": {"12": "%s"}}}
+						"_wandb": {"value": {"e":
+							{"test": {"writerId": "test"}}, "t": {"12": "%s"}
+						}}
 					}
 				`, version.Version))))
 	})
@@ -596,7 +597,6 @@ func TestUpdateTelemetry_Uploads(t *testing.T) {
 					{
 						"_wandb": {"value": {
 							"python_version": "test python version",
-							"m": [],
 							"t": {
 								"4": "test python version",
 								"12": "%s"

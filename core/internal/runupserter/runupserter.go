@@ -117,9 +117,6 @@ func InitRun(
 		panic("runupserter: RunRecord is nil")
 	}
 
-	// Initialize run environment info.
-	environment := runenvironment.New(runRecord.SegmentId)
-
 	// Initialize the run config.
 	config := runconfig.New()
 	config.ApplyChangeRecord(runRecord.Config,
@@ -132,11 +129,7 @@ func InitRun(
 	telemetry := &spb.TelemetryRecord{}
 	proto.Merge(telemetry, runRecord.Telemetry)
 	telemetry.CoreVersion = version.Version
-	config.AddInternalData(
-		telemetry,
-		make([]map[string]any, 0),
-		environment.ToRunConfigData(),
-	)
+	config.SetTelemetry(telemetry)
 
 	// Initialize other run metadata.
 	runParams := runbranch.NewRunParams(runRecord, params.Settings)
@@ -179,7 +172,7 @@ func InitRun(
 		config:      config,
 		telemetry:   telemetry,
 		metrics:     runmetric.New(),
-		environment: environment,
+		environment: runenvironment.New(runRecord.SegmentId),
 	}
 
 	// If resuming, rewinding or forking, we need to modify metadata
@@ -292,12 +285,7 @@ func (upserter *RunUpserter) UpdateTelemetry(telemetry *spb.TelemetryRecord) {
 	defer upserter.mu.Unlock()
 
 	proto.Merge(upserter.telemetry, telemetry)
-
-	upserter.config.AddInternalData(
-		upserter.telemetry,
-		upserter.metrics.ToRunConfigData(),
-		upserter.environment.ToRunConfigData(),
-	)
+	upserter.config.SetTelemetry(upserter.telemetry)
 
 	upserter.isConfigDirty = true
 	upserter.signalDirty()
@@ -309,12 +297,7 @@ func (upserter *RunUpserter) UpdateEnvironment(metadata *spb.EnvironmentRecord) 
 	defer upserter.mu.Unlock()
 
 	upserter.environment.ProcessRecord(metadata)
-
-	upserter.config.AddInternalData(
-		upserter.telemetry,
-		upserter.metrics.ToRunConfigData(),
-		upserter.environment.ToRunConfigData(),
-	)
+	upserter.config.SetEnvironment(upserter.environment.ToRunConfigData())
 
 	upserter.isConfigDirty = true
 	upserter.signalDirty()
@@ -338,12 +321,7 @@ func (upserter *RunUpserter) UpdateMetrics(metric *spb.MetricRecord) {
 		)
 		return
 	}
-
-	upserter.config.AddInternalData(
-		upserter.telemetry,
-		upserter.metrics.ToRunConfigData(),
-		upserter.environment.ToRunConfigData(),
-	)
+	upserter.config.SetCustomMetrics(upserter.metrics.ToRunConfigData())
 
 	upserter.isConfigDirty = true
 	upserter.signalDirty()
