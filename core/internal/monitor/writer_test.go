@@ -1,10 +1,12 @@
 package monitor
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,6 +32,13 @@ func TestWriterInfo_RanksAndSchedulerJob(t *testing.T) {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
+
+	// /proc/<pid>/environ is empty until the child's exec finishes.
+	environ := fmt.Sprintf("/proc/%d/environ", cmd.Process.Pid)
+	require.Eventually(t, func() bool {
+		data, _ := os.ReadFile(environ)
+		return len(data) > 0
+	}, time.Second, time.Millisecond)
 
 	writer := writerInfo("writer-id", "", int32(cmd.Process.Pid))
 	assert.NotNil(t, writer.Rank)
