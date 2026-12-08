@@ -33,13 +33,20 @@ option go_package = "core/pkg/service_go_proto";
 //
 // A field that was not measured is absent, never zero.
 message SystemMetricsSample {
+  // When the sample was taken: the time its collection started, on the
+  // writer's clock. Readings of a current state, such as memory in use or
+  // a temperature, are from this moment.
   google.protobuf.Timestamp timestamp = 1;
 
-  // The subscriber's sampling interval.
-  uint32 interval_ms = 2;
+  // The length of the window the sample covers, which ends at `timestamp`:
+  // the time since the writer's previous sample was taken. Readings that
+  // describe a period, such as utilization and rates, are averages over
+  // this window. 0 for a writer's first sample.
+  uint32 window_ms = 2;
 
-  // Samples dropped before this one because the subscriber did not read
-  // them. Each one is a gap of interval_ms.
+  // Samples taken before this one that the writer lost because it did not
+  // read them in time. This sample's window starts at the last of them, so
+  // the time before that, back to the previous sample, has no data.
   uint32 dropped_samples = 3;
 
   // Who wrote the sample. Set by wandb-core.
