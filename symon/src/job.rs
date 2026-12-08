@@ -65,22 +65,44 @@ impl Job {
     }
 }
 
-/// The environment the process with `pid` started with, or this process's
-/// own, which it inherits from the process it monitors, where another's
-/// cannot be read.
+/// The environment of the process with `pid`.
+///
+/// On Linux it is the one the process started with. If the process is the
+/// one that started wandb-core, the parent of this process, this process's
+/// own environment is a later copy of it and supplies the variables that
+/// the process set after it started. Where another's environment cannot be
+/// read, it is this process's own.
 fn environment(pid: u32) -> HashMap<String, String> {
+    let own = || {
+        std::env::vars_os()
+            .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+    };
     #[cfg(target_os = "linux")]
     if let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) {
-        return environ
+        let mut environment: HashMap<String, String> = environ
             .split(|byte| *byte == 0)
             .filter_map(|entry| std::str::from_utf8(entry).ok()?.split_once('='))
             .map(|(name, value)| (name.to_string(), value.to_string()))
             .collect();
+        if grandparent() == Some(pid) {
+            for (name, value) in own() {
+                environment.entry(name).or_insert(value);
+            }
+        }
+        return environment;
     }
     let _ = pid;
-    std::env::vars_os()
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-        .collect()
+    own().collect()
+}
+
+/// The PID of the parent of this process's parent.
+#[cfg(target_os = "linux")]
+fn grandparent() -> Option<u32> {
+    let parent = std::os::unix::process::parent_id();
+    std::fs::read_to_string(format!("/proc/{parent}/status"))
+        .ok()?
+        .lines()
+        .find_map(|line| line.strip_prefix("PPid:")?.trim().parse().ok())
 }
 
 #[cfg(test)]
