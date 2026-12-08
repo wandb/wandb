@@ -270,7 +270,6 @@ class RegistryHuggingFaceImportFragment(GQLResult):
     artifact: RegistryHuggingFaceImportFragmentArtifact | None
     artifact_ref: str | None = Field(alias="artifactRef")
     registry_ref: str | None = Field(alias="registryRef")
-    events: RegistryHuggingFaceImportFragmentEvents
 
 
 class RegistryHuggingFaceImportFragmentEntity(GQLResult):
@@ -287,21 +286,6 @@ class RegistryHuggingFaceImportFragmentRegistryProject(GQLResult):
 
 class RegistryHuggingFaceImportFragmentArtifact(GQLResult):
     id: GQLId
-
-
-class RegistryHuggingFaceImportFragmentEvents(GQLResult):
-    edges: list[RegistryHuggingFaceImportFragmentEventsEdges]
-
-
-class RegistryHuggingFaceImportFragmentEventsEdges(GQLResult):
-    node: RegistryHuggingFaceImportFragmentEventsEdgesNode
-
-
-class RegistryHuggingFaceImportFragmentEventsEdgesNode(GQLResult):
-    id: GQLId
-    time: str
-    name: str
-    message: str | None
 
 
 class RegistryRoleFragment(GQLResult):

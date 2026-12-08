@@ -14,6 +14,9 @@ from wandb.apis.public.registries import (
 )
 from wandb.errors.errors import CommError
 from wandb.sdk.artifacts._generated import RegistryHuggingFaceImportFragment
+from wandb.sdk.artifacts._generated.registry_hugging_face_import import (
+    RegistryHuggingFaceImportRegistryHuggingFaceImport,
+)
 from wandb.sdk.artifacts.exceptions import WaitTimeoutError
 from wandb.sdk.lib.service.service_connection import WandbApiFailedError
 
@@ -186,7 +189,7 @@ class TestImportFromHuggingFace:
             }
         )
 
-        registry.import_from_huggingface(
+        imported = registry.import_from_huggingface(
             "org/model",
             entity="my-team",
             project="huggingface-imports",
@@ -214,6 +217,7 @@ class TestImportFromHuggingFace:
             "idempotencyKey": variables["input"]["idempotencyKey"],
         }
         assert re.fullmatch(r"[0-9a-f]{32}", variables["input"]["idempotencyKey"])
+        assert imported.events == []
 
     def test_mutation_failure_mentions_key(self, registry, service_api, gql):
         gql.payloads.append(WandbApiFailedError("server says no"))
@@ -242,7 +246,7 @@ class TestImportFromHuggingFace:
 
 
 def make_import(service_api: MagicMock, **overrides: Any) -> HuggingFaceImport:
-    fragment = RegistryHuggingFaceImportFragment.model_validate(
+    fragment = RegistryHuggingFaceImportRegistryHuggingFaceImport.model_validate(
         import_fragment_dict(**overrides)
     )
     return HuggingFaceImport(service_api, fragment)
@@ -258,7 +262,11 @@ class TestWait:
         mocker.patch("time.sleep")
         mocker.patch("time.monotonic")
         termlog = mocker.patch("wandb.apis.public.registries.huggingface.termlog")
-        imp = make_import(service_api, events=[event("e1", "started")])
+        imp = HuggingFaceImport(
+            service_api,
+            RegistryHuggingFaceImportFragment.model_validate(import_fragment_dict()),
+        )
+        assert imp.events == []
         gql.payloads.extend(
             [
                 # refresh() -> still RUNNING, with a new event
@@ -386,6 +394,7 @@ class TestHuggingFaceImports:
         results = list(imports)
 
         assert [i.id for i in results] == ["aW1wb3J0OjE=", "aW1wb3J0OjI="]
+        assert all(i.events == [] for i in results)
         _, vars1 = gql.calls[0]
         _, vars2 = gql.calls[1]
         assert vars1["states"] == ["RUNNING"]

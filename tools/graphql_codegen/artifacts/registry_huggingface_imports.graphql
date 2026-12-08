@@ -9,7 +9,10 @@ mutation CreateRegistryHuggingFaceImport($input: CreateRegistryHuggingFaceImport
   createRegistryHuggingFaceImport(input: $input) { registryHuggingFaceImport { ...RegistryHuggingFaceImportFragment } }
 }
 query RegistryHuggingFaceImport($id: ID!) {
-  registryHuggingFaceImport(id: $id) { ...RegistryHuggingFaceImportFragment }
+  registryHuggingFaceImport(id: $id) {
+    ...RegistryHuggingFaceImportFragment
+    events { edges { node { id time name message } } }
+  }
 }
 query RegistryHuggingFaceImports($organization: String!, $cursor: String, $perPage: Int, $states: [RegistryHuggingFaceImportState!], $includeDeleted: Boolean) {
   organization(name: $organization) {
@@ -24,5 +27,4 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   hfRepoId hfRequestedRevision hfResolvedRevision
   entity { name } project { name } registryProject { name } registryCollectionName
   artifact { id } artifactRef registryRef
-  events { edges { node { id time name message } } }
 }

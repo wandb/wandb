@@ -261,7 +261,19 @@ class HuggingFaceImport:
 
     @property
     def events(self) -> list[HuggingFaceImportEvent]:
-        """The events recorded for the import, oldest first."""
+        """The events recorded for the import, oldest first.
+
+        Handles returned by list or create requests have no events until
+        `refresh()` is called. `wait()` refreshes events while polling.
+        """
+        from wandb.sdk.artifacts._generated.registry_hugging_face_import import (
+            RegistryHuggingFaceImportRegistryHuggingFaceImport,
+        )
+
+        if not isinstance(
+            self._current, RegistryHuggingFaceImportRegistryHuggingFaceImport
+        ):
+            return []
         return [
             HuggingFaceImportEvent(
                 id=edge.node.id,

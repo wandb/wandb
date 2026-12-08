@@ -5,15 +5,39 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from wandb._pydantic import GQLResult
+from wandb._pydantic import GQLId, GQLResult
 
 from .fragments import RegistryHuggingFaceImportFragment
 
 
 class RegistryHuggingFaceImport(GQLResult):
-    registry_hugging_face_import: RegistryHuggingFaceImportFragment | None = Field(
-        alias="registryHuggingFaceImport"
-    )
+    registry_hugging_face_import: (
+        RegistryHuggingFaceImportRegistryHuggingFaceImport | None
+    ) = Field(alias="registryHuggingFaceImport")
+
+
+class RegistryHuggingFaceImportRegistryHuggingFaceImport(
+    RegistryHuggingFaceImportFragment
+):
+    events: RegistryHuggingFaceImportRegistryHuggingFaceImportEvents
+
+
+class RegistryHuggingFaceImportRegistryHuggingFaceImportEvents(GQLResult):
+    edges: list[RegistryHuggingFaceImportRegistryHuggingFaceImportEventsEdges]
+
+
+class RegistryHuggingFaceImportRegistryHuggingFaceImportEventsEdges(GQLResult):
+    node: RegistryHuggingFaceImportRegistryHuggingFaceImportEventsEdgesNode
+
+
+class RegistryHuggingFaceImportRegistryHuggingFaceImportEventsEdgesNode(GQLResult):
+    id: GQLId
+    time: str
+    name: str
+    message: str | None
 
 
 RegistryHuggingFaceImport.model_rebuild()
+RegistryHuggingFaceImportRegistryHuggingFaceImport.model_rebuild()
+RegistryHuggingFaceImportRegistryHuggingFaceImportEvents.model_rebuild()
+RegistryHuggingFaceImportRegistryHuggingFaceImportEventsEdges.model_rebuild()

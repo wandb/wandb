@@ -1922,16 +1922,6 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   }
   artifactRef
   registryRef
-  events {
-    edges {
-      node {
-        id
-        time
-        name
-        message
-      }
-    }
-  }
 }
 """
 
@@ -1939,6 +1929,16 @@ REGISTRY_HUGGING_FACE_IMPORT_GQL = """
 query RegistryHuggingFaceImport($id: ID!) {
   registryHuggingFaceImport(id: $id) {
     ...RegistryHuggingFaceImportFragment
+    events {
+      edges {
+        node {
+          id
+          time
+          name
+          message
+        }
+      }
+    }
   }
 }
 
@@ -1970,16 +1970,6 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   }
   artifactRef
   registryRef
-  events {
-    edges {
-      node {
-        id
-        time
-        name
-        message
-      }
-    }
-  }
 }
 """
 
@@ -2038,16 +2028,6 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   }
   artifactRef
   registryRef
-  events {
-    edges {
-      node {
-        id
-        time
-        name
-        message
-      }
-    }
-  }
 }
 """
 
