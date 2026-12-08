@@ -296,14 +296,18 @@ func (MetricInfo_Kind) EnumDescriptor() ([]byte, []int) {
 // A field that was not measured is absent, never zero.
 type SystemMetricsSample struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// When the sweep that produced the sample was scheduled, not when its
-	// collection finished.
+	// When the sample was taken: the time its collection started, on the
+	// writer's clock. Readings of a current state, such as memory in use or
+	// a temperature, are from this moment.
 	Timestamp *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
-	// Milliseconds since the previous sweep that was due for this subscriber.
-	// Zero for the first such sweep.
-	IntervalMs uint32 `protobuf:"varint,2,opt,name=interval_ms,json=intervalMs,proto3" json:"interval_ms,omitempty"`
-	// Samples dropped before this one because the subscriber did not read
-	// them.
+	// The length of the window the sample covers, which ends at `timestamp`:
+	// the time since the writer's previous sample was taken. Readings that
+	// describe a period, such as utilization and rates, are averages over
+	// this window. 0 for a writer's first sample.
+	WindowMs uint32 `protobuf:"varint,2,opt,name=window_ms,json=windowMs,proto3" json:"window_ms,omitempty"`
+	// Samples taken before this one that the writer lost because it did not
+	// read them in time. This sample's window starts at the last of them, so
+	// the time before that, back to the previous sample, has no data.
 	DroppedSamples uint32 `protobuf:"varint,3,opt,name=dropped_samples,json=droppedSamples,proto3" json:"dropped_samples,omitempty"`
 	// Who wrote the sample. Set by wandb-core.
 	Writer *WriterInfo  `protobuf:"bytes,4,opt,name=writer,proto3" json:"writer,omitempty"`
@@ -366,9 +370,9 @@ func (x *SystemMetricsSample) GetTimestamp() *timestamppb.Timestamp {
 	return nil
 }
 
-func (x *SystemMetricsSample) GetIntervalMs() uint32 {
+func (x *SystemMetricsSample) GetWindowMs() uint32 {
 	if x != nil {
-		return x.IntervalMs
+		return x.WindowMs
 	}
 	return 0
 }
@@ -2999,11 +3003,10 @@ var File_wandb_proto_wandb_system_metrics_proto protoreflect.FileDescriptor
 
 const file_wandb_proto_wandb_system_metrics_proto_rawDesc = "" +
 	"\n" +
-	"&wandb/proto/wandb_system_metrics.proto\x12\x0ewandb_internal\x1a google/protobuf/descriptor.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc3\x05\n" +
+	"&wandb/proto/wandb_system_metrics.proto\x12\x0ewandb_internal\x1a google/protobuf/descriptor.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xbf\x05\n" +
 	"\x13SystemMetricsSample\x128\n" +
-	"\ttimestamp\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12\x1f\n" +
-	"\vinterval_ms\x18\x02 \x01(\rR\n" +
-	"intervalMs\x12'\n" +
+	"\ttimestamp\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12\x1b\n" +
+	"\twindow_ms\x18\x02 \x01(\rR\bwindowMs\x12'\n" +
 	"\x0fdropped_samples\x18\x03 \x01(\rR\x0edroppedSamples\x122\n" +
 	"\x06writer\x18\x04 \x01(\v2\x1a.wandb_internal.WriterInfoR\x06writer\x12/\n" +
 	"\x04host\x18\x05 \x01(\v2\x1b.wandb_internal.HostMetricsR\x04host\x128\n" +

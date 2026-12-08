@@ -48,9 +48,9 @@ DISTRIBUTION_FIELD_NUMBER: _ClassVar[int]
 distribution: _descriptor.FieldDescriptor
 
 class SystemMetricsSample(_message.Message):
-    __slots__ = ("timestamp", "interval_ms", "dropped_samples", "writer", "host", "process", "sdk", "accelerators", "tpu_runtime", "trainium_host", "generic", "sequence", "sampling_interval_ms")
+    __slots__ = ("timestamp", "window_ms", "dropped_samples", "writer", "host", "process", "sdk", "accelerators", "tpu_runtime", "trainium_host", "generic", "sequence", "sampling_interval_ms")
     TIMESTAMP_FIELD_NUMBER: _ClassVar[int]
-    INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
+    WINDOW_MS_FIELD_NUMBER: _ClassVar[int]
     DROPPED_SAMPLES_FIELD_NUMBER: _ClassVar[int]
     WRITER_FIELD_NUMBER: _ClassVar[int]
     HOST_FIELD_NUMBER: _ClassVar[int]
@@ -63,7 +63,7 @@ class SystemMetricsSample(_message.Message):
     SEQUENCE_FIELD_NUMBER: _ClassVar[int]
     SAMPLING_INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
     timestamp: _timestamp_pb2.Timestamp
-    interval_ms: int
+    window_ms: int
     dropped_samples: int
     writer: WriterInfo
     host: HostMetrics
@@ -75,7 +75,7 @@ class SystemMetricsSample(_message.Message):
     generic: _containers.RepeatedCompositeFieldContainer[GenericMetric]
     sequence: int
     sampling_interval_ms: int
-    def __init__(self, timestamp: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., interval_ms: _Optional[int] = ..., dropped_samples: _Optional[int] = ..., writer: _Optional[_Union[WriterInfo, _Mapping]] = ..., host: _Optional[_Union[HostMetrics, _Mapping]] = ..., process: _Optional[_Union[ProcessMetrics, _Mapping]] = ..., sdk: _Optional[_Union[SdkMetrics, _Mapping]] = ..., accelerators: _Optional[_Iterable[_Union[AcceleratorMetrics, _Mapping]]] = ..., tpu_runtime: _Optional[_Union[TpuRuntimeMetrics, _Mapping]] = ..., trainium_host: _Optional[_Union[TrainiumHostMetrics, _Mapping]] = ..., generic: _Optional[_Iterable[_Union[GenericMetric, _Mapping]]] = ..., sequence: _Optional[int] = ..., sampling_interval_ms: _Optional[int] = ...) -> None: ...
+    def __init__(self, timestamp: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., window_ms: _Optional[int] = ..., dropped_samples: _Optional[int] = ..., writer: _Optional[_Union[WriterInfo, _Mapping]] = ..., host: _Optional[_Union[HostMetrics, _Mapping]] = ..., process: _Optional[_Union[ProcessMetrics, _Mapping]] = ..., sdk: _Optional[_Union[SdkMetrics, _Mapping]] = ..., accelerators: _Optional[_Iterable[_Union[AcceleratorMetrics, _Mapping]]] = ..., tpu_runtime: _Optional[_Union[TpuRuntimeMetrics, _Mapping]] = ..., trainium_host: _Optional[_Union[TrainiumHostMetrics, _Mapping]] = ..., generic: _Optional[_Iterable[_Union[GenericMetric, _Mapping]]] = ..., sequence: _Optional[int] = ..., sampling_interval_ms: _Optional[int] = ...) -> None: ...
 
 class WriterInfo(_message.Message):
     __slots__ = ("id", "label", "hostname", "rank", "local_rank", "node_rank", "world_size", "scheduler_job")
