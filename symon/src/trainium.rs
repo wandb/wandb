@@ -19,7 +19,7 @@ use tokio::process::{Child, Command};
 use crate::metrics::{MetricValue, Readings, Sample, Scope};
 use crate::monitors::Collector;
 use crate::wandb_internal::{
-    AcceleratorMetrics, AcceleratorType, EnvironmentRecord, SystemMetricsSample,
+    AcceleratorMetrics, AcceleratorType, Binding, EnvironmentRecord, SystemMetricsSample,
     TrainiumHostMetrics, TrainiumInfo, TrainiumMetrics, accelerator_metrics::Vendor,
 };
 
@@ -157,7 +157,7 @@ impl Collector for Trainium {
             let Some(entry) = entry else {
                 continue;
             };
-            let record = record(&entry["report"], local_rank.as_deref());
+            let record = record(entry, scope.pid, local_rank.as_deref());
             if record != SystemMetricsSample::default() {
                 sample.scoped.insert(
                     scope.clone(),
@@ -205,10 +205,10 @@ impl Collector for Trainium {
     }
 }
 
-/// The typed record of a `neuron_runtime_data` report: an accelerator per
-/// NeuronCore and the host memory. With `local_rank` set, only that
-/// NeuronCore is reported.
-fn record(report: &Value, local_rank: Option<&str>) -> SystemMetricsSample {
+/// Reads NeuronCores and host memory from a `neuron_runtime_data` entry.
+/// With `local_rank` set, only that NeuronCore is reported.
+fn record(entry: &Value, scope_pid: u32, local_rank: Option<&str>) -> SystemMetricsSample {
+    let report = &entry["report"];
     let keep = |core: &str| local_rank.is_none_or(|rank| rank == core);
     let bytes = |value: &Value| value.as_f64().map(|value| value as u64);
     let mut cores: BTreeMap<u32, AcceleratorMetrics> = BTreeMap::new();
@@ -234,6 +234,12 @@ fn record(report: &Value, local_rank: Option<&str>) -> SystemMetricsSample {
                 bytes(&usage["model_shared_scratchpad"]);
             trainium.memory_runtime_bytes = bytes(&usage["runtime_memory"]);
             trainium.memory_tensors_bytes = bytes(&usage["tensors"]);
+        }
+    }
+
+    if scope_pid > 0 && entry["pid"].as_f64() == Some(f64::from(scope_pid)) {
+        for core in cores.values_mut() {
+            core.set_binding(Binding::Process);
         }
     }
 
@@ -312,7 +318,11 @@ mod tests {
             }
         });
 
-        let record = record(&report, Some("0"));
+        let read = |entry_pid: u32, scope_pid| {
+            let entry = serde_json::json!({"pid": entry_pid, "report": report});
+            record(&entry, scope_pid, Some("0"))
+        };
+        let record = read(101, 101);
 
         let host = record.trainium_host.unwrap();
         assert_eq!(host.host_memory_bytes, Some(610705408));
@@ -321,10 +331,15 @@ mod tests {
         let [core] = record.accelerators.as_slice() else {
             panic!("expected one NeuronCore");
         };
+        assert_eq!(core.binding(), Binding::Process);
         assert_eq!(core.utilization_ratio, Some(1.3631567613356375 / 100.0));
         let Some(Vendor::Trainium(memory)) = &core.vendor else {
             panic!("no Trainium fields");
         };
         assert_eq!(memory.memory_model_code_bytes, Some(101125344));
+        for (entry_pid, scope_pid) in [(101, 202), (101, 0), (0, 0)] {
+            let fallback = read(entry_pid, scope_pid);
+            assert_eq!(fallback.accelerators[0].binding(), Binding::Unspecified);
+        }
     }
 }

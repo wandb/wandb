@@ -1388,7 +1388,8 @@ mod tests {
             (Field::CpuSocketUser(index), 2.0),
             (Field::CpuSocketSystem(index), 1.0),
         ];
-        let record = crate::record::typed_record(&first, Some(readings), &values, &[], &[]);
+        let job = crate::job::Job::default();
+        let record = crate::record::typed_record(&first, Some(readings), &values, &[], &job, &[]);
         sockets[0].user_time_s = Some(2.0);
         sockets[0].system_time_s = Some(1.0);
         assert_eq!(record.host.unwrap().cpu.unwrap().sockets, sockets);
