@@ -451,8 +451,13 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
         """Silences the default logging to stderr."""
 
 
-class _CallbackServer(http.server.HTTPServer):
-    """A server on an ephemeral loopback port that receives the redirect."""
+class _CallbackServer(socketserver.TCPServer):
+    """A server on an ephemeral loopback port that receives the redirect.
+
+    Not an http.server.HTTPServer, which looks up its hostname on bind and
+    can block for over 30 seconds, as on some macOS machines.
+    https://github.com/actions/runner-images/issues/14409
+    """
 
     def __init__(
         self,
@@ -466,7 +471,8 @@ class _CallbackServer(http.server.HTTPServer):
         self.state = state
         self.exchange = exchange
         self.request_timeout = request_timeout
-        self.redirect_uri = f"http://127.0.0.1:{self.server_port}{_CALLBACK_PATH}"
+        port = self.server_address[1]
+        self.redirect_uri = f"http://127.0.0.1:{port}{_CALLBACK_PATH}"
         self.success_url = _page_url(host, _SUCCESS_PATH)
         self.cancelled_url = _page_url(host, _CANCELLED_PATH)
 
@@ -475,16 +481,6 @@ class _CallbackServer(http.server.HTTPServer):
 
         # When the login gives up; set by _wait_for_login.
         self.deadline = float("inf")
-
-    @override
-    def server_bind(self) -> None:
-        # HTTPServer.server_bind() calls socket.getfqdn(), whose reverse DNS
-        # lookup can block for over 30 seconds, as on some macOS machines.
-        # https://github.com/actions/runner-images/issues/14409
-        socketserver.TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name = str(host)
-        self.server_port = int(port)
 
     def remaining(self) -> float:
         """Returns the seconds left before the deadline."""
