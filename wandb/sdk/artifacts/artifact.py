@@ -139,6 +139,12 @@ _REGISTRY_NOT_FOUND_HINT: Final[str] = (
 )
 
 
+def _reraise_registry_not_found(err: WandbApiFailedError) -> None:
+    if err.response and err.response.graphql_error_code == _REGISTRY_NOT_FOUND_CODE:
+        base = (err.response.message or str(err)).rstrip(".")
+        raise CommError(f"{base}. {_REGISTRY_NOT_FOUND_HINT}", err) from err
+
+
 def _resolve_aliases(
     src_art: ArtifactFragment,
     *,
@@ -2779,12 +2785,7 @@ class Artifact:
                 parse=LinkArtifact.model_validate_json,
             )
         except WandbApiFailedError as e:
-            if (
-                e.response is not None
-                and e.response.graphql_error_code == _REGISTRY_NOT_FOUND_CODE
-            ):
-                base = (e.response.message or str(e)).rstrip(".")
-                raise CommError(f"{base}. {_REGISTRY_NOT_FOUND_HINT}", e) from e
+            _reraise_registry_not_found(e)
             raise
 
         # Newer server versions can return artifactMembership directly in the response
