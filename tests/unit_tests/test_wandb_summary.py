@@ -90,6 +90,7 @@ def test_iter_and_contains():
     assert list(s) == ["a"]
     assert "a" in s
     assert "b" not in s
+    assert "_wandb" not in s
 
 
 def test_cb_attrib():
