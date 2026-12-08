@@ -383,11 +383,22 @@ class HuggingFaceImport:
 
     def artifact(self) -> Artifact | None:
         """The imported artifact, or `None` until the import produces one."""
+        from wandb.sdk.artifacts._validators import FullArtifactPath
         from wandb.sdk.artifacts.artifact import Artifact
 
         if (artifact := self._current.artifact) is None:
             return None
-        return Artifact._from_id(artifact.id, self._service_api)
+        source = Artifact._from_id(artifact.id, self._service_api)
+        if source is not None and source.is_link:
+            return Artifact._from_name(
+                path=FullArtifactPath(
+                    prefix=source.source_entity,
+                    project=source.source_project,
+                    name=source.source_name,
+                ),
+                service_api=self._service_api,
+            )
+        return source
 
     def registry_artifact(self) -> Artifact | None:
         """The linked registry version, or `None` until the import produces one."""

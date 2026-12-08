@@ -397,14 +397,32 @@ class TestHuggingFaceImports:
 class TestArtifactAccessors:
     def test_registry_artifact_parses_ref(self, service_api, mocker: MockerFixture):
         from wandb.sdk.artifacts.artifact import Artifact
+        from wandb.sdk.artifacts.artifact_instance_cache import artifact_instance_cache
 
-        from_name = mocker.patch.object(Artifact, "_from_name")
+        artifact_id = "aXJ0aWZhY3Q6MTIz"
+        link = mocker.Mock(spec=Artifact)
+        link.source_entity = "my-team"
+        link.source_project = "huggingface-imports"
+        link.source_name = "org-model:v2"
+        link.is_link = True
+        source = mocker.Mock(spec=Artifact)
+        mocker.patch.dict(artifact_instance_cache)
+
+        def fetch_membership(*, path, service_api):
+            artifact = link if path.project == "wandb-registry-my-registry" else source
+            artifact_instance_cache[artifact_id] = artifact
+            return artifact
+
+        from_name = mocker.patch.object(
+            Artifact, "_from_name", side_effect=fetch_membership
+        )
         imp = make_import(
             service_api,
+            artifact={"id": artifact_id},
             registryRef="acme/wandb-registry-my-registry/my-collection:v0",
         )
 
-        imp.registry_artifact()
+        assert imp.registry_artifact() is link
 
         path = from_name.call_args.kwargs["path"]
         assert (path.prefix, path.project, path.name) == (
@@ -412,3 +430,12 @@ class TestArtifactAccessors:
             "wandb-registry-my-registry",
             "my-collection:v0",
         )
+
+        assert imp.artifact() is source
+        path = from_name.call_args.kwargs["path"]
+        assert (path.prefix, path.project, path.name) == (
+            "my-team",
+            "huggingface-imports",
+            "org-model:v2",
+        )
+        service_api.execute_graphql.assert_not_called()
