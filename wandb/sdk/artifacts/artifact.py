@@ -71,11 +71,11 @@ from wandb.util import (
 from ._factories import make_storage_policy
 from ._generated.enums import ArtifactDigestAlgorithm
 from ._gqlutils import (
-    OrgInfo,
-    _resolve_org_info,
     link_artifact_gql_options,
     omit_artifact_fields,
     org_info_from_entity,
+    resolve_org_entity_name,
+    update_artifact_gql_options,
 )
 from ._validators import (
     ensure_logged,
@@ -116,7 +116,11 @@ if TYPE_CHECKING:
     from wandb.apis.public import ArtifactCollection, ArtifactFiles, Run
     from wandb.apis.public.service_api import ServiceApi
 
-    from ._generated import ArtifactFragment, ArtifactMembershipFragment, LinkArtifact
+    from ._generated import (
+        ArtifactFragment,
+        ArtifactMembershipFragment,
+        UpdateArtifactResult,
+    )
     from ._models.pagination import FileWithUrlConnection
     from ._validators import FullArtifactPath, LinkArtifactFields
 
@@ -129,49 +133,10 @@ _MP_EXECUTOR_WORKERS = 32
 
 # GraphQL error code the server returns when linking to a registry that doesn't exist.
 _REGISTRY_NOT_FOUND_CODE: Final[str] = "REGISTRY_NOT_FOUND"
-
-
-def _execute_link_artifact(
-    service_api: ServiceApi,
-    gql_vars: dict[str, Any],
-    *,
-    omit_fields: set[str],
-    omit_variables: set[str],
-    project: str,
-    org_info: OrgInfo | None,
-) -> LinkArtifact:
-    from ._generated import LINK_ARTIFACT_GQL, LinkArtifact
-
-    try:
-        return service_api.execute_graphql(
-            LINK_ARTIFACT_GQL,
-            variables=gql_vars,
-            omit_variables=omit_variables or None,
-            omit_fields=omit_fields,
-            parse=LinkArtifact.model_validate_json,
-        )
-    except WandbApiFailedError as e:
-        code = e.response.graphql_error_code if e.response else ""
-        if org_info and code == _REGISTRY_NOT_FOUND_CODE:
-            message = _registry_not_found_message(
-                project, org_info, service_api.app_url
-            )
-            raise CommError(message, e) from e
-        raise
-
-
-def _registry_not_found_message(project: str, org_info: OrgInfo, app_url: str) -> str:
-    from ._validators import remove_registry_prefix
-
-    name = remove_registry_prefix(project)
-    org_name = org_info.org_name
-    registry_url = urljoin(app_url, f"orgs/{org_name}/registry")
-    return (
-        f"Registry {name!r} not found in organization {org_name!r}. "
-        f"To create it, use wandb.Api().create_registry(name={name!r}, "
-        f'visibility="organization", organization={org_name!r}) '
-        f"or visit {registry_url}"
-    )
+_REGISTRY_NOT_FOUND_HINT: Final[str] = (
+    "Create it with `wandb.Api().create_registry()` "
+    "or on the Registry page in the W&B App."
+)
 
 
 def _resolve_aliases(
@@ -396,7 +361,7 @@ class Artifact:
         if self._service_api is None:
             from wandb.apis.public.service_api import ServiceApi
 
-            settings = wandb_setup.singleton().settings.model_copy()
+            settings = wandb_setup.singleton().settings.clone()
             entity = self._source_entity or self._entity
             if entity:
                 settings.entity = entity
@@ -1494,6 +1459,10 @@ class Artifact:
             self._delete_aliases(old_aliases - new_aliases, target=target)
             self._saved_aliases = copy(self.aliases)
 
+        aliases_after_save = self._aliases
+        saved_aliases_after_save = self._saved_aliases
+        version_before_update = self._version
+
         skip_update_artifact = self.is_link and self._is_source_project_read_only()
         if not skip_update_artifact:
             old_tags, new_tags = set(self._saved_tags), set(self.tags)
@@ -1515,26 +1484,78 @@ class Artifact:
             # membership instead of fanning out across every collection this
             # artifact belongs to (see Artifact.aliases vs
             # ArtifactCollectionMembership.aliases).
-            omit_fields = omit_artifact_fields(client)
-            if not client.feature_enabled(pb.ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD):
-                omit_fields.add("artifactMembership")
+            omit_fields, omit_variables = update_artifact_gql_options(
+                client, is_link=self.is_link
+            )
 
             data = client.execute_graphql(
                 UPDATE_ARTIFACT_GQL,
                 variables={"input": gql_input.model_dump()},
                 parse=UpdateArtifact.model_validate_json,
                 omit_fields=omit_fields,
+                omit_variables=omit_variables or None,
             )
 
-            if not ((result := data.result) and (artifact := result.artifact)):
+            if not ((result := data.result) and result.artifact):
                 raise ValueError("Unable to parse updateArtifact response")
-            self._assign_attrs(artifact, membership=result.artifact_membership)
 
+            self._assign_update_result(
+                result,
+                aliases_omitted="aliases" in omit_fields,
+                aliases_after_save=aliases_after_save,
+                saved_aliases_after_save=saved_aliases_after_save,
+                version_before_update=version_before_update,
+            )
             self._ttl_changed = False  # Reset after updating artifact
         else:
             wandb.termwarn(
                 "Skipping non-alias updates due to insufficient permissions on the source artifact."
             )
+
+    def _assign_update_result(
+        self,
+        result: UpdateArtifactResult,
+        *,
+        aliases_omitted: bool,
+        aliases_after_save: list[str] | None,
+        saved_aliases_after_save: list[str] | None,
+        version_before_update: str | None,
+    ) -> None:
+        if self.is_link:
+            # UpdateArtifact returns the source artifact, even when this
+            # object represents a portfolio link. Refresh the source-level
+            # fields without replacing the link's version or alias state.
+            link_state = (
+                self._name,
+                self._version,
+                self._aliases,
+                self._saved_aliases,
+                self._linked_at,
+            )
+            self._assign_attrs(result.artifact)
+            (
+                self._name,
+                self._version,
+                self._aliases,
+                self._saved_aliases,
+                self._linked_at,
+            ) = link_state
+            return
+
+        self._assign_attrs(result.artifact, membership=result.artifact_membership)
+        if not aliases_omitted:
+            return
+
+        # The request omitted every `aliases` field, so whatever
+        # `_assign_attrs` resolved (possibly an empty list, if no membership
+        # came back) isn't the real alias set. Keep the known post-mutation
+        # set if the version is unchanged; otherwise fetch the aliases on the
+        # next read.
+        if self._version == version_before_update:
+            self._aliases = aliases_after_save
+            self._saved_aliases = saved_aliases_after_save
+        else:
+            self._aliases = self._saved_aliases = None
 
     def _is_source_project_read_only(self) -> bool:
         from ._gqlutils import is_project_read_only
@@ -2680,7 +2701,7 @@ class Artifact:
         """
         from wandb import Api
 
-        from ._generated import LinkArtifactInput
+        from ._generated import LINK_ARTIFACT_GQL, LinkArtifact, LinkArtifactInput
         from ._validators import (
             ArtifactPath,
             FullArtifactPath,
@@ -2722,10 +2743,10 @@ class Artifact:
                 or env.get_organization(global_settings.organization)
                 or None
             )
-            org_info = _resolve_org_info(service_api, self.source_entity, org)
-            target.prefix = org_info.entity_name
+            target.prefix = resolve_org_entity_name(
+                service_api, self.source_entity, org
+            )
         else:
-            org_info = None
             target = target.with_defaults(prefix=self.source_entity)
 
         # Explicitly convert to FullArtifactPath to ensure all fields are present
@@ -2749,21 +2770,27 @@ class Artifact:
         # avoiding the need to re-fetch the linked artifact at the end.
         omit_fields, omit_variables = link_artifact_gql_options(service_api, gql_vars)
 
-        data = _execute_link_artifact(
-            service_api,
-            gql_vars,
-            omit_fields=omit_fields,
-            omit_variables=omit_variables,
-            project=target.project,
-            org_info=org_info,
-        )
+        try:
+            data = service_api.execute_graphql(
+                LINK_ARTIFACT_GQL,
+                variables=gql_vars,
+                omit_variables=omit_variables or None,
+                omit_fields=omit_fields,
+                parse=LinkArtifact.model_validate_json,
+            )
+        except WandbApiFailedError as e:
+            if (
+                e.response is not None
+                and e.response.graphql_error_code == _REGISTRY_NOT_FOUND_CODE
+            ):
+                base = (e.response.message or str(e)).rstrip(".")
+                raise CommError(f"{base}. {_REGISTRY_NOT_FOUND_HINT}", e) from e
+            raise
 
         # Newer server versions can return artifactMembership directly in the response
         if (result := data.result) and (membership := result.artifact_membership):
             return self._from_membership(
-                membership,
-                target=target,
-                service_api=self._get_service_api(),
+                membership, target=target, service_api=self._get_service_api()
             )
 
         # Old behavior, which requires re-fetching the linked artifact to return it

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import wandb
-from pytest import FixtureRequest, MonkeyPatch, fixture, mark, param, skip
+from pytest import FixtureRequest, MonkeyPatch, fixture, mark, param, raises, skip
 from typing_extensions import assert_never
-from wandb import Api, Artifact
+from wandb import Api, Artifact, CommError
 from wandb.apis.public.registries.registry import Registry
+
+if TYPE_CHECKING:
+    from tests.fixtures.wandb_backend_spy import WandbBackendSpy
 
 
 @fixture(
@@ -167,3 +170,42 @@ def test_add_alias_to_linked_artifact_without_source_write(
 
     reloaded = viewer_api.artifact(linked_version_name)
     assert alias in reloaded.aliases
+
+
+@mark.usefixtures("set_team_as_default_entity")
+def test_link_to_nonexistent_registry_includes_create_hint(
+    wandb_backend_spy: WandbBackendSpy,
+    source_artifact: Artifact,
+    org: str,
+    org_entity: str,
+    target_collection_name: str,
+):
+    gql = wandb_backend_spy.gql
+    # Stub LinkArtifact so this test runs on both master and older min-server
+    # testcontainers while still exercising the full Go -> proto -> Python path.
+    wandb_backend_spy.stub_gql(
+        gql.Matcher(operation="LinkArtifact"),
+        gql.once(
+            content={
+                "errors": [
+                    {
+                        "message": f'registry "missing-registry" not found in organization "{org}"',
+                        "extensions": {"code": "REGISTRY_NOT_FOUND"},
+                    }
+                ]
+            },
+            status=404,
+        ),
+    )
+
+    with raises(CommError) as exc_info:
+        source_artifact.link(
+            f"{org_entity}/wandb-registry-missing-registry/{target_collection_name}"
+        )
+
+    msg = str(exc_info.value)
+    assert f'registry "missing-registry" not found in organization "{org}"' in msg
+    assert (
+        "Create it with `wandb.Api().create_registry()` "
+        "or on the Registry page in the W&B App."
+    ) in msg
