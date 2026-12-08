@@ -39,16 +39,16 @@ TOKEN_RESPONSE = {
 
 
 @dataclasses.dataclass
-class FakeOAuthServer:
-    """A fake W&B server for the OAuth endpoints.
+class FakeOAuthBackend:
+    """A fake W&B backend for the OAuth endpoints.
 
     Every request is recorded in `received` as its path plus its form fields.
     Each one is answered with `status` and `body`; a `body` of None sends an
     empty response.
     """
 
-    host: HostUrl = HOST
-    """The server's address, set once it is serving."""
+    host: HostUrl
+    """The backend's address."""
 
     status: int = 200
     body: object = dataclasses.field(default_factory=lambda: dict(TOKEN_RESPONSE))
@@ -74,41 +74,41 @@ class FakeOAuthServer:
 def serve_oauth(
     ssl_certfile: str | None = None,
     ssl_keyfile: str | None = None,
-) -> Iterator[FakeOAuthServer]:
-    """Serves a FakeOAuthServer on a loopback port."""
-    backend = FakeOAuthServer()
-    server = uvicorn.Server(
-        uvicorn.Config(
-            backend.to_fast_api(),
-            host="127.0.0.1",
-            port=0,
-            log_level="warning",
-            ssl_certfile=ssl_certfile,
-            ssl_keyfile=ssl_keyfile,
-        )
-    )
-    thread = threading.Thread(target=asyncio.run, args=[server.serve()])
-    thread.start()
-    try:
-        deadline = time.monotonic() + 10
-        while not server.started:
-            assert time.monotonic() < deadline, "The fake server failed to start."
-            time.sleep(0.01)
+) -> Iterator[FakeOAuthBackend]:
+    """Serves a FakeOAuthBackend on a loopback port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port: int = sock.getsockname()[1]
 
-        port = server.servers[0].sockets[0].getsockname()[1]
         scheme = "https" if ssl_certfile else "http"
-        backend.host = HostUrl(
-            f"{scheme}://127.0.0.1:{port}",
-            app_url="https://test-app",
+        backend = FakeOAuthBackend(
+            HostUrl(f"{scheme}://127.0.0.1:{port}", app_url="https://test-app")
         )
-        yield backend
-    finally:
-        server.should_exit = True
-        thread.join(timeout=30)
+        server = uvicorn.Server(
+            uvicorn.Config(
+                backend.to_fast_api(),
+                log_level="warning",
+                ssl_certfile=ssl_certfile,
+                ssl_keyfile=ssl_keyfile,
+            )
+        )
+
+        thread = threading.Thread(target=asyncio.run, args=[server.serve([sock])])
+        thread.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started:
+                assert time.monotonic() < deadline, "The fake backend failed to start."
+                time.sleep(0.01)
+
+            yield backend
+        finally:
+            server.should_exit = True
+            thread.join(timeout=30)
 
 
 @pytest.fixture
-def oauth_server() -> Iterator[FakeOAuthServer]:
+def oauth_server() -> Iterator[FakeOAuthBackend]:
     with serve_oauth() as backend:
         yield backend
 
@@ -116,7 +116,7 @@ def oauth_server() -> Iterator[FakeOAuthServer]:
 @pytest.fixture
 def tls_oauth_server(
     assets_path: Callable[[str], pathlib.Path],
-) -> Iterator[FakeOAuthServer]:
+) -> Iterator[FakeOAuthBackend]:
     certs = assets_path("ssl_certs")
     [cert] = certs.glob("*.0")
 
@@ -127,8 +127,11 @@ def tls_oauth_server(
         yield backend
 
 
-def redirect(redirect_uri: str, query: dict[str, str]) -> http.client.HTTPConnection:
-    """Sends a redirect to the loopback server without waiting for its reply."""
+def send_callback(
+    redirect_uri: str,
+    query: dict[str, str],
+) -> http.client.HTTPConnection:
+    """Sends a callback to the loopback server without waiting for its reply."""
     url = urllib.parse.urlsplit(redirect_uri)
     connection = http.client.HTTPConnection("127.0.0.1", url.port, timeout=10)
     connection.request("GET", f"{url.path}?{urllib.parse.urlencode(query)}")
@@ -162,7 +165,7 @@ class FakeBrowser:
         )
 
         for callback in self.callbacks:
-            connection = redirect(
+            connection = send_callback(
                 self.consent_query["redirect_uri"],
                 {"state": self.consent_query["state"], **callback},
             )
@@ -214,7 +217,7 @@ def _unused_exchange(params: dict[str, list[str]]) -> browser_login.TokenSet:
 
 
 def test_login_exchanges_the_code_for_tokens(
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
     browser: FakeBrowser,
 ):
     tokens = browser_login.login(host=oauth_server.host, timeout=10)
@@ -230,7 +233,7 @@ def test_login_exchanges_the_code_for_tokens(
 
 
 def test_loopback_hands_the_tab_off_to_the_success_page(
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
     browser: FakeBrowser,
 ):
     browser_login.login(host=oauth_server.host, timeout=10)
@@ -251,7 +254,7 @@ def test_loopback_hands_the_tab_off_to_the_success_page(
     ],
 )
 def test_loopback_hands_a_failed_login_off_to_the_cancelled_page(
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
     browser: FakeBrowser,
     query: dict[str, str],
     message: str,
@@ -266,7 +269,7 @@ def test_loopback_hands_a_failed_login_off_to_the_cancelled_page(
 
 
 def test_loopback_hands_a_failed_exchange_off_to_the_cancelled_page(
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
     browser: FakeBrowser,
 ):
     oauth_server.status = 400
@@ -317,7 +320,7 @@ def test_callback_server_does_not_look_up_its_hostname(
 
 
 def test_login_opens_the_consent_page_with_a_pkce_challenge(
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
     browser: FakeBrowser,
 ):
     browser_login.login(host=oauth_server.host, timeout=10)
@@ -333,7 +336,7 @@ def test_login_opens_the_consent_page_with_a_pkce_challenge(
 
 
 def test_login_ignores_a_callback_with_the_wrong_state(
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
     browser: FakeBrowser,
 ):
     browser.callbacks = [
@@ -359,7 +362,10 @@ def test_callback_server_is_not_stalled_by_an_idle_connection():
         with (
             socket.create_connection(server.server_address),
             contextlib.closing(
-                redirect(server.redirect_uri, {"state": "s", "code": "auth-code"})
+                send_callback(
+                    server.redirect_uri,
+                    {"state": "s", "code": "auth-code"},
+                )
             ),
         ):
             tokens = browser_login._wait_for_login(server, timeout=10)
@@ -406,7 +412,7 @@ def test_login_times_out_waiting_for_the_browser(monkeypatch: pytest.MonkeyPatch
     ],
 )
 def test_exchange_rejects_an_incomplete_token_response(
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
     body: dict[str, object],
 ):
     oauth_server.body = body
@@ -416,20 +422,20 @@ def test_exchange_rejects_an_incomplete_token_response(
 
 
 @pytest.mark.filterwarnings("ignore::urllib3.exceptions.InsecureRequestWarning")
-def test_exchange_honors_disabled_tls_verification(tls_oauth_server: FakeOAuthServer):
+def test_exchange_honors_disabled_tls_verification(tls_oauth_server: FakeOAuthBackend):
     tokens = exchange_code(tls_oauth_server.host, verify=False)
 
     assert tokens.refresh_token == "wb_rt_new"
 
 
-def test_exchange_verifies_tls_by_default(tls_oauth_server: FakeOAuthServer):
+def test_exchange_verifies_tls_by_default(tls_oauth_server: FakeOAuthBackend):
     with pytest.raises(AuthenticationError, match="Could not reach"):
         exchange_code(tls_oauth_server.host)
 
     assert tls_oauth_server.received == []
 
 
-def test_revoke_sends_the_refresh_token(oauth_server: FakeOAuthServer):
+def test_revoke_sends_the_refresh_token(oauth_server: FakeOAuthBackend):
     oauth_server.body = {}
 
     browser_login.revoke(host=oauth_server.host, refresh_token="wb_rt_stored")
@@ -441,7 +447,7 @@ def test_revoke_sends_the_refresh_token(oauth_server: FakeOAuthServer):
     assert sent["token_type_hint"] == "refresh_token"
 
 
-def test_revoke_reports_a_failure(oauth_server: FakeOAuthServer):
+def test_revoke_reports_a_failure(oauth_server: FakeOAuthBackend):
     oauth_server.status = 500
     oauth_server.body = None
 
