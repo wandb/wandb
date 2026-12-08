@@ -24,11 +24,11 @@ class SummaryDict(metaclass=abc.ABCMeta):
     def get(self, key, default=None):
         return self._as_dict().get(key, default)
 
-    def items(self):
-        """Returns the summary's (key, value) pairs, reading the summary once.
+    def items(self) -> list[tuple[str, t.Any]]:
+        """Returns all (metric key, summary value) pairs.
 
-        Use `dict(run.summary.items())` to copy a run's summary:
-        `dict(run.summary)` reads the whole summary once per key.
+        Use `dict(run.summary.items())` to efficiently copy a run's summary.
+        The expression `dict(run.summary)` runs in quadratic time.
         """
         return [
             (key, self._wrap(key, item))
