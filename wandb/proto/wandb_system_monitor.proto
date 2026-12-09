@@ -97,8 +97,7 @@ message OpenMetricsFilter {
 }
 
 message SubscribeResponse {
-  // System metrics that are not in `sample` yet, as a legacy StatsRecord.
-  Record record = 1;
+  reserved 1;
 
   // System metrics.
   SystemMetricsSample sample = 3;
