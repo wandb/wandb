@@ -36,19 +36,20 @@ func NewEvalTableRowService(opts ...option.RequestOption) (r *EvalTableRowServic
 	return
 }
 
-// Reads every row and Score published so far without cutting a version, so a
+// Reads every row and score published so far without cutting a version, so a
 // client can read a table while it is still being written. The first page pins
-// that data, and later pages read the same rows and Scores. If the Evaluation's
-// Scorer selection changes between pages, such as when a new Score column appears,
+// that data, and later pages read the same rows and scores. If the evaluation's
+// scorer selection changes between pages, such as when a new score column appears,
 // a continuation returns 400 and the read must start again without a cursor.
-// `filter` and `order_by` use the same syntax as list-eval-table-version-rows.
+// `filter` and `order_by` use the same columns and syntax as
+// list-eval-table-version-rows.
 //
 // Column selection changes the response shape without changing which rows match or
-// their order. Selected names resolve against the queried DatasetVersion and
-// ScorerVersions, including JSON-valued columns. Fixed row fields and complete
+// their order. Selected names resolve against the queried dataset version and
+// scorer versions, including JSON-valued columns. Fixed row fields and complete
 // attributes remain present. Exact selections return empty input/output objects
 // for unselected categories and non-object values, and an empty scores array when
-// no Scores are selected. Missing fields and Scores are omitted. Explicit nulls
+// no scores are selected. Missing fields and scores are omitted. Explicit nulls
 // remain present. Filters and sorting can use hidden columns. Cursors bind row
 // membership and ordering independently of column selection, so callers can change
 // columns while reading the same page or continuing a traversal.
@@ -94,7 +95,9 @@ func (r *EvalTableRowService) List(
 
 // Stores rows with their inputs, outputs, and named scores. This operation adds
 // data without creating a frozen version. A score column whose selected scorer
-// version cannot score cases returns 400, and no case is stored.
+// version cannot score cases returns 400, and no case is stored. To add or remove
+// tags on the stored cases, call `update-case-tags` on the backing `dataset_id`
+// returned by `create-eval-table`.
 //
 // **Retrying an append:** Cases and scores are published separately. An error can
 // occur after the cases have been stored. Retry with the same `Idempotency-Key`
@@ -137,16 +140,16 @@ func (r *EvalTableRowService) Add(
 	return res, err
 }
 
-// Reads the same latest data as list-eval-table-rows. `filter` and `order_by` use
-// the same AIP-style syntax as the GET route. Filtering and ordering apply before
-// pagination.
+// Reads the same latest rows as list-eval-table-rows, with `filter`, `order_by`,
+// `columns`, `limit`, and `cursor` supplied in a JSON body. Filtering and sorting
+// happen before pagination.
 //
 // Column selection changes the response shape without changing which rows match or
-// their order. Selected names resolve against the queried DatasetVersion and
-// ScorerVersions, including JSON-valued columns. Fixed row fields and complete
+// their order. Selected names resolve against the queried dataset version and
+// scorer versions, including JSON-valued columns. Fixed row fields and complete
 // attributes remain present. Exact selections return empty input/output objects
 // for unselected categories and non-object values, and an empty scores array when
-// no Scores are selected. Missing fields and Scores are omitted. Explicit nulls
+// no scores are selected. Missing fields and scores are omitted. Explicit nulls
 // remain present. Filters and sorting can use hidden columns. Cursors bind row
 // membership and ordering independently of column selection, so callers can change
 // columns while reading the same page or continuing a traversal.
@@ -248,11 +251,14 @@ func (r evalTableRowListResponseRowJSON) RawJSON() string {
 }
 
 type EvalTableRowListResponseRowsScore struct {
-	ID              string                                `json:"id"                api:"required" format:"uuid"`
-	ScorerID        string                                `json:"scorer_id"         api:"required" format:"uuid"`
-	ScorerVersionID string                                `json:"scorer_version_id" api:"required" format:"uuid"`
-	Value           interface{}                           `json:"value"             api:"required"`
-	JSON            evalTableRowListResponseRowsScoreJSON `json:"-"`
+	ID              string      `json:"id"                api:"required" format:"uuid"`
+	ScorerID        string      `json:"scorer_id"         api:"required" format:"uuid"`
+	ScorerVersionID string      `json:"scorer_version_id" api:"required" format:"uuid"`
+	Value           interface{} `json:"value"             api:"required"`
+	// Canonical JSON object of score attributes, present when include_score_attributes
+	// is true.
+	Attributes map[string]interface{}                `json:"attributes"`
+	JSON       evalTableRowListResponseRowsScoreJSON `json:"-"`
 }
 
 // evalTableRowListResponseRowsScoreJSON contains the JSON metadata for the struct
@@ -262,6 +268,7 @@ type evalTableRowListResponseRowsScoreJSON struct {
 	ScorerID        apijson.Field
 	ScorerVersionID apijson.Field
 	Value           apijson.Field
+	Attributes      apijson.Field
 	raw             string
 	ExtraFields     map[string]apijson.Field
 }
@@ -357,11 +364,14 @@ func (r evalTableRowSearchResponseRowJSON) RawJSON() string {
 }
 
 type EvalTableRowSearchResponseRowsScore struct {
-	ID              string                                  `json:"id"                api:"required" format:"uuid"`
-	ScorerID        string                                  `json:"scorer_id"         api:"required" format:"uuid"`
-	ScorerVersionID string                                  `json:"scorer_version_id" api:"required" format:"uuid"`
-	Value           interface{}                             `json:"value"             api:"required"`
-	JSON            evalTableRowSearchResponseRowsScoreJSON `json:"-"`
+	ID              string      `json:"id"                api:"required" format:"uuid"`
+	ScorerID        string      `json:"scorer_id"         api:"required" format:"uuid"`
+	ScorerVersionID string      `json:"scorer_version_id" api:"required" format:"uuid"`
+	Value           interface{} `json:"value"             api:"required"`
+	// Canonical JSON object of score attributes, present when include_score_attributes
+	// is true.
+	Attributes map[string]interface{}                  `json:"attributes"`
+	JSON       evalTableRowSearchResponseRowsScoreJSON `json:"-"`
 }
 
 // evalTableRowSearchResponseRowsScoreJSON contains the JSON metadata for the
@@ -371,6 +381,7 @@ type evalTableRowSearchResponseRowsScoreJSON struct {
 	ScorerID        apijson.Field
 	ScorerVersionID apijson.Field
 	Value           apijson.Field
+	Attributes      apijson.Field
 	raw             string
 	ExtraFields     map[string]apijson.Field
 }
@@ -407,7 +418,8 @@ type EvalTableRowListParams struct {
 	Cursor param.Field[string] `query:"cursor"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//
@@ -425,6 +437,9 @@ type EvalTableRowListParams struct {
 	//
 	//	variant = "model-a" AND i.split = "test"
 	Filter param.Field[string] `query:"filter"`
+	// Include each score's attributes object in the response, such as judge
+	// rationales. Omit or set to false to leave score attributes out.
+	IncludeScoreAttributes param.Field[bool] `query:"include_score_attributes"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `query:"limit"`
 	// Column to sort by, optionally followed by desc for descending order. Without
@@ -467,17 +482,17 @@ type EvalTableRowAddParamsRow struct {
 	// Keys must not have leading or trailing whitespace.
 	Scores     param.Field[map[string]interface{}] `json:"scores"     api:"required"`
 	Attributes param.Field[map[string]interface{}] `json:"attributes"`
-	// Reference to the row's example in external data, such as a row index, for a row
-	// without input.
+	// Reference to the row's example in external data, such as a row index or the ID
+	// of a dataset example.
 	//
 	//   - The service stores the reference but does not fetch the example.
 	//   - Example keys need not be unique. Row comparison matches rows by example key.
-	//   - A row with an input must omit it. The service derives that row's example key
-	//     from a hash of its input, so row comparison matches rows by input. Each
-	//     top-level extension field hashes by its identity, which leaves out file
-	//     locations. Numbers hash as float64, so integers that differ only beyond 2^53
-	//     derive the same example key, and a number never matches a string. Log numeric
-	//     identifiers as strings.
+	//   - A row with an input but no example key gets one derived from a hash of its
+	//     input, so row comparison matches it by input. An explicit example key
+	//     overrides that derived key. Each top-level extension field hashes by its
+	//     identity, which leaves out file locations. Numbers hash as float64, so
+	//     integers that differ only beyond 2^53 derive the same example key, and a
+	//     number never matches a string. Log numeric identifiers as strings.
 	//   - A row with neither matches only itself, in versions of the same eval table.
 	//
 	// Omit or send null when no example reference applies.
@@ -529,17 +544,16 @@ type EvalTableRowSearchParams struct {
 	//
 	// Use [option.WithScopeID] on the client to set a global default for this field.
 	ScopeID param.Field[string] `path:"scope_id" api:"required"`
-	// Comma-separated i.<name>, o.<name>, or s.<name> selectors with
-	// input/output/score aliases and JSON-quoted names, such as i."two words". Omit,
-	// leave blank, or use _ for all dynamic columns. Use none for zero. Unknown names,
-	// duplicate selectors after alias normalization, and lists combining selectors
-	// with _ or none are rejected.
-	Columns param.Field[string] `json:"columns"`
+	// Input, output, and score field selections. Omit for all dynamic columns. An
+	// empty object selects none. Omitted categories select none. Fixed row fields and
+	// attributes remain present.
+	Columns param.Field[EvalTableRowSearchParamsColumnsUnion] `json:"columns"`
 	// The previous response's next_cursor value. Omit for the first page.
 	Cursor param.Field[string] `json:"cursor"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//
@@ -557,6 +571,9 @@ type EvalTableRowSearchParams struct {
 	//
 	//	variant = "model-a" AND i.split = "test"
 	Filter param.Field[string] `json:"filter"`
+	// Include each score's attributes object in the response, such as judge
+	// rationales. Omit or set to false to leave score attributes out.
+	IncludeScoreAttributes param.Field[bool] `json:"include_score_attributes"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `json:"limit"`
 	// Column to sort by, optionally followed by desc for descending order. Without
@@ -567,4 +584,30 @@ type EvalTableRowSearchParams struct {
 
 func (r EvalTableRowSearchParams) MarshalJSON() (data []byte, err error) {
 	return apijson.MarshalRoot(r)
+}
+
+// Input, output, and score field selections. Omit for all dynamic columns. An
+// empty object selects none. Omitted categories select none. Fixed row fields and
+// attributes remain present.
+//
+// Satisfied by [EvalTableRowSearchParamsColumnsRowColumnSelectionObject],
+// [shared.UnionString].
+type EvalTableRowSearchParamsColumnsUnion interface {
+	ImplementsEvalTableRowSearchParamsColumnsUnion()
+}
+
+type EvalTableRowSearchParamsColumnsRowColumnSelectionObject struct {
+	// Literal input field names to return.
+	Input param.Field[[]string] `json:"input"`
+	// Literal output field names to return.
+	Output param.Field[[]string] `json:"output"`
+	// Score column names to return.
+	Score param.Field[[]string] `json:"score"`
+}
+
+func (r EvalTableRowSearchParamsColumnsRowColumnSelectionObject) MarshalJSON() (data []byte, err error) {
+	return apijson.MarshalRoot(r)
+}
+
+func (r EvalTableRowSearchParamsColumnsRowColumnSelectionObject) ImplementsEvalTableRowSearchParamsColumnsUnion() {
 }

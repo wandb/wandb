@@ -76,9 +76,9 @@ func (r *DatasetService) New(
 	return res, err
 }
 
-// Replaces the Dataset's name, attributes, or both. Omitted fields keep their
+// Replaces the dataset's name, attributes, or both. Omitted fields keep their
 // values, and attributes are replaced as a whole object. A body without either
-// field is rejected. Versions, Cases, and the head version are unchanged, so the
+// field is rejected. Versions, cases, and the head version are unchanged, so the
 // ETag stays the same. Concurrent updates are last-writer-wins. A retry with the
 // same Idempotency-Key replays the first response.
 //
@@ -114,9 +114,9 @@ func (r *DatasetService) Update(
 	return res, err
 }
 
-// Pages the scope's Datasets, including those EvalTables created, in ID order. IDs
-// are time-ordered, so the order approximates creation order. A scope without
-// Datasets returns an empty page.
+// Pages the scope's datasets, including those created by evaluation tables, in ID
+// order. IDs are time-ordered, so the order approximates creation order. A scope
+// without datasets returns an empty page.
 func (r *DatasetService) List(
 	ctx context.Context,
 	params DatasetListParams,
@@ -142,11 +142,11 @@ func (r *DatasetService) List(
 	return res, err
 }
 
-// Soft-deletes the Dataset. It, its DatasetVersions, their Cases pages, their case
-// Tag lists, and their fields then return 404, and writes to them are rejected
-// with 404. A Dataset that an Evaluation or EvalTable still sources returns 409
-// resource_in_use. Delete those Evaluations first. Cases stay readable by ID, and
-// Comparisons and Scores are unchanged. An absent or already deleted Dataset
+// Soft-deletes the dataset. It, its dataset versions, their case pages, their case
+// tag lists, and their fields then return 404, and writes to them are rejected
+// with 404. A dataset that an evaluation or evaluation table still sources returns
+// 409 resource_in_use. Delete those evaluations first. Cases stay readable by ID,
+// and comparisons and scores are unchanged. An absent or already deleted dataset
 // returns 404. A retry with the same Idempotency-Key replays the first response.
 func (r *DatasetService) Delete(
 	ctx context.Context,
@@ -211,20 +211,21 @@ func (r *DatasetService) Get(
 	return res, err
 }
 
-// A value in a top-level Case input or output field.
+// A value in a top-level case input or output field.
 type CaseFieldValueParam struct {
 	ExtensionType param.Field[CaseFieldValueExtensionType] `json:"extension_type" api:"required"`
 	SchemaVersion param.Field[CaseFieldValueSchemaVersion] `json:"schema_version" api:"required"`
-	Sha256        param.Field[string]                      `json:"sha256"         api:"required"`
-	Size          param.Field[int64]                       `json:"size"           api:"required"`
+	Boxes         param.Field[interface{}]                 `json:"boxes"`
+	Caption       param.Field[string]                      `json:"caption"`
+	Format        param.Field[string]                      `json:"format"`
+	Height        param.Field[int64]                       `json:"height"`
+	Items         param.Field[interface{}]                 `json:"items"`
+	Masks         param.Field[interface{}]                 `json:"masks"`
+	Sha256        param.Field[string]                      `json:"sha256"`
+	Size          param.Field[int64]                       `json:"size"`
 	// Row comparison across EvaluationVersions ignores this property.
-	Uri         param.Field[string]                    `json:"uri"           api:"required"`
-	WbMediaType param.Field[CaseFieldValueWbMediaType] `json:"wb_media_type" api:"required"`
-	Boxes       param.Field[interface{}]               `json:"boxes"`
-	Caption     param.Field[string]                    `json:"caption"`
-	Format      param.Field[string]                    `json:"format"`
-	Height      param.Field[int64]                     `json:"height"`
-	Masks       param.Field[interface{}]               `json:"masks"`
+	Uri         param.Field[string]                    `json:"uri"`
+	WbMediaType param.Field[CaseFieldValueWbMediaType] `json:"wb_media_type"`
 	Width       param.Field[int64]                     `json:"width"`
 }
 
@@ -234,13 +235,13 @@ func (r CaseFieldValueParam) MarshalJSON() (data []byte, err error) {
 
 func (r CaseFieldValueParam) ImplementsCaseFieldValueUnionParam() {}
 
-// A value in a top-level Case input or output field.
+// A value in a top-level case input or output field.
 //
 // Satisfied by [WandbImageV1Param], [WandbAudioV1Param], [WandbVideoV1Param],
 // [WandbHTMLV1Param], [WandbBokehV1Param], [WandbObject3dV1Param],
-// [WandbMoleculeV1Param], [shared.UnionBool], [shared.UnionFloat],
-// [shared.UnionString], [CaseFieldValueArrayParam], [CaseFieldValueMapParam],
-// [CaseFieldValueParam].
+// [WandbMoleculeV1Param], [WandbImageListV1Param], [shared.UnionBool],
+// [shared.UnionFloat], [shared.UnionString], [CaseFieldValueArrayParam],
+// [CaseFieldValueMapParam], [CaseFieldValueParam].
 //
 // Use [Raw()] to specify an arbitrary value for this param
 type CaseFieldValueUnionParam interface {
@@ -258,13 +259,14 @@ func (r CaseFieldValueMapParam) ImplementsCaseFieldValueUnionParam() {}
 type CaseFieldValueExtensionType string
 
 const (
-	CaseFieldValueExtensionTypeWandbImage    CaseFieldValueExtensionType = "wandb-image"
-	CaseFieldValueExtensionTypeWandbAudio    CaseFieldValueExtensionType = "wandb-audio"
-	CaseFieldValueExtensionTypeWandbVideo    CaseFieldValueExtensionType = "wandb-video"
-	CaseFieldValueExtensionTypeWandbHTML     CaseFieldValueExtensionType = "wandb-html"
-	CaseFieldValueExtensionTypeWandbBokeh    CaseFieldValueExtensionType = "wandb-bokeh"
-	CaseFieldValueExtensionTypeWandbObject3d CaseFieldValueExtensionType = "wandb-object3d"
-	CaseFieldValueExtensionTypeWandbMolecule CaseFieldValueExtensionType = "wandb-molecule"
+	CaseFieldValueExtensionTypeWandbImage     CaseFieldValueExtensionType = "wandb-image"
+	CaseFieldValueExtensionTypeWandbAudio     CaseFieldValueExtensionType = "wandb-audio"
+	CaseFieldValueExtensionTypeWandbVideo     CaseFieldValueExtensionType = "wandb-video"
+	CaseFieldValueExtensionTypeWandbHTML      CaseFieldValueExtensionType = "wandb-html"
+	CaseFieldValueExtensionTypeWandbBokeh     CaseFieldValueExtensionType = "wandb-bokeh"
+	CaseFieldValueExtensionTypeWandbObject3d  CaseFieldValueExtensionType = "wandb-object3d"
+	CaseFieldValueExtensionTypeWandbMolecule  CaseFieldValueExtensionType = "wandb-molecule"
+	CaseFieldValueExtensionTypeWandbImageList CaseFieldValueExtensionType = "wandb-image-list"
 )
 
 func (r CaseFieldValueExtensionType) IsKnown() bool {
@@ -275,7 +277,8 @@ func (r CaseFieldValueExtensionType) IsKnown() bool {
 		CaseFieldValueExtensionTypeWandbHTML,
 		CaseFieldValueExtensionTypeWandbBokeh,
 		CaseFieldValueExtensionTypeWandbObject3d,
-		CaseFieldValueExtensionTypeWandbMolecule:
+		CaseFieldValueExtensionTypeWandbMolecule,
+		CaseFieldValueExtensionTypeWandbImageList:
 		return true
 	}
 	return false
@@ -321,7 +324,7 @@ func (r CaseFieldValueWbMediaType) IsKnown() bool {
 	return false
 }
 
-// A Case input or output value.
+// A case input or output value.
 //
 // Satisfied by [CaseValueMapParam], [shared.UnionBool], [shared.UnionFloat],
 // [shared.UnionString], [CaseValueArrayParam].
@@ -408,8 +411,9 @@ type WandbBokehV1Param struct {
 	SchemaVersion param.Field[WandbBokehV1SchemaVersion] `json:"schema_version" api:"required"`
 	Sha256        param.Field[string]                    `json:"sha256"         api:"required"`
 	Size          param.Field[int64]                     `json:"size"           api:"required"`
-	// W&B run-file or artifact reference only. Row comparison across
-	// EvaluationVersions ignores this property.
+	// W&B run-file URI or artifact reference. SDK artifact references preserve the
+	// literal manifest path. Row comparison across EvaluationVersions ignores this
+	// property.
 	Uri         param.Field[string]                  `json:"uri"           api:"required" format:"uri"`
 	WbMediaType param.Field[WandbBokehV1WbMediaType] `json:"wb_media_type" api:"required"`
 	Caption     param.Field[string]                  `json:"caption"`
@@ -472,8 +476,9 @@ type WandbHTMLV1Param struct {
 	SchemaVersion param.Field[WandbHTMLV1SchemaVersion] `json:"schema_version" api:"required"`
 	Sha256        param.Field[string]                   `json:"sha256"         api:"required"`
 	Size          param.Field[int64]                    `json:"size"           api:"required"`
-	// W&B run-file or artifact reference only. Row comparison across
-	// EvaluationVersions ignores this property.
+	// W&B run-file URI or artifact reference. SDK artifact references preserve the
+	// literal manifest path. Row comparison across EvaluationVersions ignores this
+	// property.
 	Uri         param.Field[string]                 `json:"uri"           api:"required" format:"uri"`
 	WbMediaType param.Field[WandbHTMLV1WbMediaType] `json:"wb_media_type" api:"required"`
 	Caption     param.Field[string]                 `json:"caption"`
@@ -553,6 +558,54 @@ const (
 func (r WandbImageBoxesV1_Type) IsKnown() bool {
 	switch r {
 	case WandbImageBoxesV1_TypeBoxes2D:
+		return true
+	}
+	return false
+}
+
+// An ordered list of up to 128 V1 W&B images in an evaluation input or output
+// field. Its compact JSON encoding must be smaller than 3,500,000 UTF-8 bytes.
+// Order and duplicates participate in row comparison. Additional properties also
+// participate in row comparison.
+type WandbImageListV1Param struct {
+	ExtensionType param.Field[WandbImageListV1ExtensionType] `json:"extension_type" api:"required"`
+	// Images in order, including duplicates. An empty list differs from a null cell.
+	// Row comparison uses each image's V1 identity, excluding image and overlay file
+	// URIs.
+	Items         param.Field[[]WandbImageV1Param]           `json:"items"          api:"required"`
+	SchemaVersion param.Field[WandbImageListV1SchemaVersion] `json:"schema_version" api:"required"`
+	ExtraFields   map[string]interface{}                     `json:"-,extras"`
+}
+
+func (r WandbImageListV1Param) MarshalJSON() (data []byte, err error) {
+	return apijson.MarshalRoot(r)
+}
+
+func (r WandbImageListV1Param) ImplementsCaseFieldValueUnionParam() {}
+
+type WandbImageListV1ExtensionType string
+
+const (
+	WandbImageListV1ExtensionTypeWandbImageList WandbImageListV1ExtensionType = "wandb-image-list"
+)
+
+func (r WandbImageListV1ExtensionType) IsKnown() bool {
+	switch r {
+	case WandbImageListV1ExtensionTypeWandbImageList:
+		return true
+	}
+	return false
+}
+
+type WandbImageListV1SchemaVersion int64
+
+const (
+	WandbImageListV1SchemaVersion1 WandbImageListV1SchemaVersion = 1
+)
+
+func (r WandbImageListV1SchemaVersion) IsKnown() bool {
+	switch r {
+	case WandbImageListV1SchemaVersion1:
 		return true
 	}
 	return false
@@ -664,8 +717,9 @@ type WandbMoleculeV1Param struct {
 	SchemaVersion param.Field[WandbMoleculeV1SchemaVersion] `json:"schema_version" api:"required"`
 	Sha256        param.Field[string]                       `json:"sha256"         api:"required"`
 	Size          param.Field[int64]                        `json:"size"           api:"required"`
-	// W&B run-file or artifact reference only. Row comparison across
-	// EvaluationVersions ignores this property.
+	// W&B run-file URI or artifact reference. SDK artifact references preserve the
+	// literal manifest path. Row comparison across EvaluationVersions ignores this
+	// property.
 	Uri         param.Field[string]                     `json:"uri"           api:"required" format:"uri"`
 	WbMediaType param.Field[WandbMoleculeV1WbMediaType] `json:"wb_media_type" api:"required"`
 	Caption     param.Field[string]                     `json:"caption"`
@@ -728,8 +782,9 @@ type WandbObject3dV1Param struct {
 	SchemaVersion param.Field[WandbObject3dV1SchemaVersion] `json:"schema_version" api:"required"`
 	Sha256        param.Field[string]                       `json:"sha256"         api:"required"`
 	Size          param.Field[int64]                        `json:"size"           api:"required"`
-	// W&B run-file or artifact reference only. Row comparison across
-	// EvaluationVersions ignores this property.
+	// W&B run-file URI or artifact reference. SDK artifact references preserve the
+	// literal manifest path. Row comparison across EvaluationVersions ignores this
+	// property.
 	Uri         param.Field[string]                     `json:"uri"           api:"required" format:"uri"`
 	WbMediaType param.Field[WandbObject3dV1WbMediaType] `json:"wb_media_type" api:"required"`
 	Caption     param.Field[string]                     `json:"caption"`
@@ -1145,7 +1200,7 @@ type DatasetListParams struct {
 	Cursor param.Field[string] `query:"cursor"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `query:"limit"`
-	// Lists only Datasets with exactly this name. Omit to list every Dataset in the
+	// Lists only datasets with exactly this name. Omit to list every dataset in the
 	// scope.
 	Name param.Field[string] `query:"name"`
 }

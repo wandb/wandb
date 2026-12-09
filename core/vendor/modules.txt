@@ -686,7 +686,7 @@ github.com/vektah/gqlparser/v2/parser
 github.com/vektah/gqlparser/v2/validator
 github.com/vektah/gqlparser/v2/validator/core
 github.com/vektah/gqlparser/v2/validator/rules
-# github.com/wandb/cwevals-go v0.0.1-beta.4
+# github.com/wandb/cwevals-go v0.0.1-beta.5
 ## explicit; go 1.26.2
 github.com/wandb/cwevals-go
 github.com/wandb/cwevals-go/internal

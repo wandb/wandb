@@ -39,8 +39,10 @@ func NewDatasetTrajectoryCaseService(opts ...option.RequestOption) (r *DatasetTr
 // Returns the trajectory's published cases in the order they were created. The
 // root case is not listed.
 //
-// Pass the returned `next_cursor` as `cursor` to read the next page. The last page
-// has no `next_cursor`.
+// Pass the returned `next_cursor` as `cursor` to read the next page at the first
+// page's published commit. Cases and child trajectories published later appear
+// only in a fresh listing. A cursor from another scope or trajectory returns 400.
+// The last page has no `next_cursor`.
 func (r *DatasetTrajectoryCaseService) List(
 	ctx context.Context,
 	trajectoryID string,
