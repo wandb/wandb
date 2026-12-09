@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import logging
 import os
 from collections.abc import Iterable
 from typing import Any
@@ -321,10 +322,9 @@ def test_ces_eval_table_logs_failure_to_remove_rows_file(
     deliver_upload_eval_table,
     run,
     monkeypatch,
+    wandb_caplog,
 ):
     monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
-    logger = MagicMock()
-    monkeypatch.setattr(ces, "_logger", logger)
     deliver_upload_eval_table.return_value.wait_or.return_value = _upload_error(
         bpb.ErrorInfo.UNKNOWN, "failed"
     )
@@ -342,11 +342,11 @@ def test_ces_eval_table_logs_failure_to_remove_rows_file(
     )
     et.bind_to_run(run, "eval", 7)
 
-    with pytest.raises(Error, match="failed"):
-        et.to_json(run)
+    with wandb_caplog.at_level(logging.WARNING, logger=ces.__name__):
+        with pytest.raises(Error, match="failed"):
+            et.to_json(run)
 
-    logger.warning.assert_called_once()
-    assert "Failed to remove W&B rows file" in logger.warning.call_args.args[0]
+    assert "Failed to remove W&B rows file" in wandb_caplog.text
 
 
 def test_ces_eval_table_without_inputs_keys_rows_by_position(
