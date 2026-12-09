@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/observability"
@@ -65,6 +66,7 @@ func TestProtobufBody(t *testing.T) {
 		}).Apply(UpdateContext{
 			UseProto:    func() bool { return true },
 			MakeRequest: request.Merge,
+			Settings:    settings.New(),
 		}))
 	}
 	state := FileStreamState{
@@ -120,6 +122,22 @@ func TestProtobufBody(t *testing.T) {
 		expected.Writer = nil
 		assert.True(t, proto.Equal(expected, record))
 	}
+}
+
+func TestOversizedTypedSampleIsSkipped(t *testing.T) {
+	request := &FileStreamRequest{}
+	sample := &spb.SystemMetricsSample{Host: &spb.HostMetrics{UptimeS: proto.Float64(1)}}
+
+	require.NoError(t, (&StatsUpdate{Record: &spb.StatsRecord{Sample: sample}}).Apply(UpdateContext{
+		UseProto:    func() bool { return true },
+		MakeRequest: request.Merge,
+		Settings: settings.From(&spb.Settings{
+			XFileStreamMaxLineBytes: wrapperspb.Int32(1),
+		}),
+		Logger: observability.NewNoOpLogger(),
+	}))
+
+	assert.Empty(t, request.SystemMetrics)
 }
 
 func TestLegacyStatsUseJSON(t *testing.T) {
