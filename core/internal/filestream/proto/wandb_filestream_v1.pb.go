@@ -31,8 +31,8 @@ const (
 	MetricsBatch_KIND_INT         MetricsBatch_Kind = 3
 	MetricsBatch_KIND_BOOL        MetricsBatch_Kind = 4
 	MetricsBatch_KIND_STRING      MetricsBatch_Kind = 5
-	// An object or array, kept as JSON text under its top-level key.
-	// The server rejects a scalar.
+	// An object or array, kept as single-line JSON text (no raw `\n` or `\r`)
+	// under its top-level key. The server rejects a scalar or raw line breaks.
 	MetricsBatch_KIND_JSON MetricsBatch_Kind = 6
 )
 
@@ -361,6 +361,7 @@ func (x *MetricsBatchChunk) GetBatch() *MetricsBatch {
 //   - `keys` are unique and non-empty, and no row repeats a key.
 //   - `seqs` and `has_seq` are both empty, or both have one entry per row.
 //   - `seq_key` is non-empty and a key the route supports.
+//   - Each entry in `jsons` is single-line JSON (contains no raw `\n` or `\r`).
 //
 // The cell count is the length of `cell_kinds`.
 type MetricsBatch struct {
