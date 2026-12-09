@@ -406,7 +406,8 @@ class InterfaceShared(InterfaceBase, abc.ABC):
         self,
         upload_eval_table: etpb.UploadEvalTableRequest,
     ) -> MailboxHandle[pb.Result]:
-        # Copy the table into the record only once, since it can be large.
+        # Build the record directly, since _make_request and _make_record
+        # would copy the possibly large table twice.
         record = pb.Record()
         record.request.upload_eval_table.CopyFrom(upload_eval_table)
         record.control.local = True

@@ -42,7 +42,6 @@ _VARINT_CONTINUATION_BIT = 0x80
 _MAX_DATASET_FIELDS = 10_000
 _MAX_DATASET_FIELD_NAME_LENGTH = 512
 _MAX_EVAL_TABLE_NAME_LENGTH = 256
-_MAX_EXAMPLE_KEY_LENGTH = 2048
 # Fails fast on runaway tables.
 _MAX_ROWS_PER_TABLE = 100_000
 _MAX_SCORERS = 256
@@ -223,15 +222,6 @@ def _encode_varint(value: int) -> bytes:
     return bytes(encoded)
 
 
-def _validate_example_key_length(example_key: str | None, *, row_number: int) -> None:
-    if example_key is not None and len(example_key) > _MAX_EXAMPLE_KEY_LENGTH:
-        raise UsageError(
-            "CES EvalTable example keys must have at most "
-            f"{_MAX_EXAMPLE_KEY_LENGTH} characters; row {row_number} "
-            f"has {len(example_key)}."
-        )
-
-
 class CESWriter:
     """Write an immutable EvalTable through the Evaluations service."""
 
@@ -270,13 +260,12 @@ class CESWriter:
         write_payloads = self._build_write_payloads(name=name, rows=rows)
         self._record_media_telemetry(write_payloads.media_cells_examined)
 
-        # Build the request in place, since copying a table can be costly.
         request = pb.UploadEvalTableRequest()
         request.table.name = name
         request.table.dataset_fields.extend(write_payloads.dataset_fields)
         request.table.scorers.extend(write_payloads.scorers)
         request.table.upload_media_paths.extend(write_payloads.upload_media_paths)
-        staging_dir = pathlib.Path(bound_run.run.sync_dir) / "tmp" / "eval-tables"
+        staging_dir = pathlib.Path(bound_run.run.settings._tmp_eval_tables_dir)
         with _set_rows_or_wandb_rows_file(
             request.table, write_payloads.rows, staging_dir=staging_dir
         ):
@@ -339,8 +328,7 @@ class CESWriter:
         upload_media_paths: dict[str, None] = {}
         class_label_accumulator = _media_ces.ClassLabelAccumulator()
 
-        for row_number, row in enumerate(rows, start=1):
-            _validate_example_key_length(row.example_key, row_number=row_number)
+        for row in rows:
             inputs, input_media = self._normalize_row_input_or_output_values(
                 row.inputs,
                 source="input",
