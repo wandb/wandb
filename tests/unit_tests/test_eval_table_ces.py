@@ -220,8 +220,8 @@ def test_ces_eval_table_sends_large_tables_in_a_rows_file(
 
     [request] = _sent(deliver_upload_eval_table)
     assert not request.rows
-    assert os.path.dirname(request.wandb_rows_file_path) == os.path.join(
-        run.settings.sync_dir, "tmp", "eval-tables"
+    assert os.path.dirname(request.wandb_rows_file_path) == (
+        run.settings._tmp_eval_tables_dir
     )
     assert not os.path.exists(request.wandb_rows_file_path)
     request.rows.extend(file_rows)
@@ -289,7 +289,7 @@ def test_ces_eval_table_deletes_rows_file_if_writing_it_fails(
         et.to_json(run)
 
     deliver_upload_eval_table.assert_not_called()
-    assert os.listdir(os.path.join(run.settings.sync_dir, "tmp", "eval-tables")) == []
+    assert os.listdir(run.settings._tmp_eval_tables_dir) == []
 
 
 def test_ces_eval_table_deletes_rows_file_after_failed_upload(
