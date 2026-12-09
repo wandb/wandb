@@ -102,7 +102,7 @@ def test_leet_offline_disables_telemetry(
 
 
 def test_mcp_execs_core(runner, core_calls):
-    result = runner.invoke(cli.cli, ["mcp"])
+    result = runner.invoke(cli.cli, ["leet", "mcp"])
 
     assert result.exit_code == 0
     assert core_calls == [["wandb-core", "mcp", "--base-url", _BASE_URL]]

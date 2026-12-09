@@ -61,7 +61,7 @@ func TestServe_LegacyHandshake(t *testing.T) {
 
 	initialize := result(t, resps[0])
 	assert.Equal(t, "2025-11-25", initialize["protocolVersion"])
-	assert.Equal(t, "wandb", initialize["serverInfo"].(map[string]any)["name"])
+	assert.Equal(t, "wandb-leet", initialize["serverInfo"].(map[string]any)["name"])
 	assert.Equal(t, "2025-11-25", result(t, resps[1])["protocolVersion"])
 	assert.NotContains(t, result(t, resps[2]), "resultType")
 
@@ -124,7 +124,7 @@ func TestServe_ModernRequests(t *testing.T) {
 	assert.EqualValues(t, 0, discover["ttlMs"])
 	assert.Equal(t, "private", discover["cacheScope"])
 	serverInfo := discover["_meta"].(map[string]any)["io.modelcontextprotocol/serverInfo"]
-	assert.Equal(t, "wandb", serverInfo.(map[string]any)["name"])
+	assert.Equal(t, "wandb-leet", serverInfo.(map[string]any)["name"])
 
 	call := result(t, resps[1])
 	assert.Equal(t, "complete", call["resultType"])
