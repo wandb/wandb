@@ -76,7 +76,12 @@ func TestHistoryChunkDrain(t *testing.T) {
 	}
 }
 
-func checkHistoryDrain(t *testing.T, typed bool, rows []*runhistory.RunHistory, oversizedOffset int) {
+func checkHistoryDrain(
+	t *testing.T,
+	typed bool,
+	rows []*runhistory.RunHistory,
+	oversizedOffset int,
+) {
 	t.Helper()
 	want := jsonHistoryRows(t, rows)
 	state := &filestream.FileStreamState{MaxRequestSizeBytes: historyRequestLimit}
@@ -116,7 +121,12 @@ func checkHistoryDrain(t *testing.T, typed bool, rows []*runhistory.RunHistory, 
 	}
 	for i, chunk := range chunks {
 		wire, _, _ := roundTripHistoryChunk(t, typed, chunk)
-		require.True(t, slices.Equal(snapshots[i], wire), "previously popped chunk %d changed after appending", i)
+		require.True(
+			t,
+			slices.Equal(snapshots[i], wire),
+			"previously popped chunk %d changed after appending",
+			i,
+		)
 	}
 }
 
@@ -195,7 +205,11 @@ func collectHistoryUploads(
 		if typed {
 			upload := filestream.DecodeProtobufRequestForTest(t, request, false)
 			for _, file := range upload.Files {
-				require.False(t, file.Name == filestream.HistoryFileName, "typed upload contains JSONL history")
+				require.False(
+					t,
+					file.Name == filestream.HistoryFileName,
+					"typed upload contains JSONL history",
+				)
 			}
 			if upload.History == nil {
 				continue
@@ -243,7 +257,11 @@ func historyRequests(
 	ctx.MakeRequest = func(req *filestream.FileStreamRequest) { requests = append(requests, req) }
 	for _, row := range rows {
 		update := &filestream.HistoryUpdate{Row: row}
-		require.True(t, filestream.ApplyHistoryForTest(update, ctx, typed) == nil, "applying history failed")
+		require.True(
+			t,
+			filestream.ApplyHistoryForTest(update, ctx, typed) == nil,
+			"applying history failed",
+		)
 	}
 	return requests
 }
@@ -328,7 +346,8 @@ func decodeHistoryBatch(t *testing.T, chunk *filestreamv1.MetricsBatchChunk) []m
 		rows[i], start = row, end
 	}
 	require.EqualValues(t, len(batch.CellKeys), start)
-	unused := len(payloads.floats) + len(payloads.ints) + len(payloads.bools) + len(payloads.texts) + len(payloads.jsons)
+	unused := len(payloads.floats) + len(payloads.ints) + len(payloads.bools) +
+		len(payloads.texts) + len(payloads.jsons)
 	require.Zero(t, unused, "unused history cell payloads")
 	return rows
 }
@@ -375,7 +394,12 @@ func requireHistoryRows(t *testing.T, want, got []map[string]any) {
 	t.Helper()
 	require.Len(t, got, len(want))
 	for i := range want {
-		require.True(t, maps.EqualFunc(want[i], got[i], sameHistoryValue), "history row %d differs", i)
+		require.True(
+			t,
+			maps.EqualFunc(want[i], got[i], sameHistoryValue),
+			"history row %d differs",
+			i,
+		)
 	}
 }
 
@@ -394,7 +418,8 @@ func sameHistoryValue(a, b any) bool {
 		// JSONL emits some integral floats as integers. Never round an
 		// integer through float64 to compare them.
 		if y, ok := b.(float64); ok {
-			return y >= math.MinInt64 && y < -float64(math.MinInt64) && math.Trunc(y) == y && int64(y) == x
+			return y >= math.MinInt64 && y < -float64(math.MinInt64) && math.Trunc(y) == y &&
+				int64(y) == x
 		}
 		return a == b
 	default:
