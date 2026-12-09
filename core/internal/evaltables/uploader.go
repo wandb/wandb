@@ -191,6 +191,17 @@ func (t *EncodedTable) writeCESRowsFile(
 	encoder *rowEncoder,
 	wandbRowsPath string,
 ) (err error) {
+	wandbRowsFile, err := os.Open(wandbRowsPath)
+	if err != nil {
+		return wandbRowsFileError(err)
+	}
+	defer func() { _ = wandbRowsFile.Close() }()
+	gzReader, err := gzip.NewReader(wandbRowsFile)
+	if err != nil {
+		return wandbRowsFileError(err)
+	}
+	defer func() { _ = gzReader.Close() }()
+
 	file, err := os.CreateTemp(
 		filepath.Dir(wandbRowsPath), "wandb-eval-table-*.ces-rows.jsonl")
 	if err != nil {
@@ -207,7 +218,7 @@ func (t *EncodedTable) writeCESRowsFile(
 	}()
 
 	writer := bufio.NewWriter(file)
-	for rowJSON, err := range encoder.encodeRows(wandbRowsFromFile(ctx, wandbRowsPath)) {
+	for rowJSON, err := range encoder.encodeRows(wandbRows(ctx, gzReader)) {
 		if err != nil {
 			return err
 		}
@@ -500,28 +511,14 @@ func inlineRows(
 // leaves the exact check to rowEncoder.
 const maxWandbRowBytes = 4 * maxRequestBodyBytes
 
-// wandbRowsFromFile returns the rows in a W&B rows file: a gzipped file of
-// EvalTableRow messages, each preceded by its size as a varint.
-func wandbRowsFromFile(
+// wandbRows returns the rows in a W&B rows file, given its decompressed
+// contents: EvalTableRow messages, each preceded by its size as a varint.
+func wandbRows(
 	ctx context.Context,
-	path string,
+	rowsFile io.Reader,
 ) iter.Seq2[*spb.EvalTableRow, error] {
 	return func(yield func(*spb.EvalTableRow, error) bool) {
-		file, err := os.Open(path)
-		if err != nil {
-			yield(nil, fmt.Errorf("evaltables: failed to read W&B rows file: %v", err))
-			return
-		}
-		defer func() { _ = file.Close() }()
-
-		gzReader, err := gzip.NewReader(file)
-		if err != nil {
-			yield(nil, fmt.Errorf("evaltables: failed to read W&B rows file: %v", err))
-			return
-		}
-		defer func() { _ = gzReader.Close() }()
-
-		reader := bufio.NewReader(gzReader)
+		reader := bufio.NewReader(rowsFile)
 		for {
 			if err := ctx.Err(); err != nil {
 				yield(nil, err)
@@ -533,13 +530,17 @@ func wandbRowsFromFile(
 			case errors.Is(err, io.EOF):
 				return
 			case err != nil:
-				yield(nil, fmt.Errorf("evaltables: failed to read W&B rows file: %v", err))
+				yield(nil, wandbRowsFileError(err))
 				return
 			case !yield(row, nil):
 				return
 			}
 		}
 	}
+}
+
+func wandbRowsFileError(err error) error {
+	return fmt.Errorf("evaltables: failed to read W&B rows file: %v", err)
 }
 
 // readWandbRow reads a varint-delimited EvalTableRow, or returns io.EOF at the
