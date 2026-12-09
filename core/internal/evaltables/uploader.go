@@ -137,7 +137,7 @@ func (t *EncodedTable) Close() error {
 }
 
 // Encode validates an EvalTable of the run at runPath, encodes its rows,
-// and names the table and its first version.
+// and picks the ID of its first version.
 //
 // It encodes every row, so that an invalid table fails before Upload
 // writes anything to CES. The caller must Close the returned table.
