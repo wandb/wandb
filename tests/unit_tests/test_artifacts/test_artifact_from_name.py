@@ -9,6 +9,7 @@ from wandb.sdk.artifacts._generated import (
     ArtifactMembershipAliases,
     ArtifactMembershipByName,
     FetchLinkedArtifacts,
+    LinkArtifact,
 )
 from wandb.sdk.artifacts._validators import FullArtifactPath
 from wandb.sdk.artifacts.artifact import Artifact
@@ -18,7 +19,7 @@ _PATH = FullArtifactPath(
 )
 
 
-def _membership_data(
+def _membership_dict(
     *,
     flat_aliases=None,
     version_index=3,
@@ -73,8 +74,12 @@ def _membership_data(
         membership["aliases"] = [
             {"id": "PLACEHOLDER", "alias": alias} for alias in flat_aliases
         ]
+    return membership
+
+
+def _membership_data(**kwargs):
     return ArtifactMembershipByName.model_validate(
-        {"project": {"artifactCollectionMembership": membership}}
+        {"project": {"artifactCollectionMembership": _membership_dict(**kwargs)}}
     )
 
 
@@ -308,3 +313,42 @@ def test_update_diffs_explicit_alias_edit_against_fetched_aliases(mocker):
     assert delete_aliases.call_args.kwargs["target"] == expected_target
     assert service_api.execute_graphql.call_count == 4
     assert service_api.execute_graphql.call_args.args[0] == UPDATE_ARTIFACT_GQL
+
+
+def test_link_defers_membership_aliases_to_target_identity():
+    service_api = _service_api(
+        _membership_data(
+            canonical_entity="source-entity", canonical_project="source-project"
+        ),
+        LinkArtifact.model_validate(
+            {
+                "result": {
+                    "versionIndex": 3,
+                    "artifactMembership": _membership_dict(
+                        canonical_entity="target-entity",
+                        canonical_project="target-project",
+                    ),
+                }
+            }
+        ),
+        _alias_page(["v3", "first"], has_next_page=True, end_cursor="cursor-1"),
+        _alias_page(["best"]),
+    )
+    service_api.feature_enabled.side_effect = lambda feature, **_: True
+    source = Artifact._from_name(path=_PATH, service_api=service_api)
+
+    linked = source.link("target-entity/target-project/target-collection")
+
+    link_kwargs = service_api.execute_graphql.call_args.kwargs
+    assert "aliases" in link_kwargs["omit_fields"]
+    assert "includeAliases" in link_kwargs["omit_variables"]
+    assert service_api.execute_graphql.call_count == 2
+    assert linked.is_link is True
+    assert linked.name == "target-collection:v3"
+
+    assert linked.aliases == ["first", "best"]
+    assert service_api.execute_graphql.call_count == 4
+    alias_vars = service_api.variable_snapshots[2]
+    assert alias_vars["entity"] == "target-entity"
+    assert alias_vars["project"] == "target-project"
+    assert alias_vars["name"] == "target-collection:v3"
