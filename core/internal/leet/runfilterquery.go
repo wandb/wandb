@@ -45,6 +45,21 @@ type runFilterGroup struct {
 type runFilterClause struct {
 	negated bool
 	match   func(WorkspaceRunFilterData) bool
+
+	// config is whether the clause reads the run's config.
+	config bool
+}
+
+// usesConfig reports whether any clause of the query reads a run's config.
+func (q runFilterQuery) usesConfig() bool {
+	for _, group := range q.groups {
+		for _, clause := range group.clauses {
+			if clause.config {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Match evaluates the clause against one run's indexed metadata.
@@ -210,6 +225,7 @@ func parseRunFilterClause(token string, mode FilterMatchMode) (runFilterClause, 
 			match: func(data WorkspaceRunFilterData) bool {
 				return runFilterFieldExists(data, field)
 			},
+			config: field.readsConfig(),
 		}, true
 	}
 
@@ -223,7 +239,7 @@ func parseRunFilterClause(token string, mode FilterMatchMode) (runFilterClause, 
 		return newBareRunFilterClause(token, mode, negated), true
 	}
 
-	return runFilterClause{negated: negated, match: predicate}, true
+	return runFilterClause{negated: negated, match: predicate, config: field.readsConfig()}, true
 }
 
 // newBareRunFilterClause searches the default text fields without requiring an
@@ -311,6 +327,11 @@ type runFilterField struct {
 }
 
 // parseRunFilterField resolves field aliases and cfg./config. path selectors.
+// readsConfig reports whether the field is a run's config or a path in it.
+func (f runFilterField) readsConfig() bool {
+	return f.kind == runFilterFieldConfigAny || f.kind == runFilterFieldConfigPath
+}
+
 func parseRunFilterField(raw string) (runFilterField, bool) {
 	field := strings.ToLower(strings.TrimSpace(raw))
 	if field == "" {

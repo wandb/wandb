@@ -212,7 +212,8 @@ function bins() {
 async function callHistory(runKey, keys, b) {
   const run = runs.find((r) => r.run_key === runKey);
   const file = run && typeof run.file === "string" ? run.file : "";
-  const args = {path: file || view.path, keys, bins: b};
+  // Every chart is on _step, as the view says, whatever axis a run defines.
+  const args = {path: file || view.path, keys, bins: b, x_axis: "_step"};
   try {
     const result = await request("tools/call", {name: "leet_history", arguments: args});
     const sc = structuredOf(result);
