@@ -134,7 +134,7 @@ def test_logs_ces_eval_table_from_rows_file(wandb_backend_spy, monkeypatch, mock
 
     write_wandb_rows_file.assert_called_once()
     _assert_logged_to_ces(wandb_backend_spy, run)
-    assert os.listdir(run.settings._tmp_eval_tables_dir) == []
+    assert os.listdir(os.path.join(run.settings.sync_dir, "tmp", "eval-tables")) == []
 
 
 def test_logs_exact_integers_in_ces_number_columns(wandb_backend_spy):
