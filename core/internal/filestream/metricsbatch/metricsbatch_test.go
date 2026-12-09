@@ -400,7 +400,11 @@ func TestNestedValues(t *testing.T) {
 	}}, row["a"])
 	assert.Equal(t, typedValue{filestreamv1.MetricsBatch_KIND_BOOL, false}, row["a.b"])
 	assert.Equal(t, typedValue{json, map[string]any{"x": map[string]any{"y": "z"}}}, row["obj"])
-	assert.Equal(t, typedValue{json, map[string]any{"line\nbreak": "a\nb\rc\r\n"}}, row["multiline"])
+	assert.Equal(
+		t,
+		typedValue{json, map[string]any{"line\nbreak": "a\nb\rc\r\n"}},
+		row["multiline"],
+	)
 	assert.Equal(t, typedValue{json, []any{int64(1), map[string]any{"k": nil}}}, row["arr"])
 	assert.Equal(t, typedValue{json, map[string]any{
 		"_type": "image-file", "path": "media/image.png", "width": int64(32),
