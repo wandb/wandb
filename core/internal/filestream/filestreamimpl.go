@@ -203,19 +203,17 @@ func (fs *fileStream) sendDowngraded(
 	data *FileStreamRequestJSON,
 	feedbackChan chan<- map[string]any,
 ) error {
-	reqs, err := splitTypedHistoryToJSONL(data, fs.requestSizeLimit())
-	if err != nil {
-		return err
-	}
-	for _, req := range reqs {
-		if fs.isDead() {
-			return fmt.Errorf("filestream: can't send because I am dead")
-		}
-		if _, err := fs.sendOnce(req, feedbackChan); err != nil {
+	return forEachDowngradedJSONL(
+		data,
+		fs.requestSizeLimit(),
+		func(req *FileStreamRequestJSON) error {
+			if fs.isDead() {
+				return fmt.Errorf("filestream: can't send because I am dead")
+			}
+			_, err := fs.sendOnce(req, feedbackChan)
 			return err
-		}
-	}
-	return nil
+		},
+	)
 }
 
 func (fs *fileStream) downgradeToJSONL(statusCode int) {

@@ -39,25 +39,16 @@ func (fs *fileStream) marshalRequest(data *FileStreamRequestJSON) ([]byte, strin
 	return body, "application/json", nil
 }
 
-func splitTypedHistoryToJSONL(
+func forEachDowngradedJSONL(
 	data *FileStreamRequestJSON,
 	maxBytes int,
-) ([]*FileStreamRequestJSON, error) {
+	emit func(*FileStreamRequestJSON) error,
+) error {
 	if data.TypedHistory == nil {
-		return []*FileStreamRequestJSON{data}, nil
+		return emit(data)
 	}
 	if _, ok := data.Files[HistoryFileName]; ok {
-		return nil, fmt.Errorf("filestream: request contains both typed and JSONL history")
-	}
-
-	lines, err := metricsbatch.RenderJSONL(data.TypedHistory.Batch)
-	if err != nil {
-		return nil, fmt.Errorf("filestream: render typed history as JSONL: %w", err)
-	}
-	if len(lines) == 0 {
-		req := *data
-		req.TypedHistory = nil
-		return []*FileStreamRequestJSON{&req}, nil
+		return fmt.Errorf("filestream: request contains both typed and JSONL history")
 	}
 
 	otherBytes := 0
@@ -67,35 +58,49 @@ func splitTypedHistoryToJSONL(
 		}
 	}
 
-	baseOffset := int(data.TypedHistory.Offset)
-	var reqs []*FileStreamRequestJSON
-	chunkStart, chunkBytes := 0, 0
-	for i, line := range lines {
-		if i > chunkStart && chunkBytes+len(line) > maxBytes {
-			reqs = append(reqs, &FileStreamRequestJSON{
+	chunkOffset := int(data.TypedHistory.Offset)
+	var chunk []string
+	chunkBytes := 0
+
+	err := metricsbatch.ForEachJSONL(data.TypedHistory.Batch, func(line string) error {
+		if len(chunk) > 0 && chunkBytes+len(line) > maxBytes {
+			err := emit(&FileStreamRequestJSON{
 				Files: map[string]OffsetAndContent{
-					HistoryFileName: {
-						Offset:  baseOffset + chunkStart,
-						Content: lines[chunkStart:i],
-					},
+					HistoryFileName: {Offset: chunkOffset, Content: chunk},
 				},
 			})
-			chunkStart, chunkBytes = i, 0
+			if err != nil {
+				return err
+			}
+			chunkOffset += len(chunk)
+			chunk = nil
+			chunkBytes = 0
 		}
+		chunk = append(chunk, line)
 		chunkBytes += len(line)
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
-	lastHistory := OffsetAndContent{
-		Offset:  baseOffset + chunkStart,
-		Content: lines[chunkStart:],
+	if len(chunk) == 0 {
+		req := *data
+		req.TypedHistory = nil
+		return emit(&req)
 	}
+
+	lastHistory := OffsetAndContent{Offset: chunkOffset, Content: chunk}
 	if otherBytes > 0 && chunkBytes+otherBytes > maxBytes {
-		reqs = append(reqs, &FileStreamRequestJSON{
+		err := emit(&FileStreamRequestJSON{
 			Files: map[string]OffsetAndContent{HistoryFileName: lastHistory},
 		})
+		if err != nil {
+			return err
+		}
 		tail := *data
 		tail.TypedHistory = nil
-		return append(reqs, &tail), nil
+		return emit(&tail)
 	}
 
 	tail := *data
@@ -105,7 +110,7 @@ func splitTypedHistoryToJSONL(
 		tail.Files = make(map[string]OffsetAndContent, 1)
 	}
 	tail.Files[HistoryFileName] = lastHistory
-	return append(reqs, &tail), nil
+	return emit(&tail)
 }
 
 func (r *FileStreamRequestJSON) toProto() *filestreamv1.FileStreamUpload {
