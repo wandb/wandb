@@ -142,9 +142,6 @@ func invalidMediaError(err error) error {
 
 // marshalJSON returns v as JSON with HTML escaping disabled, like the rest
 // of an EvalTable row.
-//
-// CES SDK params escape "<", ">" and "&" in their own MarshalJSON anyway,
-// so each of those counts as 6 bytes toward the size limit.
 func marshalJSON(v any) ([]byte, error) {
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)
