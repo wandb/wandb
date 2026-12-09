@@ -35,7 +35,7 @@ func newTestService(t *testing.T, cesURL string) *ces.EvalTableService {
 	return service
 }
 
-func TestEvalTableService_UsesGivenURLAndRunCredentials(t *testing.T) {
+func TestEvalTableService_IgnoresCESEnvironment(t *testing.T) {
 	server := apitest.NewRecordingServer()
 	defer server.Close()
 	t.Setenv("CES_BASE_URL", "https://ces.example.com")
@@ -57,7 +57,7 @@ func TestEvalTableService_UsesGivenURLAndRunCredentials(t *testing.T) {
 	assert.Equal(t,
 		"Basic YXBpOnJ1bi1hcGkta2V5", // "api:run-api-key"
 		req.Header.Get("Authorization"))
-	assert.Equal(t, "yes", req.Header.Get("X-From-Env"))
+	assert.Empty(t, req.Header.Get("X-From-Env"))
 }
 
 func TestEvalTableService_SendsCredentialsOnlyToCESURL(t *testing.T) {
