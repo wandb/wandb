@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 EVAL_TABLE_ROW_INDEX_KEY = "row"
 UnsupportedMediaMode = Literal["stub", "raise"]
 _UNSUPPORTED_MEDIA_MODES = get_args(UnsupportedMediaMode)
+# CES's limit on example keys.
+_MAX_EXAMPLE_KEY_LENGTH = 2048
 
 
 def validate_unsupported_media_mode(mode: str) -> None:
@@ -463,5 +465,10 @@ def _example_key(value: Any, *, column: str, row: int) -> str:
     if not key:
         raise UsageError(
             f"EvalTable key column {column!r} has an empty string in row {row}."
+        )
+    if len(key) > _MAX_EXAMPLE_KEY_LENGTH:
+        raise UsageError(
+            f"EvalTable key column {column!r} values must have at most "
+            f"{_MAX_EXAMPLE_KEY_LENGTH} characters; row {row} has {len(key)}."
         )
     return key
