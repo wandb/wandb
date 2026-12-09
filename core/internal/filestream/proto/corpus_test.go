@@ -316,7 +316,10 @@ func decodeAndValidateUpload(
 			next[kind]++
 		}
 		if len(batch.HasSeq) > 0 && batch.HasSeq[i] {
-			row[seqKey] = typedValue{kind: filestreamv1.MetricsBatch_KIND_INT, value: batch.Seqs[i]}
+			row[seqKey] = typedValue{
+				kind:  filestreamv1.MetricsBatch_KIND_INT,
+				value: batch.Seqs[i],
+			}
 		} else if len(batch.Seqs) > 0 {
 			assert.Zero(t, batch.Seqs[i])
 		}
@@ -669,7 +672,12 @@ func corpusCases() []corpusCase {
 				return historyUpload(t, 0,
 					historyRow(t, itemInt(seqKey, 0), itemFloat("loss", 1.5), itemInt("epoch", 0)),
 					historyRow(t, itemInt(seqKey, 1), itemFloat("acc", 0.75)),
-					historyRow(t, itemInt(seqKey, 2), itemFloat("loss", 0.5), itemString("note", "lr drop")),
+					historyRow(
+						t,
+						itemInt(seqKey, 2),
+						itemFloat("loss", 0.5),
+						itemString("note", "lr drop"),
+					),
 					historyRow(t, itemInt(seqKey, 3), itemFloat("acc", 0.9), itemInt("epoch", 1)),
 				)
 			},
@@ -812,7 +820,8 @@ func corpusCases() []corpusCase {
 					items = append(items, itemInt(seqKey, int64(r)))
 					for c := range width {
 						keyIdx := (r*37 + c*61) % keySpace
-						items = append(items, whaleMixedItem(fmt.Sprintf("sparse_%04d", keyIdx), r, c))
+						key := fmt.Sprintf("sparse_%04d", keyIdx)
+						items = append(items, whaleMixedItem(key, r, c))
 					}
 					rows[r] = historyRow(t, items...)
 				}
