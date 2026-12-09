@@ -31,6 +31,7 @@ import (
 	"github.com/wandb/wandb/core/internal/runfiles"
 	"github.com/wandb/wandb/core/internal/runhandle"
 	"github.com/wandb/wandb/core/internal/runhistory"
+	"github.com/wandb/wandb/core/internal/runmetric"
 	"github.com/wandb/wandb/core/internal/runsummary"
 	"github.com/wandb/wandb/core/internal/runupserter"
 	"github.com/wandb/wandb/core/internal/runwork"
@@ -143,6 +144,9 @@ type Sender struct {
 
 	// runSummary is the full summary for the run
 	runSummary *runsummary.RunSummary
+
+	// metricHandler tracks metric customizations set by `define_metric()`.
+	metricHandler *runmetric.MetricHandler
 
 	// stepTracker assigns increasing _step values and updates summary _step.
 	stepTracker *HistoryStepTracker
@@ -271,6 +275,7 @@ func (f *SenderFactory) NewWithFileStream(
 		mailbox:           f.Mailbox,
 		runHandle:         f.RunHandle,
 		runSummary:        runsummary.New(),
+		metricHandler:     runmetric.New(),
 		stepTracker:       NewHistoryStepTracker(f.Logger),
 		runHistorySampler: runhistory.NewRunHistorySampler(),
 		consoleLogsSender: runconsolelogs.New(consoleLogsSenderParams),
@@ -519,10 +524,8 @@ func (s *Sender) startFileStreamAfterRunInit() {
 
 		upserter, err := s.runHandle.Upserter()
 		if err != nil {
-			s.logger.CaptureError(
-				"stream",
-				fmt.Errorf("sender: startFileStreamAfterRunInit: %v", err),
-			)
+			s.logger.Error(
+				fmt.Sprintf("sender: startFileStreamAfterRunInit: %v", err))
 			return
 		}
 
@@ -1252,7 +1255,7 @@ func (s *Sender) sendExit(
 }
 
 // sendMetric updates the metrics in the run config.
-func (s *Sender) sendMetric(_ *spb.Record, metrics *spb.MetricRecord) {
+func (s *Sender) sendMetric(_ *spb.Record, metric *spb.MetricRecord) {
 	if s.settings.IsOffline() {
 		return
 	}
@@ -1262,7 +1265,18 @@ func (s *Sender) sendMetric(_ *spb.Record, metrics *spb.MetricRecord) {
 		return
 	}
 
-	upserter.UpdateMetrics(metrics)
+	// Skip uploading expanded metrics.
+	if metric.GetExpandedFromGlob() {
+		return
+	}
+
+	if err := s.metricHandler.ProcessRecord(metric); err != nil {
+		s.logger.CaptureError("stream",
+			fmt.Errorf("sender: sendMetric: %v", err))
+		return
+	}
+
+	upserter.UpdateMetrics(s.metricHandler.ToRunConfigData())
 }
 
 // sendFiles uploads files according to a FilesRecord

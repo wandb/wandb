@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Khan/genqlient/graphql"
@@ -90,6 +91,11 @@ type SystemMonitor struct {
 	// writer is set on typed samples, which are stored only when
 	// x_stats_typed is on.
 	writer *spb.WriterInfo
+
+	// sequence numbers the writer's samples, counting the ones symon dropped.
+	// It lives here because pausing and resuming the monitor starts a new
+	// subscription for the same writer.
+	sequence atomic.Uint64
 }
 
 // SystemMonitorFactory constructs a SystemMonitor.
@@ -131,13 +137,14 @@ func (f *SystemMonitorFactory) New(extraWork runwork.ExtraWork) *SystemMonitor {
 		writerID:         f.WriterID,
 	}
 
-	if sm.settings.IsStatsTyped() {
-		sm.writer = writerInfo(sm.writerID, sm.settings.GetLabel())
-	}
-
 	if sm.settings.IsDisableStats() || sm.settings.IsDisableMachineInfo() {
 		sm.logger.Debug("monitor: disabled")
 		return sm
+	}
+
+	if sm.settings.IsStatsTyped() {
+		sm.writer = writerInfo(
+			sm.writerID, sm.settings.GetLabel(), sm.settings.GetStatsPid())
 	}
 
 	bufferSize := sm.settings.GetStatsBufferSize()
@@ -458,7 +465,7 @@ func (sm *SystemMonitor) lockedUpdateSubscription() {
 //
 // It may block until ctx is done.
 func (sm *SystemMonitor) publish(ctx context.Context, response *spb.SubscribeResponse) {
-	stats := systemmetrics.StatsRecord(response)
+	stats := systemmetrics.StatsRecord(response.GetSample())
 	if len(stats.GetItem()) == 0 {
 		return // nothing to do
 	}
@@ -477,6 +484,7 @@ func (sm *SystemMonitor) publish(ctx context.Context, response *spb.SubscribeRes
 
 	if sample := response.GetSample(); sm.writer != nil && sample != nil {
 		sample.Writer = sm.writer
+		sample.Sequence = sm.sequence.Add(uint64(sample.GetDroppedSamples()) + 1)
 		stats.Sample = sample
 	}
 

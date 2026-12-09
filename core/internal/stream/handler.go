@@ -1268,7 +1268,12 @@ func (h *Handler) flushPartialHistory(useStep bool, nextStep int64) {
 //
 // This emits a summary record that is written to the transaction log.
 func (h *Handler) updateSummary() {
-	updates, err := h.runSummary.UpdateSummaries(h.partialHistory)
+	updates := h.runSummary.UpdateSummaries(h.partialHistory)
+	if updates.IsEmpty() {
+		return
+	}
+
+	updatesRecord, err := updates.ToProto()
 
 	// We continue despite errors to update as much of the summary as we can.
 	if err != nil {
@@ -1278,17 +1283,11 @@ func (h *Handler) updateSummary() {
 		)
 	}
 
-	if len(updates) == 0 {
-		return
-	}
-
 	// We must forward these changes to the Sender which uses them to build
 	// its own summary.
 	h.fwdRecord(&spb.Record{
 		RecordType: &spb.Record_Summary{
-			Summary: &spb.SummaryRecord{
-				Update: updates,
-			},
+			Summary: updatesRecord,
 		},
 	}, nil)
 }

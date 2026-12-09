@@ -79,6 +79,41 @@ func FromProto(record *spb.SummaryRecord) (*Updates, error) {
 	return u, errors.Join(errs...)
 }
 
+// ToProto creates a SummaryRecord equivalent to this Updates instance.
+//
+// A partial success if possible if some values cannot be marshaled to JSON.
+func (u *Updates) ToProto() (*spb.SummaryRecord, error) {
+	var errs []error
+	record := &spb.SummaryRecord{}
+
+	u.update.ForEachLeaf(func(path pathtree.TreePath, value any) bool {
+		valueJSON, err := simplejsonext.MarshalToString(value)
+
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %v", toDottedPath(path), err))
+		} else {
+			record.Update = append(record.Update,
+				&spb.SummaryItem{
+					NestedKey:         path.Labels(),
+					ValueJson:         valueJSON,
+					LatestFromHistory: u.isFromHistory(path),
+				})
+		}
+
+		return true
+	})
+
+	u.remove.ForEachLeaf(func(path pathtree.TreePath, value struct{}) bool {
+		record.Remove = append(record.Remove,
+			&spb.SummaryItem{
+				NestedKey: path.Labels(),
+			})
+		return true
+	})
+
+	return record, errors.Join(errs...)
+}
+
 // Ignore makes this instance neither remove nor update a path.
 //
 // Returns self for a fluent API.
