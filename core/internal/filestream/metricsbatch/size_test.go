@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
+	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
 func TestMetricsBatchSizingConstants(t *testing.T) {
@@ -114,4 +115,48 @@ func TestBuilderTryAppend(t *testing.T) {
 	check(&Row{cells: []cell{wide.cells[16384]}})
 	require.GreaterOrEqual(t, finishedSize, proto.Size(finished))
 	require.LessOrEqual(t, finishedSize-proto.Size(finished), packedColumnsOverhead)
+}
+
+func TestRowJSONLineSize(t *testing.T) {
+	cases := []struct {
+		name  string
+		items []*spb.HistoryItem
+	}{
+		{
+			name: "empty",
+		},
+		{
+			name: "step only",
+			items: []*spb.HistoryItem{
+				{Key: "_step", Value: &spb.HistoryItem_Integer{Integer: math.MinInt64}},
+			},
+		},
+		{
+			name: "all kinds and escaping",
+			items: []*spb.HistoryItem{
+				{Key: "_step", Value: &spb.HistoryItem_Integer{Integer: 42}},
+				{Key: "null", Value: &spb.HistoryItem_None{}},
+				{Key: "t", Value: &spb.HistoryItem_Boolean{Boolean: true}},
+				{Key: "f", Value: &spb.HistoryItem_Boolean{Boolean: false}},
+				{Key: "int", Value: &spb.HistoryItem_Integer{Integer: math.MaxInt64}},
+				{Key: "float", Value: &spb.HistoryItem_Number{Number: 1.25}},
+				{Key: "nan", Value: &spb.HistoryItem_Number{Number: math.NaN()}},
+				{Key: "posinf", Value: &spb.HistoryItem_Number{Number: math.Inf(1)}},
+				{Key: "neginf", Value: &spb.HistoryItem_Number{Number: math.Inf(-1)}},
+				{Key: "k\"\\\n\r\t\x00", Value: &spb.HistoryItem_Text{Text: "v\"\\\b\f\n\r\t\x1f"}},
+				{NestedKey: []string{"nested", "a\nb"}, Value: &spb.HistoryItem_Text{Text: "c\rd"}},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rh := history(t, tc.items...)
+			line, err := rh.ToExtendedJSON()
+			require.NoError(t, err)
+			row, err := Prepare(rh)
+			require.NoError(t, err)
+			require.Equal(t, len(line), row.JSONLineSize())
+		})
+	}
 }

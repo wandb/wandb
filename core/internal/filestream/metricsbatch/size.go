@@ -1,6 +1,9 @@
 package metricsbatch
 
 import (
+	"math"
+	"strconv"
+
 	"google.golang.org/protobuf/encoding/protowire"
 
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
@@ -51,4 +54,67 @@ func rowWireSize(row *Row, rowEnd uint32) int {
 
 func sizedField(field protowire.Number, payloadBytes int) int {
 	return protowire.SizeTag(field) + protowire.SizeBytes(payloadBytes)
+}
+
+// JSONLineSize returns the exact byte length of the row when rendered as a
+// compact extended-JSON object line (matching Gorilla's line-length check).
+func (r *Row) JSONLineSize() int {
+	var buf [32]byte
+	n := 2 // '{' and '}'
+	members := 0
+	if r.hasStep {
+		n += jsonStringLen(seqKey) + 1 + len(strconv.AppendInt(buf[:0], r.step, 10))
+		members = 1
+	}
+	for i := range r.cells {
+		c := &r.cells[i]
+		members++
+		n += jsonStringLen(c.key) + 1 // key + ':'
+		switch c.kind {
+		case filestreamv1.MetricsBatch_KIND_NULL:
+			n += len("null")
+		case filestreamv1.MetricsBatch_KIND_BOOL:
+			if c.bool {
+				n += len("true")
+			} else {
+				n += len("false")
+			}
+		case filestreamv1.MetricsBatch_KIND_INT:
+			n += len(strconv.AppendInt(buf[:0], c.int, 10))
+		case filestreamv1.MetricsBatch_KIND_FLOAT:
+			switch {
+			case math.IsNaN(c.float):
+				n += len("NaN")
+			case math.IsInf(c.float, 1):
+				n += len("Infinity")
+			case math.IsInf(c.float, -1):
+				n += len("-Infinity")
+			default:
+				n += len(strconv.AppendFloat(buf[:0], c.float, 'g', -1, 64))
+			}
+		case filestreamv1.MetricsBatch_KIND_STRING:
+			n += jsonStringLen(c.text)
+		case filestreamv1.MetricsBatch_KIND_JSON:
+			n += len(c.text)
+		}
+	}
+	if members > 1 {
+		n += members - 1 // ',' between members
+	}
+	return n
+}
+
+func jsonStringLen(s string) int {
+	n := len(s) + 2
+	for i := range len(s) {
+		switch c := s[i]; c {
+		case '"', '\\', '\b', '\f', '\n', '\r', '\t':
+			n++
+		default:
+			if c < 0x20 {
+				n += 5 // \u00XX replaces 1 byte with 6
+			}
+		}
+	}
+	return n
 }

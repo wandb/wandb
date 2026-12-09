@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -94,6 +95,9 @@ func checkAndDecode(t *testing.T, batch *filestreamv1.MetricsBatch) []map[string
 	require.Len(t, batch.Bools, counts[filestreamv1.MetricsBatch_KIND_BOOL])
 	require.Len(t, batch.Strings, counts[filestreamv1.MetricsBatch_KIND_STRING])
 	require.Len(t, batch.Jsons, counts[filestreamv1.MetricsBatch_KIND_JSON])
+	for _, raw := range batch.Jsons {
+		require.False(t, strings.ContainsAny(raw, "\r\n"), "JSON cell contains raw newline")
+	}
 
 	rows := make([]map[string]typedValue, len(batch.RowEnds))
 	next := make(map[filestreamv1.MetricsBatch_Kind]int)
@@ -382,6 +386,7 @@ func TestNestedValues(t *testing.T) {
 		&spb.HistoryItem{NestedKey: []string{"a", ""}, ValueJson: "2"},
 		&spb.HistoryItem{Key: "a.b", ValueJson: "false"},
 		&spb.HistoryItem{Key: "obj", ValueJson: `{"x":{"y":"z"}}`},
+		&spb.HistoryItem{Key: "multiline", ValueJson: "{\"line\\nbreak\":\"a\\nb\\rc\\r\\n\"}"},
 		&spb.HistoryItem{Key: "arr", Value: &spb.HistoryItem_Json{Json: `[1,{"k":null}]`}},
 		&spb.HistoryItem{Key: "image", Value: &spb.HistoryItem_Json{
 			Json: `{"_type":"image-file","path":"media/image.png","width":32}`}},
@@ -395,11 +400,12 @@ func TestNestedValues(t *testing.T) {
 	}}, row["a"])
 	assert.Equal(t, typedValue{filestreamv1.MetricsBatch_KIND_BOOL, false}, row["a.b"])
 	assert.Equal(t, typedValue{json, map[string]any{"x": map[string]any{"y": "z"}}}, row["obj"])
+	assert.Equal(t, typedValue{json, map[string]any{"line\nbreak": "a\nb\rc\r\n"}}, row["multiline"])
 	assert.Equal(t, typedValue{json, []any{int64(1), map[string]any{"k": nil}}}, row["arr"])
 	assert.Equal(t, typedValue{json, map[string]any{
 		"_type": "image-file", "path": "media/image.png", "width": int64(32),
 	}}, row["image"])
-	assert.Len(t, row, 5)
+	assert.Len(t, row, 6)
 	assert.NotContains(t, row, seqKey)
 }
 
