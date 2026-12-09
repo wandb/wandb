@@ -17,13 +17,7 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote
 
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int32Value, StringValue
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    ModelWrapValidatorHandler,
-    ValidationInfo,
-)
+from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import Self, override
 
 import wandb
@@ -98,13 +92,6 @@ This is used for types that can't be deep-copied safely and aren't obviously
 immutable. For example, `deepcopy(threading.Event().set)` raises an error,
 so a Callable can't be deep-copied.
 """
-
-_HISTORY_VALUE_ENCODING_FIELDS = (
-    "x_history_value_encoding_typed",
-    "x_history_value_encoding_json",
-)
-_ALLOW_PARTIAL_HISTORY_ENCODING = "_allow_partial_history_encoding"
-
 
 class Settings(BaseModel, validate_assignment=True):
     """Settings for the W&B SDK.
@@ -1314,36 +1301,6 @@ class Settings(BaseModel, validate_assignment=True):
             )
         return run_moment
 
-    @model_validator(mode="wrap")
-    @classmethod
-    def validate_history_value_encodings(
-        cls,
-        values: Any,
-        handler: ModelWrapValidatorHandler[Self],
-        info: ValidationInfo,
-    ) -> Self:
-        # Model validation can fail after assignment changes the instance.
-        previous = values.__dict__.copy() if isinstance(values, cls) else None
-        previous_fields = (
-            values.model_fields_set.copy() if previous is not None else None
-        )
-        valid_encoding = False
-        try:
-            result = handler(values)
-            valid_encoding = (
-                bool(info.context and info.context.get(_ALLOW_PARTIAL_HISTORY_ENCODING))
-                or result.x_history_value_encoding_json
-                or result.x_history_value_encoding_typed
-            )
-        finally:
-            if not valid_encoding and previous is not None:
-                values.__dict__.clear()
-                values.__dict__.update(previous)
-                object.__setattr__(values, "__pydantic_fields_set__", previous_fields)
-        if not valid_encoding:
-            raise ValueError("at least one history value encoding must be enabled")
-        return result
-
     @field_validator("http_proxy", mode="after")
     @classmethod
     def validate_http_proxy(cls, value):
@@ -1994,40 +1951,42 @@ class Settings(BaseModel, validate_assignment=True):
 
         <!-- lazydoc-ignore -->
         """
-        self._update_from_system_settings()
-
-    def _update_from_system_settings(
-        self,
-        *,
-        higher_priority_encoding: dict[str, Any] | None = None,
-    ) -> dict[str, bool]:
         system_settings = self.read_system_settings()
-        if not system_settings.sources:
-            return {}
 
-        source_string = _format_system_settings_sources(system_settings.sources)
-        printed_sources = not (self.quiet or self.silent or env.is_silent())
-        if printed_sources:
-            wandb.termlog(f"Loading settings from {source_string}")
-
-        higher_encoding = higher_priority_encoding or {}
-        try:
-            parsed_settings, encoding_overrides = _parse_system_settings(
-                system_settings
+        if len(system_settings.sources) == 0:
+            return
+        elif len(system_settings.sources) == 1:
+            source_string = str(system_settings.sources[0])
+        else:
+            source_string = "\n" + "\n".join(
+                f"  {source}" for source in system_settings.sources
             )
-            if (
-                encoding_overrides
-                and not self._has_valid_history_value_encoding_updates(
-                    encoding_overrides
-                )
-                and self._has_valid_history_value_encoding_updates(higher_encoding)
-            ):
-                self._validate_history_value_encoding_updates(
-                    encoding_overrides | higher_encoding
-                )
+
+        # Print at the start so that users can diagnose uncaught exceptions.
+        if not self.quiet and not self.silent and not env.is_silent():
+            printed_sources = True
+            wandb.termlog(f"Loading settings from {source_string}")
+        else:
+            printed_sources = False
+
+        try:
+            parsed_settings = _parse_system_settings(system_settings)
         except Exception as e:
-            _report_system_settings_error(e, source_string, printed_sources)
-            return {}
+            if not printed_sources:
+                wandb.termerror(f"Failed to load settings from {source_string}")
+
+            if isinstance(e, ValidationError):
+                # Pydantic ValidationErrors have detailed messages that we can
+                # print without a stack trace.
+                wandb.termerror(str(e))
+
+            else:
+                # For all other errors, we need to dump a stack trace to make
+                # sure they're debuggable.
+                tb = traceback.format_exception(type(e), e, e.__traceback__)
+                wandb.termerror("".join(tb))
+
+            return
 
         # We parse and set in different steps so that we do not partially
         # apply a broken settings file.
@@ -2035,12 +1994,12 @@ class Settings(BaseModel, validate_assignment=True):
         # Note that this runs validation functions a second time, but we expect
         # them to succeed.
         self.update_from_settings(parsed_settings)
-        if encoding_overrides and not higher_encoding:
-            self.update_from_dict(encoding_overrides)
-            return {}
-        return encoding_overrides
 
-    def _extract_env_var_updates(self, environ: dict[str, Any]) -> dict[str, Any]:
+    def update_from_env_vars(self, environ: dict[str, Any]):
+        """Update settings from environment variables.
+
+        <!-- lazydoc-ignore -->
+        """
         env_prefix: str = "WANDB_"
         private_env_prefix: str = env_prefix + "_"
         special_env_var_names = {
@@ -2056,7 +2015,6 @@ class Settings(BaseModel, validate_assignment=True):
             env.USER_EMAIL: "email",
         }
 
-        updates = {}
         for setting, value in environ.items():
             if not setting.startswith(env_prefix):
                 continue
@@ -2078,16 +2036,7 @@ class Settings(BaseModel, validate_assignment=True):
             if value is None:
                 continue
 
-            updates[key] = value
-
-        return updates
-
-    def update_from_env_vars(self, environ: dict[str, Any]):
-        """Update settings from environment variables.
-
-        <!-- lazydoc-ignore -->
-        """
-        self.update_from_dict(self._extract_env_var_updates(environ))
+            setattr(self, key, value)
 
     def update_from_system_environment(self):
         """Update settings from the system environment.
@@ -2173,45 +2122,14 @@ class Settings(BaseModel, validate_assignment=True):
         if git_root is not None:
             self.git_root = str(git_root)
 
-    def _validate_history_value_encoding_updates(
-        self, encoding_updates: dict[str, Any]
-    ) -> Self:
-        return type(self).model_validate(
-            {name: getattr(self, name) for name in type(self).model_fields}
-            | encoding_updates
-        )
-
-    def _has_valid_history_value_encoding_updates(
-        self, encoding_updates: dict[str, Any]
-    ) -> bool:
-        try:
-            self._validate_history_value_encoding_updates(encoding_updates)
-        except ValidationError:
-            return False
-        return True
-
     def update_from_dict(self, settings: dict[str, Any]) -> None:
         """Update settings from a dictionary.
 
         <!-- lazydoc-ignore -->
         """
-        encoding_updates = {
-            key: value
-            for key, value in settings.items()
-            if key in _HISTORY_VALUE_ENCODING_FIELDS and value is not None
-        }
-        candidate = None
-        if encoding_updates:
-            # Validate the final pair before applying either flag.
-            candidate = self._validate_history_value_encoding_updates(encoding_updates)
         for key, value in dict(settings).items():
-            if value is not None and key not in _HISTORY_VALUE_ENCODING_FIELDS:
+            if value is not None:
                 setattr(self, key, value)
-        if candidate is not None:
-            self.__dict__.update(
-                {key: getattr(candidate, key) for key in encoding_updates}
-            )
-            self.__pydantic_fields_set__.update(encoding_updates)
 
     def update_from_settings(self, settings: Settings) -> None:
         """Update settings from another instance of `Settings`.
@@ -2443,77 +2361,13 @@ class Settings(BaseModel, validate_assignment=True):
         self.program_relpath = program
 
 
-def _format_system_settings_sources(sources: Sequence[pathlib.Path]) -> str:
-    if len(sources) == 1:
-        return str(sources[0])
-    return "\n" + "\n".join(f"  {source}" for source in sources)
-
-
-def _report_system_settings_error(
-    error: Exception, source_string: str, printed_sources: bool
-) -> None:
-    if not printed_sources:
-        wandb.termerror(f"Failed to load settings from {source_string}")
-
-    if isinstance(error, ValidationError):
-        # Pydantic ValidationErrors have detailed messages that we can
-        # print without a stack trace.
-        wandb.termerror(str(error))
-    else:
-        # For all other errors, we need to dump a stack trace to make
-        # sure they're debuggable.
-        tb = traceback.format_exception(type(error), error, error.__traceback__)
-        wandb.termerror("".join(tb))
-
-
-def _pop_history_value_encoding(values: dict[str, Any]) -> dict[str, Any]:
-    return {
-        key: values.pop(key) for key in _HISTORY_VALUE_ENCODING_FIELDS if key in values
-    }
-
-
-def _split_settings_encoding(
-    settings: Settings | None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    if settings is None:
-        return {}, {}
-    updates = {field: getattr(settings, field) for field in settings.model_fields_set}
-    return updates, _pop_history_value_encoding(updates)
-
-
-def _parse_settings_dict(
-    values: dict[str, Any],
-) -> tuple[Settings, dict[str, bool]]:
-    """Validate a partial settings dict, deferring the history-encoding pair check.
-
-    Returns a valid Settings instance without the history-encoding overrides and
-    a dict of the explicitly provided history-encoding boolean values.
-    """
-    parsed = Settings.model_validate(
-        values, context={_ALLOW_PARTIAL_HISTORY_ENCODING: True}
-    )
-    encoding_overrides = {
-        field: getattr(parsed, field)
-        for field in _HISTORY_VALUE_ENCODING_FIELDS
-        if field in parsed.model_fields_set
-    }
-    if encoding_overrides:
-        # Keep the returned Settings instance valid under subsequent
-        # validate_assignment mutations.
-        for field in encoding_overrides:
-            parsed.__dict__[field] = Settings.model_fields[field].default
-            parsed.__pydantic_fields_set__.discard(field)
-    return parsed, encoding_overrides
-
-
 def _parse_system_settings(
     system_settings: settings_file.SettingsFiles,
-) -> tuple[Settings, dict[str, bool]]:
+) -> Settings:
     """Validate settings from a settings file.
 
     Returns:
-        A validated Settings object (without history-encoding overrides) and a
-        dict of explicit history-encoding overrides from the files.
+        A validated Settings object.
 
     Raises:
         ValidationError: on invalid data.
@@ -2550,4 +2404,4 @@ def _parse_system_settings(
     #
     # Unfortunately, some validators return a UsageError, which has special
     # handling in the CLI and may require care to change.
-    return _parse_settings_dict(fields)
+    return Settings(**fields)

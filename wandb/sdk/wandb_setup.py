@@ -205,11 +205,7 @@ class _WandbSetup:
                 SageMaker.
             overrides: Additional settings to apply to the global settings.
         """
-        from wandb.sdk.wandb_settings import (
-            Settings,
-            _pop_history_value_encoding,
-            _split_settings_encoding,
-        )
+        from wandb.sdk.wandb_settings import Settings
 
         self._settings = Settings()
 
@@ -228,18 +224,12 @@ class _WandbSetup:
             self._settings.settings_system = str(
                 pathlib.Path("~", ".config", "wandb", "settings").expanduser()
             )
+        self._settings.update_from_system_settings()
 
-        # load settings from files and environment variables, merging explicit
-        # history-encoding flags by precedence before validating the pair
+        # load settings from the environment variables
         self._logger.info("Loading settings from environment variables")
         self._settings_environ = os.environ.copy()
-        env_updates = self._settings._extract_env_var_updates(self._settings_environ)
-        env_encoding = _pop_history_value_encoding(env_updates)
-        override_updates, override_encoding = _split_settings_encoding(overrides)
-        file_encoding = self._settings._update_from_system_settings(
-            higher_priority_encoding=env_encoding | override_encoding,
-        )
-        self._settings.update_from_dict(env_updates)
+        self._settings.update_from_env_vars(self._settings_environ)
 
         # infer settings from the system environment
         self._settings.update_from_system_environment()
@@ -254,12 +244,8 @@ class _WandbSetup:
             sagemaker.set_global_settings(self._settings)
 
         # load settings from the passed init/setup settings
-        if override_updates:
-            self._settings.update_from_dict(override_updates)
-
-        merged_encoding = file_encoding | env_encoding | override_encoding
-        if merged_encoding:
-            self._settings.update_from_dict(merged_encoding)
+        if overrides:
+            self._settings.update_from_settings(overrides)
 
         wandb.termsetup(self._settings, None)
 

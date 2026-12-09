@@ -48,7 +48,7 @@ from .lib.deprecation import UNSET, DoNotSet, warn_and_record_deprecation
 from .mailbox import wait_with_progress
 from .wandb_helper import parse_config
 from .wandb_run import Run, TeardownHook, TeardownStage
-from .wandb_settings import Settings, _parse_settings_dict
+from .wandb_settings import Settings
 
 if TYPE_CHECKING:
     from .interface.interface import InterfaceBase
@@ -182,11 +182,7 @@ class _WandbInit:
     def _logger(self) -> wandb_setup.Logger:
         return self._wl._get_logger()
 
-    def maybe_login(
-        self,
-        init_settings: Settings,
-        init_encoding_overrides: dict[str, bool] | None = None,
-    ) -> None:
+    def maybe_login(self, init_settings: Settings) -> None:
         """Log in if we are not creating an offline or disabled run.
 
         This may change the W&B singleton settings.
@@ -194,8 +190,6 @@ class _WandbInit:
         Args:
             init_settings: Settings passed to `wandb.init()` or set via
                 keyword arguments.
-            init_encoding_overrides: Explicit history-encoding overrides from a
-                settings dict passed to `wandb.init()`.
         """
         # Allow settings passed to init() to override inferred values.
         #
@@ -203,8 +197,6 @@ class _WandbInit:
         # so these may not be the final run settings.
         run_settings = self._wl.settings.clone()
         run_settings.update_from_settings(init_settings)
-        if init_encoding_overrides:
-            run_settings.update_from_dict(init_encoding_overrides)
 
         # NOTE: _noop or _offline can become true after _login().
         #   _noop happens if _login hits a timeout.
@@ -291,15 +283,12 @@ class _WandbInit:
     def make_run_settings(
         self,
         init_settings: Settings,
-        init_encoding_overrides: dict[str, bool] | None = None,
     ) -> tuple[Settings, _PrinterCallback]:
         """Returns the run's settings and any warnings.
 
         Args:
             init_settings: Settings passed to `wandb.init()` or set via
                 keyword arguments.
-            init_encoding_overrides: Explicit history-encoding overrides from a
-                settings dict passed to `wandb.init()`.
         """
         warning_callbacks: list[_PrinterCallback] = [
             self.warn_env_vars_change_after_setup(),
@@ -311,8 +300,6 @@ class _WandbInit:
 
         # Apply settings from wandb.init() call.
         settings.update_from_settings(init_settings)
-        if init_encoding_overrides:
-            settings.update_from_dict(init_encoding_overrides)
 
         # For telemetry. Can be overridden by `wandb.init()` caller.
         if not settings.x_application:
@@ -1410,9 +1397,8 @@ def init(  # noqa: C901
     init_telemetry = telemetry.TelemetryRecord()
 
     init_settings = Settings()
-    init_encoding_overrides: dict[str, bool] = {}
     if isinstance(settings, dict):
-        init_settings, init_encoding_overrides = _parse_settings_dict(settings)
+        init_settings = Settings(**settings)
     elif isinstance(settings, Settings):
         init_settings = settings.clone()
 
@@ -1471,10 +1457,8 @@ def init(  # noqa: C901
 
         wi = _WandbInit(wl, init_telemetry)
 
-        wi.maybe_login(init_settings, init_encoding_overrides)
-        run_settings, show_warnings = wi.make_run_settings(
-            init_settings, init_encoding_overrides
-        )
+        wi.maybe_login(init_settings)
+        run_settings, show_warnings = wi.make_run_settings(init_settings)
 
         # Create a telemetry recorder once we know run specific settings,
         # such as the url to send telemetry to.

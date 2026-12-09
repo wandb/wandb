@@ -828,7 +828,8 @@ def test_infer_git_root_skips_if_disable_git(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "json_form, typed_form", [(True, False), (False, True), (True, True)]
+    "json_form, typed_form",
+    [(True, False), (False, True), (True, True), (False, False)],
 )
 def test_history_value_encoding(json_form, typed_form):
     s = Settings(
@@ -852,82 +853,6 @@ def test_history_value_encoding_defaults():
     )
 
 
-def test_history_value_encoding_rejects_disabled():
-    with pytest.raises(ValueError, match="at least one"):
-        Settings(
-            x_history_value_encoding_json=False, x_history_value_encoding_typed=False
-        )
-
-
-@pytest.mark.parametrize("typed_form", [False, "false", "0"])
-def test_history_value_encoding_assignment_rolls_back(typed_form):
-    s = Settings(
-        x_history_value_encoding_json=False, x_history_value_encoding_typed=True
-    )
-    original_fields = s.model_fields_set.copy()
-    with pytest.raises(ValueError, match="at least one"):
-        s.x_history_value_encoding_typed = typed_form
-    assert s.x_history_value_encoding_typed is True
-    assert s.x_history_value_encoding_json is False
-    assert s.model_fields_set == original_fields
-
-
-@pytest.mark.parametrize("initial_typed_only", [False, True])
-@pytest.mark.parametrize("source", ["dict", "env", "settings"])
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize(
-    "json_form, typed_form", [(True, False), (False, True), (True, True)]
-)
-def test_history_value_encoding_bulk_updates(
-    source, reverse, json_form, typed_form, initial_typed_only
-):
-    s = Settings(
-        x_history_value_encoding_json=not initial_typed_only,
-        x_history_value_encoding_typed=initial_typed_only,
-    )
-    pairs = [
-        ("x_history_value_encoding_json", json_form),
-        ("x_history_value_encoding_typed", typed_form),
-    ]
-    if reverse:
-        pairs.reverse()
-    values = dict(pairs)
-    if source == "dict":
-        s.update_from_dict(values)
-    elif source == "env":
-        s.update_from_env_vars(
-            {"WANDB__" + key[2:].upper(): str(value) for key, value in values.items()}
-        )
-    else:
-        s.update_from_settings(Settings(**values))
-    assert s.x_history_value_encoding_json is json_form
-    assert s.x_history_value_encoding_typed is typed_form
-
-
-@pytest.mark.parametrize("source", ["dict", "env"])
-@pytest.mark.parametrize("reverse", [False, True])
-def test_history_value_encoding_invalid_bulk_update_rolls_back(source, reverse):
-    s = Settings(x_history_value_encoding_typed=True)
-    original_fields = s.model_fields_set.copy()
-    pairs = [
-        ("x_history_value_encoding_json", False),
-        ("x_history_value_encoding_typed", False),
-    ]
-    if reverse:
-        pairs.reverse()
-    values = dict(pairs)
-    with pytest.raises(ValueError, match="at least one"):
-        if source == "dict":
-            s.update_from_dict(values)
-        else:
-            s.update_from_env_vars(
-                {"WANDB__" + key[2:].upper(): "false" for key in values}
-            )
-    assert s.x_history_value_encoding_json is True
-    assert s.x_history_value_encoding_typed is True
-    assert s.model_fields_set == original_fields
-
-
 @pytest.mark.parametrize(
     "value, expected", [("true", True), ("false", False), ("1", True), ("0", False)]
 )
@@ -944,16 +869,6 @@ def test_history_value_encoding_old_setting_removed():
     s.update_from_env_vars({"WANDB__HISTORY_VALUE_ENCODING": "typed"})
     assert s.x_history_value_encoding_json is True
     assert s.x_history_value_encoding_typed is False
-
-
-def test_history_value_encoding_json_assignment_rolls_back():
-    s = Settings()
-    original_fields = s.model_fields_set.copy()
-    with pytest.raises(ValueError, match="at least one"):
-        s.x_history_value_encoding_json = False
-    assert s.x_history_value_encoding_json is True
-    assert s.x_history_value_encoding_typed is False
-    assert s.model_fields_set == original_fields
 
 
 @pytest.mark.parametrize(
@@ -975,32 +890,6 @@ def test_history_value_encoding_init_dict_merges_with_env(monkeypatch, key):
         wandb.teardown()
 
 
-def test_history_value_encoding_init_dict_rejects_both_disabled(monkeypatch):
-    monkeypatch.delenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", raising=False)
-    wandb.teardown()
-    try:
-        with pytest.raises(ValueError, match="at least one"):
-            wandb.init(
-                mode="disabled",
-                settings={"x_history_value_encoding_json": False},
-            )
-    finally:
-        wandb.teardown()
-
-    monkeypatch.setenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", "true")
-    try:
-        with pytest.raises(ValueError, match="at least one"):
-            wandb.init(
-                mode="disabled",
-                settings={
-                    "x_history_value_encoding_json": False,
-                    "x_history_value_encoding_typed": False,
-                },
-            )
-    finally:
-        wandb.teardown()
-
-
 def test_history_value_encoding_file_merges_with_env(
     tmp_path: pathlib.Path,
     monkeypatch,
@@ -1017,61 +906,5 @@ def test_history_value_encoding_file_merges_with_env(
         assert wl.settings.project == "file-project"
         assert wl.settings.x_history_value_encoding_json is False
         assert wl.settings.x_history_value_encoding_typed is True
-    finally:
-        wandb.teardown()
-
-
-@pytest.mark.parametrize(
-    ("file_encoding", "env_typed"),
-    [
-        ("x_history_value_encoding_json = false\n", None),
-        (
-            "x_history_value_encoding_json = false\nx_history_value_encoding_typed = false\n",
-            "false",
-        ),
-    ],
-)
-def test_history_value_encoding_file_invalid_is_discarded(
-    tmp_path: pathlib.Path,
-    monkeypatch,
-    file_encoding: str,
-    env_typed: str | None,
-):
-    (tmp_path / "settings").write_text(
-        f"[default]\nproject = file-project\n{file_encoding}"
-    )
-    monkeypatch.setenv("WANDB_CONFIG_DIR", str(tmp_path))
-    monkeypatch.setenv("WANDB_MODE", "disabled")
-    if env_typed is None:
-        monkeypatch.delenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", raising=False)
-    else:
-        monkeypatch.setenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", env_typed)
-    wandb.teardown()
-    try:
-        wl = wandb.setup()
-        assert wl.settings.project is None
-        assert wl.settings.x_history_value_encoding_json is True
-        assert wl.settings.x_history_value_encoding_typed is False
-    finally:
-        wandb.teardown()
-
-
-def test_history_value_encoding_valid_file_conflict_with_env_raises(
-    tmp_path: pathlib.Path,
-    monkeypatch,
-):
-    (tmp_path / "settings").write_text(
-        "[default]\n"
-        "project = training\n"
-        "x_history_value_encoding_json = false\n"
-        "x_history_value_encoding_typed = true\n"
-    )
-    monkeypatch.setenv("WANDB_CONFIG_DIR", str(tmp_path))
-    monkeypatch.setenv("WANDB_MODE", "disabled")
-    monkeypatch.setenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", "false")
-    wandb.teardown()
-    try:
-        with pytest.raises(ValueError, match="at least one"):
-            wandb.setup()
     finally:
         wandb.teardown()
