@@ -139,6 +139,9 @@ type Sender struct {
 	// evalTableWG is a wait group for EvalTable upload goroutines.
 	evalTableWG sync.WaitGroup
 
+	// evalTablesCESEnabled reports whether the server supports CES EvalTables.
+	evalTablesCESEnabled func() bool
+
 	// runHandle is parts of the Stream initialized after the first RunRecord
 	runHandle *runhandle.RunHandle
 
@@ -236,6 +239,12 @@ func (f *SenderFactory) NewWithFileStream(
 			spb.ServerFeature_ARTIFACT_DIGEST_ALGORITHM,
 		)
 	})
+	evalTablesCESEnabled := sync.OnceValue(func() bool {
+		return f.FeatureProvider.Enabled(
+			featureCtx,
+			spb.ServerFeature_EVAL_TABLES_CES,
+		)
+	})
 
 	consoleLogsSenderParams := runconsolelogs.Params{
 		FilesDir:              f.Settings.GetFilesDir(),
@@ -280,6 +289,8 @@ func (f *SenderFactory) NewWithFileStream(
 		runHistorySampler: runhistory.NewRunHistorySampler(),
 		consoleLogsSender: runconsolelogs.New(consoleLogsSenderParams),
 		stats:             f.Stats,
+
+		evalTablesCESEnabled: evalTablesCESEnabled,
 	}
 
 	if !s.settings.IsOffline() {
@@ -1452,7 +1463,8 @@ func (s *Sender) sendRequestUploadEvalTable(
 
 // sendEvalTable uploads an EvalTable that an offline run recorded.
 //
-// It does nothing in offline mode, so that `wandb sync` uploads the table.
+// It does nothing in offline mode, so that `wandb sync` uploads the table,
+// and skips the upload if the server doesn't support CES EvalTables.
 func (s *Sender) sendEvalTable(msg *spb.EvalTableRecord) {
 	if s.evalTableUploader == nil {
 		return
@@ -1466,6 +1478,15 @@ func (s *Sender) sendEvalTable(msg *spb.EvalTableRecord) {
 	go func() {
 		defer s.evalTableWG.Done()
 		defer op.Finish()
+
+		if !s.evalTablesCESEnabled() {
+			s.printer.Warnf(
+				"Skipped uploading EvalTable %q because the server doesn't"+
+					" support CES EvalTables.",
+				name,
+			)
+			return
+		}
 
 		_, err := s.uploadEvalTable(
 			ctx,
