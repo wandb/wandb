@@ -42,7 +42,7 @@ func (fs *fileStream) startProcessingUpdates(
 				},
 
 				Settings:     fs.settings,
-				typedHistory: fs.typedHistoryEnabled,
+				typedHistory: fs.typedHistoryEnabled.Load(),
 
 				Logger:  fs.logger,
 				Printer: fs.printer,
@@ -73,10 +73,7 @@ func (fs *fileStream) fetchInitialState(
 	defer cancel()
 
 	state := &FileStreamState{
-		MaxRequestSizeBytes: max(
-			int(fs.settings.GetFileStreamMaxBytes()),
-			defaultMaxRequestSizeBytes,
-		),
+		MaxRequestSizeBytes: fs.requestSizeLimit(),
 		MaxFileLineSize: max(
 			int(fs.settings.GetFileStreamMaxLineBytes()),
 			defaultMaxFileLineBytes,
@@ -91,10 +88,10 @@ func (fs *fileStream) fetchInitialState(
 		state.ConsoleLineOffset = initialOffsets[OutputChunk]
 	}
 
-	fs.typedHistoryEnabled = fs.settings.IsFileStreamHistoryProtoV1() &&
+	fs.typedHistoryEnabled.Store(fs.settings.IsFileStreamHistoryProtoV1() &&
 		ctx.Err() == nil &&
 		fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_PROTO_V1) &&
-		ctx.Err() == nil
+		ctx.Err() == nil)
 	return state
 }
 
@@ -175,6 +172,13 @@ func (fs *fileStream) startProcessingFeedback(
 	}()
 }
 
+func (fs *fileStream) requestSizeLimit() int {
+	if fs.maxRequestSizeBytes > 0 {
+		return fs.maxRequestSizeBytes
+	}
+	return defaultMaxRequestSizeBytes
+}
+
 func (fs *fileStream) send(
 	data *FileStreamRequestJSON,
 	feedbackChan chan<- map[string]any,
@@ -184,6 +188,49 @@ func (fs *fileStream) send(
 		return fmt.Errorf("filestream: can't send because I am dead")
 	}
 
+	if !fs.typedHistoryEnabled.Load() && data.TypedHistory != nil {
+		return fs.sendDowngraded(data, feedbackChan)
+	}
+
+	downgraded, err := fs.sendOnce(data, feedbackChan)
+	if downgraded {
+		return fs.sendDowngraded(data, feedbackChan)
+	}
+	return err
+}
+
+func (fs *fileStream) sendDowngraded(
+	data *FileStreamRequestJSON,
+	feedbackChan chan<- map[string]any,
+) error {
+	reqs, err := splitTypedHistoryToJSONL(data, fs.requestSizeLimit())
+	if err != nil {
+		return err
+	}
+	for _, req := range reqs {
+		if fs.isDead() {
+			return fmt.Errorf("filestream: can't send because I am dead")
+		}
+		if _, err := fs.sendOnce(req, feedbackChan); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (fs *fileStream) downgradeToJSONL(statusCode int) {
+	fs.typedHistoryEnabled.Store(false)
+	fs.stats.SetWireEncoding(filestreamstats.WireEncodingJSONL)
+	fs.logger.Warn(
+		"filestream: server rejected protobuf request, downgrading to JSONL",
+		"status", statusCode,
+	)
+}
+
+func (fs *fileStream) sendOnce(
+	data *FileStreamRequestJSON,
+	feedbackChan chan<- map[string]any,
+) (bool, error) {
 	op := fs.trackUploadOperation(data)
 	defer op.Finish()
 	ctx := fs.requestContext(op)
@@ -191,7 +238,7 @@ func (fs *fileStream) send(
 	var report filestreamstats.RequestReport
 	req, err := fs.prepareRequest(ctx, data, &report)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	isHeartbeat := data.IsHeartbeat()
@@ -206,14 +253,22 @@ func (fs *fileStream) send(
 
 	resp, err := fs.apiClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("filestream: failed to send: %v", err)
+		return false, fmt.Errorf("filestream: failed to send: %v", err)
 	}
 
 	contentType := req.Header.Get("Content-Type")
+	if contentType == protoContentType &&
+		(resp.StatusCode == http.StatusBadRequest ||
+			resp.StatusCode == http.StatusUnsupportedMediaType) {
+		_ = resp.Body.Close()
+		fs.downgradeToJSONL(resp.StatusCode)
+		return true, nil
+	}
+
 	if resp.StatusCode < 200 || resp.StatusCode > 300 {
 		// If we reach here, that means all retries were exhausted. This could
 		// mean, for instance, that the user's internet connection broke.
-		return uploadResponseError(resp, req.URL, contentType)
+		return false, uploadResponseError(resp, req.URL, contentType)
 	}
 	report.Result = filestreamstats.RequestResultOK
 
@@ -226,7 +281,7 @@ func (fs *fileStream) send(
 	fs.recordSuccessOrigin(resp)
 
 	fs.receiveFeedback(resp.Body, contentType, feedbackChan)
-	return nil
+	return false, nil
 }
 
 func uploadResponseError(resp *http.Response, requestURL *url.URL, contentType string) error {
