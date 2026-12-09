@@ -42,13 +42,17 @@ func NewEvalTableVersionRowCompareService(opts ...option.RequestOption) (r *Eval
 // appended as an eval table row or written with `example_key_fields`. Any other
 // case without an example key matches only itself, in versions that read its
 // dataset. The k-th copy of an example key in one version matches the k-th copy in
-// another. Each version reads its cases and selected scores at its own cutoff. A
-// row written before the service hashed example keys matches no other row.
+// another. Each version reads its cases and selected scores at its own cutoff.
+// Each version's row carries its own input, which can differ between versions when
+// rows match by a logged example key. A row written before the service hashed
+// example keys matches no other row.
 //
 // `filter` uses the rows operations' columns, without a version qualifier. Each
 // version's row is tested on its own, and a row is kept, with every version's
 // values, when any version's row passes. A version without a filter column reads
-// as null in it.
+// as null in it. A comparison matches none of the rows of a version whose column
+// cannot take it, by the value's type or because the column holds JSON, negated or
+// not. The request fails only when no version can take the comparison.
 //
 // `order_by` names one column of one compared version, as in
 // `v."<evaluation_version_id>".s.accuracy desc` or
@@ -56,6 +60,19 @@ func NewEvalTableVersionRowCompareService(opts ...option.RequestOption) (r *Eval
 // Without `order_by`, rows follow the reference's order, then each later version's
 // rows that earlier versions lack. Filtering and ordering apply before pagination,
 // and every page reports the total.
+//
+// Column selections resolve against the union of compared versions. Each version's
+// row returns only the selected fields and scores it has, including its own input
+// fields. Column selection changes the response shape without changing which rows
+// match or their order. Selected names resolve against the queried dataset version
+// and scorer versions, including JSON-valued columns. Fixed row fields and
+// complete attributes remain present. Exact selections return empty input/output
+// objects for unselected categories and non-object values, and an empty scores
+// array when no scores are selected. Missing fields and scores are omitted.
+// Explicit nulls remain present. Filters and sorting can use hidden columns.
+// Cursors bind row membership and ordering independently of column selection, so
+// callers can change columns while reading the same page or continuing a
+// traversal.
 //
 // The encoded request target (path and query string) must be at most 8000 bytes.
 // Larger requests return 414 URI Too Long with error code `request_uri_too_long`.
@@ -140,19 +157,24 @@ func (r *EvalTableVersionRowCompareService) Search(
 type EvalTableVersionRowCompareListResponse struct {
 	Rows []EvalTableVersionRowCompareListResponseRow `json:"rows" api:"required"`
 	// Matched rows across every page.
-	TotalRows  int64                                      `json:"total_rows"  api:"required"`
-	NextCursor string                                     `json:"next_cursor"`
-	JSON       evalTableVersionRowCompareListResponseJSON `json:"-"`
+	TotalRows  int64  `json:"total_rows"  api:"required"`
+	NextCursor string `json:"next_cursor"`
+	// Sorted score column names that use different versions of the same scorer across
+	// the comparison. Missing columns and columns backed by different scorers do not
+	// count as mismatches.
+	ScorerVersionMismatches []string                                   `json:"scorer_version_mismatches"`
+	JSON                    evalTableVersionRowCompareListResponseJSON `json:"-"`
 }
 
 // evalTableVersionRowCompareListResponseJSON contains the JSON metadata for the
 // struct [EvalTableVersionRowCompareListResponse]
 type evalTableVersionRowCompareListResponseJSON struct {
-	Rows        apijson.Field
-	TotalRows   apijson.Field
-	NextCursor  apijson.Field
-	raw         string
-	ExtraFields map[string]apijson.Field
+	Rows                    apijson.Field
+	TotalRows               apijson.Field
+	NextCursor              apijson.Field
+	ScorerVersionMismatches apijson.Field
+	raw                     string
+	ExtraFields             map[string]apijson.Field
 }
 
 func (r *EvalTableVersionRowCompareListResponse) UnmarshalJSON(data []byte) (err error) {
@@ -165,16 +187,17 @@ func (r evalTableVersionRowCompareListResponseJSON) RawJSON() string {
 
 type EvalTableVersionRowCompareListResponseRow struct {
 	// Identifies the matched row within this comparison: the hash of its example key
-	// in hex, a colon, and its occurrence within each version, counted from 0. A row
-	// written before the service hashed example keys has its Case ID, a colon, and its
-	// version's index in evaluations instead.
+	// in hex, a colon, and its occurrence within each version, counted from 0.
+	// Removing a Case leaves the other occurrences' numbers unchanged, so a version's
+	// numbers can skip a value. A Case logged again for a removed example key takes
+	// the next number, so comparing with a version cut before the removal shows it and
+	// the removed Case as two unmatched rows. A row written before the service hashed
+	// example keys has its Case ID, a colon, and its version's index in evaluations
+	// instead.
 	ID string `json:"id" api:"required"`
 	// One entry per compared version, reference first.
 	Evaluations []EvalTableVersionRowCompareListResponseRowsEvaluation `json:"evaluations" api:"required"`
-	// The input of the first version with the row. Rows matched by a client example
-	// key can differ in input.
-	Input interface{}                                   `json:"input" api:"required"`
-	JSON  evalTableVersionRowCompareListResponseRowJSON `json:"-"`
+	JSON        evalTableVersionRowCompareListResponseRowJSON          `json:"-"`
 }
 
 // evalTableVersionRowCompareListResponseRowJSON contains the JSON metadata for the
@@ -182,7 +205,6 @@ type EvalTableVersionRowCompareListResponseRow struct {
 type evalTableVersionRowCompareListResponseRowJSON struct {
 	ID          apijson.Field
 	Evaluations apijson.Field
-	Input       apijson.Field
 	raw         string
 	ExtraFields map[string]apijson.Field
 }
@@ -224,6 +246,7 @@ type EvalTableVersionRowCompareListResponseRowsEvaluationsRow struct {
 	Attributes map[string]interface{}                                          `json:"attributes"  api:"required"`
 	CaseID     string                                                          `json:"case_id"     api:"required"          format:"uuid"`
 	ExampleKey string                                                          `json:"example_key" api:"required,nullable"`
+	Input      interface{}                                                     `json:"input"       api:"required"`
 	Output     interface{}                                                     `json:"output"      api:"required"`
 	Scores     []EvalTableVersionRowCompareListResponseRowsEvaluationsRowScore `json:"scores"      api:"required"`
 	// Tag names on this case, sorted.
@@ -239,6 +262,7 @@ type evalTableVersionRowCompareListResponseRowsEvaluationsRowJSON struct {
 	Attributes  apijson.Field
 	CaseID      apijson.Field
 	ExampleKey  apijson.Field
+	Input       apijson.Field
 	Output      apijson.Field
 	Scores      apijson.Field
 	Tags        apijson.Field
@@ -256,11 +280,14 @@ func (r evalTableVersionRowCompareListResponseRowsEvaluationsRowJSON) RawJSON() 
 }
 
 type EvalTableVersionRowCompareListResponseRowsEvaluationsRowScore struct {
-	ID              string                                                            `json:"id"                api:"required" format:"uuid"`
-	ScorerID        string                                                            `json:"scorer_id"         api:"required" format:"uuid"`
-	ScorerVersionID string                                                            `json:"scorer_version_id" api:"required" format:"uuid"`
-	Value           interface{}                                                       `json:"value"             api:"required"`
-	JSON            evalTableVersionRowCompareListResponseRowsEvaluationsRowScoreJSON `json:"-"`
+	ID              string      `json:"id"                api:"required" format:"uuid"`
+	ScorerID        string      `json:"scorer_id"         api:"required" format:"uuid"`
+	ScorerVersionID string      `json:"scorer_version_id" api:"required" format:"uuid"`
+	Value           interface{} `json:"value"             api:"required"`
+	// Canonical JSON object of score attributes, present when include_score_attributes
+	// is true.
+	Attributes map[string]interface{}                                            `json:"attributes"`
+	JSON       evalTableVersionRowCompareListResponseRowsEvaluationsRowScoreJSON `json:"-"`
 }
 
 // evalTableVersionRowCompareListResponseRowsEvaluationsRowScoreJSON contains the
@@ -271,6 +298,7 @@ type evalTableVersionRowCompareListResponseRowsEvaluationsRowScoreJSON struct {
 	ScorerID        apijson.Field
 	ScorerVersionID apijson.Field
 	Value           apijson.Field
+	Attributes      apijson.Field
 	raw             string
 	ExtraFields     map[string]apijson.Field
 }
@@ -286,19 +314,24 @@ func (r evalTableVersionRowCompareListResponseRowsEvaluationsRowScoreJSON) RawJS
 type EvalTableVersionRowCompareSearchResponse struct {
 	Rows []EvalTableVersionRowCompareSearchResponseRow `json:"rows" api:"required"`
 	// Matched rows across every page.
-	TotalRows  int64                                        `json:"total_rows"  api:"required"`
-	NextCursor string                                       `json:"next_cursor"`
-	JSON       evalTableVersionRowCompareSearchResponseJSON `json:"-"`
+	TotalRows  int64  `json:"total_rows"  api:"required"`
+	NextCursor string `json:"next_cursor"`
+	// Sorted score column names that use different versions of the same scorer across
+	// the comparison. Missing columns and columns backed by different scorers do not
+	// count as mismatches.
+	ScorerVersionMismatches []string                                     `json:"scorer_version_mismatches"`
+	JSON                    evalTableVersionRowCompareSearchResponseJSON `json:"-"`
 }
 
 // evalTableVersionRowCompareSearchResponseJSON contains the JSON metadata for the
 // struct [EvalTableVersionRowCompareSearchResponse]
 type evalTableVersionRowCompareSearchResponseJSON struct {
-	Rows        apijson.Field
-	TotalRows   apijson.Field
-	NextCursor  apijson.Field
-	raw         string
-	ExtraFields map[string]apijson.Field
+	Rows                    apijson.Field
+	TotalRows               apijson.Field
+	NextCursor              apijson.Field
+	ScorerVersionMismatches apijson.Field
+	raw                     string
+	ExtraFields             map[string]apijson.Field
 }
 
 func (r *EvalTableVersionRowCompareSearchResponse) UnmarshalJSON(data []byte) (err error) {
@@ -311,16 +344,17 @@ func (r evalTableVersionRowCompareSearchResponseJSON) RawJSON() string {
 
 type EvalTableVersionRowCompareSearchResponseRow struct {
 	// Identifies the matched row within this comparison: the hash of its example key
-	// in hex, a colon, and its occurrence within each version, counted from 0. A row
-	// written before the service hashed example keys has its Case ID, a colon, and its
-	// version's index in evaluations instead.
+	// in hex, a colon, and its occurrence within each version, counted from 0.
+	// Removing a Case leaves the other occurrences' numbers unchanged, so a version's
+	// numbers can skip a value. A Case logged again for a removed example key takes
+	// the next number, so comparing with a version cut before the removal shows it and
+	// the removed Case as two unmatched rows. A row written before the service hashed
+	// example keys has its Case ID, a colon, and its version's index in evaluations
+	// instead.
 	ID string `json:"id" api:"required"`
 	// One entry per compared version, reference first.
 	Evaluations []EvalTableVersionRowCompareSearchResponseRowsEvaluation `json:"evaluations" api:"required"`
-	// The input of the first version with the row. Rows matched by a client example
-	// key can differ in input.
-	Input interface{}                                     `json:"input" api:"required"`
-	JSON  evalTableVersionRowCompareSearchResponseRowJSON `json:"-"`
+	JSON        evalTableVersionRowCompareSearchResponseRowJSON          `json:"-"`
 }
 
 // evalTableVersionRowCompareSearchResponseRowJSON contains the JSON metadata for
@@ -328,7 +362,6 @@ type EvalTableVersionRowCompareSearchResponseRow struct {
 type evalTableVersionRowCompareSearchResponseRowJSON struct {
 	ID          apijson.Field
 	Evaluations apijson.Field
-	Input       apijson.Field
 	raw         string
 	ExtraFields map[string]apijson.Field
 }
@@ -370,6 +403,7 @@ type EvalTableVersionRowCompareSearchResponseRowsEvaluationsRow struct {
 	Attributes map[string]interface{}                                            `json:"attributes"  api:"required"`
 	CaseID     string                                                            `json:"case_id"     api:"required"          format:"uuid"`
 	ExampleKey string                                                            `json:"example_key" api:"required,nullable"`
+	Input      interface{}                                                       `json:"input"       api:"required"`
 	Output     interface{}                                                       `json:"output"      api:"required"`
 	Scores     []EvalTableVersionRowCompareSearchResponseRowsEvaluationsRowScore `json:"scores"      api:"required"`
 	// Tag names on this case, sorted.
@@ -385,6 +419,7 @@ type evalTableVersionRowCompareSearchResponseRowsEvaluationsRowJSON struct {
 	Attributes  apijson.Field
 	CaseID      apijson.Field
 	ExampleKey  apijson.Field
+	Input       apijson.Field
 	Output      apijson.Field
 	Scores      apijson.Field
 	Tags        apijson.Field
@@ -402,11 +437,14 @@ func (r evalTableVersionRowCompareSearchResponseRowsEvaluationsRowJSON) RawJSON(
 }
 
 type EvalTableVersionRowCompareSearchResponseRowsEvaluationsRowScore struct {
-	ID              string                                                              `json:"id"                api:"required" format:"uuid"`
-	ScorerID        string                                                              `json:"scorer_id"         api:"required" format:"uuid"`
-	ScorerVersionID string                                                              `json:"scorer_version_id" api:"required" format:"uuid"`
-	Value           interface{}                                                         `json:"value"             api:"required"`
-	JSON            evalTableVersionRowCompareSearchResponseRowsEvaluationsRowScoreJSON `json:"-"`
+	ID              string      `json:"id"                api:"required" format:"uuid"`
+	ScorerID        string      `json:"scorer_id"         api:"required" format:"uuid"`
+	ScorerVersionID string      `json:"scorer_version_id" api:"required" format:"uuid"`
+	Value           interface{} `json:"value"             api:"required"`
+	// Canonical JSON object of score attributes, present when include_score_attributes
+	// is true.
+	Attributes map[string]interface{}                                              `json:"attributes"`
+	JSON       evalTableVersionRowCompareSearchResponseRowsEvaluationsRowScoreJSON `json:"-"`
 }
 
 // evalTableVersionRowCompareSearchResponseRowsEvaluationsRowScoreJSON contains the
@@ -417,6 +455,7 @@ type evalTableVersionRowCompareSearchResponseRowsEvaluationsRowScoreJSON struct 
 	ScorerID        apijson.Field
 	ScorerVersionID apijson.Field
 	Value           apijson.Field
+	Attributes      apijson.Field
 	raw             string
 	ExtraFields     map[string]apijson.Field
 }
@@ -443,14 +482,21 @@ type EvalTableVersionRowCompareListParams struct {
 	//
 	// Use [option.WithScopeID] on the client to set a global default for this field.
 	ScopeID param.Field[string] `path:"scope_id" api:"required"`
-	// Comma-separated EvaluationVersion IDs to compare with the reference, in result
+	// Comma-separated evaluation version IDs to compare with the reference, in result
 	// order.
 	CompareTo param.Field[[]string] `query:"compare_to" api:"required"`
+	// Comma-separated i.<name>, o.<name>, or s.<name> selectors with
+	// input/output/score aliases and JSON-quoted names, such as i."two words". Omit,
+	// leave blank, or use _ for all dynamic columns. Use none for zero. Unknown names,
+	// duplicate selectors after alias normalization, and lists combining selectors
+	// with _ or none are rejected.
+	Columns param.Field[string] `query:"columns"`
 	// The previous response's next_cursor value. Omit for the first page.
 	Cursor param.Field[string] `query:"cursor"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//
@@ -468,6 +514,9 @@ type EvalTableVersionRowCompareListParams struct {
 	//
 	//	variant = "model-a" AND i.split = "test"
 	Filter param.Field[string] `query:"filter"`
+	// Include each score's attributes object in the response, such as judge
+	// rationales. Omit or set to false to leave score attributes out.
+	IncludeScoreAttributes param.Field[bool] `query:"include_score_attributes"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `query:"limit"`
 	// Column to sort by, optionally followed by desc for descending order. Without
@@ -499,13 +548,20 @@ type EvalTableVersionRowCompareSearchParams struct {
 	//
 	// Use [option.WithScopeID] on the client to set a global default for this field.
 	ScopeID param.Field[string] `path:"scope_id" api:"required"`
-	// EvaluationVersion IDs to compare with the reference, in result order.
+	// Evaluation version IDs to compare with the reference, in result order.
 	CompareTo param.Field[[]string] `json:"compare_to" api:"required" format:"uuid"`
+	// Comma-separated i.<name>, o.<name>, or s.<name> selectors with
+	// input/output/score aliases and JSON-quoted names, such as i."two words". Omit,
+	// leave blank, or use _ for all dynamic columns. Use none for zero. Unknown names,
+	// duplicate selectors after alias normalization, and lists combining selectors
+	// with _ or none are rejected.
+	Columns param.Field[string] `json:"columns"`
 	// The previous response's next_cursor value. Omit for the first page.
 	Cursor param.Field[string] `json:"cursor"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//
@@ -523,6 +579,9 @@ type EvalTableVersionRowCompareSearchParams struct {
 	//
 	//	variant = "model-a" AND i.split = "test"
 	Filter param.Field[string] `json:"filter"`
+	// Include each score's attributes object in the response, such as judge
+	// rationales. Omit or set to false to leave score attributes out.
+	IncludeScoreAttributes param.Field[bool] `json:"include_score_attributes"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `json:"limit"`
 	// Column to sort by, optionally followed by desc for descending order. Without

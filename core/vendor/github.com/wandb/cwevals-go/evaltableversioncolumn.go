@@ -72,6 +72,8 @@ func (r *EvalTableVersionColumnService) Get(
 }
 
 type EvalTableVersionColumnGetResponse struct {
+	// Rows in the version's frozen DatasetVersion.
+	CaseCount           int64                                           `json:"case_count"            api:"required"`
 	DatasetFields       []EvalTableVersionColumnGetResponseDatasetField `json:"dataset_fields"        api:"required"`
 	EvaluationID        string                                          `json:"evaluation_id"         api:"required" format:"uuid"`
 	EvaluationVersionID string                                          `json:"evaluation_version_id" api:"required" format:"uuid"`
@@ -82,6 +84,7 @@ type EvalTableVersionColumnGetResponse struct {
 // evalTableVersionColumnGetResponseJSON contains the JSON metadata for the struct
 // [EvalTableVersionColumnGetResponse]
 type evalTableVersionColumnGetResponseJSON struct {
+	CaseCount           apijson.Field
 	DatasetFields       apijson.Field
 	EvaluationID        apijson.Field
 	EvaluationVersionID apijson.Field
@@ -175,13 +178,14 @@ func (r EvalTableVersionColumnGetResponseDatasetFieldsValueType) IsKnown() bool 
 type EvalTableVersionColumnGetResponseDatasetFieldsExtensionType string
 
 const (
-	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbImage    EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-image"
-	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbAudio    EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-audio"
-	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbVideo    EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-video"
-	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbHTML     EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-html"
-	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbBokeh    EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-bokeh"
-	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbObject3d EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-object3d"
-	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbMolecule EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-molecule"
+	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbImage     EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-image"
+	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbAudio     EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-audio"
+	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbVideo     EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-video"
+	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbHTML      EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-html"
+	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbBokeh     EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-bokeh"
+	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbObject3d  EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-object3d"
+	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbMolecule  EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-molecule"
+	EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbImageList EvalTableVersionColumnGetResponseDatasetFieldsExtensionType = "wandb-image-list"
 )
 
 func (r EvalTableVersionColumnGetResponseDatasetFieldsExtensionType) IsKnown() bool {
@@ -192,7 +196,8 @@ func (r EvalTableVersionColumnGetResponseDatasetFieldsExtensionType) IsKnown() b
 		EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbHTML,
 		EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbBokeh,
 		EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbObject3d,
-		EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbMolecule:
+		EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbMolecule,
+		EvalTableVersionColumnGetResponseDatasetFieldsExtensionTypeWandbImageList:
 		return true
 	}
 	return false

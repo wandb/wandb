@@ -75,6 +75,37 @@ func (r *EvaluationMetricService) List(
 	return res, err
 }
 
+// Reads reported metrics for the requested evaluations at the same scope
+// publication cutoff. This operation does not change the evaluations. It returns
+// 404 if any requested evaluation is missing, deleted, or outside the scope.
+//
+// Request bodies must be at most 1 MiB. Bodies larger than the limit are rejected
+// with 413 Request Entity Too Large.
+func (r *EvaluationMetricService) BatchList(
+	ctx context.Context,
+	params EvaluationMetricBatchListParams,
+	opts ...option.RequestOption,
+) (res *EvaluationMetricBatchListResponse, err error) {
+	opts = slices.Concat(r.Options, opts)
+	precfg, err := requestconfig.PreRequestOptions(opts...)
+	if err != nil {
+		return nil, err
+	}
+	requestconfig.UseDefaultParam(&params.Namespace, precfg.Namespace)
+	requestconfig.UseDefaultParam(&params.ScopeID, precfg.ScopeID)
+	if params.Namespace.Value == "" {
+		err = errors.New("missing required namespace parameter")
+		return nil, err
+	}
+	if params.ScopeID.Value == "" {
+		err = errors.New("missing required scope_id parameter")
+		return nil, err
+	}
+	path := fmt.Sprintf("v1/namespaces/%s/scopes/%s/evaluations/metrics", params.Namespace, params.ScopeID)
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
+	return res, err
+}
+
 // Stores metrics calculated by your application, such as FID or corpus BLEU, that
 // cannot be aggregated from individual scores. A metric describes the whole
 // evaluation or one named subject.
@@ -212,6 +243,106 @@ func (r EvaluationMetricListResponseMetricsValueType) IsKnown() bool {
 	return false
 }
 
+type EvaluationMetricBatchListResponse struct {
+	// One entry per requested evaluation, in request order, including evaluations with
+	// no metrics.
+	Evaluations []EvaluationMetricBatchListResponseEvaluation `json:"evaluations" api:"required"`
+	// Publication cutoff used for every evaluation in the response.
+	PublishedCommitID int64                                 `json:"published_commit_id" api:"required"`
+	JSON              evaluationMetricBatchListResponseJSON `json:"-"`
+}
+
+// evaluationMetricBatchListResponseJSON contains the JSON metadata for the struct
+// [EvaluationMetricBatchListResponse]
+type evaluationMetricBatchListResponseJSON struct {
+	Evaluations       apijson.Field
+	PublishedCommitID apijson.Field
+	raw               string
+	ExtraFields       map[string]apijson.Field
+}
+
+func (r *EvaluationMetricBatchListResponse) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationMetricBatchListResponseJSON) RawJSON() string {
+	return r.raw
+}
+
+type EvaluationMetricBatchListResponseEvaluation struct {
+	EvaluationID string `json:"evaluation_id" api:"required" format:"uuid"`
+	// Newest value per subject and name, ordered by subject and then name. Values
+	// without a subject come first.
+	Metrics []EvaluationMetricBatchListResponseEvaluationsMetric `json:"metrics" api:"required"`
+	JSON    evaluationMetricBatchListResponseEvaluationJSON      `json:"-"`
+}
+
+// evaluationMetricBatchListResponseEvaluationJSON contains the JSON metadata for
+// the struct [EvaluationMetricBatchListResponseEvaluation]
+type evaluationMetricBatchListResponseEvaluationJSON struct {
+	EvaluationID apijson.Field
+	Metrics      apijson.Field
+	raw          string
+	ExtraFields  map[string]apijson.Field
+}
+
+func (r *EvaluationMetricBatchListResponseEvaluation) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationMetricBatchListResponseEvaluationJSON) RawJSON() string {
+	return r.raw
+}
+
+type EvaluationMetricBatchListResponseEvaluationsMetric struct {
+	CommitID  int64                                                        `json:"commit_id"  api:"required"`
+	Name      string                                                       `json:"name"       api:"required"`
+	Subject   string                                                       `json:"subject"    api:"required,nullable"`
+	Value     interface{}                                                  `json:"value"      api:"required"`
+	ValueType EvaluationMetricBatchListResponseEvaluationsMetricsValueType `json:"value_type" api:"required"`
+	JSON      evaluationMetricBatchListResponseEvaluationsMetricJSON       `json:"-"`
+}
+
+// evaluationMetricBatchListResponseEvaluationsMetricJSON contains the JSON
+// metadata for the struct [EvaluationMetricBatchListResponseEvaluationsMetric]
+type evaluationMetricBatchListResponseEvaluationsMetricJSON struct {
+	CommitID    apijson.Field
+	Name        apijson.Field
+	Subject     apijson.Field
+	Value       apijson.Field
+	ValueType   apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationMetricBatchListResponseEvaluationsMetric) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationMetricBatchListResponseEvaluationsMetricJSON) RawJSON() string {
+	return r.raw
+}
+
+type EvaluationMetricBatchListResponseEvaluationsMetricsValueType string
+
+const (
+	EvaluationMetricBatchListResponseEvaluationsMetricsValueTypeBoolean EvaluationMetricBatchListResponseEvaluationsMetricsValueType = "boolean"
+	EvaluationMetricBatchListResponseEvaluationsMetricsValueTypeNumber  EvaluationMetricBatchListResponseEvaluationsMetricsValueType = "number"
+	EvaluationMetricBatchListResponseEvaluationsMetricsValueTypeString  EvaluationMetricBatchListResponseEvaluationsMetricsValueType = "string"
+	EvaluationMetricBatchListResponseEvaluationsMetricsValueTypeJson    EvaluationMetricBatchListResponseEvaluationsMetricsValueType = "json"
+)
+
+func (r EvaluationMetricBatchListResponseEvaluationsMetricsValueType) IsKnown() bool {
+	switch r {
+	case EvaluationMetricBatchListResponseEvaluationsMetricsValueTypeBoolean,
+		EvaluationMetricBatchListResponseEvaluationsMetricsValueTypeNumber,
+		EvaluationMetricBatchListResponseEvaluationsMetricsValueTypeString,
+		EvaluationMetricBatchListResponseEvaluationsMetricsValueTypeJson:
+		return true
+	}
+	return false
+}
+
 type EvaluationMetricReportResponse struct {
 	// Commit that recorded this report. An evaluation version includes these values if
 	// its last_commit_id is at least this commit.
@@ -251,6 +382,28 @@ type EvaluationMetricListParams struct {
 	//
 	// Use [option.WithScopeID] on the client to set a global default for this field.
 	ScopeID param.Field[string] `path:"scope_id" api:"required"`
+}
+
+type EvaluationMetricBatchListParams struct {
+	// Namespace that assigned the scope reference.
+	//
+	// Defaults to "wandb" if not set.
+	Namespace param.Field[string] `path:"namespace" api:"required"`
+	// Project reference assigned by the namespace. For wandb, use the internal W&B
+	// project ID, not the project name or entity/project path.
+	//
+	// Percent-encode reserved characters so the reference occupies one URL path
+	// segment. Only printable ASCII is accepted. References are compared exactly,
+	// without parsing.
+	//
+	// Use [option.WithScopeID] on the client to set a global default for this field.
+	ScopeID param.Field[string] `path:"scope_id" api:"required"`
+	// Unique evaluation IDs in response order.
+	EvaluationIDs param.Field[[]string] `json:"evaluation_ids" api:"required" format:"uuid"`
+}
+
+func (r EvaluationMetricBatchListParams) MarshalJSON() (data []byte, err error) {
+	return apijson.MarshalRoot(r)
 }
 
 type EvaluationMetricReportParams struct {

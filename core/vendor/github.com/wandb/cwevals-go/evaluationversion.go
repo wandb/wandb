@@ -24,11 +24,13 @@ import (
 // automatically. You should not instantiate this service directly, and instead use
 // the [NewEvaluationVersionService] method instead.
 type EvaluationVersionService struct {
-	Options []option.RequestOption
-	Metrics *EvaluationVersionMetricService
-	Results *EvaluationVersionResultService
-	Queries *EvaluationVersionQueryService
-	Rows    *EvaluationVersionRowService
+	Options        []option.RequestOption
+	Metrics        *EvaluationVersionMetricService
+	Results        *EvaluationVersionResultService
+	Queries        *EvaluationVersionQueryService
+	Rows           *EvaluationVersionRowService
+	TrajectoryRows *EvaluationVersionTrajectoryRowService
+	Trajectories   *EvaluationVersionTrajectoryService
 }
 
 // NewEvaluationVersionService generates a new service that applies the given
@@ -41,6 +43,8 @@ func NewEvaluationVersionService(opts ...option.RequestOption) (r *EvaluationVer
 	r.Results = NewEvaluationVersionResultService(opts...)
 	r.Queries = NewEvaluationVersionQueryService(opts...)
 	r.Rows = NewEvaluationVersionRowService(opts...)
+	r.TrajectoryRows = NewEvaluationVersionTrajectoryRowService(opts...)
+	r.Trajectories = NewEvaluationVersionTrajectoryService(opts...)
 	return
 }
 
@@ -88,8 +92,8 @@ func (r *EvaluationVersionService) New(
 }
 
 // Returns published evaluation versions in publication order, with the same fields
-// as the get-version operation. An evaluation that does not exist or is outside
-// the requested scope returns 404.
+// as get-evaluation-version. An evaluation that does not exist or is outside the
+// requested scope returns 404.
 func (r *EvaluationVersionService) List(
 	ctx context.Context,
 	evaluationID string,
@@ -235,18 +239,26 @@ func (r EvaluationVersionNewResponsePrimaryTargetKind) IsKnown() bool {
 }
 
 type EvaluationVersionNewResponseScorer struct {
-	ScorerID  string                                 `json:"scorer_id"  api:"required" format:"uuid"`
-	VersionID string                                 `json:"version_id" api:"required" format:"uuid"`
-	JSON      evaluationVersionNewResponseScorerJSON `json:"-"`
+	// Whether higher scores are better, from the selected scorer version. Null when
+	// that version does not set it, so its scores have no direction.
+	HigherIsBetter bool                                         `json:"higher_is_better" api:"required,nullable"`
+	Name           string                                       `json:"name"             api:"required"`
+	ScorerID       string                                       `json:"scorer_id"        api:"required"          format:"uuid"`
+	ValueType      EvaluationVersionNewResponseScorersValueType `json:"value_type"       api:"required"`
+	VersionID      string                                       `json:"version_id"       api:"required"          format:"uuid"`
+	JSON           evaluationVersionNewResponseScorerJSON       `json:"-"`
 }
 
 // evaluationVersionNewResponseScorerJSON contains the JSON metadata for the struct
 // [EvaluationVersionNewResponseScorer]
 type evaluationVersionNewResponseScorerJSON struct {
-	ScorerID    apijson.Field
-	VersionID   apijson.Field
-	raw         string
-	ExtraFields map[string]apijson.Field
+	HigherIsBetter apijson.Field
+	Name           apijson.Field
+	ScorerID       apijson.Field
+	ValueType      apijson.Field
+	VersionID      apijson.Field
+	raw            string
+	ExtraFields    map[string]apijson.Field
 }
 
 func (r *EvaluationVersionNewResponseScorer) UnmarshalJSON(data []byte) (err error) {
@@ -255,6 +267,30 @@ func (r *EvaluationVersionNewResponseScorer) UnmarshalJSON(data []byte) (err err
 
 func (r evaluationVersionNewResponseScorerJSON) RawJSON() string {
 	return r.raw
+}
+
+type EvaluationVersionNewResponseScorersValueType string
+
+const (
+	EvaluationVersionNewResponseScorersValueTypeNull    EvaluationVersionNewResponseScorersValueType = "null"
+	EvaluationVersionNewResponseScorersValueTypeBoolean EvaluationVersionNewResponseScorersValueType = "boolean"
+	EvaluationVersionNewResponseScorersValueTypeInteger EvaluationVersionNewResponseScorersValueType = "integer"
+	EvaluationVersionNewResponseScorersValueTypeNumber  EvaluationVersionNewResponseScorersValueType = "number"
+	EvaluationVersionNewResponseScorersValueTypeString  EvaluationVersionNewResponseScorersValueType = "string"
+	EvaluationVersionNewResponseScorersValueTypeJson    EvaluationVersionNewResponseScorersValueType = "json"
+)
+
+func (r EvaluationVersionNewResponseScorersValueType) IsKnown() bool {
+	switch r {
+	case EvaluationVersionNewResponseScorersValueTypeNull,
+		EvaluationVersionNewResponseScorersValueTypeBoolean,
+		EvaluationVersionNewResponseScorersValueTypeInteger,
+		EvaluationVersionNewResponseScorersValueTypeNumber,
+		EvaluationVersionNewResponseScorersValueTypeString,
+		EvaluationVersionNewResponseScorersValueTypeJson:
+		return true
+	}
+	return false
 }
 
 type EvaluationVersionListResponse struct {
@@ -354,18 +390,26 @@ func (r EvaluationVersionListResponseResultsPrimaryTargetKind) IsKnown() bool {
 }
 
 type EvaluationVersionListResponseResultsScorer struct {
-	ScorerID  string                                         `json:"scorer_id"  api:"required" format:"uuid"`
-	VersionID string                                         `json:"version_id" api:"required" format:"uuid"`
-	JSON      evaluationVersionListResponseResultsScorerJSON `json:"-"`
+	// Whether higher scores are better, from the selected scorer version. Null when
+	// that version does not set it, so its scores have no direction.
+	HigherIsBetter bool                                                 `json:"higher_is_better" api:"required,nullable"`
+	Name           string                                               `json:"name"             api:"required"`
+	ScorerID       string                                               `json:"scorer_id"        api:"required"          format:"uuid"`
+	ValueType      EvaluationVersionListResponseResultsScorersValueType `json:"value_type"       api:"required"`
+	VersionID      string                                               `json:"version_id"       api:"required"          format:"uuid"`
+	JSON           evaluationVersionListResponseResultsScorerJSON       `json:"-"`
 }
 
 // evaluationVersionListResponseResultsScorerJSON contains the JSON metadata for
 // the struct [EvaluationVersionListResponseResultsScorer]
 type evaluationVersionListResponseResultsScorerJSON struct {
-	ScorerID    apijson.Field
-	VersionID   apijson.Field
-	raw         string
-	ExtraFields map[string]apijson.Field
+	HigherIsBetter apijson.Field
+	Name           apijson.Field
+	ScorerID       apijson.Field
+	ValueType      apijson.Field
+	VersionID      apijson.Field
+	raw            string
+	ExtraFields    map[string]apijson.Field
 }
 
 func (r *EvaluationVersionListResponseResultsScorer) UnmarshalJSON(data []byte) (err error) {
@@ -374,6 +418,30 @@ func (r *EvaluationVersionListResponseResultsScorer) UnmarshalJSON(data []byte) 
 
 func (r evaluationVersionListResponseResultsScorerJSON) RawJSON() string {
 	return r.raw
+}
+
+type EvaluationVersionListResponseResultsScorersValueType string
+
+const (
+	EvaluationVersionListResponseResultsScorersValueTypeNull    EvaluationVersionListResponseResultsScorersValueType = "null"
+	EvaluationVersionListResponseResultsScorersValueTypeBoolean EvaluationVersionListResponseResultsScorersValueType = "boolean"
+	EvaluationVersionListResponseResultsScorersValueTypeInteger EvaluationVersionListResponseResultsScorersValueType = "integer"
+	EvaluationVersionListResponseResultsScorersValueTypeNumber  EvaluationVersionListResponseResultsScorersValueType = "number"
+	EvaluationVersionListResponseResultsScorersValueTypeString  EvaluationVersionListResponseResultsScorersValueType = "string"
+	EvaluationVersionListResponseResultsScorersValueTypeJson    EvaluationVersionListResponseResultsScorersValueType = "json"
+)
+
+func (r EvaluationVersionListResponseResultsScorersValueType) IsKnown() bool {
+	switch r {
+	case EvaluationVersionListResponseResultsScorersValueTypeNull,
+		EvaluationVersionListResponseResultsScorersValueTypeBoolean,
+		EvaluationVersionListResponseResultsScorersValueTypeInteger,
+		EvaluationVersionListResponseResultsScorersValueTypeNumber,
+		EvaluationVersionListResponseResultsScorersValueTypeString,
+		EvaluationVersionListResponseResultsScorersValueTypeJson:
+		return true
+	}
+	return false
 }
 
 type EvaluationVersionGetResponse struct {
@@ -449,18 +517,26 @@ func (r EvaluationVersionGetResponsePrimaryTargetKind) IsKnown() bool {
 }
 
 type EvaluationVersionGetResponseScorer struct {
-	ScorerID  string                                 `json:"scorer_id"  api:"required" format:"uuid"`
-	VersionID string                                 `json:"version_id" api:"required" format:"uuid"`
-	JSON      evaluationVersionGetResponseScorerJSON `json:"-"`
+	// Whether higher scores are better, from the selected scorer version. Null when
+	// that version does not set it, so its scores have no direction.
+	HigherIsBetter bool                                         `json:"higher_is_better" api:"required,nullable"`
+	Name           string                                       `json:"name"             api:"required"`
+	ScorerID       string                                       `json:"scorer_id"        api:"required"          format:"uuid"`
+	ValueType      EvaluationVersionGetResponseScorersValueType `json:"value_type"       api:"required"`
+	VersionID      string                                       `json:"version_id"       api:"required"          format:"uuid"`
+	JSON           evaluationVersionGetResponseScorerJSON       `json:"-"`
 }
 
 // evaluationVersionGetResponseScorerJSON contains the JSON metadata for the struct
 // [EvaluationVersionGetResponseScorer]
 type evaluationVersionGetResponseScorerJSON struct {
-	ScorerID    apijson.Field
-	VersionID   apijson.Field
-	raw         string
-	ExtraFields map[string]apijson.Field
+	HigherIsBetter apijson.Field
+	Name           apijson.Field
+	ScorerID       apijson.Field
+	ValueType      apijson.Field
+	VersionID      apijson.Field
+	raw            string
+	ExtraFields    map[string]apijson.Field
 }
 
 func (r *EvaluationVersionGetResponseScorer) UnmarshalJSON(data []byte) (err error) {
@@ -469,6 +545,30 @@ func (r *EvaluationVersionGetResponseScorer) UnmarshalJSON(data []byte) (err err
 
 func (r evaluationVersionGetResponseScorerJSON) RawJSON() string {
 	return r.raw
+}
+
+type EvaluationVersionGetResponseScorersValueType string
+
+const (
+	EvaluationVersionGetResponseScorersValueTypeNull    EvaluationVersionGetResponseScorersValueType = "null"
+	EvaluationVersionGetResponseScorersValueTypeBoolean EvaluationVersionGetResponseScorersValueType = "boolean"
+	EvaluationVersionGetResponseScorersValueTypeInteger EvaluationVersionGetResponseScorersValueType = "integer"
+	EvaluationVersionGetResponseScorersValueTypeNumber  EvaluationVersionGetResponseScorersValueType = "number"
+	EvaluationVersionGetResponseScorersValueTypeString  EvaluationVersionGetResponseScorersValueType = "string"
+	EvaluationVersionGetResponseScorersValueTypeJson    EvaluationVersionGetResponseScorersValueType = "json"
+)
+
+func (r EvaluationVersionGetResponseScorersValueType) IsKnown() bool {
+	switch r {
+	case EvaluationVersionGetResponseScorersValueTypeNull,
+		EvaluationVersionGetResponseScorersValueTypeBoolean,
+		EvaluationVersionGetResponseScorersValueTypeInteger,
+		EvaluationVersionGetResponseScorersValueTypeNumber,
+		EvaluationVersionGetResponseScorersValueTypeString,
+		EvaluationVersionGetResponseScorersValueTypeJson:
+		return true
+	}
+	return false
 }
 
 type EvaluationVersionNewParams struct {

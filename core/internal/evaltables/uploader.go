@@ -355,10 +355,12 @@ func (t *tableUpload) create(
 ) (*ces.EvalTableNewResponse, error) {
 	created, err := t.evalTables.New(
 		ctx,
-		ces.EvalTableNewParams{ScopeID: ces.F(t.scopeID), Name: ces.F(table.name)},
+		ces.EvalTableNewParams{
+			ScopeID:             ces.F(t.scopeID),
+			Name:                ces.F(table.name),
+			EvaluationVersionID: ces.F(table.evaluationVersionID),
+		},
 		t.keys.option("create"),
-		// cwevals-go doesn't have this field yet.
-		option.WithJSONSet("evaluation_version_id", table.evaluationVersionID),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("evaltables: failed to create EvalTable: %v", err)

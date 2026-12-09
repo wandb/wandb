@@ -32,7 +32,7 @@ require (
 	github.com/spf13/afero v1.16.1
 	github.com/stretchr/testify v1.12.1
 	github.com/vektah/gqlparser/v2 v2.5.64
-	github.com/wandb/cwevals-go v0.0.1-beta.4
+	github.com/wandb/cwevals-go v0.0.1-beta.5
 	github.com/wandb/simplejsonext v0.0.0-20260707165459-87e0408255a5
 	github.com/zeebo/xxh3 v1.1.0
 	go.opentelemetry.io/otel v1.48.0
