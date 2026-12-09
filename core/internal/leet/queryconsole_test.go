@@ -115,6 +115,26 @@ func TestQueryConsole_SinceDurationBeforeTheLastWrite(t *testing.T) {
 	require.Len(t, out["lines"], 3)
 }
 
+func TestQueryConsole_LoggerLines(t *testing.T) {
+	path := txnlogtest.WandbFile(t,
+		outputRecord("epoch 1\n", false, time.Time{}),
+		&spb.Record{RecordType: &spb.Record_OutputLogger{
+			OutputLogger: &spb.OutputLoggerRecord{Line: "ERROR loss is nan\n"},
+		}},
+		outputRecord("epoch 2\n", false, time.Time{}),
+	)
+
+	out := queryConsole(t, path, leet.ConsoleQuery{Grep: "ERROR"})
+	require.Len(t, out["lines"], 1)
+	line := out["lines"].([]any)[0].(map[string]any)
+	assert.EqualValues(t, 1, line["number"])
+	assert.Equal(t, "ERROR loss is nan", line["content"])
+
+	var summary bytes.Buffer
+	require.NoError(t, leet.QuerySummary("", path, "", leet.SummaryQuery{}, &summary))
+	assert.Contains(t, summary.String(), "ERROR loss is nan")
+}
+
 func TestQueryConsole_AfterReturnsRedrawnLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "run-live.wandb")
 	w, err := transactionlog.OpenWriter(path, 0)
