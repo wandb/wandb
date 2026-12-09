@@ -13,6 +13,10 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/wandb/wandb/core/internal/leet"
 	"github.com/wandb/wandb/core/internal/version"
@@ -39,7 +43,7 @@ const (
 
 var (
 	capabilities = map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}
-	serverInfo   = map[string]any{"name": "wandb", "version": version.Version}
+	serverInfo   = map[string]any{"name": "wandb-leet", "version": version.Version}
 )
 
 // The LEET panel: the MCP App that renders the result of leet_view in a
@@ -69,7 +73,7 @@ type server struct {
 
 	// apps is whether the client declared in initialize that it renders
 	// MCP Apps.
-	apps bool
+	apps atomic.Bool
 }
 
 type request struct {
@@ -104,26 +108,49 @@ type rpcError struct {
 	Data    any    `json:"data,omitempty"`
 }
 
+// maxToolCalls is how many tool calls the server runs at a time.
+const maxToolCalls = 8
+
 // Serve answers the requests read from stdin on stdout until stdin ends,
-// noting protocol errors on stderr. The tools read the W&B URLs of the
-// server at baseURL and of its app pages under the appURLs prefixes, or
-// none when baseURL is empty.
+// noting protocol errors on stderr. A tool call is answered when it is
+// done, so that a slow one holds up no other request. The tools read the
+// W&B URLs of the server at baseURL and of its app pages under the appURLs
+// prefixes, or none when baseURL is empty.
 func Serve(stdin io.Reader, stdout, stderr io.Writer, baseURL string, appURLs []string) error {
 	slices.SortFunc(appURLs, func(a, b string) int { return len(b) - len(a) })
 	s := &server{baseURL: strings.TrimSuffix(baseURL, "/"), appURLs: appURLs}
+
+	var mu sync.Mutex
+	write := func(resp *response) error {
+		if resp == nil {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if resp.Error != nil {
+			fmt.Fprintf(stderr, "wandb leet mcp: %s\n", resp.Error.Message)
+		}
+		return writeJSON(stdout, resp)
+	}
+	var calls errgroup.Group
+	calls.SetLimit(maxToolCalls)
+
 	reader := bufio.NewReader(stdin)
 	for {
 		line, err := reader.ReadBytes('\n')
-		if resp := s.respond(line); resp != nil {
-			if resp.Error != nil {
-				fmt.Fprintf(stderr, "wandb mcp: %s\n", resp.Error.Message)
-			}
-			if err := writeJSON(stdout, resp); err != nil {
-				return err
-			}
+		req, resp := parseRequest(line)
+		switch {
+		case req == nil:
+		case req.Method == "tools/call":
+			calls.Go(func() error { return write(s.respond(req)) })
+		default:
+			resp = s.respond(req)
+		}
+		if err := write(resp); err != nil {
+			return err
 		}
 		if errors.Is(err, io.EOF) {
-			return nil
+			return calls.Wait()
 		}
 		if err != nil {
 			return err
@@ -131,33 +158,38 @@ func Serve(stdin io.Reader, stdout, stderr io.Writer, baseURL string, appURLs []
 	}
 }
 
-// respond returns the response to one message, or nil for a blank line or
-// a notification.
-func (s *server) respond(line []byte) *response {
+// parseRequest returns the request on one line, or without one the
+// response to it: an error, or nil for a blank line or a notification.
+func parseRequest(line []byte) (*request, *response) {
 	line = bytes.TrimSpace(line)
 	if len(line) == 0 {
-		return nil
+		return nil, nil
 	}
 	var req request
 	err := json.Unmarshal(line, &req)
 	var typeErr *json.UnmarshalTypeError
 	switch {
 	case err != nil && !errors.As(err, &typeErr):
-		return invalid(errParse, "invalid JSON")
+		return nil, invalid(errParse, "invalid JSON")
 	case err != nil && typeErr.Field != "":
 		resp := invalid(errInvalidRequest, typeErr.Field+" has the wrong type")
 		resp.ID = req.ID
-		return resp
+		return nil, resp
 	case err != nil, line[0] != '{':
-		return invalid(errInvalidRequest, "request must be an object")
+		return nil, invalid(errInvalidRequest, "request must be an object")
 	case len(req.ID) == 0:
-		return nil
+		return nil, nil
 	case strings.IndexByte("\"-0123456789", req.ID[0]) < 0:
-		return invalid(errInvalidRequest, "id must be a string or a number")
+		return nil, invalid(errInvalidRequest, "id must be a string or a number")
 	}
+	return &req, nil
+}
+
+// respond returns the response to a request.
+func (s *server) respond(req *request) *response {
 	slog.Debug("mcp: request", "method", req.Method, "id", string(req.ID))
 	resp := &response{JSONRPC: "2.0", ID: req.ID}
-	result, rpcErr := s.handle(&req)
+	result, rpcErr := s.handle(req)
 	if rpcErr != nil {
 		resp.Error = rpcErr
 	} else {
@@ -183,11 +215,11 @@ func (s *server) handle(req *request) (map[string]any, *rpcError) {
 	}
 
 	modern := p.Meta.ProtocolVersion != ""
-	apps := s.apps || rendersApps(p.Meta.ClientCapabilities)
+	apps := s.apps.Load() || rendersApps(p.Meta.ClientCapabilities)
 	var result map[string]any
 	switch req.Method {
 	case "initialize":
-		s.apps = rendersApps(p.Capabilities)
+		s.apps.Store(rendersApps(p.Capabilities))
 		protocolVersion := legacyVersions[0]
 		if slices.Contains(legacyVersions, p.ProtocolVersion) {
 			protocolVersion = p.ProtocolVersion

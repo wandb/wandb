@@ -68,7 +68,7 @@ func TestServe_LegacyHandshake(t *testing.T) {
 
 	initialize := result(t, resps[0])
 	assert.Equal(t, "2025-11-25", initialize["protocolVersion"])
-	assert.Equal(t, "wandb", initialize["serverInfo"].(map[string]any)["name"])
+	assert.Equal(t, "wandb-leet", initialize["serverInfo"].(map[string]any)["name"])
 	assert.Equal(t, "2025-11-25", result(t, resps[1])["protocolVersion"])
 	assert.NotContains(t, result(t, resps[2]), "resultType")
 
@@ -110,8 +110,6 @@ func TestServe_ModernRequests(t *testing.T) {
 	runsArgs, _ := json.Marshal(map[string]any{"path": t.TempDir()})
 	resps := serve(t,
 		`{"jsonrpc":"2.0","id":"a","method":"server/discover","params":{`+modernMeta+`}}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"leet_runs",`+
-			`"arguments":`+string(runsArgs)+`,`+modernMeta+`}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"ping","params":{"_meta":`+
 			`{"io.modelcontextprotocol/protocolVersion":"1900-01-01",`+
 			`"io.modelcontextprotocol/clientCapabilities":{}}}}`,
@@ -120,6 +118,9 @@ func TestServe_ModernRequests(t *testing.T) {
 		`{"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"ui://x",`+
 			modernMeta+`}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"ui://x"}}`,
+		// Last: a tool call is answered when it is done, after later requests.
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"leet_runs",`+
+			`"arguments":`+string(runsArgs)+`,`+modernMeta+`}}`,
 	)
 	require.Len(t, resps, 6)
 	supported := []any{"2026-07-28", "2025-11-25", "2025-06-18"}
@@ -131,18 +132,18 @@ func TestServe_ModernRequests(t *testing.T) {
 	assert.EqualValues(t, 0, discover["ttlMs"])
 	assert.Equal(t, "private", discover["cacheScope"])
 	serverInfo := discover["_meta"].(map[string]any)["io.modelcontextprotocol/serverInfo"]
-	assert.Equal(t, "wandb", serverInfo.(map[string]any)["name"])
+	assert.Equal(t, "wandb-leet", serverInfo.(map[string]any)["name"])
 
-	call := result(t, resps[1])
-	assert.Equal(t, "complete", call["resultType"])
-	assert.Equal(t, false, call["isError"])
-
-	rpcErr := rpcError(t, resps[2])
+	rpcErr := rpcError(t, resps[1])
 	assert.EqualValues(t, -32022, rpcErr["code"])
 	assert.Equal(t, supported, rpcErr["data"].(map[string]any)["supported"])
+	assert.EqualValues(t, -32602, rpcError(t, resps[2])["code"])
 	assert.EqualValues(t, -32602, rpcError(t, resps[3])["code"])
-	assert.EqualValues(t, -32602, rpcError(t, resps[4])["code"])
-	assert.EqualValues(t, -32002, rpcError(t, resps[5])["code"])
+	assert.EqualValues(t, -32002, rpcError(t, resps[4])["code"])
+
+	call := result(t, resps[5])
+	assert.Equal(t, "complete", call["resultType"])
+	assert.Equal(t, false, call["isError"])
 }
 
 func TestServe_ToolsCall(t *testing.T) {

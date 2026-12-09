@@ -179,11 +179,22 @@ func (hs *LevelDBHistorySource) recordToMsg(record *spb.Record) tea.Msg {
 		return SummaryMsg{RunPath: hs.runPath, Summary: []*spb.SummaryRecord{rec.Summary}}
 	case *spb.Record_Environment:
 		return SystemInfoMsg{RunPath: hs.runPath, Record: rec.Environment}
-	case *spb.Record_OutputRaw:
-		return parseOutputRaw(hs.runPath, rec.OutputRaw)
+	case *spb.Record_OutputRaw, *spb.Record_OutputLogger:
+		return consoleLogMsg(hs.runPath, record)
 	default:
 		return nil
 	}
+}
+
+// consoleLogMsg returns the console text of an output_raw record, terminal
+// output, or of an output_logger record, the lines written with
+// run.write_logs or by a captured logger.
+func consoleLogMsg(runPath string, record *spb.Record) ConsoleLogMsg {
+	if logger := record.GetOutputLogger(); logger != nil {
+		return ConsoleLogMsg{RunPath: runPath, Text: logger.GetLine(), Logger: true}
+	}
+	msg, _ := parseOutputRaw(runPath, record.GetOutputRaw()).(ConsoleLogMsg)
+	return msg
 }
 
 func runMsgFromRecord(runPath string, run *spb.RunRecord) RunMsg {
@@ -250,8 +261,9 @@ func (acc *historyAccumulator) addRecord(runPath string, history *spb.HistoryRec
 	step := int(s)
 
 	var mediaFieldsByKey map[string]map[string]string
+	media := historyMediaKeys(history)
 	for _, item := range history.GetItem() {
-		mediaKey, field, ok := historyMediaField(item)
+		mediaKey, field, ok := historyMediaField(item, media)
 		if !ok {
 			continue
 		}
@@ -331,11 +343,12 @@ func (acc *historyAccumulator) toMsg(runPath string) (HistoryMsg, bool) {
 // the record has none.
 func historyRowValues(history *spb.HistoryRecord, values map[string]float64) (int64, bool) {
 	clear(values)
+	media := historyMediaKeys(history)
 	for _, item := range history.GetItem() {
 		if item == nil {
 			continue
 		}
-		if _, _, ok := historyMediaField(item); ok {
+		if _, _, ok := historyMediaField(item, media); ok {
 			continue
 		}
 		key := historyItemKey(item)
@@ -457,7 +470,30 @@ func parseHistoryInt(v string) int {
 	return 0
 }
 
-func historyMediaField(item *spb.HistoryItem) (mediaKey, field string, ok bool) {
+// historyMediaKeys returns the keys of the record's media values: the
+// nested keys that hold a _type field.
+func historyMediaKeys(history *spb.HistoryRecord) map[string]bool {
+	var keys map[string]bool
+	for _, item := range history.GetItem() {
+		parts := item.GetNestedKey()
+		if len(parts) < 2 || parts[len(parts)-1] != "_type" {
+			continue
+		}
+		if keys == nil {
+			keys = make(map[string]bool)
+		}
+		keys[strings.Join(parts[:len(parts)-1], ".")] = true
+	}
+	return keys
+}
+
+// historyMediaField returns the key of the media value among media that
+// item is a field of, and the field. A nested value such as {"count": 3}
+// under a key that holds no media is a metric.
+func historyMediaField(
+	item *spb.HistoryItem,
+	media map[string]bool,
+) (mediaKey, field string, ok bool) {
 	parts := item.GetNestedKey()
 	if len(parts) < 2 {
 		return "", "", false
@@ -470,7 +506,7 @@ func historyMediaField(item *spb.HistoryItem) (mediaKey, field string, ok bool) 
 		return "", "", false
 	}
 	mediaKey = strings.Join(parts[:len(parts)-1], ".")
-	if mediaKey == "" {
+	if !media[mediaKey] {
 		return "", "", false
 	}
 	return mediaKey, field, true
