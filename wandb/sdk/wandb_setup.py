@@ -205,7 +205,7 @@ class _WandbSetup:
                 SageMaker.
             overrides: Additional settings to apply to the global settings.
         """
-        from wandb.sdk.wandb_settings import Settings
+        from wandb.sdk.wandb_settings import _HISTORY_VALUE_ENCODING_FIELDS, Settings
 
         self._settings = Settings()
 
@@ -224,12 +224,30 @@ class _WandbSetup:
             self._settings.settings_system = str(
                 pathlib.Path("~", ".config", "wandb", "settings").expanduser()
             )
-        self._settings.update_from_system_settings()
 
-        # load settings from the environment variables
+        # load settings from files and environment variables, merging explicit
+        # history-encoding flags by precedence before validating the pair
         self._logger.info("Loading settings from environment variables")
         self._settings_environ = os.environ.copy()
-        self._settings.update_from_env_vars(self._settings_environ)
+        env_updates = self._settings._extract_env_var_updates(self._settings_environ)
+        env_encoding = {
+            key: env_updates.pop(key)
+            for key in _HISTORY_VALUE_ENCODING_FIELDS
+            if key in env_updates
+        }
+        override_encoding = (
+            {
+                key: getattr(overrides, key)
+                for key in _HISTORY_VALUE_ENCODING_FIELDS
+                if key in overrides.model_fields_set
+            }
+            if overrides
+            else {}
+        )
+        file_encoding = self._settings._update_from_system_settings(
+            defer_history_encoding=bool(env_encoding or override_encoding),
+        )
+        self._settings.update_from_dict(env_updates)
 
         # infer settings from the system environment
         self._settings.update_from_system_environment()
@@ -245,7 +263,17 @@ class _WandbSetup:
 
         # load settings from the passed init/setup settings
         if overrides:
-            self._settings.update_from_settings(overrides)
+            override_updates = {
+                field: getattr(overrides, field)
+                for field in overrides.model_fields_set
+                if field not in _HISTORY_VALUE_ENCODING_FIELDS
+            }
+            if override_updates:
+                self._settings.update_from_dict(override_updates)
+
+        merged_encoding = file_encoding | env_encoding | override_encoding
+        if merged_encoding:
+            self._settings.update_from_dict(merged_encoding)
 
         wandb.termsetup(self._settings, None)
 

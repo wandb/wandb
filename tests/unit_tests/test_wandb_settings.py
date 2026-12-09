@@ -954,3 +954,88 @@ def test_history_value_encoding_json_assignment_rolls_back():
     assert s.x_history_value_encoding_json is True
     assert s.x_history_value_encoding_typed is False
     assert s.model_fields_set == original_fields
+
+
+@pytest.mark.parametrize(
+    "key", ["x_history_value_encoding_json", "_history_value_encoding_json"]
+)
+def test_history_value_encoding_init_dict_merges_with_env(monkeypatch, key):
+    monkeypatch.setenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", "true")
+    wandb.teardown()
+    try:
+        with wandb.init(
+            mode="disabled",
+            project="init-proj",
+            settings={key: False},
+        ) as run:
+            assert run.settings.x_history_value_encoding_json is False
+            assert run.settings.x_history_value_encoding_typed is True
+            assert run.settings.project == "init-proj"
+    finally:
+        wandb.teardown()
+
+
+def test_history_value_encoding_init_dict_rejects_both_disabled(monkeypatch):
+    monkeypatch.delenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", raising=False)
+    wandb.teardown()
+    try:
+        with pytest.raises(ValueError, match="at least one"):
+            wandb.init(
+                mode="disabled",
+                settings={"x_history_value_encoding_json": False},
+            )
+    finally:
+        wandb.teardown()
+
+    monkeypatch.setenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", "true")
+    try:
+        with pytest.raises(ValueError, match="at least one"):
+            wandb.init(
+                mode="disabled",
+                settings={
+                    "x_history_value_encoding_json": False,
+                    "x_history_value_encoding_typed": False,
+                },
+            )
+    finally:
+        wandb.teardown()
+
+
+def test_history_value_encoding_file_merges_with_env(
+    tmp_path: pathlib.Path,
+    monkeypatch,
+):
+    (tmp_path / "settings").write_text(
+        "[default]\nproject = file-project\nx_history_value_encoding_json = false\n"
+    )
+    monkeypatch.setenv("WANDB_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    monkeypatch.setenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", "true")
+    wandb.teardown()
+    try:
+        wl = wandb.setup()
+        assert wl.settings.project == "file-project"
+        assert wl.settings.x_history_value_encoding_json is False
+        assert wl.settings.x_history_value_encoding_typed is True
+    finally:
+        wandb.teardown()
+
+
+def test_history_value_encoding_file_disabled_without_env_rejected(
+    tmp_path: pathlib.Path,
+    monkeypatch,
+):
+    (tmp_path / "settings").write_text(
+        "[default]\nproject = file-project\nx_history_value_encoding_json = false\n"
+    )
+    monkeypatch.setenv("WANDB_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    monkeypatch.delenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", raising=False)
+    wandb.teardown()
+    try:
+        wl = wandb.setup()
+        assert wl.settings.project is None
+        assert wl.settings.x_history_value_encoding_json is True
+        assert wl.settings.x_history_value_encoding_typed is False
+    finally:
+        wandb.teardown()

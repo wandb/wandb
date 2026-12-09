@@ -17,7 +17,13 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote
 
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int32Value, StringValue
-from pydantic import BaseModel, ConfigDict, Field, ModelWrapValidatorHandler
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    ValidationInfo,
+)
 from typing_extensions import Self, override
 
 import wandb
@@ -97,6 +103,7 @@ _HISTORY_VALUE_ENCODING_FIELDS = (
     "x_history_value_encoding_typed",
     "x_history_value_encoding_json",
 )
+_ALLOW_PARTIAL_HISTORY_ENCODING = "_allow_partial_history_encoding"
 
 
 class Settings(BaseModel, validate_assignment=True):
@@ -1310,7 +1317,10 @@ class Settings(BaseModel, validate_assignment=True):
     @model_validator(mode="wrap")
     @classmethod
     def validate_history_value_encodings(
-        cls, values: Any, handler: ModelWrapValidatorHandler[Self]
+        cls,
+        values: Any,
+        handler: ModelWrapValidatorHandler[Self],
+        info: ValidationInfo,
     ) -> Self:
         # Model validation can fail after assignment changes the instance.
         previous = values.__dict__.copy() if isinstance(values, cls) else None
@@ -1321,7 +1331,8 @@ class Settings(BaseModel, validate_assignment=True):
         try:
             result = handler(values)
             valid_encoding = (
-                result.x_history_value_encoding_json
+                bool(info.context and info.context.get(_ALLOW_PARTIAL_HISTORY_ENCODING))
+                or result.x_history_value_encoding_json
                 or result.x_history_value_encoding_typed
             )
         finally:
@@ -1983,10 +1994,17 @@ class Settings(BaseModel, validate_assignment=True):
 
         <!-- lazydoc-ignore -->
         """
+        self._update_from_system_settings()
+
+    def _update_from_system_settings(
+        self,
+        *,
+        defer_history_encoding: bool = False,
+    ) -> dict[str, bool]:
         system_settings = self.read_system_settings()
 
         if len(system_settings.sources) == 0:
-            return
+            return {}
         elif len(system_settings.sources) == 1:
             source_string = str(system_settings.sources[0])
         else:
@@ -2002,7 +2020,11 @@ class Settings(BaseModel, validate_assignment=True):
             printed_sources = False
 
         try:
-            parsed_settings = _parse_system_settings(system_settings)
+            parsed_settings, encoding_overrides = _parse_system_settings(
+                system_settings
+            )
+            if encoding_overrides and not defer_history_encoding:
+                self._validate_history_value_encoding_updates(encoding_overrides)
         except Exception as e:
             if not printed_sources:
                 wandb.termerror(f"Failed to load settings from {source_string}")
@@ -2018,7 +2040,7 @@ class Settings(BaseModel, validate_assignment=True):
                 tb = traceback.format_exception(type(e), e, e.__traceback__)
                 wandb.termerror("".join(tb))
 
-            return
+            return {}
 
         # We parse and set in different steps so that we do not partially
         # apply a broken settings file.
@@ -2026,12 +2048,12 @@ class Settings(BaseModel, validate_assignment=True):
         # Note that this runs validation functions a second time, but we expect
         # them to succeed.
         self.update_from_settings(parsed_settings)
+        if encoding_overrides and not defer_history_encoding:
+            self.update_from_dict(encoding_overrides)
+            return {}
+        return encoding_overrides
 
-    def update_from_env_vars(self, environ: dict[str, Any]):
-        """Update settings from environment variables.
-
-        <!-- lazydoc-ignore -->
-        """
+    def _extract_env_var_updates(self, environ: dict[str, Any]) -> dict[str, Any]:
         env_prefix: str = "WANDB_"
         private_env_prefix: str = env_prefix + "_"
         special_env_var_names = {
@@ -2071,7 +2093,14 @@ class Settings(BaseModel, validate_assignment=True):
 
             updates[key] = value
 
-        self.update_from_dict(updates)
+        return updates
+
+    def update_from_env_vars(self, environ: dict[str, Any]):
+        """Update settings from environment variables.
+
+        <!-- lazydoc-ignore -->
+        """
+        self.update_from_dict(self._extract_env_var_updates(environ))
 
     def update_from_system_environment(self):
         """Update settings from the system environment.
@@ -2157,6 +2186,14 @@ class Settings(BaseModel, validate_assignment=True):
         if git_root is not None:
             self.git_root = str(git_root)
 
+    def _validate_history_value_encoding_updates(
+        self, encoding_updates: dict[str, Any]
+    ) -> Self:
+        return type(self).model_validate(
+            {name: getattr(self, name) for name in type(self).model_fields}
+            | encoding_updates
+        )
+
     def update_from_dict(self, settings: dict[str, Any]) -> None:
         """Update settings from a dictionary.
 
@@ -2170,10 +2207,7 @@ class Settings(BaseModel, validate_assignment=True):
         candidate = None
         if encoding_updates:
             # Validate the final pair before applying either flag.
-            candidate = type(self).model_validate(
-                {name: getattr(self, name) for name in type(self).model_fields}
-                | encoding_updates
-            )
+            candidate = self._validate_history_value_encoding_updates(encoding_updates)
         for key, value in dict(settings).items():
             if value is not None and key not in _HISTORY_VALUE_ENCODING_FIELDS:
                 setattr(self, key, value)
@@ -2413,13 +2447,39 @@ class Settings(BaseModel, validate_assignment=True):
         self.program_relpath = program
 
 
+def _parse_settings_dict(
+    values: dict[str, Any],
+) -> tuple[Settings, dict[str, bool]]:
+    """Validate a partial settings dict, deferring the history-encoding pair check.
+
+    Returns a valid Settings instance without the history-encoding overrides and
+    a dict of the explicitly provided history-encoding boolean values.
+    """
+    parsed = Settings.model_validate(
+        values, context={_ALLOW_PARTIAL_HISTORY_ENCODING: True}
+    )
+    encoding_overrides = {
+        field: getattr(parsed, field)
+        for field in _HISTORY_VALUE_ENCODING_FIELDS
+        if field in parsed.model_fields_set
+    }
+    if encoding_overrides:
+        # Keep the returned Settings instance valid under subsequent
+        # validate_assignment mutations.
+        for field in encoding_overrides:
+            parsed.__dict__[field] = Settings.model_fields[field].default
+            parsed.__pydantic_fields_set__.discard(field)
+    return parsed, encoding_overrides
+
+
 def _parse_system_settings(
     system_settings: settings_file.SettingsFiles,
-) -> Settings:
+) -> tuple[Settings, dict[str, bool]]:
     """Validate settings from a settings file.
 
     Returns:
-        A validated Settings object.
+        A validated Settings object (without history-encoding overrides) and a
+        dict of explicit history-encoding overrides from the files.
 
     Raises:
         ValidationError: on invalid data.
@@ -2456,4 +2516,4 @@ def _parse_system_settings(
     #
     # Unfortunately, some validators return a UsageError, which has special
     # handling in the CLI and may require care to change.
-    return Settings(**fields)
+    return _parse_settings_dict(fields)
