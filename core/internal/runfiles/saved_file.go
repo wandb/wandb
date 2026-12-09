@@ -249,7 +249,8 @@ func (f *savedFile) onFinishUpload(
 	f.Lock()
 	if task.Err == nil {
 		f.lastUploadedB64MD5 = preflightB64MD5
-		if f.cleanupPolicy == cleanupAfterUpload && version == f.uploadVersion && !f.reuploadScheduled {
+		if f.cleanupPolicy == cleanupAfterUpload && version == f.uploadVersion &&
+			!f.reuploadScheduled {
 			f.removeLocalFile()
 		}
 	}
@@ -312,7 +313,13 @@ func (f *savedFile) removeVerifiedFile(root *os.Root, entry, target os.FileInfo)
 
 func (f *savedFile) warnCleanup(err error) {
 	if err != nil && !os.IsNotExist(err) {
-		f.logger.Warn("runfiles: failed to delete file after upload", "path", f.realPath, "error", err)
+		f.logger.Warn(
+			"runfiles: failed to delete file after upload",
+			"path",
+			f.realPath,
+			"error",
+			err,
+		)
 	}
 }
 

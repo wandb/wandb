@@ -162,18 +162,7 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 			u.uploadAtEnd[runPath] = struct{}{}
 			savedFile.keepLocal()
 
-			if err := u.watcher.Watch(u.toRealPath(string(runPath)), func() {
-				u.uploadBatcher.Add(uploadBatch{runPath: 0})
-			}); err != nil {
-				u.logger.CaptureError(
-					"runfiles",
-					fmt.Errorf(
-						"runfiles: error watching file: %v",
-						err,
-					),
-					"path", file.GetPath(),
-				)
-			}
+			u.watchLiveFile(runPath, file.GetPath())
 
 		case spb.FilesItem_END:
 			u.uploadAtEnd[runPath] = struct{}{}
@@ -182,6 +171,18 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 	}
 
 	u.uploadBatcher.Add(nowFiles)
+}
+
+func (u *uploader) watchLiveFile(runPath paths.RelativePath, originalPath string) {
+	if err := u.watcher.Watch(u.toRealPath(string(runPath)), func() {
+		u.uploadBatcher.Add(uploadBatch{runPath: 0})
+	}); err != nil {
+		u.logger.CaptureError(
+			"runfiles",
+			fmt.Errorf("runfiles: error watching file: %v", err),
+			"path", originalPath,
+		)
+	}
 }
 
 func (u *uploader) KeepLocal(path paths.RelativePath) {
@@ -389,45 +390,46 @@ func (u *uploader) upload(runPaths []paths.RelativePath, versions uploadBatch) {
 			versions = requested
 		}
 
-		for _, f := range createRunFilesResponse.CreateRunFiles.Files {
-			if f.UploadUrl == nil {
-				u.logger.CaptureWarn(
-					"runfiles: CreateRunFiles has empty UploadUrl",
-					"response", createRunFilesResponse)
-				u.uploadWG.Done()
-				continue
-			}
-
-			maybeRunPath, err := paths.Relative(filepath.FromSlash(f.Name))
-			if err != nil || !maybeRunPath.IsLocal() {
-				u.logger.CaptureError(
-					"runfiles",
-					fmt.Errorf(
-						"runfiles: CreateRunFiles returned unexpected file name: %v",
-						err,
-					),
-					"response", createRunFilesResponse,
-				)
-				u.uploadWG.Done()
-				continue
-			}
-			runPath := *maybeRunPath
-			version, requested := versions[runPath]
-			if !requested {
-				u.logger.Warn("runfiles: CreateRunFiles returned unrequested file", "path", f.Name)
-				u.uploadWG.Done()
-				continue
-			}
-			delete(versions, runPath)
-
-			u.scheduleUploadTask(
-				runPath,
-				version,
-				*f.UploadUrl,
-				createRunFilesResponse.CreateRunFiles.UploadHeaders,
-			)
-		}
+		u.scheduleUploads(createRunFilesResponse, versions)
 	}()
+}
+
+func (u *uploader) scheduleUploads(response *gql.CreateRunFilesResponse, versions uploadBatch) {
+	for _, f := range response.CreateRunFiles.Files {
+		if f.UploadUrl == nil {
+			u.logger.CaptureWarn(
+				"runfiles: CreateRunFiles has empty UploadUrl",
+				"response", response)
+			u.uploadWG.Done()
+			continue
+		}
+
+		maybeRunPath, err := paths.Relative(filepath.FromSlash(f.Name))
+		if err != nil || !maybeRunPath.IsLocal() {
+			u.logger.CaptureError(
+				"runfiles",
+				fmt.Errorf("runfiles: CreateRunFiles returned unexpected file name: %v", err),
+				"response", response,
+			)
+			u.uploadWG.Done()
+			continue
+		}
+		runPath := *maybeRunPath
+		version, requested := versions[runPath]
+		if !requested {
+			u.logger.Warn("runfiles: CreateRunFiles returned unrequested file", "path", f.Name)
+			u.uploadWG.Done()
+			continue
+		}
+		delete(versions, runPath)
+
+		u.scheduleUploadTask(
+			runPath,
+			version,
+			*f.UploadUrl,
+			response.CreateRunFiles.UploadHeaders,
+		)
+	}
 }
 
 // Warns for any non-existing files and returns a slice without them.
