@@ -1440,13 +1440,7 @@ func (s *Sender) sendRequestUploadEvalTable(
 				},
 			}
 		case err != nil:
-			// Don't report uploads stopped by the client or the run ending.
-			if ctx.Err() == nil {
-				s.logger.CaptureError(
-					"stream",
-					fmt.Errorf("sender: failed to upload EvalTable: %v", err),
-				)
-			}
+			s.captureEvalTableError(ctx, err)
 			response = &spb.UploadEvalTableResponse{
 				Error: &spb.ErrorInfo{Message: err.Error()},
 			}
@@ -1464,7 +1458,8 @@ func (s *Sender) sendEvalTable(msg *spb.EvalTableRecord) {
 		return
 	}
 
-	op := s.operations.New(fmt.Sprintf("uploading eval table %s", msg.GetTable().GetName()))
+	name := msg.GetTable().GetName()
+	op := s.operations.New(fmt.Sprintf("uploading eval table %s", name))
 	ctx := op.Context(s.runWork.BeforeEndCtx())
 
 	s.evalTableWG.Add(1)
@@ -1480,13 +1475,25 @@ func (s *Sender) sendEvalTable(msg *spb.EvalTableRecord) {
 			msg.GetTable().GetUploadMediaPaths(),
 		)
 		if err != nil {
-			s.logger.CaptureError(
-				"stream",
-				fmt.Errorf("sender: failed to upload EvalTable: %v", err),
-				"evaluationVersionID", msg.GetEvaluationVersionId(),
-			)
+			s.printer.Errorf("Failed to upload EvalTable %q: %v", name, err)
+			s.captureEvalTableError(ctx, err,
+				"evaluationVersionID", msg.GetEvaluationVersionId())
 		}
 	}()
+}
+
+// captureEvalTableError reports an unexpected EvalTable upload error.
+//
+// It skips usage errors, and uploads stopped by the client or the run ending.
+func (s *Sender) captureEvalTableError(ctx context.Context, err error, args ...any) {
+	if evaltables.IsUsageError(err) || ctx.Err() != nil {
+		return
+	}
+	s.logger.CaptureError(
+		"stream",
+		fmt.Errorf("sender: failed to upload EvalTable: %v", err),
+		args...,
+	)
 }
 
 // uploadEvalTable validates and encodes an EvalTable of the run, then
