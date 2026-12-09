@@ -13,6 +13,7 @@ import (
 	"github.com/wandb/simplejsonext"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch/testfixtures"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/runhistory"
@@ -185,9 +186,10 @@ func joinedErrors(err error) []error {
 // TestFixtures runs each T16 fixture through SetFromRecord, Prepare,
 // Append, Finish and checkAndDecode.
 func TestFixtures(t *testing.T) {
+	fixtures := testfixtures.Fixtures
 	input := make([]*Row, 0, len(fixtures))
 	for _, f := range fixtures {
-		item := proto.Clone(f.item).(*spb.HistoryItem)
+		item := proto.Clone(f.Item).(*spb.HistoryItem)
 		item.Key = "metric"
 		input = append(input, prepared(t, item))
 	}
@@ -196,18 +198,18 @@ func TestFixtures(t *testing.T) {
 
 	seen := make(map[filestreamv1.MetricsBatch_Kind]bool)
 	for i, f := range fixtures {
-		t.Run(f.name, func(t *testing.T) {
+		t.Run(f.Name(), func(t *testing.T) {
 			got, present := rows[i]["metric"]
-			if f.absent {
+			if f.Absent {
 				assert.False(t, present)
 				return
 			}
 			require.True(t, present)
 			require.Len(t, rows[i], 1)
-			assert.Equal(t, f.kind, got.kind)
+			assert.Equal(t, f.Kind, got.kind)
 			seen[got.kind] = true
 
-			expected, err := simplejsonext.UnmarshalString(f.json)
+			expected, err := simplejsonext.UnmarshalString(f.JSON)
 			require.NoError(t, err)
 			assert.True(t, sameValue(expected, got.value),
 				"expected %#v, got %#v", expected, got.value)
@@ -231,8 +233,8 @@ func TestOneofCoverage(t *testing.T) {
 	require.NotNil(t, oneof)
 
 	covered := make(map[string]int)
-	for _, f := range fixtures {
-		field := f.item.ProtoReflect().WhichOneof(oneof)
+	for _, f := range testfixtures.Fixtures {
+		field := f.Item.ProtoReflect().WhichOneof(oneof)
 		require.NotNil(t, field)
 		covered[string(field.Name())]++
 	}
@@ -339,9 +341,9 @@ func TestEmptyRows(t *testing.T) {
 		prepared(t, &spb.HistoryItem{Key: "_step", ValueJson: "5"}),
 	)
 	assert.Equal(t, []map[string]typedValue{
-		{"a": {kInt, int64(1)}},
+		{"a": {filestreamv1.MetricsBatch_KIND_INT, int64(1)}},
 		{},
-		{seqKey: {kInt, int64(5)}},
+		{seqKey: {filestreamv1.MetricsBatch_KIND_INT, int64(5)}},
 	}, checkAndDecode(t, batch))
 
 	// A batch with no rows is valid.
