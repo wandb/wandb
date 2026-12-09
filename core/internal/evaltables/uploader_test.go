@@ -405,18 +405,29 @@ func TestEncode_KeepsNullMedia(t *testing.T) {
 func TestEncode_RejectsInvalidMedia(t *testing.T) {
 	testCases := []struct {
 		name      string
+		valueType spb.EvalTableValueType
 		mediaType string
 		media     string
 		wantErr   string
 	}{
 		{
 			name:      "unknown media type",
+			valueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
 			mediaType: "html-file",
 			media:     `{"_type":"html-file","path":"a.html","sha256":"a","size":1}`,
 			wantErr:   `field "media" has unknown media type "html-file"`,
 		},
 		{
+			name:      "non-JSON media column",
+			valueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_STRING,
+			mediaType: "image-file",
+			media:     `{"_type":"image-file","path":"a.png","sha256":"a","size":1}`,
+			wantErr: `media field "media" has value type ` +
+				`EVAL_TABLE_VALUE_TYPE_STRING, must be EVAL_TABLE_VALUE_TYPE_JSON`,
+		},
+		{
 			name:      "invalid media value",
+			valueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
 			mediaType: "image-file",
 			media:     `{"_type":"audio-file","path":"a.wav","sha256":"a","size":1}`,
 			wantErr:   `field "media": expected image-file media, got "audio-file" (row 1)`,
@@ -429,7 +440,7 @@ func TestEncode_RejectsInvalidMedia(t *testing.T) {
 				DatasetFields: []*spb.EvalTableField{{
 					Source:         spb.EvalTableField_SOURCE_OUTPUT,
 					Name:           "media",
-					ValueType:      spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
+					ValueType:      tc.valueType,
 					WandbMediaType: tc.mediaType,
 				}},
 				Rows: []*spb.EvalTableRow{{Output: values(mediaValue(tc.media))}},

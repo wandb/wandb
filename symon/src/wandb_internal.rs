@@ -1618,8 +1618,9 @@ pub struct EvalTableField {
     #[prost(enumeration = "EvalTableValueType", tag = "3")]
     pub value_type: i32,
     /// The `_type` of a media column's W&B media, like "image-file", or unset
-    /// for other columns. wandb-core converts the column's values to CES
-    /// extension values.
+    /// for other columns. A media column's value_type must be
+    /// EVAL_TABLE_VALUE_TYPE_JSON. wandb-core converts the column's values to
+    /// CES extension values.
     #[prost(string, tag = "4")]
     pub wandb_media_type: ::prost::alloc::string::String,
 }
