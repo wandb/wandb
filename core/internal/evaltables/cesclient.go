@@ -28,15 +28,16 @@ func NewEvalTableService(
 		return nil, err
 	}
 
-	return ces.NewClient(
+	// Unlike ces.NewClient, this ignores the CES SDK's environment
+	// variables. The HTTP client adds our credentials from the run, limited
+	// to CES URL requests.
+	return ces.NewEvalTableService(
 		option.WithBaseURL(cesBaseURL.String()),
+		option.WithNamespace("wandb"),
 		option.WithHTTPClient(
 			newCESHTTPClient(cesBaseURL, credentialProvider, logger, s)),
 		option.WithMaxRetries(0),
-		// Drop the CES SDK's environment credentials; the HTTP client adds
-		// our credentials from the run, limited to CES URL requests.
-		option.WithHeaderDel("Authorization"),
-	).EvalTables, nil
+	), nil
 }
 
 func parseCESBaseURL(s *settings.Settings) (*url.URL, error) {
