@@ -121,10 +121,12 @@ func TestRenderJSONLMalformedBatch(t *testing.T) {
 		{
 			name: "unknown kind",
 			batch: &filestreamv1.MetricsBatch{
-				Keys:      []string{"secret-key"},
-				RowEnds:   []uint32{1},
-				CellKeys:  []uint32{0},
-				CellKinds: []filestreamv1.MetricsBatch_Kind{filestreamv1.MetricsBatch_KIND_UNSPECIFIED},
+				Keys:     []string{"secret-key"},
+				RowEnds:  []uint32{1},
+				CellKeys: []uint32{0},
+				CellKinds: []filestreamv1.MetricsBatch_Kind{
+					filestreamv1.MetricsBatch_KIND_UNSPECIFIED,
+				},
 			},
 		},
 	}
