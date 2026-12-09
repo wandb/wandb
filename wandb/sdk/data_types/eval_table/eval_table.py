@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 EVAL_TABLE_ROW_INDEX_KEY = "row"
 UnsupportedMediaMode = Literal["stub", "raise"]
 _UNSUPPORTED_MEDIA_MODES = get_args(UnsupportedMediaMode)
+# CES's limit on example keys.
+_MAX_EXAMPLE_KEY_LENGTH = 2048
 
 
 def validate_unsupported_media_mode(mode: str) -> None:
@@ -94,7 +96,8 @@ class EvalTable(Table):
                 backend shows that position as an injected "row" input column.
             output_columns: Names of the output columns.
                 These represents the values to be compared. Any columns not designated
-                as input, output, or score will default to being output columns.
+                as input, output, or score, other than the key column, will default to
+                being output columns.
             score_columns: Names of the score columns.
                 These represent derived scores for the outputs. By default, we will
                 auto-summarize any numeric and boolean scores.
@@ -318,6 +321,17 @@ class EvalTable(Table):
             raise ValueError(f"Key column {key_col!r} does not exist in the table.")
         if key_col is not None and key_col in score_cols:
             raise ValueError(f"Key column {key_col!r} cannot be a score column.")
+        if (
+            key_col is not None
+            and table_cols == {key_col}
+            and key_col not in all_assigned
+        ):
+            # CES requires at least one input, output, or score column.
+            raise UsageError(
+                f"EvalTable key column {key_col!r} is its only column. Add an "
+                "input, output, or score column, or also list the key column "
+                "in input_columns or output_columns."
+            )
 
         # Warn about columns listed in more than one role
         seen: set[str] = set()
@@ -451,5 +465,10 @@ def _example_key(value: Any, *, column: str, row: int) -> str:
     if not key:
         raise UsageError(
             f"EvalTable key column {column!r} has an empty string in row {row}."
+        )
+    if len(key) > _MAX_EXAMPLE_KEY_LENGTH:
+        raise UsageError(
+            f"EvalTable key column {column!r} values must have at most "
+            f"{_MAX_EXAMPLE_KEY_LENGTH} characters; row {row} has {len(key)}."
         )
     return key
