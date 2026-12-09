@@ -138,7 +138,10 @@ type fileStream struct {
 	// incremental summaries.
 	graphqlClient graphql.Client
 
-	typedHistoryEnabled bool
+	typedHistoryEnabled atomic.Bool
+
+	// maxRequestSizeBytes is the approximate maximum request size in bytes.
+	maxRequestSizeBytes int
 	// The client for making API requests.
 	apiClient api.RetryableClient
 	baseURL   *url.URL
@@ -242,21 +245,27 @@ func (f *FileStreamFactory) New(
 		panic("filestream: nil printer")
 	}
 
+	maxRequestBytes := defaultMaxRequestSizeBytes
+	if f.Settings != nil {
+		maxRequestBytes = max(int(f.Settings.GetFileStreamMaxBytes()), defaultMaxRequestSizeBytes)
+	}
+
 	fs := &fileStream{
-		beforeRunEndCtx: beforeRunEndCtx,
-		settings:        f.Settings,
-		featureProvider: f.FeatureProvider,
-		graphqlClient:   f.GraphqlClient,
-		logger:          f.Logger,
-		operations:      f.Operations,
-		printer:         f.Printer,
-		apiClient:       apiClient,
-		baseURL:         f.BaseURL,
-		processChan:     make(chan Update, BufferSize),
-		feedbackWait:    &sync.WaitGroup{},
-		deadChanOnce:    &sync.Once{},
-		deadChan:        make(chan struct{}),
-		stats:           f.Stats,
+		beforeRunEndCtx:     beforeRunEndCtx,
+		settings:            f.Settings,
+		featureProvider:     f.FeatureProvider,
+		graphqlClient:       f.GraphqlClient,
+		logger:              f.Logger,
+		operations:          f.Operations,
+		printer:             f.Printer,
+		apiClient:           apiClient,
+		baseURL:             f.BaseURL,
+		processChan:         make(chan Update, BufferSize),
+		feedbackWait:        &sync.WaitGroup{},
+		deadChanOnce:        &sync.Once{},
+		deadChan:            make(chan struct{}),
+		stats:               f.Stats,
+		maxRequestSizeBytes: maxRequestBytes,
 
 		unmarked404RetryDeadline: DefaultUnmarked404RetryDeadline,
 		featurePrefetchTimeout:   defaultFeaturePrefetchTimeout,
@@ -296,10 +305,10 @@ func (fs *fileStream) Start(
 
 	state := fs.fetchInitialState(entity, project, offsetMap)
 	encoding := fs.settings.FileStreamHistoryEncoding(fs.logger.Logger)
-	fs.typedHistoryEnabled = encoding == "proto+v1" &&
+	fs.typedHistoryEnabled.Store(encoding == "proto+v1" &&
 		fs.featureProvider.Enabled(
 			fs.beforeRunEndCtx, spb.ServerFeature_FILESTREAM_PROTO_V1,
-		)
+		))
 	transmitChan := fs.startProcessingUpdates(fs.processChan)
 	feedbackChan := fs.startTransmitting(transmitChan, state)
 	fs.startProcessingFeedback(feedbackChan, fs.feedbackWait)

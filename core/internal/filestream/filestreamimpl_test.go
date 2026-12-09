@@ -3,10 +3,13 @@ package filestream
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -15,13 +18,19 @@ import (
 	"github.com/hashicorp/go-retryablehttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/time/rate"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/wandb/wandb/core/internal/analytics"
+	"github.com/wandb/wandb/core/internal/analyticstest"
 	"github.com/wandb/wandb/core/internal/apitest"
+	"github.com/wandb/wandb/core/internal/clients"
 	"github.com/wandb/wandb/core/internal/featurechecker"
 	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
+	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/gqlmock"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
@@ -344,8 +353,323 @@ func TestMarshalRejectsInvalidTypedHistory(t *testing.T) {
 	_, _, err := fs.marshalRequest(data)
 	require.ErrorContains(t, err, "not negotiated")
 
-	fs.typedHistoryEnabled = true
+	fs.typedHistoryEnabled.Store(true)
 	data.Files = map[string]OffsetAndContent{HistoryFileName: {Content: []string{"{}"}}}
 	_, _, err = fs.marshalRequest(data)
 	require.ErrorContains(t, err, "both typed and JSONL history")
+}
+
+func newDowngradeTestStream(
+	t *testing.T,
+	handler http.HandlerFunc,
+	maxRequestBytes int,
+) (*fileStream, *apitest.RecordingServer, *bytes.Buffer, *filestreamstats.Stats) {
+	t.Helper()
+	server := apitest.NewRecordingServer(apitest.WithHandlerFunc(handler))
+	t.Cleanup(server.Close)
+	baseURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
+
+	logger, logs := observabilitytest.NewDebugRecordingTestLogger(t)
+	proxy := analyticstest.NewOpenTelemetryProxyTest(t)
+	recorder := analytics.NewTelemetryRecorder(
+		proxy.OpenTelemetryProxy,
+		analytics.NewTelemetryContext(),
+	)
+	stats, err := filestreamstats.New(
+		recorder,
+		filestreamstats.ValueEncodingTyped,
+		filestreamstats.WireEncodingProtoV1,
+	)
+	require.NoError(t, err)
+
+	factory := FileStreamFactory{
+		BaseURL: baseURL,
+		FeatureProvider: featurechecker.NewPreloaded(map[spb.ServerFeature]bool{
+			spb.ServerFeature_FILESTREAM_PROTO_V1: true,
+		}),
+		Logger:  logger,
+		Printer: observability.NewPrinter(0),
+		Settings: settings.From(&spb.Settings{
+			XFileStreamHistoryEncoding: wrapperspb.String("proto+v1"),
+			XFileStreamNoGzip:          wrapperspb.Bool(true),
+		}),
+		Stats: stats,
+	}
+	client := retryablehttp.NewClient()
+	client.Logger = nil
+	client.CheckRetry = clients.RetryMostFailures
+	client.RetryMax = 2
+	client.RetryWaitMin = time.Millisecond
+	client.RetryWaitMax = time.Millisecond
+
+	fs := factory.New(client, t.Context(), time.Hour, rate.NewLimiter(rate.Inf, 1)).(*fileStream)
+	if maxRequestBytes > 0 {
+		fs.maxRequestSizeBytes = maxRequestBytes
+	}
+	return fs, server, logs, stats
+}
+
+func historyUpdate(step int64, key, value string) *HistoryUpdate {
+	rh := runhistory.New()
+	rh.SetInt(pathtree.PathOf("_step"), step)
+	rh.SetString(pathtree.PathOf(key), value)
+	return &HistoryUpdate{Row: rh, Cells: 2}
+}
+
+func TestDowngradeToJSONL(t *testing.T) {
+	cases := []struct {
+		name           string
+		rejectStatus   int
+		firstKind      string // "history", "heartbeat", "events", "queued"
+		wantEvents     bool
+		wantTotalSteps int
+	}{
+		{
+			name:           "415 with history",
+			rejectStatus:   http.StatusUnsupportedMediaType,
+			firstKind:      "history",
+			wantTotalSteps: 3,
+		},
+		{
+			name:           "400 with history",
+			rejectStatus:   http.StatusBadRequest,
+			firstKind:      "history",
+			wantTotalSteps: 3,
+		},
+		{
+			name:           "415 heartbeat before history",
+			rejectStatus:   http.StatusUnsupportedMediaType,
+			firstKind:      "heartbeat",
+			wantTotalSteps: 2,
+		},
+		{
+			name:           "415 events-only before history",
+			rejectStatus:   http.StatusUnsupportedMediaType,
+			firstKind:      "events",
+			wantEvents:     true,
+			wantTotalSteps: 2,
+		},
+		{
+			name:           "queued sealed, open, and channel rows",
+			rejectStatus:   http.StatusUnsupportedMediaType,
+			firstKind:      "queued",
+			wantTotalSteps: 8,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			firstProtoSeen := make(chan struct{})
+			releaseFirstProto := make(chan struct{})
+			var firstOnce sync.Once
+
+			handler := func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Content-Type") == protoContentType {
+					firstOnce.Do(func() {
+						close(firstProtoSeen)
+						if tc.firstKind == "queued" {
+							<-releaseFirstProto
+						}
+					})
+					w.WriteHeader(tc.rejectStatus)
+					_, _ = io.WriteString(w, "secret-server-response-body")
+					return
+				}
+				_, _ = io.WriteString(w, `{}`)
+			}
+
+			maxBytes := 0
+			if tc.firstKind == "queued" {
+				// Small cap forces sealed batches plus an open batch while the
+				// first protobuf request is blocked in flight.
+				maxBytes = 160
+			}
+			fs, server, logs, stats := newDowngradeTestStream(t, handler, maxBytes)
+			const startOffset = 10
+			fs.Start("entity", "project", "run", "", FileStreamOffsetMap{
+				HistoryChunk: startOffset,
+			})
+
+			switch tc.firstKind {
+			case "history":
+				for i := range tc.wantTotalSteps {
+					fs.StreamUpdate(historyUpdate(int64(i), "private-metric-key", fmt.Sprintf("v%d", i)))
+				}
+			case "heartbeat":
+				feedback := make(chan map[string]any, 2)
+				require.NoError(t, fs.send(&FileStreamRequestJSON{}, feedback))
+				for i := range tc.wantTotalSteps {
+					fs.StreamUpdate(historyUpdate(int64(i), "private-metric-key", fmt.Sprintf("v%d", i)))
+				}
+			case "events":
+				fs.StreamUpdate(&StatsUpdate{
+					StartTime: time.Unix(0, 0),
+					Record: &spb.StatsRecord{
+						Timestamp: timestamppb.New(time.Unix(1, 0)),
+						Item:      []*spb.StatsItem{{Key: "cpu", ValueJson: "42"}},
+					},
+				})
+				<-firstProtoSeen
+				for i := range tc.wantTotalSteps {
+					fs.StreamUpdate(historyUpdate(int64(i), "private-metric-key", fmt.Sprintf("v%d", i)))
+				}
+			case "queued":
+				// First batch enters send() and blocks until we queue sealed,
+				// open, and channel rows behind it.
+				fs.StreamUpdate(historyUpdate(0, "private-metric-key", strings.Repeat("a", 80)))
+				<-firstProtoSeen
+				for i := 1; i < tc.wantTotalSteps-2; i++ {
+					fs.StreamUpdate(historyUpdate(int64(i), "private-metric-key", strings.Repeat("b", 80)))
+				}
+				close(releaseFirstProto)
+				for i := tc.wantTotalSteps - 2; i < tc.wantTotalSteps; i++ {
+					fs.StreamUpdate(historyUpdate(int64(i), "private-metric-key", fmt.Sprintf("v%d", i)))
+				}
+			}
+
+			fs.FinishWithExit(0)
+
+			reqs := server.Requests()
+			require.NotEmpty(t, reqs)
+			assert.Equal(t, protoContentType, reqs[0].Header.Get("Content-Type"))
+
+			var gotSteps []int64
+			nextOffset := startOffset
+			sawEvents := false
+			for _, req := range reqs[1:] {
+				assert.Equal(t, "application/json", req.Header.Get("Content-Type"))
+				var body FileStreamRequestJSON
+				require.NoError(t, json.Unmarshal(req.Body, &body))
+				if events, ok := body.Files[EventsFileName]; ok && len(events.Content) > 0 {
+					sawEvents = true
+				}
+				if hist, ok := body.Files[HistoryFileName]; ok {
+					assert.Equal(t, nextOffset, hist.Offset)
+					nextOffset += len(hist.Content)
+					for _, line := range hist.Content {
+						var parsed map[string]any
+						require.NoError(t, json.Unmarshal([]byte(line), &parsed))
+						gotSteps = append(gotSteps, int64(parsed["_step"].(float64)))
+					}
+				}
+			}
+
+			wantSteps := make([]int64, tc.wantTotalSteps)
+			for i := range tc.wantTotalSteps {
+				wantSteps[i] = int64(i)
+			}
+			assert.Equal(t, wantSteps, gotSteps)
+			assert.Equal(t, tc.wantEvents, sawEvents)
+			assert.Equal(t, filestreamstats.WireEncodingJSONL, stats.WireEncoding())
+
+			logOutput := logs.String()
+			assert.Equal(t, 1, strings.Count(logOutput, "downgrading to JSONL"))
+			assert.Contains(t, logOutput, fmt.Sprintf(`"status":%d`, tc.rejectStatus))
+			assert.NotContains(t, logOutput, "secret-server-response-body")
+			assert.NotContains(t, logOutput, "private-metric-key")
+		})
+	}
+}
+
+func TestDowngradeSplitResend(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") == protoContentType {
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}
+
+	fs, server, _, _ := newDowngradeTestStream(t, handler, 90)
+	fs.Start("entity", "project", "run", "", nil)
+	defer fs.FinishWithoutExit()
+
+	acc := metricsbatch.NewHistoryAccumulator(1024)
+	for i := range 3 {
+		acc.Append(historyRow(t, int64(i), "metric", strings.Repeat("x", 40)))
+	}
+	batch, _ := acc.Pop()
+	data := &FileStreamRequestJSON{
+		TypedHistory: &filestreamv1.MetricsBatchChunk{
+			Offset:   20,
+			RowCount: int64(len(batch.RowEnds)),
+			Batch:    batch,
+		},
+		Files: map[string]OffsetAndContent{
+			EventsFileName:  {Offset: 1, Content: []string{`{"cpu":1}`}},
+			SummaryFileName: {Offset: 2, Content: []string{`{"acc":1}`}},
+			OutputFileName:  {Offset: 3, Content: []string{"log line"}},
+		},
+		Uploaded:   []string{"model.bin"},
+		Preempting: proto.Bool(true),
+		Complete:   proto.Bool(true),
+		ExitCode:   proto.Int32(0),
+	}
+
+	feedback := make(chan map[string]any, 10)
+	require.NoError(t, fs.send(data, feedback))
+
+	reqs := server.Requests()
+	require.GreaterOrEqual(t, len(reqs), 4, "1 rejected proto + at least 3 JSONL chunks")
+	assert.Equal(t, protoContentType, reqs[0].Header.Get("Content-Type"))
+
+	jsonReqs := reqs[1:]
+	nextOffset := 20
+	var gotSteps []int64
+	for i, req := range jsonReqs {
+		assert.Equal(t, "application/json", req.Header.Get("Content-Type"))
+		var body FileStreamRequestJSON
+		require.NoError(t, json.Unmarshal(req.Body, &body))
+		if hist, ok := body.Files[HistoryFileName]; ok {
+			assert.Equal(t, nextOffset, hist.Offset)
+			nextOffset += len(hist.Content)
+			for _, line := range hist.Content {
+				var parsed map[string]any
+				require.NoError(t, json.Unmarshal([]byte(line), &parsed))
+				gotSteps = append(gotSteps, int64(parsed["_step"].(float64)))
+			}
+		}
+		isLast := i == len(jsonReqs)-1
+		if !isLast {
+			assert.NotContains(t, body.Files, EventsFileName)
+			assert.NotContains(t, body.Files, SummaryFileName)
+			assert.NotContains(t, body.Files, OutputFileName)
+			assert.Empty(t, body.Uploaded)
+			assert.Nil(t, body.Preempting)
+			assert.Nil(t, body.Complete)
+			assert.Nil(t, body.ExitCode)
+		} else {
+			assert.Equal(t, data.Files[EventsFileName], body.Files[EventsFileName])
+			assert.Equal(t, data.Files[SummaryFileName], body.Files[SummaryFileName])
+			assert.Equal(t, data.Files[OutputFileName], body.Files[OutputFileName])
+			assert.Equal(t, data.Uploaded, body.Uploaded)
+			assert.Equal(t, data.Preempting, body.Preempting)
+			assert.Equal(t, data.Complete, body.Complete)
+			assert.Equal(t, data.ExitCode, body.ExitCode)
+		}
+	}
+	assert.Equal(t, []int64{0, 1, 2}, gotSteps)
+}
+
+func TestDowngradeSecondFailureStopsStream(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") == protoContentType {
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, "bad jsonl")
+	}
+
+	fs, server, _, _ := newDowngradeTestStream(t, handler, 0)
+	fs.Start("entity", "project", "run", "", nil)
+	fs.StreamUpdate(historyUpdate(0, "loss", "1.0"))
+	fs.FinishWithExit(0)
+
+	assert.True(t, fs.isDead())
+	reqs := server.Requests()
+	require.Len(t, reqs, 2)
+	assert.Equal(t, protoContentType, reqs[0].Header.Get("Content-Type"))
+	assert.Equal(t, "application/json", reqs[1].Header.Get("Content-Type"))
 }
