@@ -34,6 +34,10 @@ _ROWS = [
 ]
 
 
+# The CES scope ID of the run's project.
+_PROJECT_INTERNAL_ID = "test-project-internal-id"
+
+
 @pytest.fixture(autouse=True)
 def fake_ces(wandb_backend_spy, wandb_backend_proxy_server, monkeypatch) -> None:
     """Point wandb at the spy's fake CES, and enable EVAL_TABLES_CES."""
@@ -44,6 +48,12 @@ def fake_ces(wandb_backend_spy, wandb_backend_proxy_server, monkeypatch) -> None
     wandb_backend_spy.stub_gql(
         gql.Matcher(operation="ServerFeaturesQuery"),
         gql.Constant(content={"data": {"serverInfo": {"features": features}}}),
+    )
+    wandb_backend_spy.stub_gql(
+        gql.Matcher(operation="ProjectInternalID"),
+        gql.Constant(
+            content={"data": {"project": {"internalId": _PROJECT_INTERNAL_ID}}}
+        ),
     )
 
 
@@ -84,20 +94,6 @@ def _log_eval_table() -> wandb.Run:
     return run
 
 
-def _project_internal_id(run: wandb.Run) -> str:
-    response = wandb.Api()._service_api.execute_graphql(
-        """
-        query ProjectInternalID($entityName: String!, $projectName: String!) {
-            project(entityName: $entityName, name: $projectName) {
-                internalId
-            }
-        }
-        """,
-        {"entityName": run.entity, "projectName": run.project},
-    )
-    return response["project"]["internalId"]
-
-
 def _assert_logged_to_ces(wandb_backend_spy, run: wandb.Run) -> None:
     """Assert CES received the table, and the run's history has its marker."""
     with wandb_backend_spy.freeze() as snapshot:
@@ -105,8 +101,7 @@ def _assert_logged_to_ces(wandb_backend_spy, run: wandb.Run) -> None:
         history = snapshot.history(run_id=run.id)
 
     tables_path = (
-        "/evaluations/v1/namespaces/wandb/scopes/"
-        f"{_project_internal_id(run)}/eval-tables"
+        f"/evaluations/v1/namespaces/wandb/scopes/{_PROJECT_INTERNAL_ID}/eval-tables"
     )
     assert [(r.method, r.path) for r in requests] == [
         ("POST", tables_path),
@@ -161,7 +156,7 @@ def test_logs_ces_eval_table_from_rows_file(wandb_backend_spy, monkeypatch, mock
 
     write_wandb_rows_file.assert_called_once()
     _assert_logged_to_ces(wandb_backend_spy, run)
-    assert os.listdir(os.path.join(run.settings.sync_dir, "tmp", "eval-tables")) == []
+    assert os.listdir(run.settings._tmp_eval_tables_dir) == []
 
 
 def test_logs_exact_integers_in_ces_number_columns(wandb_backend_spy):
