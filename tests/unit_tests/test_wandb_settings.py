@@ -1054,3 +1054,24 @@ def test_history_value_encoding_file_invalid_is_discarded(
         assert wl.settings.x_history_value_encoding_typed is False
     finally:
         wandb.teardown()
+
+
+def test_history_value_encoding_valid_file_conflict_with_env_raises(
+    tmp_path: pathlib.Path,
+    monkeypatch,
+):
+    (tmp_path / "settings").write_text(
+        "[default]\n"
+        "project = training\n"
+        "x_history_value_encoding_json = false\n"
+        "x_history_value_encoding_typed = true\n"
+    )
+    monkeypatch.setenv("WANDB_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    monkeypatch.setenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", "false")
+    wandb.teardown()
+    try:
+        with pytest.raises(ValueError, match="at least one"):
+            wandb.setup()
+    finally:
+        wandb.teardown()

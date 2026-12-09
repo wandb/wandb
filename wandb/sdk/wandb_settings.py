@@ -2015,8 +2015,12 @@ class Settings(BaseModel, validate_assignment=True):
             parsed_settings, encoding_overrides = _parse_system_settings(
                 system_settings
             )
-            if encoding_overrides and self._has_valid_history_value_encoding_updates(
-                higher_encoding
+            if (
+                encoding_overrides
+                and not self._has_valid_history_value_encoding_updates(
+                    encoding_overrides
+                )
+                and self._has_valid_history_value_encoding_updates(higher_encoding)
             ):
                 self._validate_history_value_encoding_updates(
                     encoding_overrides | higher_encoding
