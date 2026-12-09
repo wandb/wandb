@@ -318,6 +318,17 @@ class EvalTable(Table):
             raise ValueError(f"Key column {key_col!r} does not exist in the table.")
         if key_col is not None and key_col in score_cols:
             raise ValueError(f"Key column {key_col!r} cannot be a score column.")
+        if (
+            key_col is not None
+            and table_cols == {key_col}
+            and key_col not in all_assigned
+        ):
+            # CES requires at least one input, output, or score column.
+            raise UsageError(
+                f"EvalTable key column {key_col!r} is its only column. Add an "
+                "input, output, or score column, or also list the key column "
+                "in input_columns or output_columns."
+            )
 
         # Warn about columns listed in more than one role
         seen: set[str] = set()
