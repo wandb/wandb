@@ -107,11 +107,7 @@ func Encode(
 		return nil, usageError{err}
 	}
 
-	encoder, err := newRowEncoder(data, runPath)
-	if err != nil {
-		return nil, usageError{err}
-	}
-	cesRows, err := encoder.encodeRows(data.GetRows())
+	cesRows, err := newRowEncoder(data, runPath).encodeRows(data.GetRows())
 	if err != nil {
 		return nil, usageError{err}
 	}
@@ -171,7 +167,7 @@ func (u *Uploader) Upload(
 func (u *Uploader) newProgress(ctx context.Context) *wboperation.WandbProgress {
 	progress, err := wboperation.Get(ctx).NewProgress()
 	if err != nil {
-		u.logger.CaptureError("evaltables", fmt.Errorf("evaltables: %v", err))
+		u.logger.Error("evaltables: no upload progress", "error", err)
 	}
 	return progress
 }
@@ -367,6 +363,12 @@ func validateColumns(
 			return fmt.Errorf(
 				"field %q has unknown media type %q",
 				field.GetName(), mediaType)
+		case mediaType != "" &&
+			field.GetValueType() != spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON:
+			return fmt.Errorf(
+				"media field %q has value type %v, must be %v",
+				field.GetName(), field.GetValueType(),
+				spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON)
 		case fields[key]:
 			return fmt.Errorf("duplicate %s field %q", source, field.GetName())
 		}
