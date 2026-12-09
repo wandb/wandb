@@ -38,8 +38,12 @@ func TestRenderJSONLFixtures(t *testing.T) {
 			for k, want := range wantDecoded {
 				actual, ok := got[k]
 				require.True(t, ok, "missing key %q", k)
-				assert.True(t, sameRenderedValue(want.value, actual),
-					"key %q: got %#v (%T), want %#v (%T)", k, actual, actual, want.value, want.value)
+				assert.True(
+					t,
+					sameRenderedValue(want.value, actual),
+					"key %q: got %#v (%T), want %#v (%T)",
+					k, actual, actual, want.value, want.value,
+				)
 			}
 		})
 	}

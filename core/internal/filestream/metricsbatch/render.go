@@ -106,48 +106,16 @@ func (r *jsonRenderer) writeValue(kind filestreamv1.MetricsBatch_Kind) error {
 		r.buf.WriteString("null")
 		return nil
 	case filestreamv1.MetricsBatch_KIND_FLOAT:
-		if r.floatIdx >= len(r.batch.Floats) {
-			return errors.New("metricsbatch: missing float value")
-		}
-		v := r.batch.Floats[r.floatIdx]
-		r.floatIdx++
-		if err := r.emit.Emit(v); err != nil {
-			return errors.New("metricsbatch: failed to render float")
-		}
-		return nil
+		return emitNext(r.emit, r.batch.Floats, &r.floatIdx)
 	case filestreamv1.MetricsBatch_KIND_INT:
-		if r.intIdx >= len(r.batch.Ints) {
-			return errors.New("metricsbatch: missing int value")
-		}
-		v := r.batch.Ints[r.intIdx]
-		r.intIdx++
-		if err := r.emit.Emit(v); err != nil {
-			return errors.New("metricsbatch: failed to render int")
-		}
-		return nil
+		return emitNext(r.emit, r.batch.Ints, &r.intIdx)
 	case filestreamv1.MetricsBatch_KIND_BOOL:
-		if r.boolIdx >= len(r.batch.Bools) {
-			return errors.New("metricsbatch: missing bool value")
-		}
-		v := r.batch.Bools[r.boolIdx]
-		r.boolIdx++
-		if err := r.emit.Emit(v); err != nil {
-			return errors.New("metricsbatch: failed to render bool")
-		}
-		return nil
+		return emitNext(r.emit, r.batch.Bools, &r.boolIdx)
 	case filestreamv1.MetricsBatch_KIND_STRING:
-		if r.stringIdx >= len(r.batch.Strings) {
-			return errors.New("metricsbatch: missing string value")
-		}
-		v := r.batch.Strings[r.stringIdx]
-		r.stringIdx++
-		if err := r.emit.Emit(v); err != nil {
-			return errors.New("metricsbatch: failed to render string")
-		}
-		return nil
+		return emitNext(r.emit, r.batch.Strings, &r.stringIdx)
 	case filestreamv1.MetricsBatch_KIND_JSON:
 		if r.jsonIdx >= len(r.batch.Jsons) {
-			return errors.New("metricsbatch: missing json value")
+			return errors.New("metricsbatch: missing payload value")
 		}
 		r.buf.WriteString(r.batch.Jsons[r.jsonIdx])
 		r.jsonIdx++
@@ -155,4 +123,16 @@ func (r *jsonRenderer) writeValue(kind filestreamv1.MetricsBatch_Kind) error {
 	default:
 		return errors.New("metricsbatch: unknown cell kind")
 	}
+}
+
+func emitNext[T any](emit simplejsonext.Emitter, vals []T, idx *int) error {
+	if *idx >= len(vals) {
+		return errors.New("metricsbatch: missing payload value")
+	}
+	v := vals[*idx]
+	*idx++
+	if err := emit.Emit(v); err != nil {
+		return errors.New("metricsbatch: failed to render value")
+	}
+	return nil
 }
