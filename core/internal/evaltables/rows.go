@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
@@ -14,10 +13,6 @@ import (
 // rowColumn is a column of an EvalTable row's input, output, or scores.
 type rowColumn struct {
 	name string
-
-	// key is the column's name as a JSON object key followed by a colon,
-	// such as `"expected":` for a column named expected.
-	key []byte
 
 	valueType spb.EvalTableValueType
 
@@ -33,62 +28,43 @@ type rowEncoder struct {
 	scores  []rowColumn
 }
 
+// cesRow is a row in CES's row JSON.
+//
+// Input and Output are null if the row doesn't set them.
+type cesRow struct {
+	Input      map[string]json.RawMessage `json:"input"`
+	Output     map[string]json.RawMessage `json:"output"`
+	Scores     map[string]json.RawMessage `json:"scores"`
+	ExampleKey string                     `json:"example_key,omitempty"`
+}
+
 // The table's columns must have passed validateColumns.
-func newRowEncoder(
-	data *spb.EvalTableData,
-) (*rowEncoder, error) {
+func newRowEncoder(data *spb.EvalTableData) *rowEncoder {
 	e := &rowEncoder{}
 
 	for _, field := range data.GetDatasetFields() {
-		column, err := newRowColumn(
-			field.GetName(),
-			field.GetValueType(),
-			field.GetWandbMediaType())
-		if err != nil {
-			return nil, err
+		column := rowColumn{
+			name:      field.GetName(),
+			valueType: field.GetValueType(),
+			mediaType: field.GetWandbMediaType(),
 		}
 
-		switch source := field.GetSource(); source {
+		switch field.GetSource() {
 		case spb.EvalTableField_SOURCE_INPUT:
 			e.inputs = append(e.inputs, column)
 		case spb.EvalTableField_SOURCE_OUTPUT:
 			e.outputs = append(e.outputs, column)
-		default:
-			return nil, fmt.Errorf(
-				"field %q has unsupported source %v", field.GetName(), source)
 		}
 	}
 
 	for _, scorer := range data.GetScorers() {
-		column, err := newRowColumn(
-			scorer.GetName(),
-			scorer.GetValueType(),
-			"")
-		if err != nil {
-			return nil, err
-		}
-		e.scores = append(e.scores, column)
+		e.scores = append(e.scores, rowColumn{
+			name:      scorer.GetName(),
+			valueType: scorer.GetValueType(),
+		})
 	}
 
-	return e, nil
-}
-
-func newRowColumn(
-	name string,
-	valueType spb.EvalTableValueType,
-	mediaType string,
-) (rowColumn, error) {
-	key, err := appendJSON(nil, name)
-	if err != nil {
-		return rowColumn{}, fmt.Errorf("column %q: %v", name, err)
-	}
-
-	return rowColumn{
-		name:      name,
-		key:       append(key, ':'),
-		valueType: valueType,
-		mediaType: mediaType,
-	}, nil
+	return e
 }
 
 func (e *rowEncoder) encodeRows(rows []*spb.EvalTableRow) ([][]byte, error) {
@@ -103,33 +79,30 @@ func (e *rowEncoder) encodeRows(rows []*spb.EvalTableRow) ([][]byte, error) {
 	return encoded, nil
 }
 
-// encodeRow returns a row's CES row JSON, of the form
-// {"input": {...} | null, "output": {...} | null, "scores": {...}}
-// with "example_key" if the row has one.
+// encodeRow returns a row's CES row JSON.
 func (e *rowEncoder) encodeRow(row *spb.EvalTableRow) ([]byte, error) {
-	var err error
-	buf := []byte(`{"input":`)
-	if buf, err = e.appendPart(buf, "input", e.inputs, row.GetInput()); err != nil {
+	input, err := e.encodePart("input", e.inputs, row.GetInput())
+	if err != nil {
+		return nil, err
+	}
+	output, err := e.encodePart("output", e.outputs, row.GetOutput())
+	if err != nil {
+		return nil, err
+	}
+	scores, err := e.encodeValues("score", e.scores, row.GetScores())
+	if err != nil {
 		return nil, err
 	}
 
-	buf = append(buf, `,"output":`...)
-	if buf, err = e.appendPart(buf, "output", e.outputs, row.GetOutput()); err != nil {
+	buf, err := marshalJSON(cesRow{
+		Input:      input,
+		Output:     output,
+		Scores:     scores,
+		ExampleKey: row.GetExampleKey(),
+	})
+	if err != nil {
 		return nil, err
 	}
-
-	buf = append(buf, `,"scores":`...)
-	if buf, err = e.appendValues(buf, "score", e.scores, row.GetScores()); err != nil {
-		return nil, err
-	}
-
-	if exampleKey := row.GetExampleKey(); exampleKey != "" {
-		buf = append(buf, `,"example_key":`...)
-		if buf, err = appendJSON(buf, exampleKey); err != nil {
-			return nil, fmt.Errorf("example key: %v", err)
-		}
-	}
-	buf = append(buf, '}')
 
 	if len(rowBatchPrefix)+len(buf)+len(rowBatchSuffix) >= maxRequestBodyBytes {
 		return nil, fmt.Errorf(
@@ -140,80 +113,72 @@ func (e *rowEncoder) encodeRow(row *spb.EvalTableRow) ([]byte, error) {
 	return buf, nil
 }
 
-// appendPart appends a row's input or output object, or null if unset.
+// encodePart returns a row's input or output values, or nil if unset.
 //
 // part names the values in errors.
-func (e *rowEncoder) appendPart(
-	buf []byte,
+func (e *rowEncoder) encodePart(
 	part string,
 	columns []rowColumn,
 	values *spb.EvalTableRowValues,
-) ([]byte, error) {
+) (map[string]json.RawMessage, error) {
 	if values == nil {
-		return append(buf, "null"...), nil
+		return nil, nil
 	}
-	return e.appendValues(buf, part, columns, values.GetValues())
+	return e.encodeValues(part, columns, values.GetValues())
 }
 
-// appendValues appends a JSON object mapping each column's name to the
-// value at the same position in values, such as {"expected":"cat","weight":0.5}.
+// encodeValues maps each column's name to the JSON of the value at the
+// same position in values.
 //
 // part names the values in errors.
-func (e *rowEncoder) appendValues(
-	buf []byte,
+func (e *rowEncoder) encodeValues(
 	part string,
 	columns []rowColumn,
 	values []*spb.EvalTableValue,
-) ([]byte, error) {
+) (map[string]json.RawMessage, error) {
 	if len(values) != len(columns) {
 		return nil, fmt.Errorf(
 			"row has %d %s values, expected %d",
 			len(values), part, len(columns))
 	}
 
-	buf = append(buf, '{')
+	encoded := make(map[string]json.RawMessage, len(values))
 	for i, value := range values {
-		if i > 0 {
-			buf = append(buf, ',')
-		}
-		buf = append(buf, columns[i].key...)
-
-		var err error
-		buf, err = e.appendValue(buf, columns[i], value)
+		valueJSON, err := e.encodeValue(columns[i], value)
 		if err != nil {
 			return nil, fmt.Errorf("field %q: %v", columns[i].name, err)
 		}
+		encoded[columns[i].name] = valueJSON
 	}
-	return append(buf, '}'), nil
+	return encoded, nil
 }
 
-// appendValue appends a value as JSON, checking that it fits its column.
-func (e *rowEncoder) appendValue(
-	buf []byte,
+// encodeValue returns a value as JSON, checking that it fits its column.
+func (e *rowEncoder) encodeValue(
 	column rowColumn,
 	value *spb.EvalTableValue,
-) ([]byte, error) {
+) (json.RawMessage, error) {
 	if !column.fits(value) {
 		return nil, fmt.Errorf("%s in %s", valueKind(value), columnKind(column))
 	}
 
+	var v any
 	switch value := value.GetValue().(type) {
 	case *spb.EvalTableValue_BoolValue:
-		return strconv.AppendBool(buf, value.BoolValue), nil
+		v = value.BoolValue
 	case *spb.EvalTableValue_IntValue:
-		return strconv.AppendInt(buf, value.IntValue, 10), nil
+		v = value.IntValue
 	case *spb.EvalTableValue_NumberValue:
-		return appendJSON(buf, value.NumberValue)
+		v = value.NumberValue
 	case *spb.EvalTableValue_StringValue:
-		return appendJSON(buf, value.StringValue)
+		v = value.StringValue
 	case *spb.EvalTableValue_JsonValue:
 		if !json.Valid([]byte(value.JsonValue)) {
 			return nil, errors.New("invalid JSON")
 		}
-		return append(buf, value.JsonValue...), nil
-	default:
-		return append(buf, "null"...), nil
+		return json.RawMessage(value.JsonValue), nil
 	}
+	return marshalJSON(v)
 }
 
 // fits reports whether a value can be in the column.
@@ -275,12 +240,12 @@ func columnKind(column rowColumn) string {
 	return fmt.Sprintf("%q column", strings.ToLower(name))
 }
 
-// appendJSON appends v as JSON without HTML escaping, which only matters for
-// JSON pasted into HTML and would make rows larger. Quotes, backslashes and
-// control characters are still escaped.
-func appendJSON(buf []byte, v any) ([]byte, error) {
-	out := bytes.NewBuffer(buf)
-	encoder := json.NewEncoder(out)
+// marshalJSON encodes v as JSON without HTML escaping, which only matters
+// for JSON pasted into HTML and would make rows larger. Quotes, backslashes
+// and control characters are still escaped.
+func marshalJSON(v any) ([]byte, error) {
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(v); err != nil {
 		return nil, err

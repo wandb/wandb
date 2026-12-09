@@ -165,20 +165,21 @@ func TestEncode_AllValueTypes(t *testing.T) {
 		]
 	}`, table.ColumnsJSON(t))
 	// Compare bytes, since JSONEq would decode the large integer as float64.
+	// Keys are sorted by name.
 	assert.Equal(t,
 		`[`+
 			`{"input":{`+
-			`"flag":true,`+
-			`"count":9007199254740993,`+
-			`"temperature":0.25,`+
-			`"prompt":"draw <a> cat & dog",`+
 			`"config":{"seed":7,"tags":["a","b"]},`+
-			`"note":null`+
+			`"count":9007199254740993,`+
+			`"flag":true,`+
+			`"note":null,`+
+			`"prompt":"draw <a> cat & dog",`+
+			`"temperature":0.25`+
 			`},`+
 			`"output":{"answer":"a cat"},`+
-			`"scores":{"passed":false,"votes":3,"accuracy":0.5,"rank":2,"grade":"B"}},`+
+			`"scores":{"accuracy":0.5,"grade":"B","passed":false,"rank":2,"votes":3}},`+
 			`{"input":null,"output":null,`+
-			`"scores":{"passed":null,"votes":null,"accuracy":null,"rank":null,"grade":null},`+
+			`"scores":{"accuracy":null,"grade":null,"passed":null,"rank":null,"votes":null},`+
 			`"example_key":"2"}`+
 			`]`,
 		table.CESRowsJSON(t))
