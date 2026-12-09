@@ -721,8 +721,9 @@ type EvalTableField struct {
 	Name      string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	ValueType EvalTableValueType     `protobuf:"varint,3,opt,name=value_type,json=valueType,proto3,enum=wandb_internal.EvalTableValueType" json:"value_type,omitempty"`
 	// The `_type` of a media column's W&B media, like "image-file", or unset
-	// for other columns. wandb-core converts the column's values to CES
-	// extension values.
+	// for other columns. A media column's value_type must be
+	// EVAL_TABLE_VALUE_TYPE_JSON. wandb-core converts the column's values to
+	// CES extension values.
 	WandbMediaType string `protobuf:"bytes,4,opt,name=wandb_media_type,json=wandbMediaType,proto3" json:"wandb_media_type,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
