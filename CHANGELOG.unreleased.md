@@ -17,7 +17,13 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Added
 
 - The `Settings.clone()` method for safely deep-copying `wandb.Settings`. It can also be cloned with `copy.deepcopy()` (@timoffex in https://github.com/wandb/wandb/pull/13520)
+- The `run.summary.items()` method, which returns all (key, value) pairs of a run's summary. Use `dict(run.summary.items())` to copy the summary, because `dict(run.summary)` runs in quadratic time (@dmitryduev in https://github.com/wandb/wandb/pull/13546)
 - `wandb leet history --keys 'train/loss,val/*'` prints the metric series of a run from its local `.wandb` file as one JSON object: the logged rows, or with `--bins N` their min, max, average and last value per bin. `--last`, `--min-step`/`--max-step` and `--after` select rows, and `--follow` keeps printing new rows as a running run writes them (@dmitryduev in https://github.com/wandb/wandb/pull/13234)
+
+### Changed
+
+- `Artifact.link()` now defers fetching the linked artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13250)
+- `Artifact.save()` now defers fetching the updated artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13258)
 
 ### Deprecated
 
@@ -29,7 +35,9 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Fixed
 
+- System metrics timestamps no longer shift by the time it took to collect the sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
 - Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - Fixed `run.log()` modifying dicts nested in the logged dict: nested media and DataFrames were replaced with their serialized form, and nested custom charts were removed (@dmitryduev in https://github.com/wandb/wandb/pull/13517)
+- `key in run.summary` and `for key in run.summary` no longer raise `KeyError` (@dmitryduev in https://github.com/wandb/wandb/pull/13547)
 - `Registry.save()` no longer saves other staged changes when a rename is rejected, such as when the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
 - A live run keeps attempting to upload run data during temporary W&B server outages. This feature requires server version >=0.88.0 (@guanw in https://github.com/wandb/wandb/pull/13461)

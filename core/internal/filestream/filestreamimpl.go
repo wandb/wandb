@@ -195,22 +195,20 @@ func (fs *fileStream) send(
 	}
 
 	isHeartbeat := data.IsHeartbeat()
-	shouldLogStartAndEnd := !isHeartbeat
-	if shouldLogStartAndEnd {
+	if !isHeartbeat { // Heartbeats are not interesting to track.
 		fs.logRequestSummary(data)
+
+		// Record when send returns so that a request in flight when the run
+		// exits counts toward the bytes uploaded during finish.
+		report.Result = filestreamstats.RequestResultError
+		defer func() { fs.stats.RecordRequest(ctx, report) }()
 	}
 
-	httpStart := time.Now()
 	resp, err := fs.apiClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("filestream: failed to send: %v", err)
 	}
 	defer resp.Body.Close()
-
-	if !isHeartbeat { // Heartbeats are not interesting to track.
-		report.HTTPDuration = time.Since(httpStart)
-		fs.stats.RecordRequest(ctx, report)
-	}
 
 	if resp.StatusCode < 200 || resp.StatusCode > 300 {
 		// If we reach here, that means all retries were exhausted. This could
@@ -224,8 +222,9 @@ func (fs *fileStream) send(
 			string(body),
 		)
 	}
+	report.Result = filestreamstats.RequestResultOK
 
-	if shouldLogStartAndEnd {
+	if !isHeartbeat {
 		// Log after sending to record that the backend responded and should
 		// have the data in the request.
 		fs.logger.Info("filestream: request sent", "status", resp.Status)
@@ -389,7 +388,7 @@ func (fs *fileStream) prefetchFeatures() {
 
 // prepareRequest creates the FileStream request.
 //
-// On success, it sets all fields of RequestReport other than HTTPDuration.
+// On success, it sets all fields of RequestReport.
 func (fs *fileStream) prepareRequest(
 	ctx context.Context,
 	data *FileStreamRequestJSON,
