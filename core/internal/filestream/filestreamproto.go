@@ -31,6 +31,75 @@ func marshalRequest(data *FileStreamRequestJSON, preferProto bool) ([]byte, stri
 	return body, "application/json", nil
 }
 
+func splitTypedHistoryToJSONL(
+	data *FileStreamRequestJSON,
+	maxBytes int,
+) ([]*FileStreamRequestJSON, error) {
+	if data.TypedHistory == nil {
+		return []*FileStreamRequestJSON{data}, nil
+	}
+	if _, ok := data.Files[HistoryFileName]; ok {
+		return nil, fmt.Errorf("filestream: request contains both typed and JSONL history")
+	}
+
+	lines, err := metricsbatch.RenderJSONL(data.TypedHistory.Batch)
+	if err != nil {
+		return nil, fmt.Errorf("filestream: render typed history as JSONL: %w", err)
+	}
+	if len(lines) == 0 {
+		req := *data
+		req.TypedHistory = nil
+		return []*FileStreamRequestJSON{&req}, nil
+	}
+
+	otherBytes := 0
+	for _, chunk := range data.Files {
+		for _, line := range chunk.Content {
+			otherBytes += len(line)
+		}
+	}
+
+	baseOffset := int(data.TypedHistory.Offset)
+	var reqs []*FileStreamRequestJSON
+	chunkStart, chunkBytes := 0, 0
+	for i, line := range lines {
+		if i > chunkStart && chunkBytes+len(line) > maxBytes {
+			reqs = append(reqs, &FileStreamRequestJSON{
+				Files: map[string]OffsetAndContent{
+					HistoryFileName: {
+						Offset:  baseOffset + chunkStart,
+						Content: lines[chunkStart:i],
+					},
+				},
+			})
+			chunkStart, chunkBytes = i, 0
+		}
+		chunkBytes += len(line)
+	}
+
+	lastHistory := OffsetAndContent{
+		Offset:  baseOffset + chunkStart,
+		Content: lines[chunkStart:],
+	}
+	if otherBytes > 0 && chunkBytes+otherBytes > maxBytes {
+		reqs = append(reqs, &FileStreamRequestJSON{
+			Files: map[string]OffsetAndContent{HistoryFileName: lastHistory},
+		})
+		tail := *data
+		tail.TypedHistory = nil
+		return append(reqs, &tail), nil
+	}
+
+	tail := *data
+	tail.TypedHistory = nil
+	tail.Files = maps.Clone(data.Files)
+	if tail.Files == nil {
+		tail.Files = make(map[string]OffsetAndContent, 1)
+	}
+	tail.Files[HistoryFileName] = lastHistory
+	return append(reqs, &tail), nil
+}
+
 // toProto builds the wire body without modifying records from the transaction log.
 func (r *FileStreamRequestJSON) toProto() *filestreamv1.FileStreamUpload {
 	upload := &filestreamv1.FileStreamUpload{
