@@ -94,7 +94,8 @@ class EvalTable(Table):
                 backend shows that position as an injected "row" input column.
             output_columns: Names of the output columns.
                 These represents the values to be compared. Any columns not designated
-                as input, output, or score will default to being output columns.
+                as input, output, or score, other than the key column, will default to
+                being output columns.
             score_columns: Names of the score columns.
                 These represent derived scores for the outputs. By default, we will
                 auto-summarize any numeric and boolean scores.
