@@ -167,7 +167,7 @@ func (u *Uploader) Upload(
 func (u *Uploader) newProgress(ctx context.Context) *wboperation.WandbProgress {
 	progress, err := wboperation.Get(ctx).NewProgress()
 	if err != nil {
-		u.logger.CaptureError("evaltables", fmt.Errorf("evaltables: %v", err))
+		u.logger.Error("evaltables: no upload progress", "error", err)
 	}
 	return progress
 }
