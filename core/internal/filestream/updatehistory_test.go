@@ -50,9 +50,8 @@ func TestHistoryUpdateTypedLineLimit(t *testing.T) {
 	// raw protobuf payload size.
 	rh := runhistory.New()
 	rh.SetString(pathtree.PathOf("k"), strings.Repeat("\x00", 20))
-	row, err := metricsbatch.Prepare(rh)
+	line, err := rh.ToExtendedJSON()
 	require.NoError(t, err)
-	lineSize := row.JSONLineSize()
 
 	run := func(limit int32) []*FileStreamRequest {
 		var requests []*FileStreamRequest
@@ -70,17 +69,19 @@ func TestHistoryUpdateTypedLineLimit(t *testing.T) {
 		return requests
 	}
 
-	require.Len(t, run(int32(lineSize)), 1)
-	require.Empty(t, run(int32(lineSize-1)))
+	require.Len(t, run(int32(len(line))), 1)
+	require.Empty(t, run(int32(len(line)-1)))
 
 	// A row whose upper bound exceeds the limit still passes when its exact
 	// JSON line size fits.
 	plain := runhistory.New()
 	plain.SetString(pathtree.PathOf("k"), strings.Repeat("a", 20))
+	plainLine, err := plain.ToExtendedJSON()
+	require.NoError(t, err)
 	plainRow, err := metricsbatch.Prepare(plain)
 	require.NoError(t, err)
-	require.Greater(t, plainRow.JSONLineSizeBound(), plainRow.JSONLineSize())
+	require.Greater(t, plainRow.JSONLineSizeBound(), len(plainLine))
 	rh = plain
-	require.Len(t, run(int32(plainRow.JSONLineSize())), 1)
-	require.Empty(t, run(int32(plainRow.JSONLineSize()-1)))
+	require.Len(t, run(int32(len(plainLine))), 1)
+	require.Empty(t, run(int32(len(plainLine)-1)))
 }

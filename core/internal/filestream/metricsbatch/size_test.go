@@ -117,7 +117,7 @@ func TestBuilderTryAppend(t *testing.T) {
 	require.LessOrEqual(t, finishedSize-proto.Size(finished), packedColumnsOverhead)
 }
 
-func TestRowJSONLineSize(t *testing.T) {
+func TestRowJSONLineSizeBound(t *testing.T) {
 	cases := []struct {
 		name  string
 		items []*spb.HistoryItem
@@ -157,7 +157,6 @@ func TestRowJSONLineSize(t *testing.T) {
 			require.NoError(t, err)
 			row, err := Prepare(rh)
 			require.NoError(t, err)
-			require.Equal(t, len(line), row.JSONLineSize())
 			require.GreaterOrEqual(t, row.JSONLineSizeBound(), len(line))
 		})
 	}

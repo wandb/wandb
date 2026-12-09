@@ -18,8 +18,7 @@ type HistoryUpdate struct {
 
 func (u *HistoryUpdate) Apply(ctx UpdateContext) error {
 	if ctx.typedHistory {
-		u.applyTyped(ctx)
-		return nil
+		return u.applyTyped(ctx)
 	}
 
 	applyTime := time.Now()
@@ -51,7 +50,7 @@ func (u *HistoryUpdate) Apply(ctx UpdateContext) error {
 	return nil
 }
 
-func (u *HistoryUpdate) applyTyped(ctx UpdateContext) {
+func (u *HistoryUpdate) applyTyped(ctx UpdateContext) error {
 	start := time.Now()
 	row, err := metricsbatch.Prepare(u.Row)
 	ctx.Stats.RecordSegment(
@@ -66,9 +65,13 @@ func (u *HistoryUpdate) applyTyped(ctx UpdateContext) {
 
 	maxLineBytes := maxHistoryLineBytes(ctx)
 	if row.JSONLineSizeBound() > maxLineBytes {
-		if lineBytes := row.JSONLineSize(); lineBytes > maxLineBytes {
-			skipOversizedHistoryLine(ctx, lineBytes, maxLineBytes)
-			return
+		line, err := u.Row.ToExtendedJSON()
+		if err != nil {
+			return fmt.Errorf("filestream: failed to serialize history: %v", err)
+		}
+		if len(line) > maxLineBytes {
+			skipOversizedHistoryLine(ctx, len(line), maxLineBytes)
+			return nil
 		}
 	}
 
@@ -76,6 +79,7 @@ func (u *HistoryUpdate) applyTyped(ctx UpdateContext) {
 		typedHistoryRows: []*metricsbatch.Row{row},
 	})
 	ctx.Stats.AddRow(u.Cells)
+	return nil
 }
 
 func maxHistoryLineBytes(ctx UpdateContext) int {
