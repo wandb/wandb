@@ -265,7 +265,7 @@ class CESWriter:
         request.table.dataset_fields.extend(write_payloads.dataset_fields)
         request.table.scorers.extend(write_payloads.scorers)
         request.table.upload_media_paths.extend(write_payloads.upload_media_paths)
-        staging_dir = pathlib.Path(bound_run.run.settings._tmp_eval_tables_dir)
+        staging_dir = pathlib.Path(bound_run.run.sync_dir) / "tmp" / "eval-tables"
         with _set_rows_or_wandb_rows_file(
             request.table, write_payloads.rows, staging_dir=staging_dir
         ):

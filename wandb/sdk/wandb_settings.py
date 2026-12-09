@@ -43,7 +43,6 @@ def _path_convert(*args: str) -> str:
 
 
 CLIENT_ONLY_SETTINGS = (
-    "_tmp_eval_tables_dir",
     "anonymous",
     "app_url_override",
     "backup_sync_dir_fn",
@@ -1814,12 +1813,6 @@ class Settings(BaseModel, validate_assignment=True):
     @property
     def _tmp_code_dir(self) -> str:
         return _path_convert(self.sync_dir, "tmp", "code")
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def _tmp_eval_tables_dir(self) -> str:
-        """Where EvalTable logging stages files for wandb-core."""
-        return _path_convert(self.sync_dir, "tmp", "eval-tables")
 
     @computed_field  # type: ignore[prop-decorator]
     @property
