@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Instant;
 
 use log::warn;
 use sysinfo::{
@@ -17,19 +18,22 @@ use sysinfo::{
     ProcessRefreshKind, ProcessesToUpdate, System,
 };
 
-use crate::metrics::{self, Readings, Sample, Scope};
+use crate::metrics::{self, Field, Readings, Sample, Scope};
 use crate::monitors::Collector;
 use crate::wandb_internal::{
-    CpuInfo, DiskInfo, EnvironmentRecord, GetMetadataRequest, MemoryInfo, ProcessStats,
+    CpuCoreMetrics, CpuInfo, CpuMetrics, CpuSocketMetrics, DiskInfo, DiskUsageMetrics,
+    EnvironmentRecord, GetMetadataRequest, HostMetrics, LoadMetrics, MemoryInfo, MemoryMetrics,
+    ProcessMetrics, ProcessStats, SdkMetrics, SwapMetrics, SystemMetricsSample,
 };
-
-const MIB: f64 = 1024.0 * 1024.0;
-const GIB: f64 = MIB * 1024.0;
 
 /// The host collector and the state it keeps between sweeps.
 pub struct Host {
     /// Physical and logical CPU counts; 0 when unknown.
     cpus: (u32, u32),
+    /// The identity of each CPU package.
+    sockets: Vec<CpuSocketMetrics>,
+    /// The package of each logical CPU, where sysfs reports it (Linux).
+    package_of: HashMap<u32, u32>,
     state: Mutex<State>,
 }
 
@@ -45,6 +49,21 @@ struct State {
     cgroups: HashMap<u32, Option<Cgroup>>,
     /// nr_periods and nr_throttled of each cpu.stat at the previous sweep.
     cpu_stat: HashMap<PathBuf, (u64, u64)>,
+    /// The user and system CPU seconds of each process at the previous sweep.
+    cpu_times: HashMap<u32, (f64, f64)>,
+    /// The user and system CPU seconds of each process set so far.
+    cpu_totals: HashMap<Tree, (f64, f64)>,
+    swept_at: Option<Instant>,
+}
+
+/// CPU times between the previous sweep and this one.
+struct CpuTimes<'a> {
+    previous: &'a HashMap<u32, (f64, f64)>,
+    next: HashMap<u32, (f64, f64)>,
+    totals: &'a HashMap<Tree, (f64, f64)>,
+    next_totals: HashMap<Tree, (f64, f64)>,
+    /// Seconds since the previous sweep; 0 on the first.
+    elapsed: f64,
 }
 
 /// A set of processes whose readings are summed.
@@ -85,6 +104,12 @@ struct TreeReading {
     rss: u64,
     /// CPU use since the previous sweep in percent of one core.
     cpu: f64,
+    /// User and system CPU seconds since the previous sweep, when the
+    /// platform reports them for some process of the set.
+    cpu_split: Option<(f64, f64)>,
+    /// The same, counting a process the previous sweep did not read from
+    /// its start.
+    cpu_used: Option<(f64, f64)>,
     threads: u64,
 }
 
@@ -111,8 +136,12 @@ impl Host {
             System::physical_core_count().unwrap_or(0) as u32,
             system.cpus().len() as u32,
         );
+        let (sockets, package_of) =
+            cpu_packages(Path::new("/sys/devices/system/cpu"), &system, cpus);
         Self {
             cpus,
+            sockets,
+            package_of,
             state: Mutex::new(State {
                 system,
                 ..Default::default()
@@ -130,7 +159,18 @@ impl Host {
             seen,
             cgroups,
             cpu_stat,
+            cpu_times,
+            cpu_totals,
+            swept_at,
         } = &mut *state;
+        let now = Instant::now();
+        let mut times = CpuTimes {
+            previous: cpu_times,
+            next: HashMap::new(),
+            totals: cpu_totals,
+            next_totals: HashMap::new(),
+            elapsed: swept_at.map_or(0.0, |at| now.duration_since(at).as_secs_f64()),
+        };
         let (physical, logical) = self.cpus;
         let host_details = scopes.iter().any(|scope| scope.host_details);
         // The Apple collector reports swap on Apple Silicon.
@@ -150,10 +190,23 @@ impl Host {
             },
             ..Default::default()
         };
+        sample
+            .record
+            .host
+            .get_or_insert_with(HostMetrics::default)
+            .cpu
+            .get_or_insert_with(CpuMetrics::default)
+            .sockets = self.sockets.clone();
+        for (index, (user, system)) in read_socket_times(&self.package_of) {
+            sample.counters.push((Field::CpuSocketUser(index), user));
+            sample
+                .counters
+                .push((Field::CpuSocketSystem(index), system));
+        }
         let details = if host_details {
             host_details_metrics(system, swap)
         } else {
-            Vec::new()
+            HostMetrics::default()
         };
         let mut next_cgroups = HashMap::new();
         let mut next_cpu_stat = HashMap::new();
@@ -186,12 +239,20 @@ impl Host {
                 .or((physical > 0).then_some(physical as f64));
             if let Some(cgroup) = cgroup {
                 cgroup_readings(cgroup, cpu_stat, &mut next_cpu_stat, &mut readings);
+                if scope.pid > 0 && cgroup.cpu_limit > 0.0 {
+                    readings
+                        .record
+                        .process
+                        .get_or_insert_with(ProcessMetrics::default)
+                        .cpu_limit = Some(cgroup.cpu_limit);
+                }
             }
             process_readings(
                 scope,
                 system,
                 &children,
                 &mut trees,
+                &mut times,
                 seen,
                 denominator,
                 capacity,
@@ -200,7 +261,13 @@ impl Host {
             disk_readings(scope, disks, &mut readings);
 
             if scope.host_details {
-                readings.metrics.extend(details.iter().cloned());
+                metrics::merge(
+                    &mut readings.record,
+                    &SystemMetricsSample {
+                        host: Some(details.clone()),
+                        ..Default::default()
+                    },
+                );
             }
 
             sample.scoped.insert(scope.clone(), readings);
@@ -209,6 +276,12 @@ impl Host {
         *seen = trees.into_keys().collect();
         *cgroups = next_cgroups;
         *cpu_stat = next_cpu_stat;
+        let CpuTimes {
+            next, next_totals, ..
+        } = times;
+        *cpu_times = next;
+        *cpu_totals = next_totals;
+        *swept_at = Some(now);
         sample
     }
 
@@ -316,9 +389,18 @@ fn refresh(
     networks.refresh(true);
 }
 
-/// Reports `memory_percent` and `proc.memory.availableMB` against the cgroup's
+fn host_memory(readings: &mut Readings) -> &mut MemoryMetrics {
+    readings
+        .record
+        .host
+        .get_or_insert_with(HostMetrics::default)
+        .memory
+        .get_or_insert_with(MemoryMetrics::default)
+}
+
+/// Reports the used and available memory against the cgroup's
 /// memory limit when it has one, else against the host, and returns the
-/// denominator for `proc.memory.percent`.
+/// denominator for the process memory percent.
 fn memory_readings(
     cgroup: Option<&Cgroup>,
     total: u64,
@@ -332,19 +414,17 @@ fn memory_readings(
     });
     match cgroup_memory {
         Some((current, limit)) => {
-            readings.metric("memory_percent", current as f64 / limit as f64 * 100.0);
-            readings.metric(
-                "proc.memory.availableMB",
-                limit.saturating_sub(current) as f64 / MIB,
-            );
+            *host_memory(readings) = MemoryMetrics {
+                used_ratio: Some(current as f64 / limit as f64),
+                available_bytes: Some(limit.saturating_sub(current)),
+            };
             limit
         }
         None => {
-            readings.metric(
-                "memory_percent",
-                total.saturating_sub(available) as f64 / total as f64 * 100.0,
-            );
-            readings.metric("proc.memory.availableMB", available as f64 / MIB);
+            *host_memory(readings) = MemoryMetrics {
+                used_ratio: Some(total.saturating_sub(available) as f64 / total as f64),
+                available_bytes: Some(available),
+            };
             total
         }
     }
@@ -369,8 +449,8 @@ fn cgroup_readings(
                 && throttled >= last_throttled
             {
                 readings.average(
-                    "proc.cpu.throttledPercent",
-                    (throttled - last_throttled) as f64 / (periods - last_periods) as f64 * 100.0,
+                    Field::ProcessCgroupCpuThrottled,
+                    (throttled - last_throttled) as f64 / (periods - last_periods) as f64,
                 );
             }
             next_cpu_stat.insert(path, (periods, throttled));
@@ -379,7 +459,7 @@ fn cgroup_readings(
     if let Some(kills) = read_key_values(&cgroup.dir.join("memory.events"))
         .and_then(|values| values.get("oom_kill").copied())
     {
-        readings.counter("proc.memory.oomKills", kills as f64);
+        readings.counter(Field::ProcessCgroupOomKills, kills as f64);
     }
 }
 
@@ -391,12 +471,25 @@ fn process_readings(
     system: &System,
     children: &HashMap<Pid, Vec<Pid>>,
     trees: &mut HashMap<Tree, TreeReading>,
+    times: &mut CpuTimes,
     seen: &HashSet<Tree>,
     denominator: u64,
     capacity: Option<f64>,
     readings: &mut Readings,
 ) {
-    let normalized = |cpu: f64| capacity.map_or(cpu, |capacity| cpu / capacity);
+    // Busy cores over the capacity.
+    let ratio = |cores: f64| capacity.map_or(cores, |capacity| cores / capacity);
+    let elapsed = times.elapsed;
+    let cpu = |readings: &mut Readings, reading: &TreeReading, fields: [Field; 3]| {
+        let [total, user, system] = fields;
+        readings.average(total, ratio(reading.cpu / 100.0));
+        if let Some((user_s, system_s)) = reading.cpu_split
+            && elapsed > 0.0
+        {
+            readings.average(user, ratio(user_s / elapsed));
+            readings.average(system, ratio(system_s / elapsed));
+        }
+    };
     if scope.pid > 0 {
         readings.pids = descendants(children, Pid::from_u32(scope.pid))
             .into_iter()
@@ -408,18 +501,33 @@ fn process_readings(
         };
         let reading = trees
             .entry(tree.clone())
-            .or_insert_with(|| read_tree(system, &tree.pids(children)));
+            .or_insert_with(|| read_tree(system, &tree.pids(children), times));
         if reading.root {
-            readings.metric("proc.memory.rssMB", reading.rss as f64 / MIB);
-            readings.metric(
-                "proc.memory.percent",
-                reading.rss as f64 / denominator as f64 * 100.0,
-            );
+            let process = readings
+                .record
+                .process
+                .get_or_insert_with(ProcessMetrics::default);
+            process.rss_bytes = Some(reading.rss);
+            process.memory_ratio = Some(reading.rss as f64 / denominator as f64);
             if reading.threads > 0 {
-                readings.metric("proc.cpu.threads", reading.threads as f64);
+                process.threads = Some(reading.threads as u32);
+            }
+            if let Some((user, system)) = reading.cpu_used {
+                let (user, system) = *times.next_totals.entry(tree.clone()).or_insert_with(|| {
+                    let (total_user, total_system) =
+                        times.totals.get(&tree).copied().unwrap_or_default();
+                    (total_user + user, total_system + system)
+                });
+                readings.counter(Field::ProcessCpuUserTime, user);
+                readings.counter(Field::ProcessCpuSystemTime, system);
             }
             if seen.contains(&tree) {
-                readings.average("cpu", normalized(reading.cpu));
+                let fields = [
+                    Field::ProcessCpu,
+                    Field::ProcessCpuUser,
+                    Field::ProcessCpuSystem,
+                ];
+                cpu(readings, reading, fields);
             }
         } else {
             skip("process");
@@ -430,10 +538,18 @@ fn process_readings(
         let tree = Tree::Wandb(scope.wandb_pids.clone());
         let reading = trees
             .entry(tree.clone())
-            .or_insert_with(|| read_tree(system, &tree.pids(children)));
-        readings.metric("wandb.memory.rssMB", reading.rss as f64 / MIB);
+            .or_insert_with(|| read_tree(system, &tree.pids(children), times));
+        readings
+            .record
+            .sdk
+            .get_or_insert_with(SdkMetrics::default)
+            .rss_bytes = Some(reading.rss);
         if seen.contains(&tree) {
-            readings.average("wandb.cpu", normalized(reading.cpu));
+            cpu(
+                readings,
+                reading,
+                [Field::SdkCpu, Field::SdkCpuUser, Field::SdkCpuSystem],
+            );
         }
     }
 }
@@ -445,8 +561,16 @@ fn disk_readings(scope: &Scope, disks: &Disks, readings: &mut Readings) {
     for path in &scope.disk_paths {
         match usage(disks, path) {
             Some(usage) => {
-                readings.metric(format!("disk.{path}.usagePercent"), usage.used_percent());
-                readings.metric(format!("disk.{path}.usageGB"), usage.used as f64 / GIB);
+                readings
+                    .record
+                    .host
+                    .get_or_insert_with(HostMetrics::default)
+                    .disk_usage
+                    .push(DiskUsageMetrics {
+                        path: path.clone(),
+                        used_ratio: Some(usage.used_ratio()),
+                        used_bytes: Some(usage.used),
+                    });
             }
             None => skip("disk usage"),
         }
@@ -474,8 +598,8 @@ fn disk_readings(scope: &Scope, disks: &Disks, readings: &mut Readings) {
         }
     }
     for (device, (read, written)) in devices {
-        readings.counter(format!("disk.{device}.in"), read as f64 / MIB);
-        readings.counter(format!("disk.{device}.out"), written as f64 / MIB);
+        readings.counter(Field::DiskRead(device.clone()), read as f64);
+        readings.counter(Field::DiskWrite(device), written as f64);
     }
 }
 
@@ -484,41 +608,56 @@ fn disk_readings(scope: &Scope, disks: &Disks, readings: &mut Readings) {
 /// The host-wide readings wandb leet symon shows: the use of every core
 /// since the previous sweep, the load averages, uptime, swap when `swap`
 /// and, on Linux, the CPU temperature.
-fn host_details_metrics(system: &System, swap: bool) -> Vec<(String, f64)> {
-    let mut details: Vec<(String, f64)> = system
-        .cpus()
-        .iter()
-        .enumerate()
-        .map(|(i, cpu)| (format!("cpu.{i}.cpu_percent"), f64::from(cpu.cpu_usage())))
-        .collect();
-    // sysinfo has no load average on Windows.
-    if !cfg!(target_os = "windows") {
-        let load = System::load_average();
-        details.push(("system.load1".into(), load.one));
-        details.push(("system.load5".into(), load.five));
-        details.push(("system.load15".into(), load.fifteen));
-    }
-    details.push(("system.uptime".into(), System::uptime() as f64));
-    if swap {
-        let (used, total) = (system.used_swap(), system.total_swap());
-        let percent = if total > 0 {
-            used as f64 / total as f64 * 100.0
-        } else {
-            0.0
-        };
-        details.push(("swap.used".into(), used as f64));
-        details.push(("swap.used_percent".into(), percent));
-    }
+fn host_details_metrics(system: &System, swap: bool) -> HostMetrics {
     #[cfg(target_os = "linux")]
-    {
+    let temperature_c = {
         let components = sysinfo::Components::new_with_refreshed_list();
         let sensors = components
             .list()
             .iter()
             .filter_map(|component| Some((component.label(), component.temperature()?)));
-        if let Some(temp) = cpu_temperature(sensors).or_else(thermal_zone_temperature) {
-            details.push(("cpu.avg_temp".into(), temp));
-        }
+        cpu_temperature(sensors).or_else(thermal_zone_temperature)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let temperature_c = None;
+    let cores = system
+        .cpus()
+        .iter()
+        .enumerate()
+        .map(|(i, cpu)| CpuCoreMetrics {
+            index: i as u32,
+            utilization_ratio: Some(f64::from(cpu.cpu_usage()) / 100.0),
+        })
+        .collect();
+    let mut details = HostMetrics {
+        cpu: Some(CpuMetrics {
+            cores,
+            temperature_c,
+            ..Default::default()
+        }),
+        uptime_s: Some(System::uptime() as f64),
+        ..Default::default()
+    };
+    // sysinfo has no load average on Windows.
+    if !cfg!(target_os = "windows") {
+        let load = System::load_average();
+        details.load = Some(LoadMetrics {
+            one_minute: Some(load.one),
+            five_minutes: Some(load.five),
+            fifteen_minutes: Some(load.fifteen),
+        });
+    }
+    if swap {
+        let (used, total) = (system.used_swap(), system.total_swap());
+        let ratio = if total > 0 {
+            used as f64 / total as f64
+        } else {
+            0.0
+        };
+        details.swap = Some(SwapMetrics {
+            used_bytes: Some(used),
+            used_ratio: Some(ratio),
+        });
     }
     details
 }
@@ -660,7 +799,7 @@ fn descendants(children: &HashMap<Pid, Vec<Pid>>, root: Pid) -> Vec<Pid> {
     pids
 }
 
-fn read_tree(system: &System, pids: &[Pid]) -> TreeReading {
+fn read_tree(system: &System, pids: &[Pid], times: &mut CpuTimes) -> TreeReading {
     let mut reading = TreeReading::default();
     for (i, pid) in pids.iter().enumerate() {
         let Some(process) = system.process(*pid) else {
@@ -669,25 +808,78 @@ fn read_tree(system: &System, pids: &[Pid]) -> TreeReading {
         reading.root |= i == 0;
         reading.rss += process.memory();
         reading.cpu += f64::from(process.cpu_usage());
-        reading.threads += threads(pid.as_u32()).unwrap_or(0);
+        let Some(stat) = proc_stat(pid.as_u32()) else {
+            continue;
+        };
+        reading.threads += stat.threads;
+        let now = (stat.user_s, stat.system_s);
+        times.next.insert(pid.as_u32(), now);
+        let previous = times.previous.get(&pid.as_u32()).copied();
+        if let Some((user_s, system_s)) = previous {
+            let (user, system) = reading.cpu_split.get_or_insert((0.0, 0.0));
+            *user += (now.0 - user_s).max(0.0);
+            *system += (now.1 - system_s).max(0.0);
+        }
+        let (user_s, system_s) = previous.unwrap_or_default();
+        let (user, system) = reading.cpu_used.get_or_insert((0.0, 0.0));
+        *user += (now.0 - user_s).max(0.0);
+        *system += (now.1 - system_s).max(0.0);
     }
     reading
 }
 
-/// The thread count of a process, where the platform has a cheap way to read it.
+/// A process's thread count and CPU seconds in user and system mode, where
+/// the platform has a cheap way to read them.
+struct ProcStat {
+    threads: u64,
+    user_s: f64,
+    system_s: f64,
+}
+
+/// The kernel's clock ticks per second, the unit of /proc CPU times.
 #[cfg(target_os = "linux")]
-fn threads(pid: u32) -> Option<u64> {
+fn clock_ticks() -> f64 {
+    use std::sync::OnceLock;
+    static TICKS: OnceLock<f64> = OnceLock::new();
+    *TICKS.get_or_init(|| {
+        nix::unistd::sysconf(nix::unistd::SysconfVar::CLK_TCK)
+            .ok()
+            .flatten()
+            .map_or(100.0, |ticks| ticks as f64)
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn proc_stat(pid: u32) -> Option<ProcStat> {
+    let ticks = clock_ticks();
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    stat.rsplit_once(')')?
-        .1
-        .split_whitespace()
-        .nth(17)?
-        .parse()
-        .ok()
+    // The fields after the command, from the state (field 3) on.
+    let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+    let seconds = |i: usize| Some(fields.get(i)?.parse::<u64>().ok()? as f64 / ticks);
+    Some(ProcStat {
+        threads: fields.get(17)?.parse().ok()?,
+        user_s: seconds(11)?,
+        system_s: seconds(12)?,
+    })
 }
 
 #[cfg(target_os = "macos")]
-fn threads(pid: u32) -> Option<u64> {
+#[allow(deprecated)] // libc's mach_timebase_info points at the mach2 crate.
+fn proc_stat(pid: u32) -> Option<ProcStat> {
+    use std::sync::OnceLock;
+    // proc_taskinfo times are in Mach absolute time units.
+    static NANOS_PER_TICK: OnceLock<f64> = OnceLock::new();
+    let nanos_per_tick = *NANOS_PER_TICK.get_or_init(|| {
+        let mut timebase = libc::mach_timebase_info { numer: 0, denom: 0 };
+        // SAFETY: mach_timebase_info only writes the struct it is given.
+        let ok = unsafe { libc::mach_timebase_info(&mut timebase) } == 0;
+        if ok && timebase.denom > 0 {
+            f64::from(timebase.numer) / f64::from(timebase.denom)
+        } else {
+            1.0
+        }
+    });
+
     let mut info = std::mem::MaybeUninit::<libc::proc_taskinfo>::uninit();
     let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
     // SAFETY: proc_pidinfo writes at most `size` bytes into `info` and
@@ -701,12 +893,132 @@ fn threads(pid: u32) -> Option<u64> {
             size,
         )
     };
-    (written == size).then(|| unsafe { info.assume_init() }.pti_threadnum as u64)
+    if written != size {
+        return None;
+    }
+    // SAFETY: proc_pidinfo filled `info`.
+    let info = unsafe { info.assume_init() };
+    let seconds = |ticks: u64| ticks as f64 * nanos_per_tick / 1e9;
+    Some(ProcStat {
+        threads: info.pti_threadnum as u64,
+        user_s: seconds(info.pti_total_user),
+        system_s: seconds(info.pti_total_system),
+    })
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn threads(_pid: u32) -> Option<u64> {
+fn proc_stat(_pid: u32) -> Option<ProcStat> {
     None
+}
+
+// ===== CPU packages =====
+
+/// The identity of each CPU package and the package of each logical CPU.
+/// Linux reads the topology from `sysfs`; elsewhere, or without it, the host
+/// is one package.
+fn cpu_packages(
+    sysfs: &Path,
+    system: &System,
+    (physical, logical): (u32, u32),
+) -> (Vec<CpuSocketMetrics>, HashMap<u32, u32>) {
+    let model = |cpu: Option<u32>| {
+        let name = cpu.map(|cpu| format!("cpu{cpu}"));
+        let cpus = system.cpus();
+        cpus.iter()
+            .find(|c| Some(c.name()) == name.as_deref())
+            .or(cpus.first())
+            .map_or_else(String::new, |c| c.brand().trim().to_string())
+    };
+    let mut package_of = HashMap::new();
+    // Each package's core ids and logical CPUs.
+    let mut packages: BTreeMap<u32, (HashSet<u32>, Vec<u32>)> = BTreeMap::new();
+    if cfg!(any(target_os = "linux", test)) {
+        for entry in fs::read_dir(sysfs).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let Some(cpu) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix("cpu"))
+                .and_then(|n| n.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let topology = entry.path().join("topology");
+            let Some(package) = read_u64(&topology.join("physical_package_id")) else {
+                continue;
+            };
+            let core = read_u64(&topology.join("core_id")).unwrap_or(u64::from(cpu));
+            package_of.insert(cpu, package as u32);
+            let (cores, cpus) = packages.entry(package as u32).or_default();
+            cores.insert(core as u32);
+            cpus.push(cpu);
+        }
+    }
+    if packages.is_empty() {
+        let socket = CpuSocketMetrics {
+            index: 0,
+            model: model(None),
+            physical_cores: (physical > 0).then_some(physical),
+            logical_cpus: (logical > 0).then_some(logical),
+            ..Default::default()
+        };
+        return (vec![socket], package_of);
+    }
+    let sockets = packages
+        .into_iter()
+        .map(|(index, (cores, cpus))| CpuSocketMetrics {
+            index,
+            model: model(cpus.iter().min().copied()),
+            physical_cores: Some(cores.len() as u32),
+            logical_cpus: Some(cpus.len() as u32),
+            ..Default::default()
+        })
+        .collect();
+    (sockets, package_of)
+}
+
+#[cfg(target_os = "linux")]
+fn read_socket_times(package_of: &HashMap<u32, u32>) -> BTreeMap<u32, (f64, f64)> {
+    if package_of.is_empty() {
+        return BTreeMap::new();
+    }
+    fs::read_to_string("/proc/stat")
+        .map(|stat| socket_times(&stat, package_of, clock_ticks()))
+        .unwrap_or_default()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_socket_times(_package_of: &HashMap<u32, u32>) -> BTreeMap<u32, (f64, f64)> {
+    BTreeMap::new()
+}
+
+/// The user and system CPU seconds of each package, summed over the cpuN
+/// lines of /proc/stat. User includes nice; system includes irq and softirq.
+#[cfg(any(target_os = "linux", test))]
+fn socket_times(
+    stat: &str,
+    package_of: &HashMap<u32, u32>,
+    ticks: f64,
+) -> BTreeMap<u32, (f64, f64)> {
+    let mut times = BTreeMap::new();
+    for line in stat.lines() {
+        let mut fields = line.split_whitespace();
+        let Some(&package) = fields
+            .next()
+            .and_then(|name| name.strip_prefix("cpu"))
+            .and_then(|n| n.parse::<u32>().ok())
+            .and_then(|cpu| package_of.get(&cpu))
+        else {
+            continue;
+        };
+        let values: Vec<u64> = fields.take(7).filter_map(|f| f.parse().ok()).collect();
+        let [user, nice, system, _idle, _iowait, irq, softirq] = values[..] else {
+            continue;
+        };
+        let (user_s, system_s) = times.entry(package).or_insert((0.0, 0.0));
+        *user_s += (user + nice) as f64 / ticks;
+        *system_s += (system + irq + softirq) as f64 / ticks;
+    }
+    times
 }
 
 // ===== cgroup v2 =====
@@ -829,7 +1141,7 @@ fn read_key_values(path: &Path) -> Option<HashMap<String, u64>> {
 
 /// Bytes sent and received over the interfaces that are not loopback and
 /// not enslaved to a bond, bridge or team master, which reports them.
-fn network_counters(networks: &Networks) -> Vec<(String, f64)> {
+fn network_counters(networks: &Networks) -> Vec<(Field, f64)> {
     let (mut sent, mut recv) = (0u64, 0u64);
     for (name, data) in networks.list() {
         if name.starts_with("lo")
@@ -844,11 +1156,11 @@ fn network_counters(networks: &Networks) -> Vec<(String, f64)> {
         recv += data.total_received();
     }
     let mut counters = vec![
-        ("network.sent".to_string(), sent as f64),
-        ("network.recv".to_string(), recv as f64),
+        (Field::NetworkSent, sent as f64),
+        (Field::NetworkRecv, recv as f64),
     ];
     if let Some(retransmits) = tcp_retransmits() {
-        counters.push(("network.tcpRetransmits".to_string(), retransmits as f64));
+        counters.push((Field::NetworkTcpRetransmits, retransmits as f64));
     }
     counters
 }
@@ -881,10 +1193,10 @@ struct DiskUsage {
 }
 
 impl DiskUsage {
-    fn used_percent(&self) -> f64 {
+    fn used_ratio(&self) -> f64 {
         match self.used + self.free {
             0 => 0.0,
-            capacity => self.used as f64 / capacity as f64 * 100.0,
+            capacity => self.used as f64 / capacity as f64,
         }
     }
 }
@@ -1005,14 +1317,6 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    fn value(readings: &Readings, key: &str) -> Option<f64> {
-        [&readings.metrics, &readings.averages, &readings.counters]
-            .into_iter()
-            .flatten()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| *v)
-    }
-
     #[test]
     fn cgroup_limits_come_from_the_leaf_cgroup() {
         let dir = tempfile::tempdir().unwrap();
@@ -1075,18 +1379,83 @@ mod tests {
             host_details: true,
             ..Default::default()
         };
+        let cpu = Field::ProcessCpu;
         let first = host.sweep(std::slice::from_ref(&scope));
         let readings = &first.scoped[&scope];
-        assert!(value(readings, "proc.memory.rssMB").unwrap() > 0.0);
-        let percent = value(readings, "memory_percent").unwrap();
-        assert!(percent > 0.0 && percent <= 100.0);
-        assert_eq!(value(readings, "cpu"), None);
+        let mut sockets = host.sockets.clone();
+        let index = sockets[0].index;
+        let values = [
+            (Field::CpuSocketUser(index), 2.0),
+            (Field::CpuSocketSystem(index), 1.0),
+        ];
+        let job = crate::job::Job::default();
+        let record = crate::record::typed_record(&first, Some(readings), &values, &[], &job, &[]);
+        sockets[0].user_time_s = Some(2.0);
+        sockets[0].system_time_s = Some(1.0);
+        assert_eq!(record.host.unwrap().cpu.unwrap().sockets, sockets);
+        assert!(readings.record.process.as_ref().unwrap().rss_bytes.unwrap() > 0);
+        let host_metrics = readings.record.host.as_ref().unwrap();
+        let ratio = host_metrics.memory.as_ref().unwrap().used_ratio.unwrap();
+        assert!(ratio > 0.0 && ratio <= 1.0);
+        assert!(!host_metrics.cpu.as_ref().unwrap().cores.is_empty());
+        assert!(!readings.averages.iter().any(|(key, _)| *key == cpu));
 
-        std::thread::sleep(Duration::from_millis(300));
+        // Busy enough that the CPU time advances.
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_millis(300) {
+            std::hint::black_box(start.elapsed());
+        }
         let second = host.sweep(std::slice::from_ref(&scope));
-        assert!(value(&second.scoped[&scope], "cpu").is_some());
-        assert!(value(&second.scoped[&scope], "cpu.0.cpu_percent").is_some());
+        let averaged = |field: Field| {
+            second.scoped[&scope]
+                .averages
+                .iter()
+                .any(|(key, _)| *key == field)
+        };
+        assert!(averaged(Field::ProcessCpu));
+        if cfg!(any(target_os = "linux", target_os = "macos")) {
+            assert!(averaged(Field::ProcessCpuUser) && averaged(Field::ProcessCpuSystem));
+            let user_time = |sample: &Sample| {
+                sample.scoped[&scope]
+                    .counters
+                    .iter()
+                    .find(|(key, _)| *key == Field::ProcessCpuUserTime)
+                    .map(|(_, value)| *value)
+                    .unwrap()
+            };
+            assert!(user_time(&second) > user_time(&first));
+        }
         assert!(!second.processes.is_empty());
+    }
+
+    #[test]
+    fn cpu_packages_and_their_times_come_from_sysfs_and_proc_stat() {
+        let dir = tempfile::tempdir().unwrap();
+        for (cpu, package, core) in [(0, 0, 0), (1, 0, 0), (2, 1, 0), (3, 1, 1)] {
+            let topology = dir.path().join(format!("cpu{cpu}/topology"));
+            fs::create_dir_all(&topology).unwrap();
+            fs::write(topology.join("physical_package_id"), format!("{package}\n")).unwrap();
+            fs::write(topology.join("core_id"), format!("{core}\n")).unwrap();
+        }
+        fs::create_dir_all(dir.path().join("cpufreq")).unwrap();
+
+        let (sockets, package_of) = cpu_packages(dir.path(), &System::new(), (3, 4));
+        let counts: Vec<_> = sockets
+            .iter()
+            .map(|socket| (socket.index, socket.physical_cores, socket.logical_cpus))
+            .collect();
+        assert_eq!(counts, [(0, Some(1), Some(2)), (1, Some(2), Some(2))]);
+
+        let stat = "cpu  9 9 9 9 9 9 9 0 0 0\n\
+                    cpu0 100 10 50 7 7 5 5 3 0 0\n\
+                    cpu1 100 0 50 0 0 0 0 0 0 0\n\
+                    cpu2 200 0 0 0 0 0 0 0 0 0\n\
+                    cpu3 0 0 100 0 0 0 0 0 0 0\n\
+                    intr 1 2\n";
+        assert_eq!(
+            socket_times(stat, &package_of, 1.0),
+            BTreeMap::from([(0, (210.0, 110.0)), (1, (200.0, 100.0))])
+        );
     }
 
     #[cfg(unix)]
@@ -1098,7 +1467,8 @@ mod tests {
             ..Default::default()
         };
         let sample = host.sweep(std::slice::from_ref(&scope));
-        assert!(value(&sample.scoped[&scope], "disk./.usagePercent").is_some());
+        let host_metrics = sample.scoped[&scope].record.host.as_ref().unwrap();
+        assert!(host_metrics.disk_usage[0].used_ratio.is_some());
         let state = host.state.lock().unwrap();
         assert!(state.disks.list().iter().all(|d| d.total_space() == 0));
     }

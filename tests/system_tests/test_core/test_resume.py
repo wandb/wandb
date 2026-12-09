@@ -7,6 +7,8 @@ import wandb
 import wandb.errors
 from wandb.sdk.lib import runid
 
+from tests.fixtures.wandb_backend_spy import WandbBackendSpy
+
 
 @pytest.mark.parametrize("resume", ("allow", "never"))
 def test_resume__no_run__success(user, resume):
@@ -55,7 +57,7 @@ def test_resume_never__run_exists__raises(user):
             pass
 
 
-def test_resume_runtime_calculation(user, wandb_backend_spy):
+def test_resume_runtime_calculation(user, wandb_backend_spy: WandbBackendSpy):
     """
     This test is used to verify that the runtime is calculated correctly for a
     run that is resumed.
@@ -89,7 +91,12 @@ def test_resume_runtime_calculation(user, wandb_backend_spy):
     )
 
     with wandb.init(id=run_id, resume="must", project="runtime") as run:
-        assert run._start_runtime == 130
+        pass
+
+    with wandb_backend_spy.freeze() as snapshot:
+        summary = snapshot.summary(run_id=run.id)
+        # The upper bound is to check that the units didn't get messed up.
+        assert 130 <= summary["_runtime"] < 140
 
 
 def test_resume_tags_overwrite(user, test_settings):

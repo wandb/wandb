@@ -4,7 +4,6 @@ package wandb_internal;
 
 import "google/protobuf/descriptor.proto";
 import "google/protobuf/timestamp.proto";
-import "wandb/proto/wandb_base.proto";
 
 option go_package = "core/pkg/service_go_proto";
 
@@ -34,13 +33,20 @@ option go_package = "core/pkg/service_go_proto";
 //
 // A field that was not measured is absent, never zero.
 message SystemMetricsSample {
+  // When the sample was taken: the time its collection started, on the
+  // writer's clock. Readings of a current state, such as memory in use or
+  // a temperature, are from this moment.
   google.protobuf.Timestamp timestamp = 1;
 
-  // The subscriber's sampling interval.
-  uint32 interval_ms = 2;
+  // The length of the window the sample covers, which ends at `timestamp`:
+  // the time since the writer's previous sample was taken. Readings that
+  // describe a period, such as utilization and rates, are averages over
+  // this window. 0 for a writer's first sample.
+  uint32 window_ms = 2;
 
-  // Samples dropped before this one because the subscriber did not read
-  // them. Each one is a gap of interval_ms.
+  // Samples taken before this one that the writer lost because it did not
+  // read them in time. This sample's window starts at the last of them, so
+  // the time before that, back to the previous sample, has no data.
   uint32 dropped_samples = 3;
 
   // Who wrote the sample. Set by wandb-core.
@@ -56,7 +62,16 @@ message SystemMetricsSample {
   TrainiumHostMetrics trainium_host = 10;
   repeated GenericMetric generic = 11;
 
-  _RecordInfo _info = 200;
+  // The sample's number among its writer's samples, starting at 1. Dropped
+  // samples are counted, so a jump of more than one is a gap. Set by
+  // wandb-core.
+  uint64 sequence = 12;
+
+  // The interval between samples the writer was configured with, rounded
+  // to 100 ms. `window_ms` is at least this. It is longer when a sample was
+  // taken late, or when writers on one machine have intervals that do not
+  // divide evenly and share a schedule.
+  uint32 sampling_interval_ms = 13;
 }
 
 // The process that wrote a sample, and where it ran.
@@ -78,16 +93,23 @@ message WriterInfo {
   string scheduler_job = 8 [(attribute) = "com.coreweave.writer.scheduler_job"];
 }
 
-// Why an accelerator is in a writer's sample.
+// Why an accelerator is in a writer's sample: the strongest tie between the
+// device and the monitored process, PROCESS first, then VISIBLE_DEVICES,
+// SCHEDULER and VISIBLE. With process_count, it lets a reader count a busy
+// device of the job that no process of the writer is on.
 enum Binding {
+  // The collector cannot tell, as for a device on another machine.
   BINDING_UNSPECIFIED = 0;
   // The device is on the host and nothing more is known.
   VISIBLE = 1;
-  // The job's device list (CUDA_VISIBLE_DEVICES and similar) names it.
+  // The device list in the monitored process's environment
+  // (CUDA_VISIBLE_DEVICES) names it.
   VISIBLE_DEVICES = 2;
-  // The monitored process tree has the device in use.
+  // A process of the monitored tree is on the device.
   PROCESS = 3;
-  // The job's cgroup or pod assignment names it.
+  // Device assignment inferred from a Kubernetes pod outside a Slurm job.
+  // A privileged pod or one exposing all GPUs without an allocation can
+  // see devices assigned to other jobs.
   SCHEDULER = 4;
 }
 
@@ -186,6 +208,45 @@ message CpuMetrics {
       attributes: [ { key: "hw.id", value: "cpu" }, { key: "hw.sensor_location", value: "cpu" } ]
     } ],
     legacy: [ { template: "cpu.avg_temp" } ]
+  }];
+  // Per CPU package. Linux reads the packages from sysfs; other platforms
+  // report one, without times.
+  repeated CpuSocketMetrics sockets = 3;
+}
+
+message CpuSocketMetrics {
+  // The physical package id.
+  uint32 index = 1 [(attribute) = "com.coreweave.cpu.socket"];
+  string model = 2 [(attribute) = "hw.model"];
+  optional uint32 physical_cores = 3 [(metric) = {
+    unit: "{cpu}",
+    display: "CPU Physical Cores",
+    names: [ { name: "system.cpu.physical.count" } ]
+  }];
+  optional uint32 logical_cpus = 4 [(metric) = {
+    unit: "{cpu}",
+    display: "CPU Logical Cores",
+    names: [ { name: "system.cpu.logical.count" } ]
+  }];
+  // CPU seconds of every core in the package since the first sample. User
+  // includes nice; system includes irq and softirq.
+  optional double user_time_s = 5 [(metric) = {
+    unit: "s",
+    display: "CPU Time (User)",
+    kind: COUNTER,
+    names: [ {
+      name: "system.cpu.time",
+      attributes: [ { key: "cpu.mode", value: "user" } ]
+    } ]
+  }];
+  optional double system_time_s = 6 [(metric) = {
+    unit: "s",
+    display: "CPU Time (System)",
+    kind: COUNTER,
+    names: [ {
+      name: "system.cpu.time",
+      attributes: [ { key: "cpu.mode", value: "system" } ]
+    } ]
   }];
 }
 
@@ -446,6 +507,37 @@ message ProcessMetrics {
       attributes: [ { key: "cpu.mode", value: "system" } ]
     } ]
   }];
+  // CPU capacity used for process CPU ratios on Linux with cgroup v2.
+  // A finite leaf cpu.max quota or a restricted process affinity supplies
+  // the limit in CPUs. When both apply, the smaller limit is used.
+  optional double cpu_limit = 9 [(metric) = {
+    unit: "{cpu}",
+    display: "CPU Limit",
+    names: [ { name: "com.coreweave.process.cpu.limit" } ]
+  }];
+  // User and system CPU seconds since the first sample on Linux and macOS.
+  // Each sweep counts the monitored process and, when x_stats_track_process_tree
+  // is enabled, its descendants. Each process contributes through its last
+  // observed sweep. The counters can decrease on resume if another subscription
+  // kept sampling a different process set during the pause.
+  optional double cpu_user_time_s = 10 [(metric) = {
+    unit: "s",
+    display: "Process CPU Time (User)",
+    kind: COUNTER,
+    names: [ {
+      name: "process.cpu.time",
+      attributes: [ { key: "cpu.mode", value: "user" } ]
+    } ]
+  }];
+  optional double cpu_system_time_s = 11 [(metric) = {
+    unit: "s",
+    display: "Process CPU Time (System)",
+    kind: COUNTER,
+    names: [ {
+      name: "process.cpu.time",
+      attributes: [ { key: "cpu.mode", value: "system" } ]
+    } ]
+  }];
 }
 
 message SdkMetrics {
@@ -509,6 +601,25 @@ message AcceleratorMetrics {
   string pci_bus_id = 7 [(attribute) = "com.coreweave.accelerator.pci.bus_id"];
   // Product name, such as "NVIDIA H100 80GB HBM3".
   string model = 8 [(attribute) = "hw.model"];
+
+  // For a partition of a physical device, such as a MIG instance: the uuid
+  // of the physical device, the partition's profile, such as "3g.40gb", and
+  // its share of the physical device, such as 3/7 of the compute slices.
+  // The sample includes the physical device with its own readings and binding,
+  // so readers count only its partitions toward GPU time.
+  // Partitions have no legacy keys.
+  string parent_uuid = 9 [(attribute) = "hw.parent"];
+  string profile = 10 [(attribute) = "com.coreweave.accelerator.profile"];
+  optional double share = 11 [(attribute) = "com.coreweave.accelerator.share"];
+
+  // Compute processes the driver lists on the device, whoever owns them.
+  // Zero when the compute query succeeds with an empty list, unset when
+  // the collector has no compute process list.
+  optional uint32 process_count = 12 [(metric) = {
+    unit: "{process}",
+    display: "Processes",
+    names: [ { accelerator_type: [ NVIDIA_GPU ], name: "com.coreweave.gpu.process.count" } ]
+  }];
 
   // Fraction of time the compute units were busy, as each vendor defines it.
   optional double utilization_ratio = 20 [(metric) = {
@@ -713,6 +824,7 @@ message NvidiaMetrics {
       name: "hw.errors",
       attributes: [ { key: "error.type", value: "corrected" }, { key: "hw.type", value: "gpu" } ]
     } ],
+    kind: COUNTER,
     legacy: [ { template: "gpu.{index}.correctedMemoryErrors" } ]
   }];
   optional uint64 uncorrected_memory_errors = 4 [(metric) = {
@@ -722,6 +834,7 @@ message NvidiaMetrics {
       name: "hw.errors",
       attributes: [ { key: "error.type", value: "uncorrected" }, { key: "hw.type", value: "gpu" } ]
     } ],
+    kind: COUNTER,
     legacy: [ { template: "gpu.{index}.uncorrectedMemoryErrors" } ]
   }];
 
@@ -747,7 +860,7 @@ message NvidiaMetrics {
     unit: "By/s",
     display: "NVLink Transmit",
     names: [ {
-      name: "com.nvidia.gpu.nvlink.io.rate",
+      name: "com.nvidia.gpu.nvlink.throughput",
       attributes: [ { key: "network.io.direction", value: "transmit" } ]
     } ],
     legacy: [ { template: "gpu.{index}.nvlinkTxBytes" } ]
@@ -756,7 +869,7 @@ message NvidiaMetrics {
     unit: "By/s",
     display: "NVLink Receive",
     names: [ {
-      name: "com.nvidia.gpu.nvlink.io.rate",
+      name: "com.nvidia.gpu.nvlink.throughput",
       attributes: [ { key: "network.io.direction", value: "receive" } ]
     } ],
     legacy: [ { template: "gpu.{index}.nvlinkRxBytes" } ]
@@ -990,47 +1103,56 @@ message TpuRuntimeMetrics {
     BUFFER_TRANSFER_LATENCY = 1 [(distribution) = {
       unit: "s",
       display: "Buffer Transfer Latency",
-      names: [ { name: "com.google.tpu.dcn_transfer.duration" } ]
+      names: [ { name: "com.google.tpu.dcn_transfer.duration" } ],
+      legacy: [ { template: "tpu.bufferTransferLatency", unit: "us" } ]
     }];
     INBOUND_BUFFER_TRANSFER_LATENCY = 2 [(distribution) = {
       unit: "s",
       display: "Inbound Buffer Transfer Latency",
-      names: [ { name: "com.google.tpu.dcn_inbound_transfer.duration" } ]
+      names: [ { name: "com.google.tpu.dcn_inbound_transfer.duration" } ],
+      legacy: [ { template: "tpu.inboundBufferTransferLatency", unit: "us" } ]
     }];
     HOST_TO_DEVICE_TRANSFER_LATENCY = 3 [(distribution) = {
       unit: "s",
       display: "Host to Device Transfer Latency",
-      names: [ { name: "com.google.tpu.host_to_device_transfer.duration" } ]
+      names: [ { name: "com.google.tpu.host_to_device_transfer.duration" } ],
+      legacy: [ { template: "tpu.hostToDeviceTransferLatency", unit: "us" } ]
     }];
     DEVICE_TO_HOST_TRANSFER_LATENCY = 4 [(distribution) = {
       unit: "s",
       display: "Device to Host Transfer Latency",
-      names: [ { name: "com.google.tpu.device_to_host_transfer.duration" } ]
+      names: [ { name: "com.google.tpu.device_to_host_transfer.duration" } ],
+      legacy: [ { template: "tpu.deviceToHostTransferLatency", unit: "us" } ]
     }];
     COLLECTIVE_E2E_LATENCY = 5 [(distribution) = {
       unit: "s",
       display: "Collective End-to-End Latency",
-      names: [ { name: "com.google.tpu.collective.duration" } ]
+      names: [ { name: "com.google.tpu.collective.duration" } ],
+      legacy: [ { template: "tpu.collectiveE2ELatency", unit: "us" } ]
     }];
     HOST_COMPUTE_LATENCY = 6 [(distribution) = {
       unit: "s",
       display: "Host Compute Latency",
-      names: [ { name: "com.google.tpu.host_compute.duration" } ]
+      names: [ { name: "com.google.tpu.host_compute.duration" } ],
+      legacy: [ { template: "tpu.hostComputeLatency", unit: "us" } ]
     }];
     HLO_EXEC_TIMING = 7 [(distribution) = {
       unit: "s",
       display: "HLO Execution Time",
-      names: [ { name: "com.google.tpu.hlo.execution.duration" } ]
+      names: [ { name: "com.google.tpu.hlo.execution.duration" } ],
+      legacy: [ { template: "tpu.hloExecTiming", unit: "us" } ]
     }];
     GRPC_TCP_MIN_RTT = 8 [(distribution) = {
       unit: "s",
       display: "gRPC TCP Minimum RTT",
-      names: [ { name: "com.google.tpu.grpc.tcp.min_rtt" } ]
+      names: [ { name: "com.google.tpu.grpc.tcp.min_rtt" } ],
+      legacy: [ { template: "tpu.grpcTcpMinRtt", unit: "us" } ]
     }];
     GRPC_TCP_DELIVERY_RATE = 9 [(distribution) = {
       unit: "bit/s",
       display: "gRPC TCP Delivery Rate",
-      names: [ { name: "com.google.tpu.grpc.tcp.delivery_rate" } ]
+      names: [ { name: "com.google.tpu.grpc.tcp.delivery_rate" } ],
+      legacy: [ { template: "tpu.grpcTcpDeliveryRate", unit: "Mbit/s" } ]
     }];
   }
 
@@ -1220,6 +1342,7 @@ extend google.protobuf.FieldOptions {
 }
 
 extend google.protobuf.EnumValueOptions {
-  // The unit, title and names of a TpuRuntimeMetrics distribution.
+  // The unit, title and names of a TpuRuntimeMetrics distribution. Its legacy
+  // template is the key up to the statistic: <template>[.<label>].<stat><unit>.
   MetricInfo distribution = 58155;
 }

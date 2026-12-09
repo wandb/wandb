@@ -1,6 +1,5 @@
 from google.protobuf import descriptor_pb2 as _descriptor_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
-from wandb.proto import wandb_base_pb2 as _wandb_base_pb2
 from google.protobuf.internal import containers as _containers
 from google.protobuf.internal import enum_type_wrapper as _enum_type_wrapper
 from google.protobuf import descriptor as _descriptor
@@ -46,9 +45,9 @@ DISTRIBUTION_FIELD_NUMBER: _ClassVar[int]
 distribution: _descriptor.FieldDescriptor
 
 class SystemMetricsSample(_message.Message):
-    __slots__ = ("timestamp", "interval_ms", "dropped_samples", "writer", "host", "process", "sdk", "accelerators", "tpu_runtime", "trainium_host", "generic", "_info")
+    __slots__ = ("timestamp", "window_ms", "dropped_samples", "writer", "host", "process", "sdk", "accelerators", "tpu_runtime", "trainium_host", "generic", "sequence", "sampling_interval_ms")
     TIMESTAMP_FIELD_NUMBER: _ClassVar[int]
-    INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
+    WINDOW_MS_FIELD_NUMBER: _ClassVar[int]
     DROPPED_SAMPLES_FIELD_NUMBER: _ClassVar[int]
     WRITER_FIELD_NUMBER: _ClassVar[int]
     HOST_FIELD_NUMBER: _ClassVar[int]
@@ -58,9 +57,10 @@ class SystemMetricsSample(_message.Message):
     TPU_RUNTIME_FIELD_NUMBER: _ClassVar[int]
     TRAINIUM_HOST_FIELD_NUMBER: _ClassVar[int]
     GENERIC_FIELD_NUMBER: _ClassVar[int]
-    _INFO_FIELD_NUMBER: _ClassVar[int]
+    SEQUENCE_FIELD_NUMBER: _ClassVar[int]
+    SAMPLING_INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
     timestamp: _timestamp_pb2.Timestamp
-    interval_ms: int
+    window_ms: int
     dropped_samples: int
     writer: WriterInfo
     host: HostMetrics
@@ -70,8 +70,9 @@ class SystemMetricsSample(_message.Message):
     tpu_runtime: TpuRuntimeMetrics
     trainium_host: TrainiumHostMetrics
     generic: _containers.RepeatedCompositeFieldContainer[GenericMetric]
-    _info: _wandb_base_pb2._RecordInfo
-    def __init__(self, timestamp: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., interval_ms: _Optional[int] = ..., dropped_samples: _Optional[int] = ..., writer: _Optional[_Union[WriterInfo, _Mapping]] = ..., host: _Optional[_Union[HostMetrics, _Mapping]] = ..., process: _Optional[_Union[ProcessMetrics, _Mapping]] = ..., sdk: _Optional[_Union[SdkMetrics, _Mapping]] = ..., accelerators: _Optional[_Iterable[_Union[AcceleratorMetrics, _Mapping]]] = ..., tpu_runtime: _Optional[_Union[TpuRuntimeMetrics, _Mapping]] = ..., trainium_host: _Optional[_Union[TrainiumHostMetrics, _Mapping]] = ..., generic: _Optional[_Iterable[_Union[GenericMetric, _Mapping]]] = ..., _info: _Optional[_Union[_wandb_base_pb2._RecordInfo, _Mapping]] = ...) -> None: ...
+    sequence: int
+    sampling_interval_ms: int
+    def __init__(self, timestamp: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., window_ms: _Optional[int] = ..., dropped_samples: _Optional[int] = ..., writer: _Optional[_Union[WriterInfo, _Mapping]] = ..., host: _Optional[_Union[HostMetrics, _Mapping]] = ..., process: _Optional[_Union[ProcessMetrics, _Mapping]] = ..., sdk: _Optional[_Union[SdkMetrics, _Mapping]] = ..., accelerators: _Optional[_Iterable[_Union[AcceleratorMetrics, _Mapping]]] = ..., tpu_runtime: _Optional[_Union[TpuRuntimeMetrics, _Mapping]] = ..., trainium_host: _Optional[_Union[TrainiumHostMetrics, _Mapping]] = ..., generic: _Optional[_Iterable[_Union[GenericMetric, _Mapping]]] = ..., sequence: _Optional[int] = ..., sampling_interval_ms: _Optional[int] = ...) -> None: ...
 
 class WriterInfo(_message.Message):
     __slots__ = ("id", "label", "hostname", "rank", "local_rank", "node_rank", "world_size", "scheduler_job")
@@ -132,12 +133,30 @@ class SwapMetrics(_message.Message):
     def __init__(self, used_bytes: _Optional[int] = ..., used_ratio: _Optional[float] = ...) -> None: ...
 
 class CpuMetrics(_message.Message):
-    __slots__ = ("cores", "temperature_c")
+    __slots__ = ("cores", "temperature_c", "sockets")
     CORES_FIELD_NUMBER: _ClassVar[int]
     TEMPERATURE_C_FIELD_NUMBER: _ClassVar[int]
+    SOCKETS_FIELD_NUMBER: _ClassVar[int]
     cores: _containers.RepeatedCompositeFieldContainer[CpuCoreMetrics]
     temperature_c: float
-    def __init__(self, cores: _Optional[_Iterable[_Union[CpuCoreMetrics, _Mapping]]] = ..., temperature_c: _Optional[float] = ...) -> None: ...
+    sockets: _containers.RepeatedCompositeFieldContainer[CpuSocketMetrics]
+    def __init__(self, cores: _Optional[_Iterable[_Union[CpuCoreMetrics, _Mapping]]] = ..., temperature_c: _Optional[float] = ..., sockets: _Optional[_Iterable[_Union[CpuSocketMetrics, _Mapping]]] = ...) -> None: ...
+
+class CpuSocketMetrics(_message.Message):
+    __slots__ = ("index", "model", "physical_cores", "logical_cpus", "user_time_s", "system_time_s")
+    INDEX_FIELD_NUMBER: _ClassVar[int]
+    MODEL_FIELD_NUMBER: _ClassVar[int]
+    PHYSICAL_CORES_FIELD_NUMBER: _ClassVar[int]
+    LOGICAL_CPUS_FIELD_NUMBER: _ClassVar[int]
+    USER_TIME_S_FIELD_NUMBER: _ClassVar[int]
+    SYSTEM_TIME_S_FIELD_NUMBER: _ClassVar[int]
+    index: int
+    model: str
+    physical_cores: int
+    logical_cpus: int
+    user_time_s: float
+    system_time_s: float
+    def __init__(self, index: _Optional[int] = ..., model: _Optional[str] = ..., physical_cores: _Optional[int] = ..., logical_cpus: _Optional[int] = ..., user_time_s: _Optional[float] = ..., system_time_s: _Optional[float] = ...) -> None: ...
 
 class CpuCoreMetrics(_message.Message):
     __slots__ = ("index", "utilization_ratio")
@@ -208,7 +227,7 @@ class AppleHostMetrics(_message.Message):
     def __init__(self, memory_used_bytes: _Optional[int] = ..., memory_used_ratio: _Optional[float] = ..., ecpu_utilization_ratio: _Optional[float] = ..., ecpu_frequency_hz: _Optional[float] = ..., pcpu_utilization_ratio: _Optional[float] = ..., pcpu_frequency_hz: _Optional[float] = ..., cpu_power_w: _Optional[float] = ..., system_power_w: _Optional[float] = ...) -> None: ...
 
 class ProcessMetrics(_message.Message):
-    __slots__ = ("cpu_ratio", "rss_bytes", "memory_ratio", "threads", "cgroup_cpu_throttled_ratio", "cgroup_oom_kills", "cpu_user_ratio", "cpu_system_ratio")
+    __slots__ = ("cpu_ratio", "rss_bytes", "memory_ratio", "threads", "cgroup_cpu_throttled_ratio", "cgroup_oom_kills", "cpu_user_ratio", "cpu_system_ratio", "cpu_limit", "cpu_user_time_s", "cpu_system_time_s")
     CPU_RATIO_FIELD_NUMBER: _ClassVar[int]
     RSS_BYTES_FIELD_NUMBER: _ClassVar[int]
     MEMORY_RATIO_FIELD_NUMBER: _ClassVar[int]
@@ -217,6 +236,9 @@ class ProcessMetrics(_message.Message):
     CGROUP_OOM_KILLS_FIELD_NUMBER: _ClassVar[int]
     CPU_USER_RATIO_FIELD_NUMBER: _ClassVar[int]
     CPU_SYSTEM_RATIO_FIELD_NUMBER: _ClassVar[int]
+    CPU_LIMIT_FIELD_NUMBER: _ClassVar[int]
+    CPU_USER_TIME_S_FIELD_NUMBER: _ClassVar[int]
+    CPU_SYSTEM_TIME_S_FIELD_NUMBER: _ClassVar[int]
     cpu_ratio: float
     rss_bytes: int
     memory_ratio: float
@@ -225,7 +247,10 @@ class ProcessMetrics(_message.Message):
     cgroup_oom_kills: int
     cpu_user_ratio: float
     cpu_system_ratio: float
-    def __init__(self, cpu_ratio: _Optional[float] = ..., rss_bytes: _Optional[int] = ..., memory_ratio: _Optional[float] = ..., threads: _Optional[int] = ..., cgroup_cpu_throttled_ratio: _Optional[float] = ..., cgroup_oom_kills: _Optional[int] = ..., cpu_user_ratio: _Optional[float] = ..., cpu_system_ratio: _Optional[float] = ...) -> None: ...
+    cpu_limit: float
+    cpu_user_time_s: float
+    cpu_system_time_s: float
+    def __init__(self, cpu_ratio: _Optional[float] = ..., rss_bytes: _Optional[int] = ..., memory_ratio: _Optional[float] = ..., threads: _Optional[int] = ..., cgroup_cpu_throttled_ratio: _Optional[float] = ..., cgroup_oom_kills: _Optional[int] = ..., cpu_user_ratio: _Optional[float] = ..., cpu_system_ratio: _Optional[float] = ..., cpu_limit: _Optional[float] = ..., cpu_user_time_s: _Optional[float] = ..., cpu_system_time_s: _Optional[float] = ...) -> None: ...
 
 class SdkMetrics(_message.Message):
     __slots__ = ("cpu_ratio", "rss_bytes", "cpu_user_ratio", "cpu_system_ratio")
@@ -240,7 +265,7 @@ class SdkMetrics(_message.Message):
     def __init__(self, cpu_ratio: _Optional[float] = ..., rss_bytes: _Optional[int] = ..., cpu_user_ratio: _Optional[float] = ..., cpu_system_ratio: _Optional[float] = ...) -> None: ...
 
 class AcceleratorMetrics(_message.Message):
-    __slots__ = ("type", "index", "uuid", "host", "source", "binding", "pci_bus_id", "model", "utilization_ratio", "memory_activity_ratio", "memory_used_ratio", "memory_used_bytes", "memory_total_bytes", "temperature_c", "power_w", "power_ratio", "power_limit_w", "clock_hz", "fan_speed_ratio", "energy_j", "nvidia", "amd", "tpu", "trainium")
+    __slots__ = ("type", "index", "uuid", "host", "source", "binding", "pci_bus_id", "model", "parent_uuid", "profile", "share", "process_count", "utilization_ratio", "memory_activity_ratio", "memory_used_ratio", "memory_used_bytes", "memory_total_bytes", "temperature_c", "power_w", "power_ratio", "power_limit_w", "clock_hz", "fan_speed_ratio", "energy_j", "nvidia", "amd", "tpu", "trainium")
     TYPE_FIELD_NUMBER: _ClassVar[int]
     INDEX_FIELD_NUMBER: _ClassVar[int]
     UUID_FIELD_NUMBER: _ClassVar[int]
@@ -249,6 +274,10 @@ class AcceleratorMetrics(_message.Message):
     BINDING_FIELD_NUMBER: _ClassVar[int]
     PCI_BUS_ID_FIELD_NUMBER: _ClassVar[int]
     MODEL_FIELD_NUMBER: _ClassVar[int]
+    PARENT_UUID_FIELD_NUMBER: _ClassVar[int]
+    PROFILE_FIELD_NUMBER: _ClassVar[int]
+    SHARE_FIELD_NUMBER: _ClassVar[int]
+    PROCESS_COUNT_FIELD_NUMBER: _ClassVar[int]
     UTILIZATION_RATIO_FIELD_NUMBER: _ClassVar[int]
     MEMORY_ACTIVITY_RATIO_FIELD_NUMBER: _ClassVar[int]
     MEMORY_USED_RATIO_FIELD_NUMBER: _ClassVar[int]
@@ -273,6 +302,10 @@ class AcceleratorMetrics(_message.Message):
     binding: Binding
     pci_bus_id: str
     model: str
+    parent_uuid: str
+    profile: str
+    share: float
+    process_count: int
     utilization_ratio: float
     memory_activity_ratio: float
     memory_used_ratio: float
@@ -289,7 +322,7 @@ class AcceleratorMetrics(_message.Message):
     amd: AmdMetrics
     tpu: TpuMetrics
     trainium: TrainiumMetrics
-    def __init__(self, type: _Optional[_Union[AcceleratorType, str]] = ..., index: _Optional[int] = ..., uuid: _Optional[str] = ..., host: _Optional[str] = ..., source: _Optional[str] = ..., binding: _Optional[_Union[Binding, str]] = ..., pci_bus_id: _Optional[str] = ..., model: _Optional[str] = ..., utilization_ratio: _Optional[float] = ..., memory_activity_ratio: _Optional[float] = ..., memory_used_ratio: _Optional[float] = ..., memory_used_bytes: _Optional[int] = ..., memory_total_bytes: _Optional[int] = ..., temperature_c: _Optional[float] = ..., power_w: _Optional[float] = ..., power_ratio: _Optional[float] = ..., power_limit_w: _Optional[float] = ..., clock_hz: _Optional[float] = ..., fan_speed_ratio: _Optional[float] = ..., energy_j: _Optional[float] = ..., nvidia: _Optional[_Union[NvidiaMetrics, _Mapping]] = ..., amd: _Optional[_Union[AmdMetrics, _Mapping]] = ..., tpu: _Optional[_Union[TpuMetrics, _Mapping]] = ..., trainium: _Optional[_Union[TrainiumMetrics, _Mapping]] = ...) -> None: ...
+    def __init__(self, type: _Optional[_Union[AcceleratorType, str]] = ..., index: _Optional[int] = ..., uuid: _Optional[str] = ..., host: _Optional[str] = ..., source: _Optional[str] = ..., binding: _Optional[_Union[Binding, str]] = ..., pci_bus_id: _Optional[str] = ..., model: _Optional[str] = ..., parent_uuid: _Optional[str] = ..., profile: _Optional[str] = ..., share: _Optional[float] = ..., process_count: _Optional[int] = ..., utilization_ratio: _Optional[float] = ..., memory_activity_ratio: _Optional[float] = ..., memory_used_ratio: _Optional[float] = ..., memory_used_bytes: _Optional[int] = ..., memory_total_bytes: _Optional[int] = ..., temperature_c: _Optional[float] = ..., power_w: _Optional[float] = ..., power_ratio: _Optional[float] = ..., power_limit_w: _Optional[float] = ..., clock_hz: _Optional[float] = ..., fan_speed_ratio: _Optional[float] = ..., energy_j: _Optional[float] = ..., nvidia: _Optional[_Union[NvidiaMetrics, _Mapping]] = ..., amd: _Optional[_Union[AmdMetrics, _Mapping]] = ..., tpu: _Optional[_Union[TpuMetrics, _Mapping]] = ..., trainium: _Optional[_Union[TrainiumMetrics, _Mapping]] = ...) -> None: ...
 
 class NvidiaMetrics(_message.Message):
     __slots__ = ("sm_clock_hz", "memory_clock_hz", "corrected_memory_errors", "uncorrected_memory_errors", "pcie_tx_bytes_per_s", "pcie_rx_bytes_per_s", "nvlink_tx_bytes_per_s", "nvlink_rx_bytes_per_s", "sm_active_ratio", "sm_occupancy_ratio", "dram_active_ratio", "pipe_tensor_active_ratio", "pipe_tensor_hmma_active_ratio", "pipe_fp64_active_ratio", "pipe_fp32_active_ratio", "pipe_fp16_active_ratio", "memory_temperature_c", "max_operating_temperature_c", "memory_max_operating_temperature_c", "memory_free_bytes")

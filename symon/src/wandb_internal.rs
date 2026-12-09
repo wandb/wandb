@@ -629,13 +629,20 @@ pub struct Deprecated {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SystemMetricsSample {
+    /// When the sample was taken: the time its collection started, on the
+    /// writer's clock. Readings of a current state, such as memory in use or
+    /// a temperature, are from this moment.
     #[prost(message, optional, tag = "1")]
     pub timestamp: ::core::option::Option<::prost_types::Timestamp>,
-    /// The subscriber's sampling interval.
+    /// The length of the window the sample covers, which ends at `timestamp`:
+    /// the time since the writer's previous sample was taken. Readings that
+    /// describe a period, such as utilization and rates, are averages over
+    /// this window. 0 for a writer's first sample.
     #[prost(uint32, tag = "2")]
-    pub interval_ms: u32,
-    /// Samples dropped before this one because the subscriber did not read
-    /// them. Each one is a gap of interval_ms.
+    pub window_ms: u32,
+    /// Samples taken before this one that the writer lost because it did not
+    /// read them in time. This sample's window starts at the last of them, so
+    /// the time before that, back to the previous sample, has no data.
     #[prost(uint32, tag = "3")]
     pub dropped_samples: u32,
     /// Who wrote the sample. Set by wandb-core.
@@ -657,8 +664,17 @@ pub struct SystemMetricsSample {
     pub trainium_host: ::core::option::Option<TrainiumHostMetrics>,
     #[prost(message, repeated, tag = "11")]
     pub generic: ::prost::alloc::vec::Vec<GenericMetric>,
-    #[prost(message, optional, tag = "200")]
-    pub info: ::core::option::Option<RecordInfo>,
+    /// The sample's number among its writer's samples, starting at 1. Dropped
+    /// samples are counted, so a jump of more than one is a gap. Set by
+    /// wandb-core.
+    #[prost(uint64, tag = "12")]
+    pub sequence: u64,
+    /// The interval between samples the writer was configured with, rounded
+    /// to 100 ms. `window_ms` is at least this. It is longer when a sample was
+    /// taken late, or when writers on one machine have intervals that do not
+    /// divide evenly and share a schedule.
+    #[prost(uint32, tag = "13")]
+    pub sampling_interval_ms: u32,
 }
 /// The process that wrote a sample, and where it ran.
 #[allow(clippy::all)]
@@ -738,6 +754,29 @@ pub struct CpuMetrics {
     pub cores: ::prost::alloc::vec::Vec<CpuCoreMetrics>,
     #[prost(double, optional, tag = "2")]
     pub temperature_c: ::core::option::Option<f64>,
+    /// Per CPU package. Linux reads the packages from sysfs; other platforms
+    /// report one, without times.
+    #[prost(message, repeated, tag = "3")]
+    pub sockets: ::prost::alloc::vec::Vec<CpuSocketMetrics>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CpuSocketMetrics {
+    /// The physical package id.
+    #[prost(uint32, tag = "1")]
+    pub index: u32,
+    #[prost(string, tag = "2")]
+    pub model: ::prost::alloc::string::String,
+    #[prost(uint32, optional, tag = "3")]
+    pub physical_cores: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag = "4")]
+    pub logical_cpus: ::core::option::Option<u32>,
+    /// CPU seconds of every core in the package since the first sample. User
+    /// includes nice; system includes irq and softirq.
+    #[prost(double, optional, tag = "5")]
+    pub user_time_s: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "6")]
+    pub system_time_s: ::core::option::Option<f64>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -838,6 +877,20 @@ pub struct ProcessMetrics {
     pub cpu_user_ratio: ::core::option::Option<f64>,
     #[prost(double, optional, tag = "8")]
     pub cpu_system_ratio: ::core::option::Option<f64>,
+    /// CPU capacity used for process CPU ratios on Linux with cgroup v2.
+    /// A finite leaf cpu.max quota or a restricted process affinity supplies
+    /// the limit in CPUs. When both apply, the smaller limit is used.
+    #[prost(double, optional, tag = "9")]
+    pub cpu_limit: ::core::option::Option<f64>,
+    /// User and system CPU seconds since the first sample on Linux and macOS.
+    /// Each sweep counts the monitored process and, when x_stats_track_process_tree
+    /// is enabled, its descendants. Each process contributes through its last
+    /// observed sweep. The counters can decrease on resume if another subscription
+    /// kept sampling a different process set during the pause.
+    #[prost(double, optional, tag = "10")]
+    pub cpu_user_time_s: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "11")]
+    pub cpu_system_time_s: ::core::option::Option<f64>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -881,6 +934,23 @@ pub struct AcceleratorMetrics {
     /// Product name, such as "NVIDIA H100 80GB HBM3".
     #[prost(string, tag = "8")]
     pub model: ::prost::alloc::string::String,
+    /// For a partition of a physical device, such as a MIG instance: the uuid
+    /// of the physical device, the partition's profile, such as "3g.40gb", and
+    /// its share of the physical device, such as 3/7 of the compute slices.
+    /// The sample includes the physical device with its own readings and binding,
+    /// so readers count only its partitions toward GPU time.
+    /// Partitions have no legacy keys.
+    #[prost(string, tag = "9")]
+    pub parent_uuid: ::prost::alloc::string::String,
+    #[prost(string, tag = "10")]
+    pub profile: ::prost::alloc::string::String,
+    #[prost(double, optional, tag = "11")]
+    pub share: ::core::option::Option<f64>,
+    /// Compute processes the driver lists on the device, whoever owns them.
+    /// Zero when the compute query succeeds with an empty list, unset when
+    /// the collector has no compute process list.
+    #[prost(uint32, optional, tag = "12")]
+    pub process_count: ::core::option::Option<u32>,
     /// Fraction of time the compute units were busy, as each vendor defines it.
     #[prost(double, optional, tag = "20")]
     pub utilization_ratio: ::core::option::Option<f64>,
@@ -1285,19 +1355,26 @@ pub struct LegacyKey {
     #[prost(string, tag = "4")]
     pub unit: ::prost::alloc::string::String,
 }
-/// Why an accelerator is in a writer's sample.
+/// Why an accelerator is in a writer's sample: the strongest tie between the
+/// device and the monitored process, PROCESS first, then VISIBLE_DEVICES,
+/// SCHEDULER and VISIBLE. With process_count, it lets a reader count a busy
+/// device of the job that no process of the writer is on.
 #[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum Binding {
+    /// The collector cannot tell, as for a device on another machine.
     Unspecified = 0,
     /// The device is on the host and nothing more is known.
     Visible = 1,
-    /// The job's device list (CUDA_VISIBLE_DEVICES and similar) names it.
+    /// The device list in the monitored process's environment
+    /// (CUDA_VISIBLE_DEVICES) names it.
     VisibleDevices = 2,
-    /// The monitored process tree has the device in use.
+    /// A process of the monitored tree is on the device.
     Process = 3,
-    /// The job's cgroup or pod assignment names it.
+    /// Device assignment inferred from a Kubernetes pod outside a Slurm job.
+    /// A privileged pod or one exposing all GPUs without an allocation can
+    /// see devices assigned to other jobs.
     Scheduler = 4,
 }
 impl Binding {
@@ -1610,8 +1687,6 @@ pub struct RunRecord {
     pub sweep_id: ::prost::alloc::string::String,
     #[prost(string, tag = "13")]
     pub host: ::prost::alloc::string::String,
-    #[prost(int64, tag = "14")]
-    pub starting_step: i64,
     #[prost(string, tag = "16")]
     pub storage_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "17")]
@@ -1620,12 +1695,8 @@ pub struct RunRecord {
     pub resumed: bool,
     #[prost(message, optional, tag = "19")]
     pub telemetry: ::core::option::Option<TelemetryRecord>,
-    #[prost(int32, tag = "20")]
-    pub runtime: i32,
     #[prost(message, optional, tag = "21")]
     pub git: ::core::option::Option<GitRepoRecord>,
-    #[prost(bool, tag = "22")]
-    pub forked: bool,
     /// Information about the source if this is a fork or rewind of another run.
     #[prost(message, optional, tag = "23")]
     pub branch_point: ::core::option::Option<BranchPoint>,
@@ -2152,6 +2223,12 @@ pub struct SummaryItem {
     pub nested_key: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, tag = "16")]
     pub value_json: ::prost::alloc::string::String,
+    /// Whether this is exactly the key's latest history value.
+    ///
+    /// This is false for `define_metric(..., summary="last")` because the value
+    /// in this case is the JSON `{"last": X}` instead of `X` itself.
+    #[prost(bool, tag = "3")]
+    pub latest_from_history: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2282,7 +2359,7 @@ pub struct StatsRecord {
     /// The legacy string-keyed form of the sample.
     #[prost(message, repeated, tag = "3")]
     pub item: ::prost::alloc::vec::Vec<StatsItem>,
-    /// The typed form of the same sample. A record has `item`, `sample` or both.
+    /// The typed form of the same sample, stored when x_stats_typed is on.
     #[prost(message, optional, tag = "4")]
     pub sample: ::core::option::Option<SystemMetricsSample>,
     #[prost(message, optional, tag = "200")]
@@ -4061,6 +4138,15 @@ pub enum ServerFeature {
     ArtifactMembershipAliasesPagination = 41,
     /// Indicates that the server accepts typed system metrics
     TypedSystemMetrics = 42,
+    /// Indicates that the server supports Project.acceptsSummaryDelta, which says
+    /// whether a run's filestream may send its summary as deltas.
+    FilestreamSummaryDelta = 43,
+    /// Indicates that the server marks every API response with the
+    /// `X-Wandb-Server: gorilla` header.
+    ///
+    /// A filestream 404 without that header then likely came from something in
+    /// front of the server, like a load balancer, rather than from the server.
+    ResponseOriginHeader = 44,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4139,6 +4225,8 @@ impl ServerFeature {
                 "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION"
             }
             Self::TypedSystemMetrics => "TYPED_SYSTEM_METRICS",
+            Self::FilestreamSummaryDelta => "FILESTREAM_SUMMARY_DELTA",
+            Self::ResponseOriginHeader => "RESPONSE_ORIGIN_HEADER",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4222,6 +4310,8 @@ impl ServerFeature {
                 Some(Self::ArtifactMembershipAliasesPagination)
             }
             "TYPED_SYSTEM_METRICS" => Some(Self::TypedSystemMetrics),
+            "FILESTREAM_SUMMARY_DELTA" => Some(Self::FilestreamSummaryDelta),
+            "RESPONSE_ORIGIN_HEADER" => Some(Self::ResponseOriginHeader),
             _ => None,
         }
     }
@@ -4317,9 +4407,6 @@ pub struct OpenMetricsFilter {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SubscribeResponse {
-    /// System metrics that are not in `sample` yet, as a legacy StatsRecord.
-    #[prost(message, optional, tag = "1")]
-    pub record: ::core::option::Option<Record>,
     /// System metrics.
     #[prost(message, optional, tag = "3")]
     pub sample: ::core::option::Option<SystemMetricsSample>,
