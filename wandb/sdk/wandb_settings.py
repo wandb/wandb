@@ -93,6 +93,7 @@ immutable. For example, `deepcopy(threading.Event().set)` raises an error,
 so a Callable can't be deep-copied.
 """
 
+
 class Settings(BaseModel, validate_assignment=True):
     """Settings for the W&B SDK.
 
