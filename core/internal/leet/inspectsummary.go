@@ -173,8 +173,9 @@ func (d *runDigest) apply(record *spb.Record) {
 			return
 		}
 		d.lastStep = max(d.lastStep, step)
+		media := historyMediaKeys(rec.History)
 		for _, item := range rec.History.GetItem() {
-			if _, _, ok := historyMediaField(item); ok {
+			if _, _, ok := historyMediaField(item, media); ok {
 				continue
 			}
 			key := historyItemKey(item)
