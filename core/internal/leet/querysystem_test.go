@@ -84,6 +84,19 @@ func TestQuerySystem_RowsAndBins(t *testing.T) {
 	assert.Nil(t, series["system.custom"]["unit"])
 }
 
+func TestQuerySystem_SamplesWithinOneSecond(t *testing.T) {
+	at := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
+	path := txnlogtest.WandbFile(t,
+		statsRecord(at, "gpu.0.gpu", "100"),
+		statsRecord(at.Add(500*time.Millisecond), "gpu.0.gpu", "0"),
+	)
+
+	out := querySystem(t, path, leet.SystemQuery{Bins: 1})
+	bin := out["series"].([]any)[0].(map[string]any)["bins"].([]any)[0].(map[string]any)
+	assert.EqualValues(t, 2, bin["count"])
+	assert.Equal(t, []any{0.0, 100.0, 50.0}, []any{bin["min"], bin["max"], bin["avg"]})
+}
+
 func TestQuerySystem_SinceLastAndLimit(t *testing.T) {
 	at := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 	path := txnlogtest.WandbFile(t,
