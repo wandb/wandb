@@ -65,9 +65,11 @@ func (u *HistoryUpdate) applyTyped(ctx UpdateContext) {
 	}
 
 	maxLineBytes := maxHistoryLineBytes(ctx)
-	if lineBytes := row.JSONLineSize(); lineBytes > maxLineBytes {
-		skipOversizedHistoryLine(ctx, lineBytes, maxLineBytes)
-		return
+	if row.JSONLineSizeBound() > maxLineBytes {
+		if lineBytes := row.JSONLineSize(); lineBytes > maxLineBytes {
+			skipOversizedHistoryLine(ctx, lineBytes, maxLineBytes)
+			return
+		}
 	}
 
 	ctx.MakeRequest(&FileStreamRequest{

@@ -140,6 +140,7 @@ func TestRowJSONLineSize(t *testing.T) {
 				{Key: "f", Value: &spb.HistoryItem_Boolean{Boolean: false}},
 				{Key: "int", Value: &spb.HistoryItem_Integer{Integer: math.MaxInt64}},
 				{Key: "float", Value: &spb.HistoryItem_Number{Number: 1.25}},
+				{Key: "maxfloat", Value: &spb.HistoryItem_Number{Number: -math.MaxFloat64}},
 				{Key: "nan", Value: &spb.HistoryItem_Number{Number: math.NaN()}},
 				{Key: "posinf", Value: &spb.HistoryItem_Number{Number: math.Inf(1)}},
 				{Key: "neginf", Value: &spb.HistoryItem_Number{Number: math.Inf(-1)}},
@@ -157,6 +158,7 @@ func TestRowJSONLineSize(t *testing.T) {
 			row, err := Prepare(rh)
 			require.NoError(t, err)
 			require.Equal(t, len(line), row.JSONLineSize())
+			require.GreaterOrEqual(t, row.JSONLineSizeBound(), len(line))
 		})
 	}
 }

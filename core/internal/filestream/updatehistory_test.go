@@ -72,4 +72,15 @@ func TestHistoryUpdateTypedLineLimit(t *testing.T) {
 
 	require.Len(t, run(int32(lineSize)), 1)
 	require.Empty(t, run(int32(lineSize-1)))
+
+	// A row whose upper bound exceeds the limit still passes when its exact
+	// JSON line size fits.
+	plain := runhistory.New()
+	plain.SetString(pathtree.PathOf("k"), strings.Repeat("a", 20))
+	plainRow, err := metricsbatch.Prepare(plain)
+	require.NoError(t, err)
+	require.Greater(t, plainRow.JSONLineSizeBound(), plainRow.JSONLineSize())
+	rh = plain
+	require.Len(t, run(int32(plainRow.JSONLineSize())), 1)
+	require.Empty(t, run(int32(plainRow.JSONLineSize()-1)))
 }

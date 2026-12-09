@@ -56,6 +56,47 @@ func sizedField(field protowire.Number, payloadBytes int) int {
 	return protowire.SizeTag(field) + protowire.SizeBytes(payloadBytes)
 }
 
+const (
+	maxJSONFloatLen = 24 // -1.7976931348623157e+308
+	maxJSONIntLen   = 20 // -9223372036854775808
+	maxJSONBoolLen  = 5  // false
+	maxJSONNullLen  = 4  // null
+)
+
+// JSONLineSizeBound returns an O(cells) upper bound on JSONLineSize without
+// formatting numbers or scanning strings for escapes.
+func (r *Row) JSONLineSizeBound() int {
+	n := 2 // '{' and '}'
+	members := 0
+	if r.hasStep {
+		n += len(seqKey) + 3 + maxJSONIntLen // `"_step":` + int64
+		members = 1
+	}
+	for i := range r.cells {
+		c := &r.cells[i]
+		members++
+		n += 6*len(c.key) + 3 // worst-case \u00XX per byte + `"":`
+		switch c.kind {
+		case filestreamv1.MetricsBatch_KIND_NULL:
+			n += maxJSONNullLen
+		case filestreamv1.MetricsBatch_KIND_BOOL:
+			n += maxJSONBoolLen
+		case filestreamv1.MetricsBatch_KIND_INT:
+			n += maxJSONIntLen
+		case filestreamv1.MetricsBatch_KIND_FLOAT:
+			n += maxJSONFloatLen
+		case filestreamv1.MetricsBatch_KIND_STRING:
+			n += 6*len(c.text) + 2
+		case filestreamv1.MetricsBatch_KIND_JSON:
+			n += len(c.text)
+		}
+	}
+	if members > 1 {
+		n += members - 1 // ',' between members
+	}
+	return n
+}
+
 // JSONLineSize returns the exact byte length of the row when rendered as a
 // compact extended-JSON object line (matching Gorilla's line-length check).
 func (r *Row) JSONLineSize() int {
