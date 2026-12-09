@@ -78,6 +78,7 @@ type FileStream interface {
 		runID string,
 		segmentID string,
 		offsetMap FileStreamOffsetMap,
+		uploadAcknowledger UploadAcknowledger,
 	)
 
 	// FinishWithExit marks the run as complete and blocks until all
@@ -117,6 +118,11 @@ type fileStream struct {
 
 	processChan  chan Update
 	feedbackWait *sync.WaitGroup
+
+	// uploadAcknowledger tells the runfiles uploader which file versions were
+	// reported by a successful filestream request so any after POST functions can run.
+	// It can be nil, in which case nothing is invoked after successfull POST calls.
+	uploadAcknowledger UploadAcknowledger
 
 	// settings is the settings for the filestream
 	settings *settings.Settings
@@ -281,10 +287,12 @@ func (fs *fileStream) Start(
 	runID string,
 	segmentID string,
 	offsetMap FileStreamOffsetMap,
+	uploadAcknowledger UploadAcknowledger,
 ) {
 	fs.logger.Debug("filestream: start", "path", fs.path)
 
 	fs.segmentID = segmentID
+	fs.uploadAcknowledger = uploadAcknowledger
 	fs.path = fmt.Sprintf(
 		"files/%s/%s/%s/file_stream",
 		entity,

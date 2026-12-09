@@ -39,6 +39,9 @@ type FileStreamRequest struct {
 	// storage system.
 	UploadedFiles map[string]struct{}
 
+	// uploadAcks are sent in the same batch as UploadedFiles.
+	uploadAcks []UploadAcknowledgment
+
 	// Preempting is whether the script is about to yield the processor.
 	//
 	// This happens on certain machines where a run can be suspended
@@ -81,6 +84,8 @@ func (r *FileStreamRequest) Merge(next *FileStreamRequest) {
 		maps.Copy(r.UploadedFiles, next.UploadedFiles)
 	}
 
+	r.uploadAcks = append(r.uploadAcks, next.uploadAcks...)
+
 	r.Preempting = r.Preempting || next.Preempting
 
 	if next.Complete {
@@ -106,6 +111,9 @@ type FileStreamRequestJSON struct {
 
 	Complete *bool  `json:"complete,omitempty"`
 	ExitCode *int32 `json:"exitcode,omitempty"`
+
+	// uploadAcks are local receipts for this POST, not part of the wire JSON.
+	uploadAcks []UploadAcknowledgment
 }
 
 // IsHeartbeat is true if this is a "heartbeat" request containing no data.

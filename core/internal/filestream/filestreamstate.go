@@ -311,7 +311,9 @@ func (s *FileStreamState) popUploadedFiles(
 	request *FileStreamRequest,
 ) {
 	builder.Uploaded = slices.Collect(maps.Keys(request.UploadedFiles))
+	builder.uploadAcks = request.uploadAcks
 	request.UploadedFiles = nil
+	request.uploadAcks = nil
 }
 
 func (s *FileStreamState) popPreempting(
@@ -333,6 +335,7 @@ type requestJSONBuilder struct {
 	ConsoleLinesChunk OffsetAndContent
 
 	Uploaded     []string
+	uploadAcks   []UploadAcknowledgment
 	Preempting   bool
 	SummaryDelta bool
 
@@ -372,6 +375,7 @@ func (x *requestJSONBuilder) Build() *FileStreamRequestJSON {
 	}
 
 	json.Uploaded = x.Uploaded
+	json.uploadAcks = x.uploadAcks
 	json.Preempting = nullify.NilIfZero(x.Preempting)
 	json.SummaryDelta = x.SummaryDelta
 
