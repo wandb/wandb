@@ -179,11 +179,22 @@ func (hs *LevelDBHistorySource) recordToMsg(record *spb.Record) tea.Msg {
 		return SummaryMsg{RunPath: hs.runPath, Summary: []*spb.SummaryRecord{rec.Summary}}
 	case *spb.Record_Environment:
 		return SystemInfoMsg{RunPath: hs.runPath, Record: rec.Environment}
-	case *spb.Record_OutputRaw:
-		return parseOutputRaw(hs.runPath, rec.OutputRaw)
+	case *spb.Record_OutputRaw, *spb.Record_OutputLogger:
+		return consoleLogMsg(hs.runPath, record)
 	default:
 		return nil
 	}
+}
+
+// consoleLogMsg returns the console text of an output_raw record, terminal
+// output, or of an output_logger record, the lines written with
+// run.write_logs or by a captured logger.
+func consoleLogMsg(runPath string, record *spb.Record) ConsoleLogMsg {
+	if logger := record.GetOutputLogger(); logger != nil {
+		return ConsoleLogMsg{RunPath: runPath, Text: logger.GetLine(), Logger: true}
+	}
+	msg, _ := parseOutputRaw(runPath, record.GetOutputRaw()).(ConsoleLogMsg)
+	return msg
 }
 
 func runMsgFromRecord(runPath string, run *spb.RunRecord) RunMsg {

@@ -190,9 +190,8 @@ func (d *runDigest) apply(record *spb.Record) {
 			hk.count++
 			hk.last, hk.lastStep = item, step
 		}
-	case *spb.Record_OutputRaw:
-		msg := parseOutputRaw(d.path, rec.OutputRaw).(ConsoleLogMsg)
-		d.console.ProcessRaw(msg.Text, msg.IsStderr, msg.Time)
+	case *spb.Record_OutputRaw, *spb.Record_OutputLogger:
+		d.console.Process(consoleLogMsg(d.path, record))
 	case *spb.Record_Exit:
 		d.exit = rec.Exit
 	}

@@ -204,7 +204,7 @@ func (s *consoleScan) openLines(next int) [][2]uint32 {
 		if s.console.lines[i].IsStderr {
 			stream = 1
 		}
-		if !found[stream] {
+		if !found[stream] && !s.console.lines[i].Logger {
 			found[stream] = true
 			open = append(open, [2]uint32{uint32(i), lineChecksum(s.console.lines[i])})
 		}
@@ -318,9 +318,8 @@ func (s *consoleScan) scan() error {
 			if s.run == nil {
 				s.run = rec.Run
 			}
-		case *spb.Record_OutputRaw:
-			msg := parseOutputRaw(s.path, rec.OutputRaw).(ConsoleLogMsg)
-			s.console.ProcessRaw(msg.Text, msg.IsStderr, msg.Time)
+		case *spb.Record_OutputRaw, *spb.Record_OutputLogger:
+			s.console.Process(consoleLogMsg(s.path, record))
 		case *spb.Record_Exit:
 			s.exit = rec.Exit
 		}
