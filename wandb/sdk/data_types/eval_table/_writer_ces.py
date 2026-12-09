@@ -253,7 +253,6 @@ class CESWriter:
         write_payloads = self._build_write_payloads(name=name, rows=rows)
         self._record_media_telemetry(write_payloads.media_cells_examined)
 
-        # Build the request in place, since copying a table can be costly.
         request = pb.UploadEvalTableRequest()
         request.table.name = name
         request.table.dataset_fields.extend(write_payloads.dataset_fields)
