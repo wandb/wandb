@@ -314,7 +314,7 @@ func TestQueryRemoteHistory_Bins(t *testing.T) {
 	client.StubMatchOnce(
 		gomock.All(gqlmock.WithOpName("QueryRunBucketedHistory"),
 			gqlmock.WithVariables(gqlmock.GQLVar("specs", gomock.Eq([]any{
-				`{"bins":3,"keys":["_step","acc","loss"],"minStep":0,"xAxis":"_step"}`,
+				`{"bins":3,"keys":["_step","acc","loss","lr"],"minStep":0,"xAxis":"_step"}`,
 			})))),
 		`{"project":{"run":{"bucketedHistory":[[`+
 			`{"bucketSize":30,"_stepMin":0,"_stepMax":29,"accMin":0.1,"accMax":0.5,"accAvg":0.3,`+
@@ -333,7 +333,10 @@ func TestQueryRemoteHistory_Bins(t *testing.T) {
 	var out bytes.Buffer
 	minStep := int64(0)
 	err := leet.QueryRemoteHistoryWith(leet.NewRemoteClientsForTest(client), params,
-		leet.HistoryQuery{Keys: []string{"acc", "loss", "nope*"}, Bins: 3, MinStep: &minStep}, &out)
+		leet.HistoryQuery{
+			// lr is not in the run's summary: a named key is asked for anyway.
+			Keys: []string{"acc", "loss", "lr", "nope*"}, Bins: 3, MinStep: &minStep,
+		}, &out)
 	obj := remoteQuery(t, &out, err)
 
 	assert.True(t, client.AllStubsUsed())
@@ -342,7 +345,7 @@ func TestQueryRemoteHistory_Bins(t *testing.T) {
 	assert.EqualValues(t, 70, obj["total_steps"])
 	assert.EqualValues(t, 72, obj["rows_scanned"])
 	assert.Equal(t, []any{"acc", "loss"}, obj["keys"])
-	assert.Equal(t, []any{`no key matches "nope*"`}, obj["warnings"])
+	assert.Equal(t, []any{`no key matches "lr"`, `no key matches "nope*"`}, obj["warnings"])
 	coverage := obj["coverage"].(map[string]any)
 	assert.Equal(t, 0.0, coverage["first_x"])
 	assert.Equal(t, 70.0, coverage["last_x"])
@@ -386,7 +389,8 @@ func TestQueryRemoteHistory_Bins(t *testing.T) {
 	require.Len(t, series, 2)
 	assert.Equal(t, "_runtime", series[0].(map[string]any)["key"])
 	assert.EqualValues(t, 10, series[0].(map[string]any)["count"])
-	assert.EqualValues(t, 1, series[1].(map[string]any)["count"])
+	// A bucket of ten rows without a count for loss: how many hold it is unknown.
+	assert.Nil(t, series[1].(map[string]any)["count"])
 
 	client.StubMatchOnce(gqlmock.WithOpName("QueryRunInfo"), runInfo)
 	client.StubMatchOnce(gqlmock.WithOpName("QueryRunBucketedHistory"),

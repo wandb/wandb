@@ -323,18 +323,7 @@ func (r *remoteHistory) row(kv parquet.KeyValueList) map[string]any {
 // numeric summary key over the x axis, between q.MinStep and q.MaxStep.
 func (r *remoteHistory) writeBins(w io.Writer) error {
 	x := cmp.Or(r.q.XAxis, "_step")
-	var keys []string
-	for key, v := range r.info.runSummary {
-		_, numeric := remoteNumber(v)
-		switch {
-		case !r.selected(key):
-		case numeric:
-			keys = append(keys, key)
-		default:
-			r.nonNumeric[key] = true
-		}
-	}
-	slices.Sort(keys)
+	keys := r.binKeys()
 	specKeys := []string{x}
 	for _, key := range keys {
 		if key != x {
@@ -371,6 +360,33 @@ func (r *remoteHistory) writeBins(w io.Writer) error {
 		coverage["first_x"], coverage["last_x"] = lo, hi
 	}
 	return encodeJSON(w, out, "")
+}
+
+// binKeys returns the keys to ask the server's aggregates for, in order:
+// the keys named in the query, and the summary keys with a number that
+// its globs match. The summary is the only list of a remote run's keys,
+// and it can lack a key that the history holds or hold another kind of
+// value for it, as with define_metric(summary="none"), so a named key is
+// asked for whatever the summary says.
+func (r *remoteHistory) binKeys() []string {
+	var keys []string
+	for key, v := range r.info.runSummary {
+		_, numeric := remoteNumber(v)
+		switch {
+		case !r.selected(key):
+		case numeric:
+			keys = append(keys, key)
+		default:
+			r.nonNumeric[key] = true
+		}
+	}
+	for _, pattern := range r.q.Keys {
+		if !strings.ContainsAny(pattern, "*?") && !slices.Contains(keys, pattern) {
+			keys = append(keys, pattern)
+		}
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 // envelope returns the fields shared by the rows and bins objects. Only a
@@ -504,7 +520,7 @@ func remoteSeries(
 	series = make([]any, 0, len(keys))
 	for _, key := range keys {
 		bins := []any{}
-		total := 0
+		var total any = 0
 		for _, bucket := range buckets {
 			fields, _ := bucket.(map[string]any)
 			x0, ok0 := fields[x+"Min"].(float64)
@@ -514,13 +530,8 @@ func remoteSeries(
 				continue
 			}
 			lo, hi = min(lo, x0), max(hi, x1)
-			n := 0
-			if c, ok := fields[key+"Count"].(float64); ok {
-				n = int(c)
-			} else if fields[key+"Avg"] != nil {
-				n = 1
-			}
-			total += n
+			n := bucketCount(fields, key)
+			total = addCounts(total, n)
 			bins = append(bins, map[string]any{
 				"x0":      x0,
 				"x1":      x1,
@@ -540,6 +551,32 @@ func remoteSeries(
 		})
 	}
 	return series, lo, hi, rows
+}
+
+// bucketCount returns how many finite samples of key a bucket holds, or
+// nil when the server does not say: it sends the count only along with
+// the variance of two or more samples.
+func bucketCount(fields map[string]any, key string) any {
+	if c, ok := fields[key+"Count"].(float64); ok {
+		return int(c)
+	}
+	if fields[key+"Avg"] == nil {
+		return 0
+	}
+	if size, _ := fields["bucketSize"].(float64); size == 1 {
+		return 1
+	}
+	return nil
+}
+
+// addCounts adds two sample counts, either of which may be unknown (nil).
+func addCounts(a, b any) any {
+	x, ok := a.(int)
+	y, ok2 := b.(int)
+	if !ok || !ok2 {
+		return nil
+	}
+	return x + y
 }
 
 func queryRemoteSystem(
