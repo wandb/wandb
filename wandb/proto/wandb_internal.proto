@@ -529,6 +529,9 @@ message FilesItem {
 
   // What kind of file it is.
   FileType type = 3;
+
+  // Core may discard the run-local file after a successful transfer.
+  bool cleanup_eligible = 4;
 }
 
 message FilesResult {}
