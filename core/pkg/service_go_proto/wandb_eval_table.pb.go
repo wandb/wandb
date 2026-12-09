@@ -190,14 +190,14 @@ func (x *UploadEvalTableRequest) GetXInfo() *XRequestInfo {
 	return nil
 }
 
+// In offline mode, where the table isn't uploaded until `wandb sync`, only
+// evaluation_version_id is set.
 type UploadEvalTableResponse struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	EvaluationVersionId string                 `protobuf:"bytes,2,opt,name=evaluation_version_id,json=evaluationVersionId,proto3" json:"evaluation_version_id,omitempty"`
-	// Unset in offline mode, where the table isn't uploaded until
-	// `wandb sync`.
-	EvaluationId     string `protobuf:"bytes,1,opt,name=evaluation_id,json=evaluationId,proto3" json:"evaluation_id,omitempty"`
-	DatasetId        string `protobuf:"bytes,3,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
-	DatasetVersionId string `protobuf:"bytes,4,opt,name=dataset_version_id,json=datasetVersionId,proto3" json:"dataset_version_id,omitempty"`
+	EvaluationId        string                 `protobuf:"bytes,1,opt,name=evaluation_id,json=evaluationId,proto3" json:"evaluation_id,omitempty"`
+	DatasetId           string                 `protobuf:"bytes,3,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
+	DatasetVersionId    string                 `protobuf:"bytes,4,opt,name=dataset_version_id,json=datasetVersionId,proto3" json:"dataset_version_id,omitempty"`
 	// Set if the upload failed, in which case the IDs are unset.
 	//
 	// The code is USAGE if the request's table is invalid.

@@ -17,11 +17,10 @@ message UploadEvalTableRequest {
   _RequestInfo _info = 200;
 }
 
+// In offline mode, where the table isn't uploaded until `wandb sync`, only
+// evaluation_version_id is set.
 message UploadEvalTableResponse {
   string evaluation_version_id = 2;
-
-  // Unset in offline mode, where the table isn't uploaded until
-  // `wandb sync`.
   string evaluation_id = 1;
   string dataset_id = 3;
   string dataset_version_id = 4;

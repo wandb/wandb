@@ -1514,13 +1514,13 @@ pub struct UploadEvalTableRequest {
     #[prost(message, optional, tag = "200")]
     pub info: ::core::option::Option<RequestInfo>,
 }
+/// In offline mode, where the table isn't uploaded until `wandb sync`, only
+/// evaluation_version_id is set.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UploadEvalTableResponse {
     #[prost(string, tag = "2")]
     pub evaluation_version_id: ::prost::alloc::string::String,
-    /// Unset in offline mode, where the table isn't uploaded until
-    /// `wandb sync`.
     #[prost(string, tag = "1")]
     pub evaluation_id: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
