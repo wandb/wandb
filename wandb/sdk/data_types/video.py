@@ -218,31 +218,37 @@ class Video(BatchableMedia):
         filename = os.path.join(
             MEDIA_TMP.name, runid.generate_id() + "." + self._format
         )
-        # Copy the video stream as is and encode only the audio.
         cmd = [
             imageio_ffmpeg.get_ffmpeg_exe(),
-            "-y",
+            "-y",  # Overwrite the output file without asking.
             "-v",
             "error",
+            # Input 0: the video.
             "-i",
             self._path,
+            # Input 1: the audio.
             "-i",
             audio._path,
+            # Input 2: silence that never ends.
             "-f",
             "lavfi",
             "-i",
             "anullsrc",
-            # Follow the audio with silence, then stop at the end of the video.
+            # Join the audio and the silence into one stream named [a].
             "-filter_complex",
             "[1:a:0][2:a]concat=n=2:v=0:a=1[a]",
+            # Keep the first video stream and [a]. This drops any audio
+            # already in the video.
             "-map",
             "0:v:0",
             "-map",
             "[a]",
+            # Copy the video as is and encode only the audio.
             "-c:v",
             "copy",
             "-c:a",
             "aac" if self._format == "mp4" else "libvorbis",
+            # Stop at the end of the video, which cuts off longer audio.
             "-shortest",
             filename,
         ]
