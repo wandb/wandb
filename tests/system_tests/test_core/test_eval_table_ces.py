@@ -195,7 +195,9 @@ def test_syncs_ces_eval_table_from_offline_run(
     assert result.exit_code == 0, result.output
     _assert_logged_to_ces(wandb_backend_spy, run, offline=True)
     if rows_file:
-        assert os.listdir(run.settings._tmp_eval_tables_dir) == []
+        assert (
+            os.listdir(os.path.join(run.settings.sync_dir, "tmp", "eval-tables")) == []
+        )
         # `wandb sync` can upload the table again from the copy it keeps.
         record_dir = os.path.join(run.settings.sync_dir, "eval-tables")
         assert len(os.listdir(record_dir)) == 1
