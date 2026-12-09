@@ -688,7 +688,7 @@ def mcp() -> None:
     try:
         auth = wbauth.authenticate_session(
             host=settings.base_url,
-            source="wandb mcp",
+            source="wandb leet mcp",
             prompt=False,
             update_session=False,
         )

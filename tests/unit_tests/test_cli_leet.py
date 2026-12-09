@@ -130,8 +130,8 @@ def test_mcp_passes_the_api_key_only_when_found(runner, core_calls, monkeypatch)
     settings._offline = True
     settings.base_url = urls.DEFAULT_BASE_URL
 
-    assert runner.invoke(cli.cli, ["mcp"]).exit_code == 0
-    assert runner.invoke(cli.cli, ["mcp"]).exit_code == 0
+    assert runner.invoke(cli.cli, ["leet", "mcp"]).exit_code == 0
+    assert runner.invoke(cli.cli, ["leet", "mcp"]).exit_code == 0
 
     assert core_calls[0][:6] == [
         "wandb-core",
