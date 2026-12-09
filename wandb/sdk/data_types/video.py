@@ -150,6 +150,24 @@ class Video(BatchableMedia):
             )
             run.log({"video": wandb.Video(frames, format="mp4", fps=4)})
         ```
+
+        Log a numpy array as a video with an audio track
+
+        ```python
+        import numpy as np
+        import wandb
+
+        with wandb.init() as run:
+            # axes are (number of frames, channel, height, width)
+            frames = np.random.randint(
+                low=0, high=256, size=(10, 3, 100, 100), dtype=np.uint8
+            )
+            # one second of a 440 Hz tone
+            sample_rate = 44100
+            samples = np.sin(2 * np.pi * 440 * np.arange(sample_rate) / sample_rate)
+            audio = wandb.Audio(samples, sample_rate=sample_rate)
+            run.log({"video": wandb.Video(frames, format="mp4", fps=10, audio=audio)})
+        ```
         """
         super().__init__(caption=caption)
 
