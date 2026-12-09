@@ -9,20 +9,21 @@ import (
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
-// RenderJSONL renders every row of batch as a compact extended-JSON object
-// line, with seq_key first (when present) followed by cells in row order.
+// ForEachJSONL renders each row of batch as a compact extended-JSON object
+// line, with seq_key first (when present) followed by cells in row order, and
+// passes each line to fn. Stops and returns on the first error.
 //
 // Error messages contain no metric keys or values.
-func RenderJSONL(batch *filestreamv1.MetricsBatch) ([]string, error) {
+func ForEachJSONL(batch *filestreamv1.MetricsBatch, fn func(line string) error) error {
 	if batch == nil || len(batch.RowEnds) == 0 {
-		return nil, nil
+		return nil
 	}
 	if len(batch.CellKeys) != len(batch.CellKinds) {
-		return nil, errors.New("metricsbatch: cell_keys and cell_kinds length mismatch")
+		return errors.New("metricsbatch: cell_keys and cell_kinds length mismatch")
 	}
 	if len(batch.HasSeq) > 0 &&
 		(len(batch.HasSeq) != len(batch.RowEnds) || len(batch.Seqs) != len(batch.RowEnds)) {
-		return nil, errors.New("metricsbatch: sequence columns length mismatch")
+		return errors.New("metricsbatch: sequence columns length mismatch")
 	}
 	stepKey := batch.SeqKey
 	if stepKey == "" {
@@ -31,18 +32,38 @@ func RenderJSONL(batch *filestreamv1.MetricsBatch) ([]string, error) {
 
 	var buf bytes.Buffer
 	r := jsonRenderer{batch: batch, buf: &buf, emit: simplejsonext.NewEmitter(&buf)}
-	lines := make([]string, len(batch.RowEnds))
 
 	var start uint32
 	for rowIdx, end := range batch.RowEnds {
 		if end < start || int(end) > len(batch.CellKinds) {
-			return nil, errors.New("metricsbatch: invalid row_ends")
+			return errors.New("metricsbatch: invalid row_ends")
 		}
 		if err := r.renderRow(rowIdx, stepKey, start, end); err != nil {
-			return nil, err
+			return err
 		}
-		lines[rowIdx] = buf.String()
+		if err := fn(buf.String()); err != nil {
+			return err
+		}
 		start = end
+	}
+	return nil
+}
+
+// RenderJSONL renders every row of batch as a compact extended-JSON object
+// line, with seq_key first (when present) followed by cells in row order.
+//
+// Error messages contain no metric keys or values.
+func RenderJSONL(batch *filestreamv1.MetricsBatch) ([]string, error) {
+	if batch == nil || len(batch.RowEnds) == 0 {
+		return nil, nil
+	}
+	lines := make([]string, 0, len(batch.RowEnds))
+	err := ForEachJSONL(batch, func(line string) error {
+		lines = append(lines, line)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return lines, nil
 }
