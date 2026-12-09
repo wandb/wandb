@@ -96,6 +96,20 @@ func TestQueryHistory_CustomAxisSurvivesCursor(t *testing.T) {
 	assert.EqualValues(t, 1, second["total_steps"])
 }
 
+func TestQueryHistory_NestedMetricNamedLikeAMediaField(t *testing.T) {
+	nested := func(valueJSON string, key ...string) *spb.HistoryItem {
+		return &spb.HistoryItem{NestedKey: key, ValueJson: valueJSON}
+	}
+	path := txnlogtest.WandbFile(t, historyRecord(0,
+		nested("3", "stats", "count"),
+		nested(`"images/separated"`, "img", "_type"),
+		nested("2", "img", "count"),
+	))
+
+	out := queryHistory(t, path, leet.HistoryQuery{Keys: []string{"*"}})
+	assert.Equal(t, []any{"stats.count"}, out["keys"])
+}
+
 func TestQueryHistory_BinsStartOverWhenTheAxisChanges(t *testing.T) {
 	path := txnlogtest.WandbFile(
 		t,

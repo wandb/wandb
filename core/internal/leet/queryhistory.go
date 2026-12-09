@@ -236,8 +236,9 @@ func (s *historyScan) rowValues(h *spb.HistoryRecord) (int64, bool) {
 	if (s.q.MinStep != nil && step < *s.q.MinStep) || (s.q.MaxStep != nil && step > *s.q.MaxStep) {
 		return 0, false
 	}
+	media := historyMediaKeys(h)
 	for _, item := range h.GetItem() {
-		if _, _, ok := historyMediaField(item); ok {
+		if _, _, ok := historyMediaField(item, media); ok {
 			continue
 		}
 		key := historyItemKey(item)
