@@ -523,18 +523,30 @@ func (s *historyScan) binPoints() (map[string]*binSeries, error) {
 			if !ok || !isFinite(x) {
 				continue
 			}
-			s.axes[key] = axis
-			ser := series[key]
-			if ser == nil {
-				ser = &binSeries{}
-				series[key] = ser
-			}
+			ser := s.seriesOn(series, key, axis)
 			ser.xs = append(ser.xs, x)
 			ser.ys = append(ser.ys, y)
 		}
 		return true
 	})
 	return series, err
+}
+
+// seriesOn returns the series of key on axis. A key whose x axis has
+// changed, with a define_metric after its first rows, starts over, as its
+// chart in LEET does: one series cannot hold points on two axes.
+func (s *historyScan) seriesOn(series map[string]*binSeries, key, axis string) *binSeries {
+	ser := series[key]
+	if ser != nil && s.axes[key] == axis {
+		return ser
+	}
+	if ser != nil {
+		s.warnings = append(s.warnings, fmt.Sprintf(
+			"%q changed its x axis to %q: its earlier points were left out", key, axis))
+	}
+	s.axes[key] = axis
+	series[key] = &binSeries{}
+	return series[key]
 }
 
 func (s *historyScan) writeBins(w io.Writer) error {
