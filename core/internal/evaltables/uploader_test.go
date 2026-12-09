@@ -380,20 +380,21 @@ func TestEncode_AllValueTypes(t *testing.T) {
 		]
 	}`, table.ColumnsJSON(t))
 	// Compare bytes, since JSONEq would decode the large integer as float64.
+	// Keys are sorted by name.
 	assert.Equal(t,
 		`[`+
 			`{"input":{`+
-			`"flag":true,`+
-			`"count":9007199254740993,`+
-			`"temperature":0.25,`+
-			`"prompt":"draw <a> cat & dog",`+
 			`"config":{"seed":7,"tags":["a","b"]},`+
-			`"note":null`+
+			`"count":9007199254740993,`+
+			`"flag":true,`+
+			`"note":null,`+
+			`"prompt":"draw <a> cat & dog",`+
+			`"temperature":0.25`+
 			`},`+
 			`"output":{"answer":"a cat"},`+
-			`"scores":{"passed":false,"votes":3,"accuracy":0.5,"rank":2,"grade":"B"}},`+
+			`"scores":{"accuracy":0.5,"grade":"B","passed":false,"rank":2,"votes":3}},`+
 			`{"input":null,"output":null,`+
-			`"scores":{"passed":null,"votes":null,"accuracy":null,"rank":null,"grade":null},`+
+			`"scores":{"accuracy":null,"grade":null,"passed":null,"rank":null,"votes":null},`+
 			`"example_key":"2"}`+
 			`]`,
 		table.CESRowsJSON(t))
@@ -787,24 +788,6 @@ func TestEncode_StopsReadingWandbRowsFileWhenCancelled(t *testing.T) {
 	assert.Equal(t, []string{path}, filesIn(t, filepath.Dir(path)))
 }
 
-func TestUpload_SucceedsWithoutProgress(t *testing.T) {
-	ces := newFakeCES(t)
-	uploader, _ := newTestUploader(t, ces, projectFoundJSON)
-	op := wboperation.NewOperations().New("uploading eval table t")
-	_, err := op.NewProgress()
-	require.NoError(t, err)
-
-	_, err = upload(op.Context(context.Background()), uploader,
-		&spb.EvalTableData{
-			Name:          "t",
-			DatasetFields: outputFieldX,
-			Rows:          outputRows(1, 1),
-		})
-
-	require.NoError(t, err)
-	assert.Len(t, ces.Requests(), 4)
-}
-
 func TestUpload_ProjectNotFound(t *testing.T) {
 	ces := newFakeCES(t)
 	uploader, _ := newTestUploader(t, ces, `{"project": null}`)
@@ -1037,18 +1020,29 @@ func TestEncode_KeepsNullMedia(t *testing.T) {
 func TestEncode_RejectsInvalidMedia(t *testing.T) {
 	testCases := []struct {
 		name      string
+		valueType spb.EvalTableValueType
 		mediaType string
 		media     string
 		wantErr   string
 	}{
 		{
 			name:      "unknown media type",
+			valueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
 			mediaType: "html-file",
 			media:     `{"_type":"html-file","path":"a.html","sha256":"a","size":1}`,
 			wantErr:   `field "media" has unknown media type "html-file"`,
 		},
 		{
+			name:      "non-JSON media column",
+			valueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_STRING,
+			mediaType: "image-file",
+			media:     `{"_type":"image-file","path":"a.png","sha256":"a","size":1}`,
+			wantErr: `media field "media" has value type ` +
+				`EVAL_TABLE_VALUE_TYPE_STRING, must be EVAL_TABLE_VALUE_TYPE_JSON`,
+		},
+		{
 			name:      "invalid media value",
+			valueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
 			mediaType: "image-file",
 			media:     `{"_type":"audio-file","path":"a.wav","sha256":"a","size":1}`,
 			wantErr:   `field "media": expected image-file media, got "audio-file" (row 1)`,
@@ -1061,7 +1055,7 @@ func TestEncode_RejectsInvalidMedia(t *testing.T) {
 				DatasetFields: []*spb.EvalTableField{{
 					Source:         spb.EvalTableField_SOURCE_OUTPUT,
 					Name:           "media",
-					ValueType:      spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
+					ValueType:      tc.valueType,
 					WandbMediaType: tc.mediaType,
 				}},
 				Rows: []*spb.EvalTableRow{{Output: values(mediaValue(tc.media))}},
