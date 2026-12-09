@@ -504,7 +504,7 @@ func TestUpdate_Debounces(t *testing.T) {
 		vars.Upserter.Update(&spb.RunRecord{})
 		vars.Upserter.UpdateConfig(&spb.ConfigRecord{})
 		vars.Upserter.UpdateTelemetry(&spb.TelemetryRecord{})
-		vars.Upserter.UpdateMetrics(&spb.MetricRecord{})
+		vars.Upserter.UpdateMetrics(nil)
 		vars.Upserter.Finish()
 
 		requests := vars.MockClient.AllRequests()
@@ -611,7 +611,11 @@ func TestUpdateMetrics_Uploads(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		vars := setupUpdateTest(t)
 
-		vars.Upserter.UpdateMetrics(&spb.MetricRecord{Name: "test metric"})
+		vars.Upserter.UpdateMetrics([]map[string]any{{
+			"1": "test metric",
+			"6": []int{3},
+			"7": []any{},
+		}})
 		vars.Upserter.Finish()
 
 		requests := vars.MockClient.AllRequests()

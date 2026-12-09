@@ -22,7 +22,6 @@ import (
 	"github.com/wandb/wandb/core/internal/runbranch"
 	"github.com/wandb/wandb/core/internal/runconfig"
 	"github.com/wandb/wandb/core/internal/runenvironment"
-	"github.com/wandb/wandb/core/internal/runmetric"
 	"github.com/wandb/wandb/core/internal/runsyncstate"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/version"
@@ -70,7 +69,6 @@ type RunUpserter struct {
 	params      *runbranch.RunParams
 	config      *runconfig.RunConfig
 	telemetry   *spb.TelemetryRecord
-	metrics     *runmetric.MetricHandler
 	environment *runenvironment.RunEnvironment
 }
 
@@ -171,7 +169,6 @@ func InitRun(
 		params:      runParams,
 		config:      config,
 		telemetry:   telemetry,
-		metrics:     runmetric.New(),
 		environment: runenvironment.New(runRecord.SegmentId),
 	}
 
@@ -311,24 +308,11 @@ func (upserter *RunUpserter) UpdateEnvironment(metadata *spb.EnvironmentRecord) 
 }
 
 // UpdateMetrics schedules an update to the run's metrics in the config.
-func (upserter *RunUpserter) UpdateMetrics(metric *spb.MetricRecord) {
+func (upserter *RunUpserter) UpdateMetrics(metricsConfigData []map[string]any) {
 	upserter.mu.Lock()
 	defer upserter.mu.Unlock()
 
-	// Skip uploading expanded metrics if the server expands them itself.
-	if metric.GetExpandedFromGlob() {
-		return
-	}
-
-	err := upserter.metrics.ProcessRecord(metric)
-	if err != nil {
-		upserter.logger.CaptureError(
-			"runupserter",
-			fmt.Errorf("runupserter: failed to process metric: %v", err),
-		)
-		return
-	}
-	upserter.config.SetCustomMetrics(upserter.metrics.ToRunConfigData())
+	upserter.config.SetCustomMetrics(metricsConfigData)
 
 	upserter.isConfigDirty = true
 	upserter.signalDirty()
