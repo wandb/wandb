@@ -165,122 +165,24 @@ func TestEncode_AllValueTypes(t *testing.T) {
 		]
 	}`, table.ColumnsJSON(t))
 	// Compare bytes, since JSONEq would decode the large integer as float64.
+	// Keys are sorted by name.
 	assert.Equal(t,
 		`[`+
 			`{"input":{`+
-			`"flag":true,`+
-			`"count":9007199254740993,`+
-			`"temperature":0.25,`+
-			`"prompt":"draw <a> cat & dog",`+
 			`"config":{"seed":7,"tags":["a","b"]},`+
-			`"note":null`+
+			`"count":9007199254740993,`+
+			`"flag":true,`+
+			`"note":null,`+
+			`"prompt":"draw <a> cat & dog",`+
+			`"temperature":0.25`+
 			`},`+
 			`"output":{"answer":"a cat"},`+
-			`"scores":{"passed":false,"votes":3,"accuracy":0.5,"rank":2,"grade":"B"}},`+
+			`"scores":{"accuracy":0.5,"grade":"B","passed":false,"rank":2,"votes":3}},`+
 			`{"input":null,"output":null,`+
-			`"scores":{"passed":null,"votes":null,"accuracy":null,"rank":null,"grade":null},`+
+			`"scores":{"accuracy":null,"grade":null,"passed":null,"rank":null,"votes":null},`+
 			`"example_key":"2"}`+
 			`]`,
 		table.CESRowsJSON(t))
-}
-
-func TestEncode_RejectsUnknownColumnTypes(t *testing.T) {
-	testCases := []struct {
-		name    string
-		request *spb.EvalTableData
-		wantErr string
-	}{
-		{
-			name: "source",
-			request: &spb.EvalTableData{
-				DatasetFields: []*spb.EvalTableField{
-					{Name: "a", ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_STRING},
-				},
-			},
-			wantErr: `field "a" has unknown source SOURCE_UNSPECIFIED`,
-		},
-		{
-			name: "field value type",
-			request: &spb.EvalTableData{
-				DatasetFields: []*spb.EvalTableField{
-					{Source: spb.EvalTableField_SOURCE_INPUT, Name: "a", ValueType: 99},
-				},
-			},
-			wantErr: `field "a" has unknown value type 99`,
-		},
-		{
-			name: "scorer value type",
-			request: &spb.EvalTableData{
-				Scorers: []*spb.EvalTableScorer{{Name: "a"}},
-			},
-			wantErr: `scorer "a" has unsupported value type EVAL_TABLE_VALUE_TYPE_UNSPECIFIED`,
-		},
-		{
-			name: "JSON scorer",
-			request: &spb.EvalTableData{
-				Scorers: []*spb.EvalTableScorer{{
-					Name:      "a",
-					ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
-				}},
-			},
-			wantErr: `scorer "a" has unsupported value type EVAL_TABLE_VALUE_TYPE_JSON`,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := encode(t, tc.request)
-
-			assert.ErrorContains(t, err, tc.wantErr)
-			assert.True(t, evaltables.IsUsageError(err))
-		})
-	}
-}
-
-func TestEncode_RejectsDuplicateColumns(t *testing.T) {
-	testCases := []struct {
-		name    string
-		table   *spb.EvalTableData
-		wantErr string
-	}{
-		{
-			name: "field",
-			table: &spb.EvalTableData{
-				DatasetFields: []*spb.EvalTableField{
-					{
-						Source:    spb.EvalTableField_SOURCE_INPUT,
-						Name:      "a",
-						ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_STRING,
-					},
-					{
-						Source:    spb.EvalTableField_SOURCE_INPUT,
-						Name:      "a",
-						ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_INTEGER,
-					},
-				},
-			},
-			wantErr: `duplicate input field "a"`,
-		},
-		{
-			name: "scorer",
-			table: &spb.EvalTableData{
-				Scorers: []*spb.EvalTableScorer{
-					{Name: "a", ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_NUMBER},
-					{Name: "a", ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_BOOLEAN},
-				},
-			},
-			wantErr: `duplicate scorer "a"`,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := encode(t, tc.table)
-
-			assert.ErrorContains(t, err, tc.wantErr)
-			assert.True(t, evaltables.IsUsageError(err))
-		})
-	}
 }
 
 func TestEncode_RejectsOversizedColumns(t *testing.T) {

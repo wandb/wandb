@@ -52,11 +52,7 @@ func Encode(
 		return nil, usageError{err}
 	}
 
-	encoder, err := newRowEncoder(data, runPath)
-	if err != nil {
-		return nil, usageError{err}
-	}
-	cesRows, err := encoder.encodeRows(data.GetRows())
+	cesRows, err := newRowEncoder(data, runPath).encodeRows(data.GetRows())
 	if err != nil {
 		return nil, usageError{err}
 	}
