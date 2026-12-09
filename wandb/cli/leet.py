@@ -86,6 +86,7 @@ def leet() -> None:
         wandb leet console --last 50  Print the last console lines of a run as JSON
         wandb leet system --bins 60   Print a run's system metrics as JSON
         wandb leet session status     Steer the LEET open on a wandb directory
+        wandb leet mcp                Serve runs to an MCP client over stdio
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
 
 
@@ -659,7 +660,7 @@ def config() -> None:
     launch_config()
 
 
-@click.command()
+@leet.command()
 @click.help_option("-h", "--help")
 def mcp() -> None:
     """Serve local W&B runs to an MCP client over stdio.
@@ -668,7 +669,7 @@ def mcp() -> None:
 
     \b
     Example client configuration:
-        {"mcpServers": {"wandb": {"command": "wandb", "args": ["mcp"]}}}
+        {"mcpServers": {"wandb-leet": {"command": "wandb", "args": ["leet", "mcp"]}}}
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap the example.
     _run_core(_base_args("mcp"))
 
@@ -771,7 +772,7 @@ def _base_args(*command: str) -> list[str]:
         core_path = get_core_path()
     except WandbCoreNotAvailableError as e:
         get_telemetry_recorder().exception(
-            WandbCoreNotAvailableError(f"using `wandb {command[0]}`. failed with {e}"),
+            WandbCoreNotAvailableError(f"using `wandb leet`. failed with {e}"),
             attributes=e.context,
         )
         _fatal(str(e))
