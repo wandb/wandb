@@ -205,7 +205,11 @@ class _WandbSetup:
                 SageMaker.
             overrides: Additional settings to apply to the global settings.
         """
-        from wandb.sdk.wandb_settings import _HISTORY_VALUE_ENCODING_FIELDS, Settings
+        from wandb.sdk.wandb_settings import (
+            Settings,
+            _pop_history_value_encoding,
+            _split_settings_encoding,
+        )
 
         self._settings = Settings()
 
@@ -230,20 +234,8 @@ class _WandbSetup:
         self._logger.info("Loading settings from environment variables")
         self._settings_environ = os.environ.copy()
         env_updates = self._settings._extract_env_var_updates(self._settings_environ)
-        env_encoding = {
-            key: env_updates.pop(key)
-            for key in _HISTORY_VALUE_ENCODING_FIELDS
-            if key in env_updates
-        }
-        override_encoding = (
-            {
-                key: getattr(overrides, key)
-                for key in _HISTORY_VALUE_ENCODING_FIELDS
-                if key in overrides.model_fields_set
-            }
-            if overrides
-            else {}
-        )
+        env_encoding = _pop_history_value_encoding(env_updates)
+        override_updates, override_encoding = _split_settings_encoding(overrides)
         file_encoding = self._settings._update_from_system_settings(
             defer_history_encoding=bool(env_encoding or override_encoding),
         )
@@ -262,14 +254,8 @@ class _WandbSetup:
             sagemaker.set_global_settings(self._settings)
 
         # load settings from the passed init/setup settings
-        if overrides:
-            override_updates = {
-                field: getattr(overrides, field)
-                for field in overrides.model_fields_set
-                if field not in _HISTORY_VALUE_ENCODING_FIELDS
-            }
-            if override_updates:
-                self._settings.update_from_dict(override_updates)
+        if override_updates:
+            self._settings.update_from_dict(override_updates)
 
         merged_encoding = file_encoding | env_encoding | override_encoding
         if merged_encoding:

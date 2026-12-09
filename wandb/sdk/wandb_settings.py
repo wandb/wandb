@@ -2002,22 +2002,13 @@ class Settings(BaseModel, validate_assignment=True):
         defer_history_encoding: bool = False,
     ) -> dict[str, bool]:
         system_settings = self.read_system_settings()
-
-        if len(system_settings.sources) == 0:
+        if not system_settings.sources:
             return {}
-        elif len(system_settings.sources) == 1:
-            source_string = str(system_settings.sources[0])
-        else:
-            source_string = "\n" + "\n".join(
-                f"  {source}" for source in system_settings.sources
-            )
 
-        # Print at the start so that users can diagnose uncaught exceptions.
-        if not self.quiet and not self.silent and not env.is_silent():
-            printed_sources = True
+        source_string = _format_system_settings_sources(system_settings.sources)
+        printed_sources = not (self.quiet or self.silent or env.is_silent())
+        if printed_sources:
             wandb.termlog(f"Loading settings from {source_string}")
-        else:
-            printed_sources = False
 
         try:
             parsed_settings, encoding_overrides = _parse_system_settings(
@@ -2026,20 +2017,7 @@ class Settings(BaseModel, validate_assignment=True):
             if encoding_overrides and not defer_history_encoding:
                 self._validate_history_value_encoding_updates(encoding_overrides)
         except Exception as e:
-            if not printed_sources:
-                wandb.termerror(f"Failed to load settings from {source_string}")
-
-            if isinstance(e, ValidationError):
-                # Pydantic ValidationErrors have detailed messages that we can
-                # print without a stack trace.
-                wandb.termerror(str(e))
-
-            else:
-                # For all other errors, we need to dump a stack trace to make
-                # sure they're debuggable.
-                tb = traceback.format_exception(type(e), e, e.__traceback__)
-                wandb.termerror("".join(tb))
-
+            _report_system_settings_error(e, source_string, printed_sources)
             return {}
 
         # We parse and set in different steps so that we do not partially
@@ -2445,6 +2423,44 @@ class Settings(BaseModel, validate_assignment=True):
             os.path.join(self.x_jupyter_root, program)
         )
         self.program_relpath = program
+
+
+def _format_system_settings_sources(sources: Sequence[pathlib.Path]) -> str:
+    if len(sources) == 1:
+        return str(sources[0])
+    return "\n" + "\n".join(f"  {source}" for source in sources)
+
+
+def _report_system_settings_error(
+    error: Exception, source_string: str, printed_sources: bool
+) -> None:
+    if not printed_sources:
+        wandb.termerror(f"Failed to load settings from {source_string}")
+
+    if isinstance(error, ValidationError):
+        # Pydantic ValidationErrors have detailed messages that we can
+        # print without a stack trace.
+        wandb.termerror(str(error))
+    else:
+        # For all other errors, we need to dump a stack trace to make
+        # sure they're debuggable.
+        tb = traceback.format_exception(type(error), error, error.__traceback__)
+        wandb.termerror("".join(tb))
+
+
+def _pop_history_value_encoding(values: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: values.pop(key) for key in _HISTORY_VALUE_ENCODING_FIELDS if key in values
+    }
+
+
+def _split_settings_encoding(
+    settings: Settings | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    if settings is None:
+        return {}, {}
+    updates = {field: getattr(settings, field) for field in settings.model_fields_set}
+    return updates, _pop_history_value_encoding(updates)
 
 
 def _parse_settings_dict(
