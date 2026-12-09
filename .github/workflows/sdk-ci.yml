@@ -137,6 +137,17 @@ jobs:
         run: |
           uvx nox -vt proto-check
           uvx nox -vs codegen-check
+      - name: Check decode corpus immutability
+        if: github.event_name == 'pull_request'
+        run: |
+          changed=$(git diff -M --name-status --diff-filter=MDR HEAD^1 HEAD -- \
+            core/internal/filestream/proto/testdata/corpus/v1/ \
+            ':!core/internal/filestream/proto/testdata/corpus/v1/manifest.json')
+          if [ -n "$changed" ]; then
+            echo "::error::Existing decode corpus files under corpus/v1/ are immutable. Add new case files instead of modifying, deleting, or renaming existing ones."
+            echo "$changed"
+            exit 1
+          fi
       - name: Check that the package imports
         run: |
           uv venv .venv-deps
