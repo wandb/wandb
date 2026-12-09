@@ -51,12 +51,7 @@ func forEachDowngradedJSONL(
 		return fmt.Errorf("filestream: request contains both typed and JSONL history")
 	}
 
-	otherBytes := 0
-	for _, chunk := range data.Files {
-		for _, line := range chunk.Content {
-			otherBytes += len(line)
-		}
-	}
+	otherBytes := totalFileBytes(data.Files)
 
 	chunkOffset := int(data.TypedHistory.Offset)
 	var chunk []string
@@ -84,6 +79,26 @@ func forEachDowngradedJSONL(
 		return err
 	}
 
+	return emitDowngradedTail(data, chunkOffset, chunk, chunkBytes, otherBytes, maxBytes, emit)
+}
+
+func totalFileBytes(files map[string]OffsetAndContent) int {
+	total := 0
+	for _, chunk := range files {
+		for _, line := range chunk.Content {
+			total += len(line)
+		}
+	}
+	return total
+}
+
+func emitDowngradedTail(
+	data *FileStreamRequestJSON,
+	chunkOffset int,
+	chunk []string,
+	chunkBytes, otherBytes, maxBytes int,
+	emit func(*FileStreamRequestJSON) error,
+) error {
 	if len(chunk) == 0 {
 		req := *data
 		req.TypedHistory = nil
