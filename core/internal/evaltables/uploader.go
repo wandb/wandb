@@ -227,23 +227,31 @@ func (t *EncodedTable) writeCESRowsFile(
 		}
 	}()
 
-	writer := bufio.NewWriter(file)
-	for rowJSON, err := range encoder.encodeRows(wandbRows(ctx, gzReader)) {
+	t.nrows, err = writeCESRows(file, encoder.encodeRows(wandbRows(ctx, gzReader)))
+	return err
+}
+
+// writeCESRows writes each row's CES JSON on its own line and returns the
+// number of rows.
+func writeCESRows(w io.Writer, rows iter.Seq2[[]byte, error]) (int, error) {
+	writer := bufio.NewWriter(w)
+	nrows := 0
+	for rowJSON, err := range rows {
 		if err != nil {
-			return err
+			return nrows, err
 		}
-		t.nrows++
+		nrows++
 		if _, err := writer.Write(rowJSON); err != nil {
-			return fmt.Errorf("evaltables: failed to write CES rows file: %v", err)
+			return nrows, fmt.Errorf("evaltables: failed to write CES rows file: %v", err)
 		}
 		if err := writer.WriteByte('\n'); err != nil {
-			return fmt.Errorf("evaltables: failed to write CES rows file: %v", err)
+			return nrows, fmt.Errorf("evaltables: failed to write CES rows file: %v", err)
 		}
 	}
 	if err := writer.Flush(); err != nil {
-		return fmt.Errorf("evaltables: failed to write CES rows file: %v", err)
+		return nrows, fmt.Errorf("evaltables: failed to write CES rows file: %v", err)
 	}
-	return nil
+	return nrows, nil
 }
 
 // cesRowsFromFile returns the rows in a CES rows file.
