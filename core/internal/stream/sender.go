@@ -1410,16 +1410,6 @@ func (s *Sender) sendRequestUploadEvalTable(
 			})
 	}
 
-	if s.evalTableUploader == nil {
-		respond(&spb.UploadEvalTableResponse{
-			Error: &spb.ErrorInfo{
-				Code:    spb.ErrorInfo_UNSUPPORTED,
-				Message: "cannot log an EvalTable in offline mode",
-			},
-		})
-		return
-	}
-
 	op := s.operations.New(fmt.Sprintf("uploading eval table %s", msg.GetTable().GetName()))
 	ctx, cancel := context.WithCancel(op.Context(s.runWork.BeforeEndCtx()))
 	if request != nil {

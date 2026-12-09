@@ -15,7 +15,7 @@ import pytest
 import wandb
 from google.protobuf.descriptor import FieldDescriptor
 from google.protobuf.message import Message
-from wandb.errors import Error, UnsupportedError, UsageError
+from wandb.errors import Error, UsageError
 from wandb.proto import wandb_base_pb2 as bpb
 from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.proto import wandb_internal_pb2 as pb
@@ -946,7 +946,6 @@ def test_ces_error_uses_original_integer_column(deliver_upload_eval_table, run):
     ("code", "error_type", "message"),
     [
         (bpb.ErrorInfo.USAGE, UsageError, "^failed$"),
-        (bpb.ErrorInfo.UNSUPPORTED, UnsupportedError, "^failed$"),
         (bpb.ErrorInfo.UNKNOWN, Error, "^failed$"),
     ],
 )
