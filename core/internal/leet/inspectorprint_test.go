@@ -382,6 +382,8 @@ func TestQuerySummary(t *testing.T) {
 		"train/loss": map[string]any{"count": 2.0, "last": "NaN", "last_step": 1.0},
 		"val/loss":   map[string]any{"count": 1.0, "last": 2.0, "last_step": 0.0},
 		"note":       map[string]any{"count": 1.0, "last": "warmup", "last_step": 0.0},
+		// A nested metric, though media values have a count field too.
+		"stats.count": map[string]any{"count": 1.0, "last": 4.0, "last_step": 1.0},
 	}, all["history_keys"])
 	console := all["console"].([]any)
 	require.Len(t, console, 50)
@@ -401,7 +403,7 @@ func TestQuerySummary(t *testing.T) {
 	assert.Len(t, capped["history_keys"], 99)
 	assert.Equal(t, true, capped["truncated"])
 	assert.Len(t, capped["warnings"], 1)
-	assert.Len(t, querySummary(leet.SummaryQuery{Keys: []string{"*"}})["history_keys"], 104)
+	assert.Len(t, querySummary(leet.SummaryQuery{Keys: []string{"*"}})["history_keys"], 105)
 
 	some := querySummary(leet.SummaryQuery{Keys: []string{"val/*", "stats.count", "img", "nope"}})
 	assert.Equal(t, map[string]any{
@@ -410,7 +412,8 @@ func TestQuerySummary(t *testing.T) {
 		"img":      map[string]any{"_type": "image-file", "path": "i.png"},
 	}, some["summary"])
 	assert.Equal(t, map[string]any{
-		"val/loss": map[string]any{"count": 1.0, "last": 2.0, "last_step": 0.0},
+		"val/loss":    map[string]any{"count": 1.0, "last": 2.0, "last_step": 0.0},
+		"stats.count": map[string]any{"count": 1.0, "last": 4.0, "last_step": 1.0},
 	}, some["history_keys"])
 	assert.Equal(t, []any{`no key matches "nope"`}, some["warnings"])
 }
