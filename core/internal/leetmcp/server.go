@@ -39,7 +39,7 @@ const (
 
 var (
 	capabilities = map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}
-	serverInfo   = map[string]any{"name": "wandb", "version": version.Version}
+	serverInfo   = map[string]any{"name": "wandb-leet", "version": version.Version}
 )
 
 // The LEET panel: the MCP App that renders the result of leet_view in a
@@ -105,7 +105,7 @@ func Serve(stdin io.Reader, stdout, stderr io.Writer) error {
 		line, err := reader.ReadBytes('\n')
 		if resp := s.respond(line); resp != nil {
 			if resp.Error != nil {
-				fmt.Fprintf(stderr, "wandb mcp: %s\n", resp.Error.Message)
+				fmt.Fprintf(stderr, "wandb leet mcp: %s\n", resp.Error.Message)
 			}
 			if err := writeJSON(stdout, resp); err != nil {
 				return err
