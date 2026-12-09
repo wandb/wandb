@@ -1021,16 +1021,31 @@ def test_history_value_encoding_file_merges_with_env(
         wandb.teardown()
 
 
-def test_history_value_encoding_file_disabled_without_env_rejected(
+@pytest.mark.parametrize(
+    ("file_encoding", "env_typed"),
+    [
+        ("x_history_value_encoding_json = false\n", None),
+        (
+            "x_history_value_encoding_json = false\nx_history_value_encoding_typed = false\n",
+            "false",
+        ),
+    ],
+)
+def test_history_value_encoding_file_invalid_is_discarded(
     tmp_path: pathlib.Path,
     monkeypatch,
+    file_encoding: str,
+    env_typed: str | None,
 ):
     (tmp_path / "settings").write_text(
-        "[default]\nproject = file-project\nx_history_value_encoding_json = false\n"
+        f"[default]\nproject = file-project\n{file_encoding}"
     )
     monkeypatch.setenv("WANDB_CONFIG_DIR", str(tmp_path))
     monkeypatch.setenv("WANDB_MODE", "disabled")
-    monkeypatch.delenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", raising=False)
+    if env_typed is None:
+        monkeypatch.delenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", raising=False)
+    else:
+        monkeypatch.setenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", env_typed)
     wandb.teardown()
     try:
         wl = wandb.setup()

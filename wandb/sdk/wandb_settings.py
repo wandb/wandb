@@ -1999,7 +1999,7 @@ class Settings(BaseModel, validate_assignment=True):
     def _update_from_system_settings(
         self,
         *,
-        defer_history_encoding: bool = False,
+        higher_priority_encoding: dict[str, Any] | None = None,
     ) -> dict[str, bool]:
         system_settings = self.read_system_settings()
         if not system_settings.sources:
@@ -2010,12 +2010,17 @@ class Settings(BaseModel, validate_assignment=True):
         if printed_sources:
             wandb.termlog(f"Loading settings from {source_string}")
 
+        higher_encoding = higher_priority_encoding or {}
         try:
             parsed_settings, encoding_overrides = _parse_system_settings(
                 system_settings
             )
-            if encoding_overrides and not defer_history_encoding:
-                self._validate_history_value_encoding_updates(encoding_overrides)
+            if encoding_overrides and self._has_valid_history_value_encoding_updates(
+                higher_encoding
+            ):
+                self._validate_history_value_encoding_updates(
+                    encoding_overrides | higher_encoding
+                )
         except Exception as e:
             _report_system_settings_error(e, source_string, printed_sources)
             return {}
@@ -2026,7 +2031,7 @@ class Settings(BaseModel, validate_assignment=True):
         # Note that this runs validation functions a second time, but we expect
         # them to succeed.
         self.update_from_settings(parsed_settings)
-        if encoding_overrides and not defer_history_encoding:
+        if encoding_overrides and not higher_encoding:
             self.update_from_dict(encoding_overrides)
             return {}
         return encoding_overrides
@@ -2171,6 +2176,15 @@ class Settings(BaseModel, validate_assignment=True):
             {name: getattr(self, name) for name in type(self).model_fields}
             | encoding_updates
         )
+
+    def _has_valid_history_value_encoding_updates(
+        self, encoding_updates: dict[str, Any]
+    ) -> bool:
+        try:
+            self._validate_history_value_encoding_updates(encoding_updates)
+        except ValidationError:
+            return False
+        return True
 
     def update_from_dict(self, settings: dict[str, Any]) -> None:
         """Update settings from a dictionary.

@@ -237,7 +237,7 @@ class _WandbSetup:
         env_encoding = _pop_history_value_encoding(env_updates)
         override_updates, override_encoding = _split_settings_encoding(overrides)
         file_encoding = self._settings._update_from_system_settings(
-            defer_history_encoding=bool(env_encoding or override_encoding),
+            higher_priority_encoding=env_encoding | override_encoding,
         )
         self._settings.update_from_dict(env_updates)
 
