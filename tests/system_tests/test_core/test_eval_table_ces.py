@@ -136,7 +136,7 @@ def _assert_logged_to_ces(wandb_backend_spy, run: wandb.Run) -> None:
         "ncols": 5,
         "nrows": 2,
         "log_mode": "IMMUTABLE",
-        "evaluation_version_id": "eval-version-id",
+        "evaluation_version_id": create.body["evaluation_version_id"],
         "dataset_id": "dataset-id",
         "dataset_version_id": "dataset-version-id",
     }
