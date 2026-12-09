@@ -513,7 +513,11 @@ func historyRow(t *testing.T, items ...*spb.HistoryItem) *metricsbatch.Row {
 	return row
 }
 
-func historyUpload(t *testing.T, offset int64, rows ...*metricsbatch.Row) *filestreamv1.FileStreamUpload {
+func historyUpload(
+	t *testing.T,
+	offset int64,
+	rows ...*metricsbatch.Row,
+) *filestreamv1.FileStreamUpload {
 	t.Helper()
 	b := metricsbatch.NewBuilder()
 	for _, r := range rows {
