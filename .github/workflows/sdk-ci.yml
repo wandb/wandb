@@ -140,7 +140,7 @@ jobs:
       - name: Check decode corpus immutability
         if: github.event_name == 'pull_request'
         run: |
-          changed=$(git diff -M --name-status --diff-filter=MDR HEAD^1 HEAD -- \
+          changed=$(git diff -M --name-status --diff-filter=MDRT HEAD^1 HEAD -- \
             core/internal/filestream/proto/testdata/corpus/v1/ \
             ':!core/internal/filestream/proto/testdata/corpus/v1/manifest.json')
           if [ -n "$changed" ]; then
