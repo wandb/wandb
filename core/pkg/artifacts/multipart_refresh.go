@@ -54,8 +54,8 @@ const (
 	// unless its URL was new.
 	partFailureMaybeExpired
 
-	// partFailureNoResponse means the upload got no response after the HTTP
-	// retries. The part is retried once with a new URL.
+	// partFailureNoResponse means the HTTP client used up its retries
+	// without a final response. The part is retried once with a new URL.
 	partFailureNoResponse
 )
 
@@ -72,102 +72,35 @@ type partFailure struct {
 
 // storageError is the XML error body of S3, GCS and S3 compatible storage.
 type storageError struct {
+	XMLName xml.Name `xml:"Error"`
 	Code    string
 	Message string
 }
 
 // parseStorageError reads a storage XML error from a response body.
 //
-// The body may be cut off, so it reads elements until the body ends. It
-// returns false if the body is not a storage XML error.
+// It returns false if the body is not a complete storage XML error.
 func parseStorageError(body []byte) (storageError, bool) {
+	var storageErr storageError
 	decoder := xml.NewDecoder(bytes.NewReader(body))
 	// The code and message are ASCII, so read any declared encoding as is.
 	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) {
 		return input, nil
 	}
-
-	var reader storageErrorReader
-	for {
-		token, err := decoder.Token()
-		if err != nil {
-			return reader.result, reader.isError
-		}
-		if !reader.read(token) {
-			return storageError{}, false
-		}
-	}
-}
-
-// storageErrorReader collects a storage error from XML tokens.
-type storageErrorReader struct {
-	result storageError
-
-	// isError is whether the root element is Error.
-	isError bool
-
-	// depth is the number of open elements.
-	depth int
-
-	// field is the name of the open element under the root, if any.
-	field string
-}
-
-// read handles the next token of the body. It returns false if the body is
-// not a storage XML error.
-func (r *storageErrorReader) read(token xml.Token) bool {
-	switch t := token.(type) {
-	case xml.StartElement:
-		r.depth++
-		if r.depth == 1 && t.Name.Local != "Error" {
-			return false
-		}
-		r.isError = true
-		if r.depth == 2 {
-			r.field = t.Name.Local
-		}
-	case xml.EndElement:
-		r.depth--
-		r.field = ""
-	case xml.CharData:
-		if r.depth == 2 {
-			r.addText(string(t))
-		}
-	}
-	return true
-}
-
-// addText adds text of the open field to the result.
-func (r *storageErrorReader) addText(text string) {
-	switch r.field {
-	case "Code":
-		r.result.Code += text
-	case "Message":
-		r.result.Message += text
-	}
+	return storageErr, decoder.Decode(&storageErr) == nil
 }
 
 // classifyPartFailure decides what to do with a part that failed to upload.
 //
 // It does not know whether the upload was cancelled. The caller checks that.
 func classifyPartFailure(err error) partFailure {
-	var requestErr *filetransfer.UploadRequestError
-	if errors.As(err, &requestErr) {
-		// Only a request that the HTTP client retried and gave up on counts.
-		// That includes storage answering with a 5xx status every time: by
-		// then the URL may have expired. An error that is not retried, like
-		// an untrusted certificate, fails as before.
-		//
-		// Storage that answered 429 every time is limiting requests. A new
-		// URL does not help with that, so it fails as before.
-		var retryErr *api.RetryError
-		if !errors.As(err, &retryErr) {
-			return partFailure{kind: partFailureFinal}
-		}
-		if retryErr.LastStatusCode == http.StatusTooManyRequests {
-			return partFailure{kind: partFailureFinal, statusCode: retryErr.LastStatusCode}
-		}
-		return partFailure{kind: partFailureNoResponse, statusCode: retryErr.LastStatusCode}
+	// A request that the HTTP client retried and gave up on, whether it got
+	// no response or a retryable status every time: by then the URL may
+	// have expired. An error that is not retried, like an untrusted
+	// certificate, fails as before.
+	var retryErr *api.RetryError
+	if errors.As(err, &retryErr) {
+		return partFailure{kind: partFailureNoResponse}
 	}
 
 	var httpErr *filetransfer.UploadHTTPError
@@ -270,28 +203,9 @@ func newMultipartURLRefresher(
 	logger *observability.CoreLogger,
 	fileInfo serverFileResponse,
 	parts []gql.UploadPartsInput,
-) (*multipartURLRefresher, error) {
-	if fileInfo.artifactID == "" {
-		return nil, fmt.Errorf("no artifact ID for multipart upload of %s", fileInfo.name)
-	}
-	if fileInfo.storagePath == nil {
-		return nil, fmt.Errorf("no storage path for multipart upload of %s", fileInfo.name)
-	}
-	if len(fileInfo.multipartUploadInfo) != len(parts) {
-		return nil, fmt.Errorf(
-			"expected %d part URLs for %s, got %d",
-			len(parts), fileInfo.name, len(fileInfo.multipartUploadInfo),
-		)
-	}
-
-	urls := make([]partURL, len(parts))
+) *multipartURLRefresher {
+	urls := make([]partURL, len(fileInfo.multipartUploadInfo))
 	for i, part := range fileInfo.multipartUploadInfo {
-		if part.PartNumber != parts[i].PartNumber {
-			return nil, fmt.Errorf(
-				"expected a URL for part %d of %s, got part %d",
-				parts[i].PartNumber, fileInfo.name, part.PartNumber,
-			)
-		}
 		urls[i] = partURL{url: part.UploadUrl, fetchedAt: fileInfo.receivedAt.Round(0)}
 	}
 
@@ -306,7 +220,7 @@ func newMultipartURLRefresher(
 		parts:         parts,
 		now:           func() time.Time { return time.Now().Round(0) },
 		urls:          urls,
-	}, nil
+	}
 }
 
 // urlForPart returns the URL to upload the part at index with, and when

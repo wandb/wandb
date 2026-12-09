@@ -12,10 +12,6 @@ import (
 type RetryError struct {
 	Inner      error
 	LastStatus string
-
-	// LastStatusCode is the HTTP status of the last response that was
-	// retried, or 0 if the last retry was not for a response.
-	LastStatusCode int
 }
 
 func (err *RetryError) Error() string {

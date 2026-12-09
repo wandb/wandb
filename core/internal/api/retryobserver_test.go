@@ -10,16 +10,14 @@ import (
 func TestRetryObserver(t *testing.T) {
 	ctx := withRetryObserver(context.Background())
 
-	setLastRetriedError(ctx, "some error", 429)
+	setLastRetriedError(ctx, "some error")
 
 	assert.Equal(t, "some error", lastRetriedError(ctx))
-	assert.Equal(t, 429, lastRetriedStatusCode(ctx))
 }
 
 func TestNoRetryObserver(t *testing.T) {
 	ctx := context.Background()
 
-	assert.NotPanics(t, func() { setLastRetriedError(ctx, "some error", 429) })
+	assert.NotPanics(t, func() { setLastRetriedError(ctx, "some error") })
 	assert.Empty(t, lastRetriedError(ctx))
-	assert.Zero(t, lastRetriedStatusCode(ctx))
 }

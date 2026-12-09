@@ -19,11 +19,7 @@ func (client *clientImpl) Do(req *retryablehttp.Request) (*http.Response, error)
 
 	if err != nil {
 		if lastStatus := lastRetriedError(req.Context()); lastStatus != "" {
-			return nil, &RetryError{
-				Inner:          err,
-				LastStatus:     lastStatus,
-				LastStatusCode: lastRetriedStatusCode(req.Context()),
-			}
+			return nil, &RetryError{Inner: err, LastStatus: lastStatus}
 		} else {
 			return nil, err
 		}

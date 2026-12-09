@@ -357,8 +357,6 @@ func TestDefaultFileTransfer_UploadConnectionClosed(t *testing.T) {
 
 	// Can be "EOF", "use of closed network connection" or others.
 	assert.Error(t, err)
-	var requestErr *filetransfer.UploadRequestError
-	assert.ErrorAs(t, err, &requestErr)
 }
 
 func TestDefaultFileTransfer_UploadErrorHasStatusAndBody(t *testing.T) {

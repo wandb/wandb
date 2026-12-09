@@ -663,33 +663,6 @@ func newUploadTask(
 	}
 }
 
-// multipartURLRefresher returns the refresher for a multipart upload, or nil
-// if its parts are uploaded without URL refresh.
-//
-// With a server that can sign new part URLs, a part that storage rejects
-// because its URL expired is retried with a new URL.
-func (as *ArtifactSaver) multipartURLRefresher(
-	fileInfo serverFileResponse,
-	partData []gql.UploadPartsInput,
-) *multipartURLRefresher {
-	if !as.serverRefreshesMultipartUploadURLs {
-		return nil
-	}
-
-	refresher, err := newMultipartURLRefresher(
-		as.ctx, as.graphqlClient, as.logger, fileInfo, partData,
-	)
-	if err != nil {
-		as.logger.Warn(
-			"artifacts: uploading without multipart URL refresh",
-			"fileName", fileInfo.name,
-			"error", err,
-		)
-		return nil
-	}
-	return refresher
-}
-
 // addMultipartPartTask queues the upload of the part at index.
 //
 // With a refresher, the part takes its URL from the refresher when it starts
@@ -747,7 +720,14 @@ func (as *ArtifactSaver) uploadMultipart(
 	// Record start time for network upload phase
 	uploadStartTime := time.Now()
 
-	refresher := as.multipartURLRefresher(fileInfo, partData)
+	// With a server that can sign new part URLs, a part that storage rejects
+	// because its URL expired is retried with a new URL.
+	var refresher *multipartURLRefresher
+	if as.serverRefreshesMultipartUploadURLs {
+		refresher = newMultipartURLRefresher(
+			as.ctx, as.graphqlClient, as.logger, fileInfo, partData,
+		)
+	}
 
 	partInfo := fileInfo.multipartUploadInfo
 	for i, part := range partInfo {

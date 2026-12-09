@@ -85,7 +85,7 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 	}
 	resp, err := ft.client.Do(req)
 	if err != nil {
-		return &UploadRequestError{Err: err}
+		return err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return newUploadHTTPError(resp)
@@ -131,16 +131,6 @@ func (e *UploadHTTPError) Error() string {
 	}
 	return fmt.Sprintf("%s: body: %s", prefix, string(e.Body))
 }
-
-// UploadRequestError is the error of an upload that got no response,
-// including after the HTTP client used up its retries.
-type UploadRequestError struct {
-	Err error
-}
-
-func (e *UploadRequestError) Error() string { return e.Err.Error() }
-
-func (e *UploadRequestError) Unwrap() error { return e.Err }
 
 // attachErrorResponseBody returns an error with the error prefix and
 // the first 1024 bytes of the response body. It closes the response

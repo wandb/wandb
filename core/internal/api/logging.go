@@ -63,7 +63,7 @@ func withRetryObservation(
 
 		case err != nil:
 			logger.Info("api: retrying error", "error", err)
-			setLastRetriedError(ctx, err.Error(), statusCodeOf(resp))
+			setLastRetriedError(ctx, err.Error())
 			wboperation.Get(ctx).MarkRetryingError(err)
 
 		case resp.StatusCode >= 400:
@@ -91,8 +91,7 @@ func withRetryObservation(
 			setLastRetriedError(ctx,
 				fmt.Sprintf("HTTP %d: %s",
 					resp.StatusCode,
-					bodyToLog),
-				resp.StatusCode)
+					bodyToLog))
 
 			// TODO: Report the attempt number & time to next retry.
 			wboperation.Get(ctx).MarkRetryingHTTPError(
@@ -130,12 +129,4 @@ func readResponseBodyUpToLimit(
 type readerAndCloser struct {
 	io.Reader
 	io.Closer
-}
-
-// statusCodeOf returns the HTTP status of a response, or 0 if there is none.
-func statusCodeOf(resp *http.Response) int {
-	if resp == nil {
-		return 0
-	}
-	return resp.StatusCode
 }
