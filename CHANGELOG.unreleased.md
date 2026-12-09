@@ -40,3 +40,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `key in run.summary` and `for key in run.summary` no longer raise `KeyError` (@dmitryduev in https://github.com/wandb/wandb/pull/13547)
 - `Registry.save()` no longer saves other staged changes when a rename is rejected, such as when the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
 - A live run keeps attempting to upload run data during temporary W&B server outages. This feature requires server version >=0.88.0 (@guanw in https://github.com/wandb/wandb/pull/13461)
+- Linking an artifact to a registry that doesn't exist now appends a hint explaining how to create it with `wandb.Api().create_registry()` or in the W&B App (@mrobers1982 in https://github.com/wandb/wandb/pull/13330)

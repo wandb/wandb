@@ -58,6 +58,7 @@ from wandb.sdk.lib.hashutil import (
 )
 from wandb.sdk.lib.paths import FilePathStr, LogicalPath, StrPath, URIStr
 from wandb.sdk.lib.runid import generate_fast_id, generate_id
+from wandb.sdk.lib.service.service_connection import WandbApiFailedError
 from wandb.sdk.mailbox import MailboxHandle
 from wandb.util import (
     alias_is_version_index,
@@ -129,6 +130,19 @@ logger = logging.getLogger(__name__)
 _MB: Final[int] = 1024 * 1024
 _FILE_EXECUTOR_WORKERS = 32
 _MP_EXECUTOR_WORKERS = 32
+
+# GraphQL error code the server returns when linking to a registry that doesn't exist.
+_REGISTRY_NOT_FOUND_CODE: Final[str] = "REGISTRY_NOT_FOUND"
+_REGISTRY_NOT_FOUND_HINT: Final[str] = (
+    "Create it with `wandb.Api().create_registry()` "
+    "or on the Registry page in the W&B App."
+)
+
+
+def _reraise_registry_not_found(err: WandbApiFailedError) -> None:
+    if err.response and err.response.graphql_error_code == _REGISTRY_NOT_FOUND_CODE:
+        base = (err.response.message or str(err)).rstrip(".")
+        raise CommError(f"{base}. {_REGISTRY_NOT_FOUND_HINT}", err) from err
 
 
 def _resolve_aliases(
@@ -2762,13 +2776,17 @@ class Artifact:
         # avoiding the need to re-fetch the linked artifact at the end.
         omit_fields, omit_variables = link_artifact_gql_options(service_api, gql_vars)
 
-        data = service_api.execute_graphql(
-            LINK_ARTIFACT_GQL,
-            variables=gql_vars,
-            omit_variables=omit_variables or None,
-            omit_fields=omit_fields,
-            parse=LinkArtifact.model_validate_json,
-        )
+        try:
+            data = service_api.execute_graphql(
+                LINK_ARTIFACT_GQL,
+                variables=gql_vars,
+                omit_variables=omit_variables or None,
+                omit_fields=omit_fields,
+                parse=LinkArtifact.model_validate_json,
+            )
+        except WandbApiFailedError as e:
+            _reraise_registry_not_found(e)
+            raise
 
         # Newer server versions can return artifactMembership directly in the response
         if (result := data.result) and (membership := result.artifact_membership):
