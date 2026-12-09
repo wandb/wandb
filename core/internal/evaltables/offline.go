@@ -20,8 +20,8 @@ const recordRowsDir = "eval-tables"
 // NewRecord validates an EvalTable that an offline run logs, and returns
 // the record that `wandb sync` uploads it from.
 //
-// The record names the table and its first version, so that the run's
-// history can reference them before the upload. NewRecord copies the
+// The record names the table's first version, so that the run's history
+// can reference it before the upload. NewRecord copies the
 // table's W&B rows file, if it has one, into syncDir, because the client
 // deletes it after the response.
 //
