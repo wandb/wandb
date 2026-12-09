@@ -599,7 +599,7 @@ class FilesRecord(_message.Message):
     def __init__(self, files: _Optional[_Iterable[_Union[FilesItem, _Mapping]]] = ..., _info: _Optional[_Union[_wandb_base_pb2._RecordInfo, _Mapping]] = ...) -> None: ...
 
 class FilesItem(_message.Message):
-    __slots__ = ("path", "policy", "type")
+    __slots__ = ("path", "policy", "type", "cleanup_eligible")
     class PolicyType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = ()
         NOW: _ClassVar[FilesItem.PolicyType]
@@ -621,10 +621,12 @@ class FilesItem(_message.Message):
     PATH_FIELD_NUMBER: _ClassVar[int]
     POLICY_FIELD_NUMBER: _ClassVar[int]
     TYPE_FIELD_NUMBER: _ClassVar[int]
+    CLEANUP_ELIGIBLE_FIELD_NUMBER: _ClassVar[int]
     path: str
     policy: FilesItem.PolicyType
     type: FilesItem.FileType
-    def __init__(self, path: _Optional[str] = ..., policy: _Optional[_Union[FilesItem.PolicyType, str]] = ..., type: _Optional[_Union[FilesItem.FileType, str]] = ...) -> None: ...
+    cleanup_eligible: bool
+    def __init__(self, path: _Optional[str] = ..., policy: _Optional[_Union[FilesItem.PolicyType, str]] = ..., type: _Optional[_Union[FilesItem.FileType, str]] = ..., cleanup_eligible: bool = ...) -> None: ...
 
 class FilesResult(_message.Message):
     __slots__ = ()

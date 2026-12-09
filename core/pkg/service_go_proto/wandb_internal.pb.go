@@ -3823,9 +3823,11 @@ type FilesItem struct {
 	// When to upload the file.
 	Policy FilesItem_PolicyType `protobuf:"varint,2,opt,name=policy,proto3,enum=wandb_internal.FilesItem_PolicyType" json:"policy,omitempty"`
 	// What kind of file it is.
-	Type          FilesItem_FileType `protobuf:"varint,3,opt,name=type,proto3,enum=wandb_internal.FilesItem_FileType" json:"type,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Type FilesItem_FileType `protobuf:"varint,3,opt,name=type,proto3,enum=wandb_internal.FilesItem_FileType" json:"type,omitempty"`
+	// Core may discard the run-local file after a successful transfer.
+	CleanupEligible bool `protobuf:"varint,4,opt,name=cleanup_eligible,json=cleanupEligible,proto3" json:"cleanup_eligible,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *FilesItem) Reset() {
@@ -3877,6 +3879,13 @@ func (x *FilesItem) GetType() FilesItem_FileType {
 		return x.Type
 	}
 	return FilesItem_OTHER
+}
+
+func (x *FilesItem) GetCleanupEligible() bool {
+	if x != nil {
+		return x.CleanupEligible
+	}
+	return false
 }
 
 type FilesResult struct {
@@ -12346,11 +12355,12 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\rSummaryResult\"q\n" +
 	"\vFilesRecord\x12/\n" +
 	"\x05files\x18\x01 \x03(\v2\x19.wandb_internal.FilesItemR\x05files\x121\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"\x80\x02\n" +
+	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"\xab\x02\n" +
 	"\tFilesItem\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12<\n" +
 	"\x06policy\x18\x02 \x01(\x0e2$.wandb_internal.FilesItem.PolicyTypeR\x06policy\x126\n" +
-	"\x04type\x18\x03 \x01(\x0e2\".wandb_internal.FilesItem.FileTypeR\x04type\"(\n" +
+	"\x04type\x18\x03 \x01(\x0e2\".wandb_internal.FilesItem.FileTypeR\x04type\x12)\n" +
+	"\x10cleanup_eligible\x18\x04 \x01(\bR\x0fcleanupEligible\"(\n" +
 	"\n" +
 	"PolicyType\x12\a\n" +
 	"\x03NOW\x10\x00\x12\a\n" +
