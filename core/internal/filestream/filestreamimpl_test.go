@@ -145,9 +145,9 @@ func TestHistoryEncodingNegotiation(t *testing.T) {
 		lookups     int
 		wantProto   bool
 	}{
-		{name: "default"},
-		{name: "explicit JSONL", setting: wrapperspb.String("jsonl")},
-		{name: "unknown", setting: wrapperspb.String("bad")},
+		{name: "default", lookups: 1},
+		{name: "explicit JSONL", setting: wrapperspb.String("jsonl"), lookups: 1},
+		{name: "unknown", setting: wrapperspb.String("bad"), lookups: 1},
 		{
 			name: "enabled", setting: wrapperspb.String("proto+v1"),
 			features:    `{"name":"FILESTREAM_PROTO_V1","isEnabled":true}`,
@@ -162,7 +162,7 @@ func TestHistoryEncodingNegotiation(t *testing.T) {
 			name: "absent", setting: wrapperspb.String("proto+v1"),
 			discoveryOK: true, lookups: 1,
 		},
-		{name: "lookup error", setting: wrapperspb.String("proto+v1"), lookups: 1},
+		{name: "lookup error", setting: wrapperspb.String("proto+v1"), lookups: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logger := observabilitytest.NewTestLogger(t)
@@ -181,8 +181,10 @@ func TestHistoryEncodingNegotiation(t *testing.T) {
 				mockGQL.StubMatchOnce(gqlmock.WithOpName("ServerFeaturesQuery"),
 					`{"serverInfo":{"features":[`+tc.features+`]}}`)
 			} else {
-				mockGQL.StubMatchWithError(gqlmock.WithOpName("ServerFeaturesQuery"),
-					errors.New("discovery failed"))
+				for range tc.lookups {
+					mockGQL.StubMatchWithError(gqlmock.WithOpName("ServerFeaturesQuery"),
+						errors.New("discovery failed"))
+				}
 			}
 			factory := FileStreamFactory{
 				BaseURL:         baseURL,
