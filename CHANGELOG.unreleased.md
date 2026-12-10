@@ -18,6 +18,8 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - The `Settings.clone()` method for safely deep-copying `wandb.Settings`. It can also be cloned with `copy.deepcopy()` (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - The `run.summary.items()` method, which returns all (key, value) pairs of a run's summary. Use `dict(run.summary.items())` to copy the summary, because `dict(run.summary)` runs in quadratic time (@dmitryduev in https://github.com/wandb/wandb/pull/13546)
+- `wandb.Video` accepts an `audio` argument, a `wandb.Audio` that becomes the audio track of the logged video (@geoffhardy in https://github.com/wandb/wandb/pull/13522)
+- `wandb.Audio` can be created from a `BytesIO` holding an encoded audio file (@geoffhardy in https://github.com/wandb/wandb/pull/13522)
 
 ### Changed
 
@@ -42,4 +44,5 @@ Section headings should be at level 3 (e.g. `### Added`).
 - A live run keeps attempting to upload run data during temporary W&B server outages. This feature requires server version >=0.88.0 (@guanw in https://github.com/wandb/wandb/pull/13461)
 - `Run.scan_history()` and `wandb leet <run-url>` no longer read a partly downloaded run history file after a download was interrupted or while another process is downloading it (@dmitryduev in https://github.com/wandb/wandb/pull/13554)
 - LEET no longer leaves out metrics logged as nested values named `count`, `size`, `width`, `height`, `path`, `format` or `caption`, which it took for the fields of a media value (@dmitryduev in https://github.com/wandb/wandb/pull/13566)
+- Attempting to perform an invalid state change on sweeps (`wandb sweep --pause` on a PENDING sweep, for example), no longer produces an error with a noisy stack trace (@nathancy-wandb in https://github.com/wandb/wandb/pull/13351)
 - Uploads of artifact files of 2 GiB or more no longer fail when their upload URLs expire mid-upload. This feature requires server version >=0.88.0 (@dwu-wb in https://github.com/wandb/wandb/pull/13532)
