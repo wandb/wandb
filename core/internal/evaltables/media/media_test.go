@@ -33,6 +33,7 @@ func TestExtensionType(t *testing.T) {
 		wantOK    bool
 	}{
 		{"image-file", "wandb-image", true},
+		{"image-list", "wandb-image-list", true},
 		{"audio-file", "wandb-audio", true},
 		{"video-file", "wandb-video", true},
 		{"html-file", "wandb-html", true},
