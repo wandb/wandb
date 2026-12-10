@@ -93,7 +93,11 @@ def serve_oauth(
             )
         )
 
-        thread = threading.Thread(target=asyncio.run, args=[server.serve([sock])])
+        thread = threading.Thread(
+            target=asyncio.run,
+            args=[server.serve([sock])],
+            daemon=True,
+        )
         thread.start()
         try:
             deadline = time.monotonic() + 10
