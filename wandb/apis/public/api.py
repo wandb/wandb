@@ -80,8 +80,8 @@ def _api_error_status(error: WandbApiFailedError) -> int | None:
     return error.response.http_status
 
 
-def _is_service_api_transport_error(error: BaseException | None) -> bool:
-    """Whether the error is a transport failure (timeout or no HTTP response).
+def _is_service_api_transient_error(error: BaseException | None) -> bool:
+    """Whether the error is a transport failure or a temporary HTTP failure.
 
     Existence checks should re-raise these instead of returning False, since
     the caller never got an authoritative answer about whether the resource
@@ -93,8 +93,12 @@ def _is_service_api_transport_error(error: BaseException | None) -> bool:
     return status in {
         None,
         HTTPStatus.REQUEST_TIMEOUT.value,
-        HTTPStatus.GATEWAY_TIMEOUT.value,
-    }
+        HTTPStatus.TOO_MANY_REQUESTS.value,
+    } or (
+        status is not None
+        and status >= HTTPStatus.INTERNAL_SERVER_ERROR.value
+        and status != HTTPStatus.NOT_IMPLEMENTED.value
+    )
 
 
 class Api:
@@ -1886,7 +1890,7 @@ class Api:
         try:
             self._artifact(name, type)
         except wandb.errors.CommError as e:
-            if _is_service_api_transport_error(e.exc):
+            if _is_service_api_transient_error(e.exc):
                 raise
             return False
         return True
@@ -1920,7 +1924,7 @@ class Api:
         try:
             self.artifact_collection(type, name)
         except wandb.errors.CommError as e:
-            if _is_service_api_transport_error(e.exc):
+            if _is_service_api_transient_error(e.exc):
                 raise
             return False
         return True
