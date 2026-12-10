@@ -9,7 +9,5 @@ func NewRemoteClientsForTest(client graphql.Client) *remoteClients {
 
 // The remote queries over given clients.
 var (
-	ListRemoteRunsWith     = listRemoteRuns
-	QueryRemoteSummaryWith = queryRemoteSummary
-	QueryRemoteConsoleWith = queryRemoteConsole
+	ListRemoteRunsWith = listRemoteRuns
 )

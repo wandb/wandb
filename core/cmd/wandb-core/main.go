@@ -975,7 +975,7 @@ func runLeetHistory(opts *leetOptions, _ *observability.CoreLogger) int {
 
 func runLeetSummary(opts *leetOptions, _ *observability.CoreLogger) int {
 	if opts.remoteRun != nil {
-		return queryExit(leet.QueryRemoteSummary(opts.remoteRun, opts.summaryQuery, os.Stdout))
+		return queryExit(leet.ErrRemoteNotAvailable)
 	}
 	return queryExit(
 		leet.QuerySummary(opts.wandbDir, opts.runFile, opts.run, opts.summaryQuery, os.Stdout))
@@ -983,7 +983,7 @@ func runLeetSummary(opts *leetOptions, _ *observability.CoreLogger) int {
 
 func runLeetConsole(opts *leetOptions, _ *observability.CoreLogger) int {
 	if opts.remoteRun != nil {
-		return queryExit(leet.QueryRemoteConsole(opts.remoteRun, opts.console, os.Stdout))
+		return queryExit(leet.ErrRemoteNotAvailable)
 	}
 	return queryExit(
 		leet.QueryConsole(opts.wandbDir, opts.runFile, opts.run, opts.console, os.Stdout))

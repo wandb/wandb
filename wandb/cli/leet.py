@@ -84,7 +84,6 @@ def leet() -> None:
         wandb leet history --keys K   Print a run's metric series as JSON
         wandb leet summary [PATH]     Print a run's state, metrics and console as JSON
         wandb leet console --last 50  Print the last console lines of a run as JSON
-        wandb leet summary <run-url>  The same for a run on the W&B server
         wandb leet system --bins 60   Print a run's system metrics as JSON
         wandb leet session status     Steer the LEET open on a wandb directory
         wandb leet mcp                Serve runs to an MCP client over stdio
@@ -415,11 +414,10 @@ def summary(path: str | None = None, run: str = "", keys: str = "") -> None:
         wandb leet summary
         wandb leet summary --keys 'val/*,train/loss'
         wandb leet summary ./wandb --run sim-unstable-L32
-        wandb leet summary https://wandb.ai/<entity>/<project>/runs/<run-id>
 
-    PATH can be a .wandb file, a run directory containing one, a wandb
-    directory, or the URL of a W&B run to read it from the server. If PATH
-    is not provided, the configured wandb directory is used.
+    PATH can be a .wandb file, a run directory containing one, or a
+    wandb directory. If PATH is not provided, the configured wandb
+    directory is used.
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
     launch_query("summary", path, run=run, keys=keys)
 
@@ -506,11 +504,10 @@ def console(
         wandb leet console --grep 'explosion|nan' --since 2026-06-24T06:50:00Z
         wandb leet console --since 10m
         wandb leet console --last 50 --follow
-        wandb leet console https://wandb.ai/<entity>/<project>/runs/<run-id>
 
-    PATH can be a .wandb file, a run directory containing one, a wandb
-    directory, or the URL of a W&B run to read it from the server. If PATH
-    is not provided, the configured wandb directory is used.
+    PATH can be a .wandb file, a run directory containing one, or a
+    wandb directory. If PATH is not provided, the configured wandb
+    directory is used.
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
     launch_query(
         "console",
