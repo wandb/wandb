@@ -86,12 +86,13 @@ func TestRecordRequest_ReportsBothBodySizes(t *testing.T) {
 		UncompressedBytes: 8192,
 		CompressedBytes:   1024,
 		Compressed:        true,
+		Result:            filestreamstats.RequestResultOK,
 	})
 	require.NoError(t, proxy.Shutdown(context.Background()))
 
 	count, ok := proxy.FindMetricWith(
 		filestreamstats.MetricRequestCount,
-		map[string]string{},
+		map[string]string{"request_result": filestreamstats.RequestResultOK},
 	)
 	require.True(t, ok)
 	assert.Equal(t, int64(1), count.Value)
@@ -109,6 +110,26 @@ func TestRecordRequest_ReportsBothBodySizes(t *testing.T) {
 	)
 	require.True(t, ok)
 	assert.InDelta(t, 8192.0, raw.HistogramSum, 1)
+}
+
+func TestRecordRequest_FailureIsCountedWithoutSize(t *testing.T) {
+	stats, proxy := newStats(t)
+
+	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
+		UncompressedBytes: 8192,
+		CompressedBytes:   1024,
+		Compressed:        true,
+		Result:            filestreamstats.RequestResultError,
+	})
+	require.NoError(t, proxy.Shutdown(context.Background()))
+
+	count, ok := proxy.FindMetricWith(
+		filestreamstats.MetricRequestCount,
+		map[string]string{"request_result": filestreamstats.RequestResultError},
+	)
+	require.True(t, ok)
+	assert.Equal(t, int64(1), count.Value)
+	assert.Empty(t, proxy.FindMetrics(filestreamstats.MetricRequestSize))
 }
 
 func TestRecordRun_NoDataReportsNothing(t *testing.T) {
@@ -145,10 +166,17 @@ func TestRecordFinish_TagsBytesSentAfterExit(t *testing.T) {
 
 	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
 		CompressedBytes: 512 << 20,
+		Result:          filestreamstats.RequestResultOK,
 	})
 	stats.StartFinish()
 	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
 		CompressedBytes: 2 << 20,
+		Result:          filestreamstats.RequestResultOK,
+	})
+	// Rejected requests don't count toward the bytes uploaded.
+	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
+		CompressedBytes: 64 << 20,
+		Result:          filestreamstats.RequestResultError,
 	})
 	stats.RecordFinish(t.Context())
 	require.NoError(t, proxy.Shutdown(context.Background()))
