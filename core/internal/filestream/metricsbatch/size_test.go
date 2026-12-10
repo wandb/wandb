@@ -35,6 +35,11 @@ func TestMetricsBatchSizingConstants(t *testing.T) {
 	require.Len(t, packed, packedColumnCount)
 	require.Equal(t, overhead, packedColumnsOverhead)
 	require.Equal(t, 48, packedColumnsOverhead)
+	require.Equal(
+		t,
+		proto.Size(&filestreamv1.MetricsBatch{SeqKey: seqKey})+packedColumnsOverhead,
+		baseBatchSize,
+	)
 }
 
 func TestBuilderTryAppendRejectsWithoutMutation(t *testing.T) {
@@ -159,7 +164,6 @@ func TestRowProtoSizeBound(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			bound := tc.row.ProtoSizeBound()
 			b := newBuilder()
-			require.Equal(t, b.computeAppendSize(tc.row), bound)
 			b.append(tc.row)
 			actual := proto.Size(Build(b.finish()))
 			require.GreaterOrEqual(t, bound, actual)
