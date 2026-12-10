@@ -20,7 +20,7 @@ from enum import IntEnum
 from types import TracebackType
 from typing import TYPE_CHECKING, Concatenate, Literal, TextIO, TypeVar
 
-from typing_extensions import Any, NamedTuple, ParamSpec
+from typing_extensions import Any, NamedTuple, ParamSpec, deprecated
 
 import wandb
 import wandb.env
@@ -33,6 +33,7 @@ from wandb.plot import CustomChart, Visualize
 from wandb.proto.wandb_internal_pb2 import (
     MetricRecord,
     PollExitResponse,
+    Record,
     Result,
     RunRecord,
 )
@@ -464,6 +465,7 @@ class Run:
 
     _run_status_checker: RunStatusChecker | None
     _run_messages: run_messages.RunMessages | None
+    _backup_sync_dir_handle: MailboxHandle[Result] | None
 
     _sampled_history: SampledHistoryResponse | None
     _final_summary: GetSummaryResponse | None
@@ -481,8 +483,6 @@ class Run:
     _is_attached: bool
     _is_finished: bool
     _settings: Settings
-
-    _forked: bool
 
     _launch_artifacts: dict[str, Any] | None
     _printer: printer.Printer
@@ -540,12 +540,10 @@ class Run:
         # namespacing filenames when logging media (for example, an image logged
         # at step 5 will include "5" in its filename).
         #
-        # It is incorrect in shared mode or for "attached" runs (run objects
-        # shared through multiprocessing).
+        # It is incorrect for resumed / forked runs, for shared mode, and for
+        # "attached" runs (run objects shared through multiprocessing).
         self._local_step = 0
 
-        self._starting_step = 0
-        self._start_runtime = 0
         # TODO: eventually would be nice to make this configurable using self._settings._start_time
         #  need to test (jhr): if you set start time to 2 days ago and run a test for 15 minutes,
         #  does the total time get calculated right (not as 2 days and 15 minutes)?
@@ -577,6 +575,7 @@ class Run:
         # Created when the run "starts".
         self._run_status_checker = None
         self._run_messages = None
+        self._backup_sync_dir_handle = None
 
         self._sampled_history = None
         self._final_summary = None
@@ -627,7 +626,6 @@ class Run:
         self._is_finished = False
 
         self._attach_pid = os.getpid()
-        self._forked = False
         # for now, use runid as attach id, this could/should be versioned in the future
         self._attach_id = self._settings.run_id
 
@@ -741,7 +739,7 @@ class Run:
     @_attach
     def settings(self) -> Settings:
         """A frozen copy of run's Settings object."""
-        return self._settings.model_copy(deep=True)
+        return self._settings.clone()
 
     @property
     @_log_to_run
@@ -888,19 +886,10 @@ class Run:
     @property
     @_log_to_run
     @_attach
+    @deprecated("start_time be removed in a future version")
     def start_time(self) -> float:
-        """Unix timestamp (in seconds) of when the run started."""
+        """Unix timestamp (in seconds) of when `wandb.init()` was called."""
         return self._start_time
-
-    @property
-    @_log_to_run
-    @_attach
-    def starting_step(self) -> int:
-        """The first step of the run.
-
-        <!-- lazydoc-ignore -->
-        """
-        return self._starting_step
 
     @property
     @_log_to_run
@@ -1400,6 +1389,9 @@ class Run:
 
         This function will return a mapping of the charts and a dot-separated
         key for each chart. Indicating the path to the chart in the data dictionary.
+
+        Nested dictionaries are replaced with copies, so that `data` is
+        the only dictionary modified here or by later processing.
         """
         keys_to_remove = set()
         charts: dict[str, Any] = {}
@@ -1412,7 +1404,8 @@ class Run:
                 keys_to_remove.add(k)
                 charts[key] = v
             elif isinstance(v, dict):
-                nested_charts = self._pop_all_charts(v, key)
+                data[k] = nested = v.copy()
+                nested_charts = self._pop_all_charts(nested, key)
                 charts.update(nested_charts)
 
         for k in keys_to_remove:
@@ -1522,16 +1515,6 @@ class Run:
         self._teardown_hooks = hooks
 
     def _set_run_obj(self, run_obj: RunRecord) -> None:  # noqa: C901
-        if run_obj.starting_step:
-            self._starting_step = run_obj.starting_step
-            self._local_step = run_obj.starting_step
-
-        if run_obj.start_time:
-            self._start_time = run_obj.start_time.ToMicroseconds() / 1e6
-
-        if run_obj.runtime:
-            self._start_runtime = run_obj.runtime
-
         # Grab the config from resuming
         if run_obj.config:
             c_dict = config_util.dict_no_value_from_proto_list(run_obj.config.update)
@@ -1573,9 +1556,6 @@ class Run:
                 self._settings.git_remote_url = run_obj.git.remote_url
             if run_obj.git.commit:
                 self._settings.git_commit = run_obj.git.commit
-
-        if run_obj.forked:
-            self._forked = run_obj.forked
 
     def _populate_git_info(self) -> None:
         from .lib.gitlib import GitRepo
@@ -2577,6 +2557,14 @@ class Run:
             self._interface.publish_python_packages(working_set())
 
         if self._interface:
+            if self._settings.backup_sync_dir_fn is not None:
+                record = Record()
+                record.request.wait_for_run_exit_flush.SetInParent()
+                interface = self._interface
+                self._backup_sync_dir_handle = self._wl.asyncer.run(
+                    lambda: interface.deliver_async(record)
+                )
+
             self._run_messages = run_messages.RunMessages(
                 self._wl.asyncer,
                 self._interface,
@@ -2654,10 +2642,14 @@ class Run:
             os.remove(self._settings.resume_fname)
 
     def _detect_and_apply_job_inputs(self) -> None:
-        """If the user has staged launch inputs, apply them to the run."""
-        from wandb.sdk.launch.inputs.internal import StagedLaunchInputs
+        """Apply launch inputs staged before the run started.
 
-        StagedLaunchInputs().apply(self)
+        Inputs are staged through `wandb.sdk.launch.inputs.internal`. If that
+        module was never imported, nothing is staged, and importing it here
+        would load all of `wandb.sdk.launch`.
+        """
+        if internal := sys.modules.get("wandb.sdk.launch.inputs.internal"):
+            internal.StagedLaunchInputs().apply(self)
 
     def _make_job_source_reqs(self) -> tuple[list[str], dict[str, Any], dict[str, Any]]:
         from wandb.util import working_set
@@ -2737,6 +2729,37 @@ class Run:
         else:
             return artifact
 
+    def _start_backup_sync_dir(self) -> threading.Thread | None:
+        handle = self._backup_sync_dir_handle
+        backup_fn = self._settings.backup_sync_dir_fn
+        if handle is None or backup_fn is None:
+            return None
+
+        sync_dir = pathlib.Path(self._settings.sync_dir)
+
+        def wait_for_exit_flush() -> None:
+            result = handle.wait_or(timeout=None)
+            if not result.response.HasField("wait_for_run_exit_flush_response"):
+                raise RuntimeError("Unexpected exit flush response")
+
+        def backup_sync_dir() -> None:
+            try:
+                wait_for_exit_flush()
+
+                backup_fn(sync_dir)
+            except Exception as exc:
+                logger.exception("Failed to back up the run's sync directory")
+                wandb.termerror(f"Failed to back up the run's sync directory: {exc}")
+
+        backup_thread = threading.Thread(
+            target=backup_sync_dir,
+            name="wandb-sync-dir-backup",
+            daemon=True,
+        )
+        backup_thread.start()
+
+        return backup_thread
+
     def _on_finish(self) -> None:
         """Shut down the run.
 
@@ -2762,6 +2785,8 @@ class Run:
 
         exit_handle = self._interface.deliver_exit(self._exit_code)
 
+        backup_thread = self._start_backup_sync_dir()
+
         with progress.progress_printer(
             self._printer,
             default_text="Finishing up...",
@@ -2776,6 +2801,9 @@ class Run:
                     self._interface,
                 ),
             )
+
+        if backup_thread is not None:
+            backup_thread.join()
 
         self._finish_timed_out = result.exit_result.timed_out
 

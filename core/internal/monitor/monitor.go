@@ -20,6 +20,7 @@ import (
 	"github.com/wandb/wandb/core/internal/runwork"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/sharedmode"
+	"github.com/wandb/wandb/core/internal/systemmetrics"
 
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -47,8 +48,15 @@ type SystemMonitor struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	// The state of the system monitor: stopped, running, or paused.
-	state atomic.Int32
+	// stateMu guards the two state booleans.
+	stateMu sync.Mutex
+
+	// Whether the monitor is paused and whether it's started.
+	//
+	// The monitor subscribes to wandb-symon only when it's running and not
+	// paused. It may be paused before it is started, in which case calling
+	// Start() does not create the subscription.
+	statePaused, stateStarted bool
 
 	// symon streams system metrics from the wandb-symon sidecar.
 	symon *Symon
@@ -80,8 +88,14 @@ type SystemMonitor struct {
 	// Unique identifier of the writer to the run.
 	writerID sharedmode.ClientID
 
-	// Information about the Git repository, if applicable.
-	git *spb.GitRepoRecord
+	// writer is set on typed samples, which are stored only when
+	// x_stats_typed is on.
+	writer *spb.WriterInfo
+
+	// sequence numbers the writer's samples, counting the ones symon dropped.
+	// It lives here because pausing and resuming the monitor starts a new
+	// subscription for the same writer.
+	sequence atomic.Uint64
 }
 
 // SystemMonitorFactory constructs a SystemMonitor.
@@ -126,6 +140,11 @@ func (f *SystemMonitorFactory) New(extraWork runwork.ExtraWork) *SystemMonitor {
 	if sm.settings.IsDisableStats() || sm.settings.IsDisableMachineInfo() {
 		sm.logger.Debug("monitor: disabled")
 		return sm
+	}
+
+	if sm.settings.IsStatsTyped() {
+		sm.writer = writerInfo(
+			sm.writerID, sm.settings.GetLabel(), sm.settings.GetStatsPid())
 	}
 
 	bufferSize := sm.settings.GetStatsBufferSize()
@@ -189,13 +208,16 @@ func openMetricsFilters(filters *spb.OpenMetricsFilters) []*spb.OpenMetricsFilte
 	return result
 }
 
-// GetState returns the current state of the SystemMonitor.
-func (sm *SystemMonitor) GetState() int32 {
-	return sm.state.Load()
+// TestOnlyIsSubscribed reports whether the system monitor has a subscription
+// to the wandb-symon process.
+func (sm *SystemMonitor) TestOnlyIsSubscribed() bool {
+	return sm.symon.TestOnlyIsSubscribed()
 }
 
 // probeExecutionContext collects information about the compute environment.
-func (sm *SystemMonitor) probeExecutionContext() *spb.Record {
+func (sm *SystemMonitor) probeExecutionContext(
+	git *spb.GitRepoRecord,
+) *spb.Record {
 	sm.logger.Debug("monitor: probing execution environment")
 
 	return &spb.Record{RecordType: &spb.Record_Environment{Environment: &spb.EnvironmentRecord{
@@ -213,7 +235,7 @@ func (sm *SystemMonitor) probeExecutionContext() *spb.Record {
 		Args:          sm.settings.GetArgs(),
 		Colab:         sm.settings.GetColabURL(),
 		StartedAt:     timestamppb.New(sm.settings.GetStartTime()),
-		Git:           sm.git,
+		Git:           git,
 		Slurm:         slurmEnvVars(),
 
 		WriterId: string(sm.writerID),
@@ -326,29 +348,22 @@ func (sm *SystemMonitor) probeResources() *spb.Record {
 // Start begins resource monitoring.
 //
 // It is safe to call Start multiple times; only a stopped monitor will initiate.
-func (sm *SystemMonitor) Start(git *spb.GitRepoRecord) {
+func (sm *SystemMonitor) Start() {
 	if sm == nil {
 		return
 	}
 
-	if !sm.state.CompareAndSwap(StateStopped, StateRunning) {
-		return // Already started or paused
-	}
+	sm.stateMu.Lock()
+	defer sm.stateMu.Unlock()
 
-	sm.git = git
-
-	if sm.settings.IsDisableStats() || sm.settings.IsDisableMachineInfo() {
-		return
-	}
-
-	sm.logger.Debug("monitor: starting")
-	sm.symon.Subscribe(sm.subscribeRequest(), sm.publish)
+	sm.stateStarted = true
+	sm.lockedUpdateSubscription()
 }
 
 // Probe collects environment and resource information.
 //
 // This operation may take some time, so we perform it on a best-effort basis.
-func (sm *SystemMonitor) Probe() {
+func (sm *SystemMonitor) Probe(git *spb.GitRepoRecord) {
 	if !sm.settings.IsDisableMeta() && !sm.settings.IsDisableMachineInfo() &&
 		sm.settings.IsPrimary() {
 		go func() {
@@ -356,9 +371,9 @@ func (sm *SystemMonitor) Probe() {
 
 			sm.extraWork.AddWorkOrCancel(
 				sm.ctx.Done(),
-				runwork.NoRequest(
-					runwork.WorkFromRecord(sm.probeExecutionContext()),
-				),
+				runwork.NoRequest(runwork.WorkFromRecord(
+					sm.probeExecutionContext(git),
+				)),
 			)
 
 			resources := sm.probeResources()
@@ -414,17 +429,35 @@ func (sm *SystemMonitor) telemetry(e *spb.EnvironmentRecord) *spb.TelemetryRecor
 // metrics are only collected when a cell is running. We do it this way
 // to prevent the overhead of starting and stopping the monitor for each cell.
 func (sm *SystemMonitor) Pause() {
-	if sm.state.CompareAndSwap(StateRunning, StatePaused) {
-		sm.logger.Debug("monitor: pausing")
-		sm.symon.Unsubscribe()
-	}
+	sm.logger.Debug("monitor: pausing")
+
+	sm.stateMu.Lock()
+	defer sm.stateMu.Unlock()
+
+	sm.statePaused = true
+	sm.lockedUpdateSubscription()
 }
 
 // Resume restarts the monitoring process after it has been paused.
 func (sm *SystemMonitor) Resume() {
-	if sm.state.CompareAndSwap(StatePaused, StateRunning) {
-		sm.logger.Debug("monitor: resuming")
+	sm.logger.Debug("monitor: resuming")
+
+	sm.stateMu.Lock()
+	defer sm.stateMu.Unlock()
+
+	sm.statePaused = false
+	sm.lockedUpdateSubscription()
+}
+
+// lockedUpdateSubscription subscribes or unsubscribes from wandb-symon
+// based on the current state.
+//
+// The state mutex must be held.
+func (sm *SystemMonitor) lockedUpdateSubscription() {
+	if sm.stateStarted && !sm.statePaused {
 		sm.symon.Subscribe(sm.subscribeRequest(), sm.publish)
+	} else {
+		sm.symon.Unsubscribe()
 	}
 }
 
@@ -432,31 +465,34 @@ func (sm *SystemMonitor) Resume() {
 //
 // It may block until ctx is done.
 func (sm *SystemMonitor) publish(ctx context.Context, response *spb.SubscribeResponse) {
-	metrics := response.GetRecord().GetStats()
-	if len(metrics.GetItem()) == 0 {
+	stats := systemmetrics.StatsRecord(response.GetSample())
+	if len(stats.GetItem()) == 0 {
 		return // nothing to do
 	}
 
 	// Push metrics to the in-memory buffer when enabled.
 	if sm.buffer != nil {
-		sm.buffer.Push(metrics)
+		sm.buffer.Push(stats)
 	}
 
 	// Label for custom grouping of stats, e.g. per node in a multi-node run.
 	if label := sm.settings.GetLabel(); label != "" {
-		for _, item := range metrics.Item {
+		for _, item := range stats.Item {
 			item.Key = fmt.Sprintf("%s/l:%s", item.Key, label)
 		}
 	}
 
-	record := &spb.Record{
-		RecordType: &spb.Record_Stats{
-			Stats: metrics,
-		},
+	if sample := response.GetSample(); sm.writer != nil && sample != nil {
+		sample.Writer = sm.writer
+		sample.Sequence = sm.sequence.Add(uint64(sample.GetDroppedSamples()) + 1)
+		stats.Sample = sample
 	}
+
 	sm.extraWork.AddWorkOrCancel(
 		ctx.Done(),
-		runwork.NoRequest(runwork.WorkFromRecord(record)),
+		runwork.NoRequest(runwork.WorkFromRecord(&spb.Record{
+			RecordType: &spb.Record_Stats{Stats: stats},
+		})),
 	)
 }
 
@@ -473,11 +509,8 @@ func (sm *SystemMonitor) GetBuffer() map[string][]Measurement {
 
 // Finish ends the subscription and releases the sidecar.
 func (sm *SystemMonitor) Finish() {
-	if sm == nil || sm.cancel == nil {
+	if sm == nil {
 		return
-	}
-	if sm.state.Swap(StateStopped) == StateStopped {
-		return // Already stopped
 	}
 
 	sm.logger.Debug("monitor: stopping")

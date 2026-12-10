@@ -48,7 +48,6 @@ func testParams(t *testing.T) runupserter.RunUpserterParams {
 		FeatureProvider:    featurechecker.NewPreloaded(nil),
 		GraphqlClientOrNil: nil,
 		Logger:             observabilitytest.NewTestLogger(t),
-		ClientID:           "test",
 		SyncStateStore:     syncStateStore,
 	}
 }
@@ -110,7 +109,6 @@ func TestInitRun_MakesCorrectRequest(t *testing.T) {
 					"test": {"value": 123},
 					"_wandb": {"value": {
 						"python_version": "test python",
-						"m": [],
 						"t": {
 							"4": "test python",
 							"12": "%s"
@@ -290,11 +288,8 @@ func TestInitRun_ReusesSyncStartState(t *testing.T) {
 	require.NoError(t, err)
 	defer upserter.Finish()
 
-	run := &spb.RunRecord{}
-	upserter.FillRunRecord(run)
 	// The values in the syncstate file take precedence over the loaded values.
-	assert.EqualValues(t, 6, run.StartingStep)
-	assert.EqualValues(t, 5, run.Runtime)
+	assert.EqualValues(t, 6, upserter.StartingStep())
 	assert.Equal(t, 5*time.Second, upserter.StartRuntime())
 }
 
@@ -488,7 +483,12 @@ func setupUpdateTest(t *testing.T) variablesForUpdateTest {
 	runupsertertest.StubUpsertBucket(t, mockClient)
 	runupsertertest.StubUpsertBucket(t, mockClient)
 
-	upserter, err := runupserter.InitRun(runRecord(&spb.RunRecord{}), params)
+	upserter, err := runupserter.InitRun(
+		runRecord(&spb.RunRecord{
+			SegmentId: "test",
+		}),
+		params,
+	)
 
 	require.NoError(t, err)
 	return variablesForUpdateTest{
@@ -504,7 +504,7 @@ func TestUpdate_Debounces(t *testing.T) {
 		vars.Upserter.Update(&spb.RunRecord{})
 		vars.Upserter.UpdateConfig(&spb.ConfigRecord{})
 		vars.Upserter.UpdateTelemetry(&spb.TelemetryRecord{})
-		vars.Upserter.UpdateMetrics(&spb.MetricRecord{})
+		vars.Upserter.UpdateMetrics(nil)
 		vars.Upserter.Finish()
 
 		requests := vars.MockClient.AllRequests()
@@ -548,7 +548,7 @@ func TestUpdateConfig_Uploads(t *testing.T) {
 			requests[1],
 			gqlmock.GQLVar("config", gqlmock.JSONEq(fmt.Sprintf(`
 					{
-						"_wandb": {"value": {"m": [], "t": {"12": "%s"}}},
+						"_wandb": {"value": {"t": {"12": "%s"}}},
 						"test key": {"value": "test value"}
 					}
 				`, version.Version))))
@@ -572,7 +572,9 @@ func TestUpdateEnvironment_Uploads(t *testing.T) {
 			requests[1],
 			gqlmock.GQLVar("config", gqlmock.JSONEq(fmt.Sprintf(`
 					{
-						"_wandb": {"value": {"m": [], "e": {"test": {"writerId": "test"}}, "t": {"12": "%s"}}}
+						"_wandb": {"value": {"e":
+							{"test": {"writerId": "test"}}, "t": {"12": "%s"}
+						}}
 					}
 				`, version.Version))))
 	})
@@ -595,7 +597,6 @@ func TestUpdateTelemetry_Uploads(t *testing.T) {
 					{
 						"_wandb": {"value": {
 							"python_version": "test python version",
-							"m": [],
 							"t": {
 								"4": "test python version",
 								"12": "%s"
@@ -610,7 +611,11 @@ func TestUpdateMetrics_Uploads(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		vars := setupUpdateTest(t)
 
-		vars.Upserter.UpdateMetrics(&spb.MetricRecord{Name: "test metric"})
+		vars.Upserter.UpdateMetrics([]map[string]any{{
+			"1": "test metric",
+			"6": []int{3},
+			"7": []any{},
+		}})
 		vars.Upserter.Finish()
 
 		requests := vars.MockClient.AllRequests()

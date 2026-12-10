@@ -115,6 +115,20 @@ const (
 	ServerFeature_ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD ServerFeature = 39
 	// Indicates that the server supports automation event SANDBOX_STATE.
 	ServerFeature_AUTOMATION_EVENT_SANDBOX_STATE ServerFeature = 40
+	// Indicates that the server supports paginating
+	// ArtifactCollectionMembership's aliases via `aliasesConnection`.
+	ServerFeature_ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION ServerFeature = 41
+	// Indicates that the server accepts typed system metrics
+	ServerFeature_TYPED_SYSTEM_METRICS ServerFeature = 42
+	// Indicates that the server supports Project.acceptsSummaryDelta, which says
+	// whether a run's filestream may send its summary as deltas.
+	ServerFeature_FILESTREAM_SUMMARY_DELTA ServerFeature = 43
+	// Indicates that the server marks every API response with the
+	// `X-Wandb-Server: gorilla` header.
+	//
+	// A filestream 404 without that header then likely came from something in
+	// front of the server, like a load balancer, rather than from the server.
+	ServerFeature_RESPONSE_ORIGIN_HEADER ServerFeature = 44
 )
 
 // Enum value maps for ServerFeature.
@@ -160,6 +174,10 @@ var (
 		38: "EVAL_TABLES_CES",
 		39: "ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD",
 		40: "AUTOMATION_EVENT_SANDBOX_STATE",
+		41: "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION",
+		42: "TYPED_SYSTEM_METRICS",
+		43: "FILESTREAM_SUMMARY_DELTA",
+		44: "RESPONSE_ORIGIN_HEADER",
 	}
 	ServerFeature_value = map[string]int32{
 		"SERVER_FEATURE_UNSPECIFIED":                           0,
@@ -202,6 +220,10 @@ var (
 		"EVAL_TABLES_CES":                                      38,
 		"ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD":              39,
 		"AUTOMATION_EVENT_SANDBOX_STATE":                       40,
+		"ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION":               41,
+		"TYPED_SYSTEM_METRICS":                                 42,
+		"FILESTREAM_SUMMARY_DELTA":                             43,
+		"RESPONSE_ORIGIN_HEADER":                               44,
 	}
 )
 
@@ -1731,34 +1753,32 @@ func (x *BranchPoint) GetMetric() string {
 // the backend returns when creating a new online run), and some fields may be
 // updated (like `entity` and `project`, which are determined through a query
 // if not given).
-//
-// After creating a run, the values in RunUpdateResult must be propagated to
-// the RunStartRequest. This is a legacy pattern that wandb-core uses to
-// communicate with itself. The updated run record may be returned to another
-// process that "attaches" to the run via the AttachResponse.
 type RunRecord struct {
-	state        protoimpl.MessageState `protogen:"open.v1"`
-	RunId        string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	Entity       string                 `protobuf:"bytes,2,opt,name=entity,proto3" json:"entity,omitempty"`
-	Project      string                 `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
-	Config       *ConfigRecord          `protobuf:"bytes,4,opt,name=config,proto3" json:"config,omitempty"`
-	Summary      *SummaryRecord         `protobuf:"bytes,5,opt,name=summary,proto3" json:"summary,omitempty"`
-	RunGroup     string                 `protobuf:"bytes,6,opt,name=run_group,json=runGroup,proto3" json:"run_group,omitempty"`
-	JobType      string                 `protobuf:"bytes,7,opt,name=job_type,json=jobType,proto3" json:"job_type,omitempty"`
-	DisplayName  string                 `protobuf:"bytes,8,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	Notes        string                 `protobuf:"bytes,9,opt,name=notes,proto3" json:"notes,omitempty"`
-	Tags         []string               `protobuf:"bytes,10,rep,name=tags,proto3" json:"tags,omitempty"`
-	Settings     *SettingsRecord        `protobuf:"bytes,11,opt,name=settings,proto3" json:"settings,omitempty"`
-	SweepId      string                 `protobuf:"bytes,12,opt,name=sweep_id,json=sweepId,proto3" json:"sweep_id,omitempty"`
-	Host         string                 `protobuf:"bytes,13,opt,name=host,proto3" json:"host,omitempty"`
-	StartingStep int64                  `protobuf:"varint,14,opt,name=starting_step,json=startingStep,proto3" json:"starting_step,omitempty"`
-	StorageId    string                 `protobuf:"bytes,16,opt,name=storage_id,json=storageId,proto3" json:"storage_id,omitempty"`
-	StartTime    *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
-	Resumed      bool                   `protobuf:"varint,18,opt,name=resumed,proto3" json:"resumed,omitempty"`
-	Telemetry    *TelemetryRecord       `protobuf:"bytes,19,opt,name=telemetry,proto3" json:"telemetry,omitempty"`
-	Runtime      int32                  `protobuf:"varint,20,opt,name=runtime,proto3" json:"runtime,omitempty"`
-	Git          *GitRepoRecord         `protobuf:"bytes,21,opt,name=git,proto3" json:"git,omitempty"`
-	Forked       bool                   `protobuf:"varint,22,opt,name=forked,proto3" json:"forked,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A unique ID for this run segment.
+	//
+	// This is essentially a unique ID for a transaction log. If a run consists
+	// of multiple resumed segments, each segment has a different ID. This is
+	// empty in older transaction logs.
+	SegmentId   string                 `protobuf:"bytes,25,opt,name=segment_id,json=segmentId,proto3" json:"segment_id,omitempty"`
+	RunId       string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Entity      string                 `protobuf:"bytes,2,opt,name=entity,proto3" json:"entity,omitempty"`
+	Project     string                 `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
+	Config      *ConfigRecord          `protobuf:"bytes,4,opt,name=config,proto3" json:"config,omitempty"`
+	Summary     *SummaryRecord         `protobuf:"bytes,5,opt,name=summary,proto3" json:"summary,omitempty"`
+	RunGroup    string                 `protobuf:"bytes,6,opt,name=run_group,json=runGroup,proto3" json:"run_group,omitempty"`
+	JobType     string                 `protobuf:"bytes,7,opt,name=job_type,json=jobType,proto3" json:"job_type,omitempty"`
+	DisplayName string                 `protobuf:"bytes,8,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	Notes       string                 `protobuf:"bytes,9,opt,name=notes,proto3" json:"notes,omitempty"`
+	Tags        []string               `protobuf:"bytes,10,rep,name=tags,proto3" json:"tags,omitempty"`
+	Settings    *SettingsRecord        `protobuf:"bytes,11,opt,name=settings,proto3" json:"settings,omitempty"`
+	SweepId     string                 `protobuf:"bytes,12,opt,name=sweep_id,json=sweepId,proto3" json:"sweep_id,omitempty"`
+	Host        string                 `protobuf:"bytes,13,opt,name=host,proto3" json:"host,omitempty"`
+	StorageId   string                 `protobuf:"bytes,16,opt,name=storage_id,json=storageId,proto3" json:"storage_id,omitempty"`
+	StartTime   *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	Resumed     bool                   `protobuf:"varint,18,opt,name=resumed,proto3" json:"resumed,omitempty"`
+	Telemetry   *TelemetryRecord       `protobuf:"bytes,19,opt,name=telemetry,proto3" json:"telemetry,omitempty"`
+	Git         *GitRepoRecord         `protobuf:"bytes,21,opt,name=git,proto3" json:"git,omitempty"`
 	// Information about the source if this is a fork or rewind of another run.
 	BranchPoint *BranchPoint `protobuf:"bytes,23,opt,name=branch_point,json=branchPoint,proto3" json:"branch_point,omitempty"`
 	// Whether syncing should resume an existing run.
@@ -1799,6 +1819,13 @@ func (x *RunRecord) ProtoReflect() protoreflect.Message {
 // Deprecated: Use RunRecord.ProtoReflect.Descriptor instead.
 func (*RunRecord) Descriptor() ([]byte, []int) {
 	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *RunRecord) GetSegmentId() string {
+	if x != nil {
+		return x.SegmentId
+	}
+	return ""
 }
 
 func (x *RunRecord) GetRunId() string {
@@ -1892,13 +1919,6 @@ func (x *RunRecord) GetHost() string {
 	return ""
 }
 
-func (x *RunRecord) GetStartingStep() int64 {
-	if x != nil {
-		return x.StartingStep
-	}
-	return 0
-}
-
 func (x *RunRecord) GetStorageId() string {
 	if x != nil {
 		return x.StorageId
@@ -1927,25 +1947,11 @@ func (x *RunRecord) GetTelemetry() *TelemetryRecord {
 	return nil
 }
 
-func (x *RunRecord) GetRuntime() int32 {
-	if x != nil {
-		return x.Runtime
-	}
-	return 0
-}
-
 func (x *RunRecord) GetGit() *GitRepoRecord {
 	if x != nil {
 		return x.Git
 	}
 	return nil
-}
-
-func (x *RunRecord) GetForked() bool {
-	if x != nil {
-		return x.Forked
-	}
-	return false
 }
 
 func (x *RunRecord) GetBranchPoint() *BranchPoint {
@@ -2151,11 +2157,25 @@ type RunExitRecord struct {
 	//
 	// This is used in "shared" mode by secondary nodes. Only the primary node
 	// for a run sets its completion state.
-	NotComplete   bool         `protobuf:"varint,3,opt,name=not_complete,json=notComplete,proto3" json:"not_complete,omitempty"`
-	Runtime       int32        `protobuf:"varint,2,opt,name=runtime,proto3" json:"runtime,omitempty"`
-	XInfo         *XRecordInfo `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	NotComplete bool `protobuf:"varint,3,opt,name=not_complete,json=notComplete,proto3" json:"not_complete,omitempty"`
+	// The total duration of the run in seconds.
+	//
+	// This is deprecated because it cannot be computed for offline resumed runs.
+	// The relative_time_ms should be used instead.
+	//
+	// This field is set only by older SDKs, and read only by newer SDKs.
+	// It is thus kept only for compatibility and can be removed when
+	// transaction log version 0 is unsupported.
+	Runtime int32 `protobuf:"varint,2,opt,name=runtime,proto3" json:"runtime,omitempty"`
+	// The duration of the run segment in milliseconds.
+	//
+	// In other words, this is relative to the start of the .wandb file (if one
+	// exists). In a resumed run, this is different from the "runtime", which is
+	// the time from the start of the run.
+	RelativeTimeMs *int64       `protobuf:"varint,4,opt,name=relative_time_ms,json=relativeTimeMs,proto3,oneof" json:"relative_time_ms,omitempty"`
+	XInfo          *XRecordInfo `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RunExitRecord) Reset() {
@@ -2205,6 +2225,13 @@ func (x *RunExitRecord) GetNotComplete() bool {
 func (x *RunExitRecord) GetRuntime() int32 {
 	if x != nil {
 		return x.Runtime
+	}
+	return 0
+}
+
+func (x *RunExitRecord) GetRelativeTimeMs() int64 {
+	if x != nil && x.RelativeTimeMs != nil {
+		return *x.RelativeTimeMs
 	}
 	return 0
 }
@@ -2498,12 +2525,18 @@ func (x *HistoryStep) GetNum() int64 {
 }
 
 type HistoryRecord struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Item          []*HistoryItem         `protobuf:"bytes,1,rep,name=item,proto3" json:"item,omitempty"`
-	Step          *HistoryStep           `protobuf:"bytes,2,opt,name=step,proto3" json:"step,omitempty"`
-	XInfo         *XRecordInfo           `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Item  []*HistoryItem         `protobuf:"bytes,1,rep,name=item,proto3" json:"item,omitempty"`
+	Step  *HistoryStep           `protobuf:"bytes,2,opt,name=step,proto3" json:"step,omitempty"`
+	// The time the step was logged relative to the start of this run segment.
+	//
+	// In other words, this is relative to the start of the .wandb file (if one
+	// exists). In a resumed run, this is different from the "runtime", which is
+	// the time from the start of the run.
+	RelativeTimeMs *int64       `protobuf:"varint,3,opt,name=relative_time_ms,json=relativeTimeMs,proto3,oneof" json:"relative_time_ms,omitempty"`
+	XInfo          *XRecordInfo `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *HistoryRecord) Reset() {
@@ -2548,6 +2581,13 @@ func (x *HistoryRecord) GetStep() *HistoryStep {
 		return x.Step
 	}
 	return nil
+}
+
+func (x *HistoryRecord) GetRelativeTimeMs() int64 {
+	if x != nil && x.RelativeTimeMs != nil {
+		return *x.RelativeTimeMs
+	}
+	return 0
 }
 
 func (x *HistoryRecord) GetXInfo() *XRecordInfo {
@@ -3615,12 +3655,17 @@ func (x *SummaryRecord) GetXInfo() *XRecordInfo {
 // key is supposedly more performant than nested_key, so nested_key should be
 // only used for nested keys.
 type SummaryItem struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	NestedKey     []string               `protobuf:"bytes,2,rep,name=nested_key,json=nestedKey,proto3" json:"nested_key,omitempty"`
-	ValueJson     string                 `protobuf:"bytes,16,opt,name=value_json,json=valueJson,proto3" json:"value_json,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Key       string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	NestedKey []string               `protobuf:"bytes,2,rep,name=nested_key,json=nestedKey,proto3" json:"nested_key,omitempty"`
+	ValueJson string                 `protobuf:"bytes,16,opt,name=value_json,json=valueJson,proto3" json:"value_json,omitempty"`
+	// Whether this is exactly the key's latest history value.
+	//
+	// This is false for `define_metric(..., summary="last")` because the value
+	// in this case is the JSON `{"last": X}` instead of `X` itself.
+	LatestFromHistory bool `protobuf:"varint,3,opt,name=latest_from_history,json=latestFromHistory,proto3" json:"latest_from_history,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SummaryItem) Reset() {
@@ -3672,6 +3717,13 @@ func (x *SummaryItem) GetValueJson() string {
 		return x.ValueJson
 	}
 	return ""
+}
+
+func (x *SummaryItem) GetLatestFromHistory() bool {
+	if x != nil {
+		return x.LatestFromHistory
+	}
+	return false
 }
 
 type SummaryResult struct {
@@ -3865,11 +3917,14 @@ func (*FilesResult) Descriptor() ([]byte, []int) {
 
 // StatsRecord: system metrics
 type StatsRecord struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	StatsType     StatsRecord_StatsType  `protobuf:"varint,1,opt,name=stats_type,json=statsType,proto3,enum=wandb_internal.StatsRecord_StatsType" json:"stats_type,omitempty"`
-	Timestamp     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
-	Item          []*StatsItem           `protobuf:"bytes,3,rep,name=item,proto3" json:"item,omitempty"`
-	XInfo         *XRecordInfo           `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	StatsType StatsRecord_StatsType  `protobuf:"varint,1,opt,name=stats_type,json=statsType,proto3,enum=wandb_internal.StatsRecord_StatsType" json:"stats_type,omitempty"`
+	Timestamp *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	// The legacy string-keyed form of the sample.
+	Item []*StatsItem `protobuf:"bytes,3,rep,name=item,proto3" json:"item,omitempty"`
+	// The typed form of the same sample, stored when x_stats_typed is on.
+	Sample        *SystemMetricsSample `protobuf:"bytes,4,opt,name=sample,proto3" json:"sample,omitempty"`
+	XInfo         *XRecordInfo         `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3921,6 +3976,13 @@ func (x *StatsRecord) GetTimestamp() *timestamppb.Timestamp {
 func (x *StatsRecord) GetItem() []*StatsItem {
 	if x != nil {
 		return x.Item
+	}
+	return nil
+}
+
+func (x *StatsRecord) GetSample() *SystemMetricsSample {
+	if x != nil {
+		return x.Sample
 	}
 	return nil
 }
@@ -5024,7 +5086,7 @@ func (*AlertResult) Descriptor() ([]byte, []int) {
 // step with a PartialHistoryRequest, which produces artificial Records
 // when a step is committed).
 //
-// Next ID: 85
+// Next ID: 86
 type Request struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to RequestType:
@@ -5040,7 +5102,6 @@ type Request struct {
 	//	*Request_SampledHistory
 	//	*Request_PartialHistory
 	//	*Request_HistoryStep
-	//	*Request_RunStart
 	//	*Request_CheckVersion
 	//	*Request_LogArtifact
 	//	*Request_DownloadArtifact
@@ -5063,6 +5124,7 @@ type Request struct {
 	//	*Request_JobInput
 	//	*Request_LinkArtifact
 	//	*Request_SyncFinish
+	//	*Request_WaitForRunExitFlush
 	//	*Request_Operations
 	//	*Request_ProbeSystemInfo
 	//	*Request_TestInject
@@ -5202,15 +5264,6 @@ func (x *Request) GetHistoryStep() *HistoryStepRequest {
 	if x != nil {
 		if x, ok := x.RequestType.(*Request_HistoryStep); ok {
 			return x.HistoryStep
-		}
-	}
-	return nil
-}
-
-func (x *Request) GetRunStart() *RunStartRequest {
-	if x != nil {
-		if x, ok := x.RequestType.(*Request_RunStart); ok {
-			return x.RunStart
 		}
 	}
 	return nil
@@ -5414,6 +5467,15 @@ func (x *Request) GetSyncFinish() *SyncFinishRequest {
 	return nil
 }
 
+func (x *Request) GetWaitForRunExitFlush() *WaitForRunExitFlushRequest {
+	if x != nil {
+		if x, ok := x.RequestType.(*Request_WaitForRunExitFlush); ok {
+			return x.WaitForRunExitFlush
+		}
+	}
+	return nil
+}
+
 func (x *Request) GetOperations() *OperationStatsRequest {
 	if x != nil {
 		if x, ok := x.RequestType.(*Request_Operations); ok {
@@ -5487,10 +5549,6 @@ type Request_PartialHistory struct {
 
 type Request_HistoryStep struct {
 	HistoryStep *HistoryStepRequest `protobuf:"bytes,84,opt,name=history_step,json=historyStep,proto3,oneof"`
-}
-
-type Request_RunStart struct {
-	RunStart *RunStartRequest `protobuf:"bytes,11,opt,name=run_start,json=runStart,proto3,oneof"`
 }
 
 type Request_CheckVersion struct {
@@ -5581,6 +5639,10 @@ type Request_SyncFinish struct {
 	SyncFinish *SyncFinishRequest `protobuf:"bytes,81,opt,name=sync_finish,json=syncFinish,proto3,oneof"`
 }
 
+type Request_WaitForRunExitFlush struct {
+	WaitForRunExitFlush *WaitForRunExitFlushRequest `protobuf:"bytes,85,opt,name=wait_for_run_exit_flush,json=waitForRunExitFlush,proto3,oneof"`
+}
+
 type Request_Operations struct {
 	// Requests information about tasks the service is performing.
 	Operations *OperationStatsRequest `protobuf:"bytes,82,opt,name=operations,proto3,oneof"`
@@ -5616,8 +5678,6 @@ func (*Request_SampledHistory) isRequest_RequestType() {}
 func (*Request_PartialHistory) isRequest_RequestType() {}
 
 func (*Request_HistoryStep) isRequest_RequestType() {}
-
-func (*Request_RunStart) isRequest_RequestType() {}
 
 func (*Request_CheckVersion) isRequest_RequestType() {}
 
@@ -5663,6 +5723,8 @@ func (*Request_LinkArtifact) isRequest_RequestType() {}
 
 func (*Request_SyncFinish) isRequest_RequestType() {}
 
+func (*Request_WaitForRunExitFlush) isRequest_RequestType() {}
+
 func (*Request_Operations) isRequest_RequestType() {}
 
 func (*Request_ProbeSystemInfo) isRequest_RequestType() {}
@@ -5671,7 +5733,7 @@ func (*Request_TestInject) isRequest_RequestType() {}
 
 // Response: all non persistent responses to Requests
 //
-// Next ID: 75
+// Next ID: 77
 type Response struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to ResponseType:
@@ -5684,7 +5746,6 @@ type Response struct {
 	//	*Response_PollExitResponse
 	//	*Response_SampledHistoryResponse
 	//	*Response_HistoryStepResponse
-	//	*Response_RunStartResponse
 	//	*Response_CheckVersionResponse
 	//	*Response_LogArtifactResponse
 	//	*Response_DownloadArtifactResponse
@@ -5699,6 +5760,7 @@ type Response struct {
 	//	*Response_GetSystemMetricsResponse
 	//	*Response_LinkArtifactResponse
 	//	*Response_SyncResponse
+	//	*Response_WaitForRunExitFlushResponse
 	//	*Response_OperationsResponse
 	//	*Response_TestInjectResponse
 	ResponseType  isResponse_ResponseType `protobuf_oneof:"response_type"`
@@ -5810,15 +5872,6 @@ func (x *Response) GetHistoryStepResponse() *HistoryStepResponse {
 	if x != nil {
 		if x, ok := x.ResponseType.(*Response_HistoryStepResponse); ok {
 			return x.HistoryStepResponse
-		}
-	}
-	return nil
-}
-
-func (x *Response) GetRunStartResponse() *RunStartResponse {
-	if x != nil {
-		if x, ok := x.ResponseType.(*Response_RunStartResponse); ok {
-			return x.RunStartResponse
 		}
 	}
 	return nil
@@ -5950,6 +6003,15 @@ func (x *Response) GetSyncResponse() *SyncResponse {
 	return nil
 }
 
+func (x *Response) GetWaitForRunExitFlushResponse() *WaitForRunExitFlushResponse {
+	if x != nil {
+		if x, ok := x.ResponseType.(*Response_WaitForRunExitFlushResponse); ok {
+			return x.WaitForRunExitFlushResponse
+		}
+	}
+	return nil
+}
+
 func (x *Response) GetOperationsResponse() *OperationStatsResponse {
 	if x != nil {
 		if x, ok := x.ResponseType.(*Response_OperationsResponse); ok {
@@ -6002,10 +6064,6 @@ type Response_SampledHistoryResponse struct {
 
 type Response_HistoryStepResponse struct {
 	HistoryStepResponse *HistoryStepResponse `protobuf:"bytes,75,opt,name=history_step_response,json=historyStepResponse,proto3,oneof"`
-}
-
-type Response_RunStartResponse struct {
-	RunStartResponse *RunStartResponse `protobuf:"bytes,28,opt,name=run_start_response,json=runStartResponse,proto3,oneof"`
 }
 
 type Response_CheckVersionResponse struct {
@@ -6064,6 +6122,10 @@ type Response_SyncResponse struct {
 	SyncResponse *SyncResponse `protobuf:"bytes,70,opt,name=sync_response,json=syncResponse,proto3,oneof"`
 }
 
+type Response_WaitForRunExitFlushResponse struct {
+	WaitForRunExitFlushResponse *WaitForRunExitFlushResponse `protobuf:"bytes,76,opt,name=wait_for_run_exit_flush_response,json=waitForRunExitFlushResponse,proto3,oneof"`
+}
+
 type Response_OperationsResponse struct {
 	OperationsResponse *OperationStatsResponse `protobuf:"bytes,74,opt,name=operations_response,json=operationsResponse,proto3,oneof"`
 }
@@ -6087,8 +6149,6 @@ func (*Response_PollExitResponse) isResponse_ResponseType() {}
 func (*Response_SampledHistoryResponse) isResponse_ResponseType() {}
 
 func (*Response_HistoryStepResponse) isResponse_ResponseType() {}
-
-func (*Response_RunStartResponse) isResponse_ResponseType() {}
 
 func (*Response_CheckVersionResponse) isResponse_ResponseType() {}
 
@@ -6117,6 +6177,8 @@ func (*Response_GetSystemMetricsResponse) isResponse_ResponseType() {}
 func (*Response_LinkArtifactResponse) isResponse_ResponseType() {}
 
 func (*Response_SyncResponse) isResponse_ResponseType() {}
+
+func (*Response_WaitForRunExitFlushResponse) isResponse_ResponseType() {}
 
 func (*Response_OperationsResponse) isResponse_ResponseType() {}
 
@@ -9291,29 +9353,31 @@ func (x *RunStatusResponse) GetSyncTime() *timestamppb.Timestamp {
 	return nil
 }
 
-// RunStartRequest: start the run
-type RunStartRequest struct {
+// Waits until the transaction log has been flushed after the run's exit record.
+//
+// After this message is record has been received by a client
+// it signals that the transaction log file's contents are finalized and can be read by other programs,
+// for example to create a backup.
+type WaitForRunExitFlushRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Run           *RunRecord             `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
-	XInfo         *XRequestInfo          `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *RunStartRequest) Reset() {
-	*x = RunStartRequest{}
+func (x *WaitForRunExitFlushRequest) Reset() {
+	*x = WaitForRunExitFlushRequest{}
 	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RunStartRequest) String() string {
+func (x *WaitForRunExitFlushRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RunStartRequest) ProtoMessage() {}
+func (*WaitForRunExitFlushRequest) ProtoMessage() {}
 
-func (x *RunStartRequest) ProtoReflect() protoreflect.Message {
+func (x *WaitForRunExitFlushRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -9325,45 +9389,32 @@ func (x *RunStartRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use RunStartRequest.ProtoReflect.Descriptor instead.
-func (*RunStartRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use WaitForRunExitFlushRequest.ProtoReflect.Descriptor instead.
+func (*WaitForRunExitFlushRequest) Descriptor() ([]byte, []int) {
 	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{119}
 }
 
-func (x *RunStartRequest) GetRun() *RunRecord {
-	if x != nil {
-		return x.Run
-	}
-	return nil
-}
-
-func (x *RunStartRequest) GetXInfo() *XRequestInfo {
-	if x != nil {
-		return x.XInfo
-	}
-	return nil
-}
-
-type RunStartResponse struct {
+// Indicates the transaction log was successfully flushed.
+type WaitForRunExitFlushResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *RunStartResponse) Reset() {
-	*x = RunStartResponse{}
+func (x *WaitForRunExitFlushResponse) Reset() {
+	*x = WaitForRunExitFlushResponse{}
 	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RunStartResponse) String() string {
+func (x *WaitForRunExitFlushResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RunStartResponse) ProtoMessage() {}
+func (*WaitForRunExitFlushResponse) ProtoMessage() {}
 
-func (x *RunStartResponse) ProtoReflect() protoreflect.Message {
+func (x *WaitForRunExitFlushResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_wandb_proto_wandb_internal_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -9375,8 +9426,8 @@ func (x *RunStartResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use RunStartResponse.ProtoReflect.Descriptor instead.
-func (*RunStartResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use WaitForRunExitFlushResponse.ProtoReflect.Descriptor instead.
+func (*WaitForRunExitFlushResponse) Descriptor() ([]byte, []int) {
 	return file_wandb_proto_wandb_internal_proto_rawDescGZIP(), []int{120}
 }
 
@@ -11391,6 +11442,9 @@ type EnvironmentRecord struct {
 	//
 	// This ID distinguishes this writer's metadata from that of other writers
 	// that may be contributing to the same run.
+	//
+	// Deprecated in favor of RunRecord.segment_id. For compatibility with past
+	// SDK versions, both fields are set to the same value.
 	WriterId      string       `protobuf:"bytes,199,opt,name=writer_id,json=writerId,proto3" json:"writer_id,omitempty"`
 	XInfo         *XRecordInfo `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -12046,7 +12100,7 @@ var File_wandb_proto_wandb_internal_proto protoreflect.FileDescriptor
 
 const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\n" +
-	" wandb/proto/wandb_internal.proto\x12\x0ewandb_internal\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1cwandb/proto/wandb_base.proto\x1a!wandb/proto/wandb_telemetry.proto\"\x80\f\n" +
+	" wandb/proto/wandb_internal.proto\x12\x0ewandb_internal\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1cwandb/proto/wandb_base.proto\x1a&wandb/proto/wandb_system_metrics.proto\x1a!wandb/proto/wandb_telemetry.proto\"\x80\f\n" +
 	"\x06Record\x12\x10\n" +
 	"\x03num\x18\x01 \x01(\x03R\x03num\x129\n" +
 	"\ahistory\x18\x02 \x01(\v2\x1d.wandb_internal.HistoryRecordH\x00R\ahistory\x129\n" +
@@ -12118,8 +12172,10 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\vBranchPoint\x12\x10\n" +
 	"\x03run\x18\x01 \x01(\tR\x03run\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x01R\x05value\x12\x16\n" +
-	"\x06metric\x18\x03 \x01(\tR\x06metric\"\xf9\x06\n" +
-	"\tRunRecord\x12\x15\n" +
+	"\x06metric\x18\x03 \x01(\tR\x06metric\"\xd3\x06\n" +
+	"\tRunRecord\x12\x1d\n" +
+	"\n" +
+	"segment_id\x18\x19 \x01(\tR\tsegmentId\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x16\n" +
 	"\x06entity\x18\x02 \x01(\tR\x06entity\x12\x18\n" +
 	"\aproject\x18\x03 \x01(\tR\aproject\x124\n" +
@@ -12133,20 +12189,17 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	" \x03(\tR\x04tags\x12:\n" +
 	"\bsettings\x18\v \x01(\v2\x1e.wandb_internal.SettingsRecordR\bsettings\x12\x19\n" +
 	"\bsweep_id\x18\f \x01(\tR\asweepId\x12\x12\n" +
-	"\x04host\x18\r \x01(\tR\x04host\x12#\n" +
-	"\rstarting_step\x18\x0e \x01(\x03R\fstartingStep\x12\x1d\n" +
+	"\x04host\x18\r \x01(\tR\x04host\x12\x1d\n" +
 	"\n" +
 	"storage_id\x18\x10 \x01(\tR\tstorageId\x129\n" +
 	"\n" +
 	"start_time\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x12\x18\n" +
 	"\aresumed\x18\x12 \x01(\bR\aresumed\x12=\n" +
-	"\ttelemetry\x18\x13 \x01(\v2\x1f.wandb_internal.TelemetryRecordR\ttelemetry\x12\x18\n" +
-	"\aruntime\x18\x14 \x01(\x05R\aruntime\x12/\n" +
-	"\x03git\x18\x15 \x01(\v2\x1d.wandb_internal.GitRepoRecordR\x03git\x12\x16\n" +
-	"\x06forked\x18\x16 \x01(\bR\x06forked\x12>\n" +
+	"\ttelemetry\x18\x13 \x01(\v2\x1f.wandb_internal.TelemetryRecordR\ttelemetry\x12/\n" +
+	"\x03git\x18\x15 \x01(\v2\x1d.wandb_internal.GitRepoRecordR\x03git\x12>\n" +
 	"\fbranch_point\x18\x17 \x01(\v2\x1b.wandb_internal.BranchPointR\vbranchPoint\x12\x16\n" +
 	"\x06resume\x18\x18 \x01(\bR\x06resume\x121\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"C\n" +
+	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04InfoJ\x04\b\x0e\x10\x0fJ\x04\b\x14\x10\x15J\x04\b\x16\x10\x17\"C\n" +
 	"\rGitRepoRecord\x12\x1a\n" +
 	"\n" +
 	"remote_url\x18\x01 \x01(\tR\x06remote\x12\x16\n" +
@@ -12162,12 +12215,14 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\rCOMMUNICATION\x10\x01\x12\x12\n" +
 	"\x0eAUTHENTICATION\x10\x02\x12\t\n" +
 	"\x05USAGE\x10\x03\x12\x0f\n" +
-	"\vUNSUPPORTED\x10\x04\"\x9c\x01\n" +
+	"\vUNSUPPORTED\x10\x04\"\xe0\x01\n" +
 	"\rRunExitRecord\x12\x1b\n" +
 	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12!\n" +
 	"\fnot_complete\x18\x03 \x01(\bR\vnotComplete\x12\x18\n" +
-	"\aruntime\x18\x02 \x01(\x05R\aruntime\x121\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\",\n" +
+	"\aruntime\x18\x02 \x01(\x05R\aruntime\x12-\n" +
+	"\x10relative_time_ms\x18\x04 \x01(\x03H\x00R\x0erelativeTimeMs\x88\x01\x01\x121\n" +
+	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04InfoB\x13\n" +
+	"\x11_relative_time_ms\",\n" +
 	"\rRunExitResult\x12\x1b\n" +
 	"\ttimed_out\x18\x01 \x01(\bR\btimedOut\"H\n" +
 	"\x13RunPreemptingRecord\x121\n" +
@@ -12181,11 +12236,13 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\n" +
 	"value_json\x18\x10 \x01(\tR\tvalueJson\"\x1f\n" +
 	"\vHistoryStep\x12\x10\n" +
-	"\x03num\x18\x01 \x01(\x03R\x03num\"\xa4\x01\n" +
+	"\x03num\x18\x01 \x01(\x03R\x03num\"\xe8\x01\n" +
 	"\rHistoryRecord\x12/\n" +
 	"\x04item\x18\x01 \x03(\v2\x1b.wandb_internal.HistoryItemR\x04item\x12/\n" +
-	"\x04step\x18\x02 \x01(\v2\x1b.wandb_internal.HistoryStepR\x04step\x121\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"\x96\x02\n" +
+	"\x04step\x18\x02 \x01(\v2\x1b.wandb_internal.HistoryStepR\x04step\x12-\n" +
+	"\x10relative_time_ms\x18\x03 \x01(\x03H\x00R\x0erelativeTimeMs\x88\x01\x01\x121\n" +
+	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04InfoB\x13\n" +
+	"\x11_relative_time_ms\"\x96\x02\n" +
 	"\vHistoryItem\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1d\n" +
 	"\n" +
@@ -12278,13 +12335,14 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\rSummaryRecord\x123\n" +
 	"\x06update\x18\x01 \x03(\v2\x1b.wandb_internal.SummaryItemR\x06update\x123\n" +
 	"\x06remove\x18\x02 \x03(\v2\x1b.wandb_internal.SummaryItemR\x06remove\x121\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"]\n" +
+	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"\x8d\x01\n" +
 	"\vSummaryItem\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1d\n" +
 	"\n" +
 	"nested_key\x18\x02 \x03(\tR\tnestedKey\x12\x1d\n" +
 	"\n" +
-	"value_json\x18\x10 \x01(\tR\tvalueJson\"\x0f\n" +
+	"value_json\x18\x10 \x01(\tR\tvalueJson\x12.\n" +
+	"\x13latest_from_history\x18\x03 \x01(\bR\x11latestFromHistory\"\x0f\n" +
 	"\rSummaryResult\"q\n" +
 	"\vFilesRecord\x12/\n" +
 	"\x05files\x18\x01 \x03(\v2\x19.wandb_internal.FilesItemR\x05files\x121\n" +
@@ -12303,12 +12361,13 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x05WANDB\x10\x01\x12\t\n" +
 	"\x05MEDIA\x10\x02\x12\f\n" +
 	"\bARTIFACT\x10\x03J\x04\b\x10\x10\x11\"\r\n" +
-	"\vFilesResult\"\x88\x02\n" +
+	"\vFilesResult\"\xc5\x02\n" +
 	"\vStatsRecord\x12D\n" +
 	"\n" +
 	"stats_type\x18\x01 \x01(\x0e2%.wandb_internal.StatsRecord.StatsTypeR\tstatsType\x128\n" +
 	"\ttimestamp\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12-\n" +
-	"\x04item\x18\x03 \x03(\v2\x19.wandb_internal.StatsItemR\x04item\x121\n" +
+	"\x04item\x18\x03 \x03(\v2\x19.wandb_internal.StatsItemR\x04item\x12;\n" +
+	"\x06sample\x18\x04 \x01(\v2#.wandb_internal.SystemMetricsSampleR\x06sample\x121\n" +
 	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"\x17\n" +
 	"\tStatsType\x12\n" +
 	"\n" +
@@ -12401,7 +12460,7 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x05level\x18\x03 \x01(\tR\x05level\x12#\n" +
 	"\rwait_duration\x18\x04 \x01(\x03R\fwaitDuration\x121\n" +
 	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"\r\n" +
-	"\vAlertResult\"\xf6\x14\n" +
+	"\vAlertResult\"\xa0\x15\n" +
 	"\aRequest\x12D\n" +
 	"\vstop_status\x18\x01 \x01(\v2!.wandb_internal.StopStatusRequestH\x00R\n" +
 	"stopStatus\x12M\n" +
@@ -12416,8 +12475,7 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x0fsampled_history\x18\t \x01(\v2%.wandb_internal.SampledHistoryRequestH\x00R\x0esampledHistory\x12P\n" +
 	"\x0fpartial_history\x18\n" +
 	" \x01(\v2%.wandb_internal.PartialHistoryRequestH\x00R\x0epartialHistory\x12G\n" +
-	"\fhistory_step\x18T \x01(\v2\".wandb_internal.HistoryStepRequestH\x00R\vhistoryStep\x12>\n" +
-	"\trun_start\x18\v \x01(\v2\x1f.wandb_internal.RunStartRequestH\x00R\brunStart\x12J\n" +
+	"\fhistory_step\x18T \x01(\v2\".wandb_internal.HistoryStepRequestH\x00R\vhistoryStep\x12J\n" +
 	"\rcheck_version\x18\f \x01(\v2#.wandb_internal.CheckVersionRequestH\x00R\fcheckVersion\x12G\n" +
 	"\flog_artifact\x18\r \x01(\v2\".wandb_internal.LogArtifactRequestH\x00R\vlogArtifact\x12V\n" +
 	"\x11download_artifact\x18\x0e \x01(\v2'.wandb_internal.DownloadArtifactRequestH\x00R\x10downloadArtifact\x12@\n" +
@@ -12444,14 +12502,15 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\tjob_input\x18M \x01(\v2\x1f.wandb_internal.JobInputRequestH\x00R\bjobInput\x12J\n" +
 	"\rlink_artifact\x18N \x01(\v2#.wandb_internal.LinkArtifactRequestH\x00R\flinkArtifact\x12D\n" +
 	"\vsync_finish\x18Q \x01(\v2!.wandb_internal.SyncFinishRequestH\x00R\n" +
-	"syncFinish\x12G\n" +
+	"syncFinish\x12b\n" +
+	"\x17wait_for_run_exit_flush\x18U \x01(\v2*.wandb_internal.WaitForRunExitFlushRequestH\x00R\x13waitForRunExitFlush\x12G\n" +
 	"\n" +
 	"operations\x18R \x01(\v2%.wandb_internal.OperationStatsRequestH\x00R\n" +
 	"operations\x12T\n" +
 	"\x11probe_system_info\x18S \x01(\v2&.wandb_internal.ProbeSystemInfoRequestH\x00R\x0fprobeSystemInfo\x12E\n" +
 	"\vtest_inject\x18\xe8\a \x01(\v2!.wandb_internal.TestInjectRequestH\x00R\n" +
 	"testInjectB\x0e\n" +
-	"\frequest_typeJ\x04\b\x12\x10\x13J\x04\b\x16\x10\x17J\x04\bK\x10LJ\x04\bL\x10MJ\x04\bO\x10PJ\x04\bP\x10Q\"\xba\x11\n" +
+	"\frequest_typeJ\x04\b\v\x10\fJ\x04\b\x12\x10\x13J\x04\b\x16\x10\x17J\x04\bK\x10LJ\x04\bL\x10MJ\x04\bO\x10PJ\x04\bP\x10Q\"\xe4\x11\n" +
 	"\bResponse\x12R\n" +
 	"\x12keepalive_response\x18\x12 \x01(\v2!.wandb_internal.KeepaliveResponseH\x00R\x11keepaliveResponse\x12V\n" +
 	"\x14stop_status_response\x18\x13 \x01(\v2\".wandb_internal.StopStatusResponseH\x00R\x12stopStatusResponse\x12_\n" +
@@ -12460,8 +12519,7 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x14get_summary_response\x18\x19 \x01(\v2\".wandb_internal.GetSummaryResponseH\x00R\x12getSummaryResponse\x12P\n" +
 	"\x12poll_exit_response\x18\x1a \x01(\v2 .wandb_internal.PollExitResponseH\x00R\x10pollExitResponse\x12b\n" +
 	"\x18sampled_history_response\x18\x1b \x01(\v2&.wandb_internal.SampledHistoryResponseH\x00R\x16sampledHistoryResponse\x12Y\n" +
-	"\x15history_step_response\x18K \x01(\v2#.wandb_internal.HistoryStepResponseH\x00R\x13historyStepResponse\x12P\n" +
-	"\x12run_start_response\x18\x1c \x01(\v2 .wandb_internal.RunStartResponseH\x00R\x10runStartResponse\x12\\\n" +
+	"\x15history_step_response\x18K \x01(\v2#.wandb_internal.HistoryStepResponseH\x00R\x13historyStepResponse\x12\\\n" +
 	"\x16check_version_response\x18\x1d \x01(\v2$.wandb_internal.CheckVersionResponseH\x00R\x14checkVersionResponse\x12Y\n" +
 	"\x15log_artifact_response\x18\x1e \x01(\v2#.wandb_internal.LogArtifactResponseH\x00R\x13logArtifactResponse\x12h\n" +
 	"\x1adownload_artifact_response\x18\x1f \x01(\v2(.wandb_internal.DownloadArtifactResponseH\x00R\x18downloadArtifactResponse\x12S\n" +
@@ -12475,10 +12533,11 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x11job_info_response\x18D \x01(\v2\x1f.wandb_internal.JobInfoResponseH\x00R\x0fjobInfoResponse\x12i\n" +
 	"\x1bget_system_metrics_response\x18E \x01(\v2(.wandb_internal.GetSystemMetricsResponseH\x00R\x18getSystemMetricsResponse\x12\\\n" +
 	"\x16link_artifact_response\x18G \x01(\v2$.wandb_internal.LinkArtifactResponseH\x00R\x14linkArtifactResponse\x12C\n" +
-	"\rsync_response\x18F \x01(\v2\x1c.wandb_internal.SyncResponseH\x00R\fsyncResponse\x12Y\n" +
+	"\rsync_response\x18F \x01(\v2\x1c.wandb_internal.SyncResponseH\x00R\fsyncResponse\x12t\n" +
+	" wait_for_run_exit_flush_response\x18L \x01(\v2+.wandb_internal.WaitForRunExitFlushResponseH\x00R\x1bwaitForRunExitFlushResponse\x12Y\n" +
 	"\x13operations_response\x18J \x01(\v2&.wandb_internal.OperationStatsResponseH\x00R\x12operationsResponse\x12W\n" +
 	"\x14test_inject_response\x18\xe8\a \x01(\v2\".wandb_internal.TestInjectResponseH\x00R\x12testInjectResponseB\x0f\n" +
-	"\rresponse_typeJ\x04\b \x10!J\x04\bH\x10IJ\x04\bI\x10J\"\xc7\x02\n" +
+	"\rresponse_typeJ\x04\b\x1c\x10\x1dJ\x04\b \x10!J\x04\bH\x10IJ\x04\bI\x10J\"\xc7\x02\n" +
 	"\fDeferRequest\x12=\n" +
 	"\x05state\x18\x01 \x01(\x0e2'.wandb_internal.DeferRequest.DeferStateR\x05state\"\xf7\x01\n" +
 	"\n" +
@@ -12696,11 +12755,9 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x11RunStatusResponse\x12(\n" +
 	"\x10sync_items_total\x18\x01 \x01(\x03R\x0esyncItemsTotal\x12,\n" +
 	"\x12sync_items_pending\x18\x02 \x01(\x03R\x10syncItemsPending\x127\n" +
-	"\tsync_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bsyncTime\"r\n" +
-	"\x0fRunStartRequest\x12+\n" +
-	"\x03run\x18\x01 \x01(\v2\x19.wandb_internal.RunRecordR\x03run\x122\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1c.wandb_internal._RequestInfoR\x04Info\"\x12\n" +
-	"\x10RunStartResponse\"r\n" +
+	"\tsync_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\bsyncTime\"\x1c\n" +
+	"\x1aWaitForRunExitFlushRequest\"\x1d\n" +
+	"\x1bWaitForRunExitFlushResponse\"r\n" +
 	"\x13CheckVersionRequest\x12'\n" +
 	"\x0fcurrent_version\x18\x01 \x01(\tR\x0ecurrentVersion\x122\n" +
 	"\x05_info\x18\xc8\x01 \x01(\v2\x1c.wandb_internal._RequestInfoR\x04Info\"\x89\x01\n" +
@@ -12928,7 +12985,7 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\finput_source\x18\x01 \x01(\v2\x1e.wandb_internal.JobInputSourceR\vinputSource\x12A\n" +
 	"\rinclude_paths\x18\x02 \x03(\v2\x1c.wandb_internal.JobInputPathR\fincludePaths\x12A\n" +
 	"\rexclude_paths\x18\x03 \x03(\v2\x1c.wandb_internal.JobInputPathR\fexcludePaths\x12!\n" +
-	"\finput_schema\x18\x04 \x01(\tR\vinputSchema*\xa0\v\n" +
+	"\finput_schema\x18\x04 \x01(\tR\vinputSchema*\xa0\f\n" +
 	"\rServerFeature\x12\x1e\n" +
 	"\x1aSERVER_FEATURE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fLARGE_FILENAMES\x10\x11\x12\x11\n" +
@@ -12971,7 +13028,11 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x16AUTOMATION_ACTION_ARIA\x10%\x12\x13\n" +
 	"\x0fEVAL_TABLES_CES\x10&\x12+\n" +
 	"'ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD\x10'\x12\"\n" +
-	"\x1eAUTOMATION_EVENT_SANDBOX_STATE\x10(\"\x04\b\b\x10\bB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
+	"\x1eAUTOMATION_EVENT_SANDBOX_STATE\x10(\x12*\n" +
+	"&ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION\x10)\x12\x18\n" +
+	"\x14TYPED_SYSTEM_METRICS\x10*\x12\x1c\n" +
+	"\x18FILESTREAM_SUMMARY_DELTA\x10+\x12\x1a\n" +
+	"\x16RESPONSE_ORIGIN_HEADER\x10,\"\x04\b\b\x10\bB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
 
 var (
 	file_wandb_proto_wandb_internal_proto_rawDescOnce sync.Once
@@ -13117,8 +13178,8 @@ var file_wandb_proto_wandb_internal_proto_goTypes = []any{
 	(*SampledHistoryResponse)(nil),              // 126: wandb_internal.SampledHistoryResponse
 	(*RunStatusRequest)(nil),                    // 127: wandb_internal.RunStatusRequest
 	(*RunStatusResponse)(nil),                   // 128: wandb_internal.RunStatusResponse
-	(*RunStartRequest)(nil),                     // 129: wandb_internal.RunStartRequest
-	(*RunStartResponse)(nil),                    // 130: wandb_internal.RunStartResponse
+	(*WaitForRunExitFlushRequest)(nil),          // 129: wandb_internal.WaitForRunExitFlushRequest
+	(*WaitForRunExitFlushResponse)(nil),         // 130: wandb_internal.WaitForRunExitFlushResponse
 	(*CheckVersionRequest)(nil),                 // 131: wandb_internal.CheckVersionRequest
 	(*CheckVersionResponse)(nil),                // 132: wandb_internal.CheckVersionResponse
 	(*JobInfoRequest)(nil),                      // 133: wandb_internal.JobInfoRequest
@@ -13167,7 +13228,8 @@ var file_wandb_proto_wandb_internal_proto_goTypes = []any{
 	(*XResultInfo)(nil),                         // 176: wandb_internal._ResultInfo
 	(*timestamppb.Timestamp)(nil),               // 177: google.protobuf.Timestamp
 	(structpb.NullValue)(0),                     // 178: google.protobuf.NullValue
-	(*XRequestInfo)(nil),                        // 179: wandb_internal._RequestInfo
+	(*SystemMetricsSample)(nil),                 // 179: wandb_internal.SystemMetricsSample
+	(*XRequestInfo)(nil),                        // 180: wandb_internal._RequestInfo
 }
 var file_wandb_proto_wandb_internal_proto_depIdxs = []int32{
 	29,  // 0: wandb_internal.Record.history:type_name -> wandb_internal.HistoryRecord
@@ -13252,27 +13314,27 @@ var file_wandb_proto_wandb_internal_proto_depIdxs = []int32{
 	7,   // 79: wandb_internal.StatsRecord.stats_type:type_name -> wandb_internal.StatsRecord.StatsType
 	177, // 80: wandb_internal.StatsRecord.timestamp:type_name -> google.protobuf.Timestamp
 	52,  // 81: wandb_internal.StatsRecord.item:type_name -> wandb_internal.StatsItem
-	175, // 82: wandb_internal.StatsRecord._info:type_name -> wandb_internal._RecordInfo
-	54,  // 83: wandb_internal.ArtifactRecord.manifest:type_name -> wandb_internal.ArtifactManifest
-	175, // 84: wandb_internal.ArtifactRecord._info:type_name -> wandb_internal._RecordInfo
-	57,  // 85: wandb_internal.ArtifactManifest.storage_policy_config:type_name -> wandb_internal.StoragePolicyConfigItem
-	55,  // 86: wandb_internal.ArtifactManifest.contents:type_name -> wandb_internal.ArtifactManifestEntry
-	56,  // 87: wandb_internal.ArtifactManifestEntry.extra:type_name -> wandb_internal.ExtraItem
-	175, // 88: wandb_internal.LinkArtifactRequest._info:type_name -> wandb_internal._RecordInfo
-	175, // 89: wandb_internal.TBRecord._info:type_name -> wandb_internal._RecordInfo
-	175, // 90: wandb_internal.AlertRecord._info:type_name -> wandb_internal._RecordInfo
-	83,  // 91: wandb_internal.Request.stop_status:type_name -> wandb_internal.StopStatusRequest
-	85,  // 92: wandb_internal.Request.network_status:type_name -> wandb_internal.NetworkStatusRequest
-	68,  // 93: wandb_internal.Request.defer:type_name -> wandb_internal.DeferRequest
-	75,  // 94: wandb_internal.Request.get_summary:type_name -> wandb_internal.GetSummaryRequest
-	73,  // 95: wandb_internal.Request.login:type_name -> wandb_internal.LoginRequest
-	69,  // 96: wandb_internal.Request.pause:type_name -> wandb_internal.PauseRequest
-	71,  // 97: wandb_internal.Request.resume:type_name -> wandb_internal.ResumeRequest
-	91,  // 98: wandb_internal.Request.poll_exit:type_name -> wandb_internal.PollExitRequest
-	124, // 99: wandb_internal.Request.sampled_history:type_name -> wandb_internal.SampledHistoryRequest
-	120, // 100: wandb_internal.Request.partial_history:type_name -> wandb_internal.PartialHistoryRequest
-	122, // 101: wandb_internal.Request.history_step:type_name -> wandb_internal.HistoryStepRequest
-	129, // 102: wandb_internal.Request.run_start:type_name -> wandb_internal.RunStartRequest
+	179, // 82: wandb_internal.StatsRecord.sample:type_name -> wandb_internal.SystemMetricsSample
+	175, // 83: wandb_internal.StatsRecord._info:type_name -> wandb_internal._RecordInfo
+	54,  // 84: wandb_internal.ArtifactRecord.manifest:type_name -> wandb_internal.ArtifactManifest
+	175, // 85: wandb_internal.ArtifactRecord._info:type_name -> wandb_internal._RecordInfo
+	57,  // 86: wandb_internal.ArtifactManifest.storage_policy_config:type_name -> wandb_internal.StoragePolicyConfigItem
+	55,  // 87: wandb_internal.ArtifactManifest.contents:type_name -> wandb_internal.ArtifactManifestEntry
+	56,  // 88: wandb_internal.ArtifactManifestEntry.extra:type_name -> wandb_internal.ExtraItem
+	175, // 89: wandb_internal.LinkArtifactRequest._info:type_name -> wandb_internal._RecordInfo
+	175, // 90: wandb_internal.TBRecord._info:type_name -> wandb_internal._RecordInfo
+	175, // 91: wandb_internal.AlertRecord._info:type_name -> wandb_internal._RecordInfo
+	83,  // 92: wandb_internal.Request.stop_status:type_name -> wandb_internal.StopStatusRequest
+	85,  // 93: wandb_internal.Request.network_status:type_name -> wandb_internal.NetworkStatusRequest
+	68,  // 94: wandb_internal.Request.defer:type_name -> wandb_internal.DeferRequest
+	75,  // 95: wandb_internal.Request.get_summary:type_name -> wandb_internal.GetSummaryRequest
+	73,  // 96: wandb_internal.Request.login:type_name -> wandb_internal.LoginRequest
+	69,  // 97: wandb_internal.Request.pause:type_name -> wandb_internal.PauseRequest
+	71,  // 98: wandb_internal.Request.resume:type_name -> wandb_internal.ResumeRequest
+	91,  // 99: wandb_internal.Request.poll_exit:type_name -> wandb_internal.PollExitRequest
+	124, // 100: wandb_internal.Request.sampled_history:type_name -> wandb_internal.SampledHistoryRequest
+	120, // 101: wandb_internal.Request.partial_history:type_name -> wandb_internal.PartialHistoryRequest
+	122, // 102: wandb_internal.Request.history_step:type_name -> wandb_internal.HistoryStepRequest
 	131, // 103: wandb_internal.Request.check_version:type_name -> wandb_internal.CheckVersionRequest
 	135, // 104: wandb_internal.Request.log_artifact:type_name -> wandb_internal.LogArtifactRequest
 	137, // 105: wandb_internal.Request.download_artifact:type_name -> wandb_internal.DownloadArtifactRequest
@@ -13295,18 +13357,18 @@ var file_wandb_proto_wandb_internal_proto_depIdxs = []int32{
 	166, // 122: wandb_internal.Request.job_input:type_name -> wandb_internal.JobInputRequest
 	60,  // 123: wandb_internal.Request.link_artifact:type_name -> wandb_internal.LinkArtifactRequest
 	98,  // 124: wandb_internal.Request.sync_finish:type_name -> wandb_internal.SyncFinishRequest
-	93,  // 125: wandb_internal.Request.operations:type_name -> wandb_internal.OperationStatsRequest
-	152, // 126: wandb_internal.Request.probe_system_info:type_name -> wandb_internal.ProbeSystemInfoRequest
-	117, // 127: wandb_internal.Request.test_inject:type_name -> wandb_internal.TestInjectRequest
-	140, // 128: wandb_internal.Response.keepalive_response:type_name -> wandb_internal.KeepaliveResponse
-	84,  // 129: wandb_internal.Response.stop_status_response:type_name -> wandb_internal.StopStatusResponse
-	86,  // 130: wandb_internal.Response.network_status_response:type_name -> wandb_internal.NetworkStatusResponse
-	74,  // 131: wandb_internal.Response.login_response:type_name -> wandb_internal.LoginResponse
-	76,  // 132: wandb_internal.Response.get_summary_response:type_name -> wandb_internal.GetSummaryResponse
-	92,  // 133: wandb_internal.Response.poll_exit_response:type_name -> wandb_internal.PollExitResponse
-	126, // 134: wandb_internal.Response.sampled_history_response:type_name -> wandb_internal.SampledHistoryResponse
-	123, // 135: wandb_internal.Response.history_step_response:type_name -> wandb_internal.HistoryStepResponse
-	130, // 136: wandb_internal.Response.run_start_response:type_name -> wandb_internal.RunStartResponse
+	129, // 125: wandb_internal.Request.wait_for_run_exit_flush:type_name -> wandb_internal.WaitForRunExitFlushRequest
+	93,  // 126: wandb_internal.Request.operations:type_name -> wandb_internal.OperationStatsRequest
+	152, // 127: wandb_internal.Request.probe_system_info:type_name -> wandb_internal.ProbeSystemInfoRequest
+	117, // 128: wandb_internal.Request.test_inject:type_name -> wandb_internal.TestInjectRequest
+	140, // 129: wandb_internal.Response.keepalive_response:type_name -> wandb_internal.KeepaliveResponse
+	84,  // 130: wandb_internal.Response.stop_status_response:type_name -> wandb_internal.StopStatusResponse
+	86,  // 131: wandb_internal.Response.network_status_response:type_name -> wandb_internal.NetworkStatusResponse
+	74,  // 132: wandb_internal.Response.login_response:type_name -> wandb_internal.LoginResponse
+	76,  // 133: wandb_internal.Response.get_summary_response:type_name -> wandb_internal.GetSummaryResponse
+	92,  // 134: wandb_internal.Response.poll_exit_response:type_name -> wandb_internal.PollExitResponse
+	126, // 135: wandb_internal.Response.sampled_history_response:type_name -> wandb_internal.SampledHistoryResponse
+	123, // 136: wandb_internal.Response.history_step_response:type_name -> wandb_internal.HistoryStepResponse
 	132, // 137: wandb_internal.Response.check_version_response:type_name -> wandb_internal.CheckVersionResponse
 	136, // 138: wandb_internal.Response.log_artifact_response:type_name -> wandb_internal.LogArtifactResponse
 	138, // 139: wandb_internal.Response.download_artifact_response:type_name -> wandb_internal.DownloadArtifactResponse
@@ -13321,99 +13383,98 @@ var file_wandb_proto_wandb_internal_proto_depIdxs = []int32{
 	80,  // 148: wandb_internal.Response.get_system_metrics_response:type_name -> wandb_internal.GetSystemMetricsResponse
 	61,  // 149: wandb_internal.Response.link_artifact_response:type_name -> wandb_internal.LinkArtifactResponse
 	99,  // 150: wandb_internal.Response.sync_response:type_name -> wandb_internal.SyncResponse
-	94,  // 151: wandb_internal.Response.operations_response:type_name -> wandb_internal.OperationStatsResponse
-	118, // 152: wandb_internal.Response.test_inject_response:type_name -> wandb_internal.TestInjectResponse
-	8,   // 153: wandb_internal.DeferRequest.state:type_name -> wandb_internal.DeferRequest.DeferState
-	179, // 154: wandb_internal.PauseRequest._info:type_name -> wandb_internal._RequestInfo
-	179, // 155: wandb_internal.ResumeRequest._info:type_name -> wandb_internal._RequestInfo
-	179, // 156: wandb_internal.LoginRequest._info:type_name -> wandb_internal._RequestInfo
-	179, // 157: wandb_internal.GetSummaryRequest._info:type_name -> wandb_internal._RequestInfo
-	46,  // 158: wandb_internal.GetSummaryResponse.item:type_name -> wandb_internal.SummaryItem
-	179, // 159: wandb_internal.GetSystemMetricsRequest._info:type_name -> wandb_internal._RequestInfo
-	177, // 160: wandb_internal.SystemMetricSample.timestamp:type_name -> google.protobuf.Timestamp
-	78,  // 161: wandb_internal.SystemMetricsBuffer.record:type_name -> wandb_internal.SystemMetricSample
-	167, // 162: wandb_internal.GetSystemMetricsResponse.system_metrics:type_name -> wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry
-	179, // 163: wandb_internal.StatusRequest._info:type_name -> wandb_internal._RequestInfo
-	179, // 164: wandb_internal.StopStatusRequest._info:type_name -> wandb_internal._RequestInfo
-	179, // 165: wandb_internal.NetworkStatusRequest._info:type_name -> wandb_internal._RequestInfo
-	87,  // 166: wandb_internal.NetworkStatusResponse.network_responses:type_name -> wandb_internal.HttpResponse
-	179, // 167: wandb_internal.InternalMessagesRequest._info:type_name -> wandb_internal._RequestInfo
-	90,  // 168: wandb_internal.InternalMessagesResponse.messages:type_name -> wandb_internal.InternalMessages
-	179, // 169: wandb_internal.PollExitRequest._info:type_name -> wandb_internal._RequestInfo
-	23,  // 170: wandb_internal.PollExitResponse.exit_result:type_name -> wandb_internal.RunExitResult
-	109, // 171: wandb_internal.PollExitResponse.pusher_stats:type_name -> wandb_internal.FilePusherStats
-	108, // 172: wandb_internal.PollExitResponse.file_counts:type_name -> wandb_internal.FileCounts
-	95,  // 173: wandb_internal.PollExitResponse.operation_stats:type_name -> wandb_internal.OperationStats
-	179, // 174: wandb_internal.OperationStatsRequest._info:type_name -> wandb_internal._RequestInfo
-	95,  // 175: wandb_internal.OperationStatsResponse.operation_stats:type_name -> wandb_internal.OperationStats
-	96,  // 176: wandb_internal.OperationStats.operations:type_name -> wandb_internal.Operation
-	96,  // 177: wandb_internal.Operation.subtasks:type_name -> wandb_internal.Operation
-	21,  // 178: wandb_internal.SyncResponse.error:type_name -> wandb_internal.ErrorInfo
-	177, // 179: wandb_internal.StatusReportRequest.sync_time:type_name -> google.protobuf.Timestamp
-	45,  // 180: wandb_internal.SummaryRecordRequest.summary:type_name -> wandb_internal.SummaryRecord
-	173, // 181: wandb_internal.TelemetryRecordRequest.telemetry:type_name -> wandb_internal.TelemetryRecord
-	179, // 182: wandb_internal.ServerInfoRequest._info:type_name -> wandb_internal._RequestInfo
-	112, // 183: wandb_internal.ServerInfoResponse.local_info:type_name -> wandb_internal.LocalInfo
-	106, // 184: wandb_internal.ServerInfoResponse.server_messages:type_name -> wandb_internal.ServerMessages
-	107, // 185: wandb_internal.ServerMessages.item:type_name -> wandb_internal.ServerMessage
-	9,   // 186: wandb_internal.FileTransferInfoRequest.type:type_name -> wandb_internal.FileTransferInfoRequest.TransferType
-	108, // 187: wandb_internal.FileTransferInfoRequest.file_counts:type_name -> wandb_internal.FileCounts
-	179, // 188: wandb_internal.ShutdownRequest._info:type_name -> wandb_internal._RequestInfo
-	179, // 189: wandb_internal.AttachRequest._info:type_name -> wandb_internal._RequestInfo
-	18,  // 190: wandb_internal.AttachResponse.run:type_name -> wandb_internal.RunRecord
-	21,  // 191: wandb_internal.AttachResponse.error:type_name -> wandb_internal.ErrorInfo
-	179, // 192: wandb_internal.TestInjectRequest._info:type_name -> wandb_internal._RequestInfo
-	30,  // 193: wandb_internal.PartialHistoryRequest.item:type_name -> wandb_internal.HistoryItem
-	28,  // 194: wandb_internal.PartialHistoryRequest.step:type_name -> wandb_internal.HistoryStep
-	119, // 195: wandb_internal.PartialHistoryRequest.action:type_name -> wandb_internal.HistoryAction
-	179, // 196: wandb_internal.PartialHistoryRequest._info:type_name -> wandb_internal._RequestInfo
-	179, // 197: wandb_internal.SampledHistoryRequest._info:type_name -> wandb_internal._RequestInfo
-	125, // 198: wandb_internal.SampledHistoryResponse.item:type_name -> wandb_internal.SampledHistoryItem
-	179, // 199: wandb_internal.RunStatusRequest._info:type_name -> wandb_internal._RequestInfo
-	177, // 200: wandb_internal.RunStatusResponse.sync_time:type_name -> google.protobuf.Timestamp
-	18,  // 201: wandb_internal.RunStartRequest.run:type_name -> wandb_internal.RunRecord
-	179, // 202: wandb_internal.RunStartRequest._info:type_name -> wandb_internal._RequestInfo
-	179, // 203: wandb_internal.CheckVersionRequest._info:type_name -> wandb_internal._RequestInfo
-	179, // 204: wandb_internal.JobInfoRequest._info:type_name -> wandb_internal._RequestInfo
-	53,  // 205: wandb_internal.LogArtifactRequest.artifact:type_name -> wandb_internal.ArtifactRecord
-	179, // 206: wandb_internal.LogArtifactRequest._info:type_name -> wandb_internal._RequestInfo
-	179, // 207: wandb_internal.DownloadArtifactRequest._info:type_name -> wandb_internal._RequestInfo
-	179, // 208: wandb_internal.KeepaliveRequest._info:type_name -> wandb_internal._RequestInfo
-	142, // 209: wandb_internal.GitSource.git_info:type_name -> wandb_internal.GitInfo
-	143, // 210: wandb_internal.Source.git:type_name -> wandb_internal.GitSource
-	141, // 211: wandb_internal.Source.artifact:type_name -> wandb_internal.ArtifactInfo
-	144, // 212: wandb_internal.Source.image:type_name -> wandb_internal.ImageSource
-	145, // 213: wandb_internal.JobSource.source:type_name -> wandb_internal.Source
-	146, // 214: wandb_internal.PartialJobArtifact.source_info:type_name -> wandb_internal.JobSource
-	147, // 215: wandb_internal.UseArtifactRecord.partial:type_name -> wandb_internal.PartialJobArtifact
-	175, // 216: wandb_internal.UseArtifactRecord._info:type_name -> wandb_internal._RecordInfo
-	179, // 217: wandb_internal.CancelRequest._info:type_name -> wandb_internal._RequestInfo
-	177, // 218: wandb_internal.EnvironmentRecord.started_at:type_name -> google.protobuf.Timestamp
-	19,  // 219: wandb_internal.EnvironmentRecord.git:type_name -> wandb_internal.GitRepoRecord
-	168, // 220: wandb_internal.EnvironmentRecord.disk:type_name -> wandb_internal.EnvironmentRecord.DiskEntry
-	154, // 221: wandb_internal.EnvironmentRecord.memory:type_name -> wandb_internal.MemoryInfo
-	155, // 222: wandb_internal.EnvironmentRecord.cpu:type_name -> wandb_internal.CpuInfo
-	156, // 223: wandb_internal.EnvironmentRecord.apple:type_name -> wandb_internal.AppleInfo
-	157, // 224: wandb_internal.EnvironmentRecord.gpu_nvidia:type_name -> wandb_internal.GpuNvidiaInfo
-	158, // 225: wandb_internal.EnvironmentRecord.gpu_amd:type_name -> wandb_internal.GpuAmdInfo
-	169, // 226: wandb_internal.EnvironmentRecord.slurm:type_name -> wandb_internal.EnvironmentRecord.SlurmEntry
-	159, // 227: wandb_internal.EnvironmentRecord.trainium:type_name -> wandb_internal.TrainiumInfo
-	160, // 228: wandb_internal.EnvironmentRecord.tpu:type_name -> wandb_internal.TPUInfo
-	161, // 229: wandb_internal.EnvironmentRecord.coreweave:type_name -> wandb_internal.CoreWeaveInfo
-	175, // 230: wandb_internal.EnvironmentRecord._info:type_name -> wandb_internal._RecordInfo
-	170, // 231: wandb_internal.PythonPackagesRequest.package:type_name -> wandb_internal.PythonPackagesRequest.PythonPackage
-	171, // 232: wandb_internal.JobInputSource.run_config:type_name -> wandb_internal.JobInputSource.RunConfigSource
-	172, // 233: wandb_internal.JobInputSource.file:type_name -> wandb_internal.JobInputSource.ConfigFileSource
-	165, // 234: wandb_internal.JobInputRequest.input_source:type_name -> wandb_internal.JobInputSource
-	164, // 235: wandb_internal.JobInputRequest.include_paths:type_name -> wandb_internal.JobInputPath
-	164, // 236: wandb_internal.JobInputRequest.exclude_paths:type_name -> wandb_internal.JobInputPath
-	79,  // 237: wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry.value:type_name -> wandb_internal.SystemMetricsBuffer
-	153, // 238: wandb_internal.EnvironmentRecord.DiskEntry.value:type_name -> wandb_internal.DiskInfo
-	239, // [239:239] is the sub-list for method output_type
-	239, // [239:239] is the sub-list for method input_type
-	239, // [239:239] is the sub-list for extension type_name
-	239, // [239:239] is the sub-list for extension extendee
-	0,   // [0:239] is the sub-list for field type_name
+	130, // 151: wandb_internal.Response.wait_for_run_exit_flush_response:type_name -> wandb_internal.WaitForRunExitFlushResponse
+	94,  // 152: wandb_internal.Response.operations_response:type_name -> wandb_internal.OperationStatsResponse
+	118, // 153: wandb_internal.Response.test_inject_response:type_name -> wandb_internal.TestInjectResponse
+	8,   // 154: wandb_internal.DeferRequest.state:type_name -> wandb_internal.DeferRequest.DeferState
+	180, // 155: wandb_internal.PauseRequest._info:type_name -> wandb_internal._RequestInfo
+	180, // 156: wandb_internal.ResumeRequest._info:type_name -> wandb_internal._RequestInfo
+	180, // 157: wandb_internal.LoginRequest._info:type_name -> wandb_internal._RequestInfo
+	180, // 158: wandb_internal.GetSummaryRequest._info:type_name -> wandb_internal._RequestInfo
+	46,  // 159: wandb_internal.GetSummaryResponse.item:type_name -> wandb_internal.SummaryItem
+	180, // 160: wandb_internal.GetSystemMetricsRequest._info:type_name -> wandb_internal._RequestInfo
+	177, // 161: wandb_internal.SystemMetricSample.timestamp:type_name -> google.protobuf.Timestamp
+	78,  // 162: wandb_internal.SystemMetricsBuffer.record:type_name -> wandb_internal.SystemMetricSample
+	167, // 163: wandb_internal.GetSystemMetricsResponse.system_metrics:type_name -> wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry
+	180, // 164: wandb_internal.StatusRequest._info:type_name -> wandb_internal._RequestInfo
+	180, // 165: wandb_internal.StopStatusRequest._info:type_name -> wandb_internal._RequestInfo
+	180, // 166: wandb_internal.NetworkStatusRequest._info:type_name -> wandb_internal._RequestInfo
+	87,  // 167: wandb_internal.NetworkStatusResponse.network_responses:type_name -> wandb_internal.HttpResponse
+	180, // 168: wandb_internal.InternalMessagesRequest._info:type_name -> wandb_internal._RequestInfo
+	90,  // 169: wandb_internal.InternalMessagesResponse.messages:type_name -> wandb_internal.InternalMessages
+	180, // 170: wandb_internal.PollExitRequest._info:type_name -> wandb_internal._RequestInfo
+	23,  // 171: wandb_internal.PollExitResponse.exit_result:type_name -> wandb_internal.RunExitResult
+	109, // 172: wandb_internal.PollExitResponse.pusher_stats:type_name -> wandb_internal.FilePusherStats
+	108, // 173: wandb_internal.PollExitResponse.file_counts:type_name -> wandb_internal.FileCounts
+	95,  // 174: wandb_internal.PollExitResponse.operation_stats:type_name -> wandb_internal.OperationStats
+	180, // 175: wandb_internal.OperationStatsRequest._info:type_name -> wandb_internal._RequestInfo
+	95,  // 176: wandb_internal.OperationStatsResponse.operation_stats:type_name -> wandb_internal.OperationStats
+	96,  // 177: wandb_internal.OperationStats.operations:type_name -> wandb_internal.Operation
+	96,  // 178: wandb_internal.Operation.subtasks:type_name -> wandb_internal.Operation
+	21,  // 179: wandb_internal.SyncResponse.error:type_name -> wandb_internal.ErrorInfo
+	177, // 180: wandb_internal.StatusReportRequest.sync_time:type_name -> google.protobuf.Timestamp
+	45,  // 181: wandb_internal.SummaryRecordRequest.summary:type_name -> wandb_internal.SummaryRecord
+	173, // 182: wandb_internal.TelemetryRecordRequest.telemetry:type_name -> wandb_internal.TelemetryRecord
+	180, // 183: wandb_internal.ServerInfoRequest._info:type_name -> wandb_internal._RequestInfo
+	112, // 184: wandb_internal.ServerInfoResponse.local_info:type_name -> wandb_internal.LocalInfo
+	106, // 185: wandb_internal.ServerInfoResponse.server_messages:type_name -> wandb_internal.ServerMessages
+	107, // 186: wandb_internal.ServerMessages.item:type_name -> wandb_internal.ServerMessage
+	9,   // 187: wandb_internal.FileTransferInfoRequest.type:type_name -> wandb_internal.FileTransferInfoRequest.TransferType
+	108, // 188: wandb_internal.FileTransferInfoRequest.file_counts:type_name -> wandb_internal.FileCounts
+	180, // 189: wandb_internal.ShutdownRequest._info:type_name -> wandb_internal._RequestInfo
+	180, // 190: wandb_internal.AttachRequest._info:type_name -> wandb_internal._RequestInfo
+	18,  // 191: wandb_internal.AttachResponse.run:type_name -> wandb_internal.RunRecord
+	21,  // 192: wandb_internal.AttachResponse.error:type_name -> wandb_internal.ErrorInfo
+	180, // 193: wandb_internal.TestInjectRequest._info:type_name -> wandb_internal._RequestInfo
+	30,  // 194: wandb_internal.PartialHistoryRequest.item:type_name -> wandb_internal.HistoryItem
+	28,  // 195: wandb_internal.PartialHistoryRequest.step:type_name -> wandb_internal.HistoryStep
+	119, // 196: wandb_internal.PartialHistoryRequest.action:type_name -> wandb_internal.HistoryAction
+	180, // 197: wandb_internal.PartialHistoryRequest._info:type_name -> wandb_internal._RequestInfo
+	180, // 198: wandb_internal.SampledHistoryRequest._info:type_name -> wandb_internal._RequestInfo
+	125, // 199: wandb_internal.SampledHistoryResponse.item:type_name -> wandb_internal.SampledHistoryItem
+	180, // 200: wandb_internal.RunStatusRequest._info:type_name -> wandb_internal._RequestInfo
+	177, // 201: wandb_internal.RunStatusResponse.sync_time:type_name -> google.protobuf.Timestamp
+	180, // 202: wandb_internal.CheckVersionRequest._info:type_name -> wandb_internal._RequestInfo
+	180, // 203: wandb_internal.JobInfoRequest._info:type_name -> wandb_internal._RequestInfo
+	53,  // 204: wandb_internal.LogArtifactRequest.artifact:type_name -> wandb_internal.ArtifactRecord
+	180, // 205: wandb_internal.LogArtifactRequest._info:type_name -> wandb_internal._RequestInfo
+	180, // 206: wandb_internal.DownloadArtifactRequest._info:type_name -> wandb_internal._RequestInfo
+	180, // 207: wandb_internal.KeepaliveRequest._info:type_name -> wandb_internal._RequestInfo
+	142, // 208: wandb_internal.GitSource.git_info:type_name -> wandb_internal.GitInfo
+	143, // 209: wandb_internal.Source.git:type_name -> wandb_internal.GitSource
+	141, // 210: wandb_internal.Source.artifact:type_name -> wandb_internal.ArtifactInfo
+	144, // 211: wandb_internal.Source.image:type_name -> wandb_internal.ImageSource
+	145, // 212: wandb_internal.JobSource.source:type_name -> wandb_internal.Source
+	146, // 213: wandb_internal.PartialJobArtifact.source_info:type_name -> wandb_internal.JobSource
+	147, // 214: wandb_internal.UseArtifactRecord.partial:type_name -> wandb_internal.PartialJobArtifact
+	175, // 215: wandb_internal.UseArtifactRecord._info:type_name -> wandb_internal._RecordInfo
+	180, // 216: wandb_internal.CancelRequest._info:type_name -> wandb_internal._RequestInfo
+	177, // 217: wandb_internal.EnvironmentRecord.started_at:type_name -> google.protobuf.Timestamp
+	19,  // 218: wandb_internal.EnvironmentRecord.git:type_name -> wandb_internal.GitRepoRecord
+	168, // 219: wandb_internal.EnvironmentRecord.disk:type_name -> wandb_internal.EnvironmentRecord.DiskEntry
+	154, // 220: wandb_internal.EnvironmentRecord.memory:type_name -> wandb_internal.MemoryInfo
+	155, // 221: wandb_internal.EnvironmentRecord.cpu:type_name -> wandb_internal.CpuInfo
+	156, // 222: wandb_internal.EnvironmentRecord.apple:type_name -> wandb_internal.AppleInfo
+	157, // 223: wandb_internal.EnvironmentRecord.gpu_nvidia:type_name -> wandb_internal.GpuNvidiaInfo
+	158, // 224: wandb_internal.EnvironmentRecord.gpu_amd:type_name -> wandb_internal.GpuAmdInfo
+	169, // 225: wandb_internal.EnvironmentRecord.slurm:type_name -> wandb_internal.EnvironmentRecord.SlurmEntry
+	159, // 226: wandb_internal.EnvironmentRecord.trainium:type_name -> wandb_internal.TrainiumInfo
+	160, // 227: wandb_internal.EnvironmentRecord.tpu:type_name -> wandb_internal.TPUInfo
+	161, // 228: wandb_internal.EnvironmentRecord.coreweave:type_name -> wandb_internal.CoreWeaveInfo
+	175, // 229: wandb_internal.EnvironmentRecord._info:type_name -> wandb_internal._RecordInfo
+	170, // 230: wandb_internal.PythonPackagesRequest.package:type_name -> wandb_internal.PythonPackagesRequest.PythonPackage
+	171, // 231: wandb_internal.JobInputSource.run_config:type_name -> wandb_internal.JobInputSource.RunConfigSource
+	172, // 232: wandb_internal.JobInputSource.file:type_name -> wandb_internal.JobInputSource.ConfigFileSource
+	165, // 233: wandb_internal.JobInputRequest.input_source:type_name -> wandb_internal.JobInputSource
+	164, // 234: wandb_internal.JobInputRequest.include_paths:type_name -> wandb_internal.JobInputPath
+	164, // 235: wandb_internal.JobInputRequest.exclude_paths:type_name -> wandb_internal.JobInputPath
+	79,  // 236: wandb_internal.GetSystemMetricsResponse.SystemMetricsEntry.value:type_name -> wandb_internal.SystemMetricsBuffer
+	153, // 237: wandb_internal.EnvironmentRecord.DiskEntry.value:type_name -> wandb_internal.DiskInfo
+	238, // [238:238] is the sub-list for method output_type
+	238, // [238:238] is the sub-list for method input_type
+	238, // [238:238] is the sub-list for extension type_name
+	238, // [238:238] is the sub-list for extension extendee
+	0,   // [0:238] is the sub-list for field type_name
 }
 
 func init() { file_wandb_proto_wandb_internal_proto_init() }
@@ -13422,6 +13483,7 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		return
 	}
 	file_wandb_proto_wandb_base_proto_init()
+	file_wandb_proto_wandb_system_metrics_proto_init()
 	file_wandb_proto_wandb_telemetry_proto_init()
 	file_wandb_proto_wandb_internal_proto_msgTypes[0].OneofWrappers = []any{
 		(*Record_History)(nil),
@@ -13457,6 +13519,8 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		(*Result_ConfigResult)(nil),
 		(*Result_Response)(nil),
 	}
+	file_wandb_proto_wandb_internal_proto_msgTypes[12].OneofWrappers = []any{}
+	file_wandb_proto_wandb_internal_proto_msgTypes[19].OneofWrappers = []any{}
 	file_wandb_proto_wandb_internal_proto_msgTypes[20].OneofWrappers = []any{
 		(*HistoryItem_None)(nil),
 		(*HistoryItem_Boolean)(nil),
@@ -13479,7 +13543,6 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		(*Request_SampledHistory)(nil),
 		(*Request_PartialHistory)(nil),
 		(*Request_HistoryStep)(nil),
-		(*Request_RunStart)(nil),
 		(*Request_CheckVersion)(nil),
 		(*Request_LogArtifact)(nil),
 		(*Request_DownloadArtifact)(nil),
@@ -13502,6 +13565,7 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		(*Request_JobInput)(nil),
 		(*Request_LinkArtifact)(nil),
 		(*Request_SyncFinish)(nil),
+		(*Request_WaitForRunExitFlush)(nil),
 		(*Request_Operations)(nil),
 		(*Request_ProbeSystemInfo)(nil),
 		(*Request_TestInject)(nil),
@@ -13515,7 +13579,6 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		(*Response_PollExitResponse)(nil),
 		(*Response_SampledHistoryResponse)(nil),
 		(*Response_HistoryStepResponse)(nil),
-		(*Response_RunStartResponse)(nil),
 		(*Response_CheckVersionResponse)(nil),
 		(*Response_LogArtifactResponse)(nil),
 		(*Response_DownloadArtifactResponse)(nil),
@@ -13530,6 +13593,7 @@ func file_wandb_proto_wandb_internal_proto_init() {
 		(*Response_GetSystemMetricsResponse)(nil),
 		(*Response_LinkArtifactResponse)(nil),
 		(*Response_SyncResponse)(nil),
+		(*Response_WaitForRunExitFlushResponse)(nil),
 		(*Response_OperationsResponse)(nil),
 		(*Response_TestInjectResponse)(nil),
 	}
