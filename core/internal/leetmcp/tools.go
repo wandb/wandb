@@ -106,14 +106,13 @@ var tools = []tool{
 	{
 		name: "leet_system",
 		description: "The system metrics of a run (CPU, memory, GPU, disk, network) as" +
-			" JSON, from a local file or a W&B run URL: samples over time, or with bins" +
-			" their min, max, average and last value per bin with each metric's title and" +
-			" unit. Keys carry the system. prefix. A W&B URL needs bins, whose edges the" +
-			" server chooses.",
+			" JSON: samples over time, or with bins their min, max, average and last value" +
+			" per bin with each metric's title and unit. Keys carry the system. prefix." +
+			" Local runs only; a W&B URL comes in the next release.",
 		options:  leet.SystemQuery{},
 		perRun:   true,
 		readOnly: true,
-		run:      perRun(leet.QuerySystem, leet.QueryRemoteSystem),
+		run:      perRun(leet.QuerySystem, nil),
 	},
 	{
 		name: "leet_view",
@@ -295,7 +294,7 @@ func badRequest(format string, args ...any) error {
 }
 
 // perRun adapts the local and remote queries of one run to a tool's run
-// function.
+// function. A nil remote query rejects URLs.
 func perRun[Q any](
 	local func(wandbDir, runFile, run string, q Q, w io.Writer) error,
 	remote func(params *leet.RemoteRunParams, q Q, w io.Writer) error,
@@ -306,7 +305,10 @@ func perRun[Q any](
 		if err != nil {
 			return err
 		}
-		if src.url != "" {
+		switch {
+		case src.url != "" && remote == nil:
+			return leet.ErrRemoteNotAvailable
+		case src.url != "":
 			params, err := s.remoteSource(src.url)
 			if err != nil {
 				return err
