@@ -1,8 +1,6 @@
 package metricsbatch
 
 import (
-	"google.golang.org/protobuf/proto"
-
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
@@ -23,7 +21,7 @@ func (b *builder) reset() {
 	b.ids = make(map[string]uint32)
 	b.pending = nil
 	b.cellCount = 0
-	b.size = proto.Size(&filestreamv1.MetricsBatch{SeqKey: seqKey}) + packedColumnsOverhead
+	b.size = baseBatchSize
 }
 
 // tryAppend appends row if the resulting estimated batch size is at most

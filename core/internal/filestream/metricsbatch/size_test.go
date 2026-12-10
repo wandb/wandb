@@ -117,3 +117,53 @@ func TestBuilderTryAppend(t *testing.T) {
 	require.GreaterOrEqual(t, finishedSize, proto.Size(finished))
 	require.LessOrEqual(t, finishedSize-proto.Size(finished), packedColumnsOverhead)
 }
+
+func TestRowProtoSizeBound(t *testing.T) {
+	wide := &Row{}
+	for i := range 200 {
+		wide.cells = append(wide.cells, cell{
+			key:  strconv.Itoa(i),
+			kind: filestreamv1.MetricsBatch_KIND_NULL,
+		})
+	}
+
+	cases := []struct {
+		name string
+		row  *Row
+	}{
+		{name: "empty", row: &Row{}},
+		{name: "step only", row: &Row{step: math.MinInt64, hasStep: true}},
+		{
+			name: "all kinds",
+			row: &Row{
+				step:    42,
+				hasStep: true,
+				cells: []cell{
+					{key: "null", kind: filestreamv1.MetricsBatch_KIND_NULL},
+					{key: "float", kind: filestreamv1.MetricsBatch_KIND_FLOAT, float: math.Inf(1)},
+					{key: "int", kind: filestreamv1.MetricsBatch_KIND_INT, int: math.MaxInt64},
+					{key: "bool", kind: filestreamv1.MetricsBatch_KIND_BOOL, bool: true},
+					{key: "string", kind: filestreamv1.MetricsBatch_KIND_STRING, text: "hello"},
+					{
+						key:  strings.Repeat("k", 128),
+						kind: filestreamv1.MetricsBatch_KIND_JSON,
+						text: "[" + strings.Repeat("0,", 128) + "0]",
+					},
+				},
+			},
+		},
+		{name: "wide row crossing varint boundary", row: wide},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bound := tc.row.ProtoSizeBound()
+			b := newBuilder()
+			require.Equal(t, b.computeAppendSize(tc.row), bound)
+			b.append(tc.row)
+			actual := proto.Size(Build(b.finish()))
+			require.GreaterOrEqual(t, bound, actual)
+			require.LessOrEqual(t, bound-actual, packedColumnsOverhead)
+		})
+	}
+}
