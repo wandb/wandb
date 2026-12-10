@@ -590,6 +590,12 @@ func bindLeetHistoryFlags(fs *flag.FlagSet, opts *leetOptions) {
 	fs.IntVar(&q.Limit, "limit", 0, "Rows per call (default 100).")
 	fs.StringVar(&q.After, "after", "",
 		"The next_cursor of a previous call, to continue after the rows it returned.")
+	fs.BoolVar(&q.Follow, "follow", false,
+		"Keep printing new rows as the run writes them, one JSON object per poll,"+
+			" until it exits.")
+	fs.DurationVar(&q.IdleTimeout, "idle-timeout", leet.RunCrashTimeout,
+		"With --follow, stop once the run's file has gone this long without"+
+			" a write. 0 waits forever.")
 }
 
 func setInt64(p **int64) func(string) error {

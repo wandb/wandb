@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runmetric"
@@ -33,28 +34,30 @@ const (
 
 // HistoryQuery selects the metric series of a run for QueryHistory.
 type HistoryQuery struct {
-	Keys    []string `json:"keys"`
-	XAxis   string   `json:"x_axis"`
-	Bins    int      `json:"bins"`
-	MinStep *int64   `json:"min_step"`
-	MaxStep *int64   `json:"max_step"`
-	Last    int      `json:"last"`
-	Limit   int      `json:"limit"`
-	After   string   `json:"after"`
+	Keys        []string      `json:"keys"`
+	XAxis       string        `json:"x_axis"`
+	Bins        int           `json:"bins"`
+	MinStep     *int64        `json:"min_step"`
+	MaxStep     *int64        `json:"max_step"`
+	Last        int           `json:"last"`
+	Limit       int           `json:"limit"`
+	After       string        `json:"after"`
+	Follow      bool          `json:"follow"`
+	IdleTimeout time.Duration `json:"idle_timeout"`
 }
 
 func (q HistoryQuery) validate() error {
 	switch {
 	case len(q.Keys) == 0:
 		return badRequest("keys required")
-	case q.Bins < 0, q.Last < 0, q.Limit < 0:
-		return badRequest("bins, last and limit must be >= 0")
+	case q.Bins < 0, q.Last < 0, q.Limit < 0, q.IdleTimeout < 0:
+		return badRequest("bins, last, limit and idle_timeout must be >= 0")
 	case q.MinStep != nil && q.MaxStep != nil && *q.MinStep > *q.MaxStep:
 		return badRequest("min_step must be <= max_step")
 	case q.Bins > maxHistoryBins:
 		return badRequest("bins must be <= %d", maxHistoryBins)
-	case q.Bins > 0 && (q.Last > 0 || q.Limit > 0 || q.After != ""):
-		return badRequest("bins cannot be used with last, limit or after")
+	case q.Bins > 0 && (q.Last > 0 || q.Limit > 0 || q.After != "" || q.Follow):
+		return badRequest("bins cannot be used with last, limit, after or follow")
 	case q.Last > 0 && q.Limit > 0:
 		return badRequest("last cannot be used with limit")
 	}
@@ -63,7 +66,9 @@ func (q HistoryQuery) validate() error {
 
 // QueryHistory writes the metric series of a run as one JSON object with the
 // schema leet.history/1: its history rows, or their aggregates in equal-width
-// bins with q.Bins.
+// bins with q.Bins. With q.Follow it keeps writing one object per poll with
+// the new rows until the run exits or its file goes q.IdleTimeout without a
+// write.
 //
 // The run is runFile when given, else the run in wandbDir that run names,
 // else the newest run in wandbDir, as resolveQueryRun decides.
@@ -207,7 +212,7 @@ func (s *historyScan) scan(visit func(*spb.HistoryRecord) bool) error {
 		case *spb.Record_History:
 			if !visit(rec.History) {
 				s.offset, s.atEOF = before, false
-				return nil
+				return s.reader.SeekRecord(before)
 			}
 			s.rowsScanned++
 		}
@@ -345,7 +350,40 @@ func (s *historyScan) writeRows(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return s.writeObject(w, rows, dropped > 0 || !s.atEOF, !s.atEOF, nil)
+	if err := s.writeObject(w, rows, dropped > 0 || !s.atEOF, !s.atEOF, nil); err != nil {
+		return err
+	}
+
+	for s.q.Follow && !s.done() {
+		if idle, err := s.followPage(w, limit); idle || err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// followPage waits for the run to write once the scan has reached the end
+// of its file, then writes the next page of rows. It reports whether the
+// file stayed idle for q.IdleTimeout instead, which ends the follow.
+func (s *historyScan) followPage(w io.Writer, limit int) (idle bool, err error) {
+	if s.atEOF {
+		waited, err := awaitWrite(s.reader, s.path, s.q.IdleTimeout)
+		if err != nil {
+			return false, err
+		}
+		if waited > 0 {
+			return true, s.writeObject(w, nil, false, true,
+				[]string{fmt.Sprintf("no writes for %v", waited.Round(time.Second))})
+		}
+	}
+	rows, _, err := s.readPage(limit, 0)
+	if err != nil {
+		return false, err
+	}
+	if len(rows) > 0 || !s.atEOF || s.done() {
+		return false, s.writeObject(w, rows, !s.atEOF, !s.atEOF, nil)
+	}
+	return false, nil
 }
 
 // done is whether the run has exited and everything up to its exit record
