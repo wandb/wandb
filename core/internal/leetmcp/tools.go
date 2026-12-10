@@ -87,22 +87,21 @@ var tools = []tool{
 		name: "leet_summary",
 		description: "A run's state, exit code, last step, latest metrics, config, the keys" +
 			" it logged with their count, last value and last step, and its last 50" +
-			" console lines as JSON. Local runs only; a W&B URL comes in the next release.",
+			" console lines as JSON, from a local file or a W&B run URL.",
 		options:  leet.SummaryQuery{},
 		perRun:   true,
 		readOnly: true,
-		run:      perRun(leet.QuerySummary, nil),
+		run:      perRun(leet.QuerySummary, leet.QueryRemoteSummary),
 	},
 	{
 		name: "leet_console",
-		description: "The console output of a run as JSON with ANSI escapes stripped: grep" +
-			" and since select lines, last keeps the last N of them, and limit with after" +
-			" pages through them from the start. Local runs only; a W&B URL comes in the" +
-			" next release.",
+		description: "The console output of a run as JSON with ANSI escapes stripped, from a" +
+			" local file or a W&B run URL: grep and since select lines, last keeps the" +
+			" last N of them, and limit with after pages through them from the start.",
 		options:  leet.ConsoleQuery{},
 		perRun:   true,
 		readOnly: true,
-		run:      perRun(leet.QueryConsole, nil),
+		run:      perRun(leet.QueryConsole, leet.QueryRemoteConsole),
 	},
 	{
 		name: "leet_system",
