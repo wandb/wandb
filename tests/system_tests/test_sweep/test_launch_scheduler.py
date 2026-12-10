@@ -156,6 +156,7 @@ def test_sweep_scheduler_runcap(user, monkeypatch):
         image_uri="fake-image:latest",
         queue="queue",
         num_workers=1,
+        polling_sleep=0,
     )
 
     assert scheduler.at_runcap is False
@@ -222,6 +223,8 @@ def test_sweep_scheduler_sweep_id_with_job(user, monkeypatch):
 
 @patch.multiple(Scheduler, __abstractmethods__=set())
 def test_sweep_scheduler_base_scheduler_states(user, monkeypatch):
+    # The mocked run states advance on each poll.
+    monkeypatch.setattr("wandb.sdk.launch.sweeps.scheduler.DEFAULT_POLLING_SLEEP", 0)
     sweep_config = SWEEP_CONFIG_RANDOM
     _patch_wandb_run(monkeypatch)
     _entity = user

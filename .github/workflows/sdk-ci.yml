@@ -22,27 +22,8 @@ env:
   MIN_SERVER_IMAGE: us-central1-docker.pkg.dev/wandb-client-cicd/images/local-testcontainer:0.70.0
 
 jobs:
-  scope:
-    name: Select SDK checks
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    outputs:
-      run_sdk: ${{ steps.scope.outputs.run_sdk }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-          sparse-checkout-cone-mode: false
-          sparse-checkout: /.github/scripts/sdk-ci-scope*.sh
-      - run: .github/scripts/sdk-ci-scope-test.sh
-      - id: scope
-        run: .github/scripts/sdk-ci-scope.sh
-
   build-wheel-linux:
     name: Build wheel · Linux
-    needs: scope
-    if: needs.scope.outputs.run_sdk == 'true'
     runs-on: ubuntu-latest-8-cores
     timeout-minutes: 20
     steps:
@@ -53,8 +34,6 @@ jobs:
 
   build-wheel-macos:
     name: Build wheel · macOS
-    needs: scope
-    if: needs.scope.outputs.run_sdk == 'true'
     runs-on: macos-15-xlarge
     timeout-minutes: 20
     steps:
@@ -79,8 +58,6 @@ jobs:
 
   unit-tests-go:
     name: Unit tests · Go
-    needs: scope
-    if: needs.scope.outputs.run_sdk == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -104,8 +81,6 @@ jobs:
 
   unit-tests-rust:
     name: Unit tests · Rust
-    needs: scope
-    if: needs.scope.outputs.run_sdk == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -132,8 +107,6 @@ jobs:
 
   code-check:
     name: Code checks
-    needs: scope
-    if: needs.scope.outputs.run_sdk == 'true'
     runs-on: ubuntu-latest-8-cores
     timeout-minutes: 30
     steps:
@@ -232,7 +205,8 @@ jobs:
         include:
           - { name: Notebook tests, session: notebook_tests, python: "3.10", coverage: system }
           - { name: Notebook tests, session: notebook_tests, python: "3.14", coverage: system }
-          - { name: Functional tests, session: functional_tests, python: "3.14", coverage: func }
+          - { name: Functional tests · 1 of 2, session: functional_tests, python: "3.14", coverage: func, group: 1, splits: 2 }
+          - { name: Functional tests · 2 of 2, session: functional_tests, python: "3.14", coverage: func, group: 2, splits: 2 }
           - { name: Experimental client tests, session: experimental_tests, python: "3.14", coverage: func }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -247,7 +221,9 @@ jobs:
           session: ${{ matrix.session }}
           python: ${{ matrix.python }}
           server-image: ${{ env.SERVER_IMAGE }}
-          artifact-name: ${{ matrix.coverage }}-${{ matrix.session }}-${{ matrix.python }}
+          group-index: ${{ matrix.group }}
+          group-count: ${{ matrix.splits }}
+          artifact-name: ${{ matrix.coverage }}-${{ matrix.session }}-${{ matrix.python }}${{ matrix.group && format('-{0}', matrix.group) || '' }}
 
   coverage:
     name: Upload coverage · ${{ matrix.flags }}
@@ -285,7 +261,6 @@ jobs:
     name: SDK CI
     if: ${{ !cancelled() }}
     needs:
-      - scope
       - build-wheel-linux
       - build-wheel-macos
       - unit-tests-linux

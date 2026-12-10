@@ -26,16 +26,14 @@ class MockEventStream:
     """Mocks a kubernetes event stream that can be populated from tests."""
 
     def __init__(self):
-        self.queue = []
+        self.queue = asyncio.Queue[Any]()
 
     async def __aiter__(self):
         while True:
-            while not self.queue:
-                await asyncio.sleep(0)
-            yield self.queue.pop(0)
+            yield await self.queue.get()
 
     async def add(self, event: Any):
-        self.queue.append(event)
+        await self.queue.put(event)
 
 
 class MockBatchApi:

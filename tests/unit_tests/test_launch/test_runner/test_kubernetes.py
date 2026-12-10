@@ -883,6 +883,7 @@ async def test_launch_crd_base_image_works(
 
 @pytest.mark.timeout(320)
 @pytest.mark.asyncio
+@pytest.mark.looptime
 async def test_launch_kube_failed(
     monkeypatch,
     mock_batch_api,
@@ -937,6 +938,7 @@ async def test_launch_kube_failed(
 
 @pytest.mark.timeout(320)
 @pytest.mark.asyncio
+@pytest.mark.looptime
 async def test_launch_kube_api_secret_failed(
     monkeypatch,
     mock_batch_api,

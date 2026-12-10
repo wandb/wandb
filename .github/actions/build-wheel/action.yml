@@ -21,7 +21,34 @@ runs:
     - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
       with:
         toolchain: stable
+    - name: Identify the Rust build environment
+      id: rust-env
+      shell: bash
+      run: |
+        fingerprint=$(
+          {
+            rustc -vV
+            cargo -vV
+            python -c 'import sysconfig; print(sysconfig.get_platform())'
+            printf '%s\n' "$ImageOS" "$ImageVersion" "$SDKROOT" "$MACOSX_DEPLOYMENT_TARGET"
+            env | LC_ALL=C sort | sed -nE '/^(CARGO_(BUILD_|PROFILE_|TARGET_|ENCODED_RUSTFLAGS)|RUSTC|RUSTFLAGS|CC|CXX|CFLAGS|LDFLAGS|AR(_|=))/p'
+          } | git hash-object --stdin
+        )
+        echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+    - name: Cache compiled Rust wheel binaries
+      id: rust-binaries
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        key: >-
+          rust-wheel-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-env.outputs.fingerprint }}-${{
+          hashFiles('symon/**', 'parquet-rust-wrapper/**', '.cargo/**', 'Cargo.*', 'rust-toolchain*',
+          'hatch_build.py', 'core/hatch.py', 'hatch.toml', 'pyproject.toml', '.github/actions/build-wheel/action.yml') }}
+        path: |
+          wandb/bin/librust_parquet_ffi.*
+          wandb/bin/rust_parquet_ffi.dll
+          wandb/bin/wandb-symon
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      if: steps.rust-binaries.outputs.cache-hit != 'true'
       with:
         # Keep using the compiler caches from the original build-wheel matrix.
         shared-key: build-wheel
@@ -38,6 +65,7 @@ runs:
         WANDB_BUILD_COVERAGE: ${{ runner.os != 'Windows' }}
         WANDB_BUILD_GORACEDETECT: ${{ runner.os != 'Windows' }}
         WANDB_BUILD_SKIP_WANDB_SYMON: ${{ runner.os == 'Windows' }}
+        WANDB_TEST_USE_CACHED_RUST: ${{ steps.rust-binaries.outputs.cache-hit == 'true' }}
       run: uv build --wheel
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:

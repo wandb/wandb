@@ -116,6 +116,8 @@ class CustomBuildHook(BuildHookInterface):
         output = pathlib.Path("wandb", "bin", "wandb-symon")
         if self._target_platform().goos == "windows":
             output = output.with_suffix(".exe")
+        if _has_cached_rust_binary(output):
+            return [output.as_posix()]
 
         self.app.display_waiting("Building wandb-symon Rust binary...")
         hatch_symon.build_wandb_symon(
@@ -138,6 +140,8 @@ class CustomBuildHook(BuildHookInterface):
             lib_name = "librust_parquet_ffi.so"
 
         output = pathlib.Path("wandb", "bin", lib_name)
+        if _has_cached_rust_binary(output):
+            return [output.as_posix()]
 
         self.app.display_waiting("Building arrow-rs-wrapper Rust library...")
         hatch_arrow_rs_wrapper.build_arrow_rs_wrapper(
@@ -232,6 +236,13 @@ class CustomBuildHook(BuildHookInterface):
             goarch=goarch,
             rust_target=_to_rust_target(goos, goarch, is_musl=_is_musl_host()),
         )
+
+
+def _has_cached_rust_binary(output: pathlib.Path) -> bool:
+    """Use a restored binary only when the test-wheel job found an exact cache hit."""
+    return (
+        _get_env_bool("WANDB_TEST_USE_CACHED_RUST", default=False) and output.is_file()
+    )
 
 
 def _get_env_bool(name: str, default: bool) -> bool:

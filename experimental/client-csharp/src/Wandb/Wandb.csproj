@@ -45,7 +45,8 @@
       <PackagePath>runtimes/osx-x64/native/</PackagePath>
     </None>
   </ItemGroup>
-  <Target Name="BuildGoBinary" BeforeTargets="Build">
+  <!-- Project references discover native files to copy during AssignTargetPaths. -->
+  <Target Name="BuildGoBinary" BeforeTargets="AssignTargetPaths">
     <PropertyGroup>
       <GoBinaryPath Condition="'$(OS)' == 'Windows_NT'">wandb-core.exe</GoBinaryPath>
       <GoBinaryPath Condition="'$(OS)' != 'Windows_NT'">wandb-core</GoBinaryPath>
@@ -55,7 +56,7 @@
     </PropertyGroup>
     <Exec Command="go build -ldflags=&quot;$(LdFlags)&quot; -mod=vendor -o &quot;$(GoBinaryOutputPath)&quot; &quot;$(MainGoFile)&quot;" WorkingDirectory="$(GoSrcDir)"  />
     <ItemGroup>
-      <None Include="$(GoBinaryPath)">
+      <None Include="$(GoBinaryPath)" Exclude="@(None)">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       </None>
     </ItemGroup>
