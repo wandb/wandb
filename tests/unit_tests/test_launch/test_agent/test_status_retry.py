@@ -26,7 +26,7 @@ def _service_error(cause):
         except (TimeoutError, HandleAbandonedError):
             raise WandbApiFailedError("service request failed") from None
 
-    with pytest.raises(CommError) as error:
+    with pytest.raises((CommError, WandbApiFailedError)) as error:
         request()
     return error.value
 
@@ -43,6 +43,12 @@ def _http_error(status):
             ApiErrorResponse(message="status request failed", http_status=status),
         ),
     )
+
+
+@pytest.fixture(params=[False, True], autouse=True)
+def debug_mode(request, monkeypatch):
+    monkeypatch.setenv("WANDB_DEBUG", str(request.param).lower())
+    return request.param
 
 
 @pytest.fixture
@@ -129,6 +135,7 @@ async def test_status_backoff_is_capped_and_resets_after_recovery(mocker, agent)
     [
         CommError("timeout", TimeoutError()),
         *[_http_error(status) for status in (408, 429, 500, 502, 503, 504)],
+        *[_http_error(status).exc for status in (408, 429, 500, 502, 503, 504)],
     ],
 )
 async def test_status_read_retries_known_transient_errors(mocker, agent, error):
@@ -148,12 +155,12 @@ async def test_status_read_retries_known_transient_errors(mocker, agent, error):
     [
         AuthenticationError("authentication failed", TimeoutError()),
         *[_http_error(status) for status in (0, 400, 401, 403, 404, 501)],
+        *[_http_error(status).exc for status in (0, 400, 401, 403, 404, 501)],
         CommError("unknown failure"),
         CommError("bad response", ValueError()),
         CommError("service socket reset", ConnectionResetError()),
         CommError("service socket closed", BrokenPipeError()),
         CommError("service stopped", HandleAbandonedError()),
-        _service_error(HandleAbandonedError()),
         CommError("service stopped", WandbApiFailedError("service is not running")),
         ValueError("bad response"),
     ],
@@ -172,6 +179,47 @@ async def test_loop_preserves_permanent_and_unknown_errors(mocker, agent, error)
     agent.get_job_and_queue.assert_not_awaited()
     sleep.assert_not_awaited()
     assert not agent._jobs_event.is_set()
+
+
+async def test_closed_service_failure_propagates(agent):
+    error = _service_error(HandleAbandonedError())
+    agent._api.get_launch_agent.side_effect = error
+
+    with pytest.raises(type(error)) as raised:
+        await agent.loop()
+
+    assert raised.value is error
+    assert agent._api.get_launch_agent.call_count == 1
+
+
+@pytest.mark.parametrize("operation", ["read", "write"])
+async def test_decorated_launch_api_timeout_recovers(
+    mocker, agent, test_api, operation, debug_mode
+):
+    raw_error = WandbApiFailedError("service wait timed out")
+    raw_error.__context__ = TimeoutError()
+    mocker.patch.object(test_api._service_api, "execute_graphql", side_effect=raw_error)
+
+    with pytest.raises((CommError, WandbApiFailedError)) as raised:
+        if operation == "read":
+            test_api.get_launch_agent(agent._id)
+        else:
+            test_api.update_launch_agent_status(agent._id, "RUNNING")
+
+    expected_type = WandbApiFailedError if debug_mode else CommError
+    assert type(raised.value) is expected_type
+    if operation == "read":
+        agent._api.get_launch_agent.side_effect = [
+            raised.value,
+            {"stopPolling": False},
+        ]
+        mocker.patch(
+            "wandb.sdk.launch.agent.agent.asyncio.sleep", new_callable=AsyncMock
+        )
+        assert await agent._get_agent_status() == {"stopPolling": False}
+    else:
+        agent._api.update_launch_agent_status.side_effect = raised.value
+        await agent.update_status("RUNNING")
 
 
 async def test_status_read_leaves_event_loop_available(agent):

@@ -78,12 +78,12 @@ else:
 _logger = logging.getLogger(__name__)
 
 
-def _is_transient_comm_error(error: CommError) -> bool:
+def _is_transient_status_error(error: CommError | WandbApiFailedError) -> bool:
     """Recognize transient failures of Launch status requests."""
     if isinstance(error, AuthenticationError):
         return False
 
-    cause: BaseException | None = error.exc
+    cause: BaseException | None = error.exc if isinstance(error, CommError) else error
     if isinstance(cause, WandbApiFailedError):
         if cause.response is not None:
             return cause.response.http_status in (408, 429, 500, 502, 503, 504)
@@ -423,8 +423,8 @@ class LaunchAgent:
         _update_status = event_loop_thread_exec(self._api.update_launch_agent_status)
         try:
             update_ret = await _update_status(self._id, status)
-        except CommError as e:
-            if not _is_transient_comm_error(e):
+        except (CommError, WandbApiFailedError) as e:
+            if not _is_transient_status_error(e):
                 raise
             self._internal_logger.warn(
                 f"Failed to update agent status to {status}: {e}"
@@ -443,8 +443,8 @@ class LaunchAgent:
         while True:
             try:
                 return await get_status(self._id)
-            except CommError as e:
-                if not _is_transient_comm_error(e):
+            except (CommError, WandbApiFailedError) as e:
+                if not _is_transient_status_error(e):
                     raise
                 delay = backoff.next_sleep_or_reraise(e).total_seconds()
                 self._internal_logger.warn(
