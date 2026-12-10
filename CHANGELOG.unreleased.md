@@ -23,6 +23,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - `Artifact.link()` now defers fetching the linked artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13250)
 - `Artifact.save()` now defers fetching the updated artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13258)
+- The hint printed by `wandb.init()` when an LLM library is imported without Weave now says "Weave" instead of "W&B Weave" and links to the CoreWeave docs (@jtschoonhoven in https://github.com/wandb/wandb/pull/13576)
 
 ### Deprecated
 
