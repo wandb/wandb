@@ -195,6 +195,26 @@ class ServiceApi:
         )
         return parse(resp.graphql_response.data_json)
 
+    async def execute_graphql_async(
+        self,
+        query: str,
+        variables: Mapping[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """Execute GraphQL with a cancellable wait on the SDK service."""
+        session = self._get_api_session()
+        request = ApiRequest(
+            api_id=session.api_id,
+            graphql_request=GraphQLRequest(
+                query=query,
+                variables_json=json.dumps(variables or {}),
+            ),
+        )
+        response = await session.connection.api_request_and_wait_async(
+            request, timeout=self._timeout if timeout is None else timeout
+        )
+        return json.loads(response.graphql_response.data_json)
+
     def authenticate(
         self,
         timeout: float | None = None,

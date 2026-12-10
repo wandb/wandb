@@ -17,6 +17,20 @@ from wandb.proto.wandb_api_pb2 import (
     StopRunRequest,
 )
 
+_LAUNCH_AGENT_QUERY = """
+    query LaunchAgent($agentId: ID!) {
+        launchAgent(id: $agentId) {
+            id
+            name
+            runQueues
+            hostname
+            agentStatus
+            stopPolling
+            heartbeatAt
+        }
+    }
+"""
+
 
 class LaunchApi(Api):
     """`wandb.Api` plus the run queue and launch agent operations."""
@@ -498,23 +512,17 @@ class LaunchApi(Api):
 
     @normalize_exceptions
     def get_launch_agent(self, agent_id: str) -> dict:
-        query = """
-            query LaunchAgent($agentId: ID!) {
-                launchAgent(id: $agentId) {
-                    id
-                    name
-                    runQueues
-                    hostname
-                    agentStatus
-                    stopPolling
-                    heartbeatAt
-                }
-            }
-            """
-        result: dict = self._service_api.execute_graphql(query, {"agentId": agent_id})[
-            "launchAgent"
-        ]
+        result: dict = self._service_api.execute_graphql(
+            _LAUNCH_AGENT_QUERY, {"agentId": agent_id}
+        )["launchAgent"]
         return result
+
+    async def get_launch_agent_async(self, agent_id: str) -> dict:
+        """Read agent status asynchronously, propagating raw service errors."""
+        result: dict = await self._service_api.execute_graphql_async(
+            _LAUNCH_AGENT_QUERY, {"agentId": agent_id}
+        )
+        return result["launchAgent"]
 
     @normalize_exceptions
     def entity_is_team(self, entity: str) -> bool:

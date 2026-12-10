@@ -300,19 +300,38 @@ class ServiceConnection:
         timeout: float | None = None,
     ) -> wandb_api_pb2.ApiResponse:
         """Send an ApiRequest and wait for a response."""
-        handle = self._asyncer.run(lambda: self.api_request_async(api_request))
+        return self._asyncer.run(
+            lambda: self._api_request_and_wait(api_request, timeout=timeout)
+        )
+
+    async def api_request_and_wait_async(
+        self,
+        api_request: wandb_api_pb2.ApiRequest,
+        timeout: float | None = None,
+    ) -> wandb_api_pb2.ApiResponse:
+        """Await an API response, cancelling its service request on cancellation."""
+        return await self._asyncer.run_async(
+            lambda: self._api_request_and_wait(api_request, timeout=timeout)
+        )
+
+    async def _api_request_and_wait(
+        self,
+        api_request: wandb_api_pb2.ApiRequest,
+        timeout: float | None,
+    ) -> wandb_api_pb2.ApiResponse:
+        handle = await self.api_request_async(api_request)
         try:
-            response = handle.wait_or(timeout=timeout)
+            response = await handle.wait_async(timeout=timeout)
         except (MailboxClosedError, HandleAbandonedError):
             raise WandbApiFailedError(
                 "Failed to execute API request:"
                 + " the service process is not running.",
             ) from None
-        except TimeoutError:
+        except TimeoutError as error:
             raise WandbApiFailedError(
                 "Failed to execute API request:"
                 + " the service process is busy and did not respond in time.",
-            ) from None
+            ) from error
 
         if response.HasField("api_error_response"):
             raise WandbApiFailedError(

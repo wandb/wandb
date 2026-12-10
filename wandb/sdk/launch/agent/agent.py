@@ -87,10 +87,9 @@ def _is_transient_status_error(error: CommError | WandbApiFailedError) -> bool:
     if isinstance(cause, WandbApiFailedError):
         if cause.response is not None:
             return cause.response.http_status in (408, 429, 500, 502, 503, 504)
-        # The service suppresses the timeout's display with `from None`, but
-        # retains it as the exception context. A dead service has a different
-        # context and must still fail rather than retry forever.
-        cause = cause.__context__
+        # An explicit cause survives reraising during shutdown; exception
+        # context can be replaced by the KeyboardInterrupt being handled.
+        cause = cause.__cause__ or cause.__context__
     return isinstance(cause, TimeoutError)
 
 
@@ -435,14 +434,13 @@ class LaunchAgent:
 
     async def _get_agent_status(self) -> dict[str, Any]:
         """Read the stop flag, keeping job monitoring alive during transient failures."""
-        get_status = event_loop_thread_exec(self._api.get_launch_agent)
         backoff = ExponentialBackoff(
             initial_sleep=timedelta(seconds=AGENT_POLLING_INTERVAL),
             max_sleep=timedelta(seconds=AGENT_STATUS_MAX_RETRY_INTERVAL),
         )
         while True:
             try:
-                return await get_status(self._id)
+                return await self._api.get_launch_agent_async(self._id)
             except (CommError, WandbApiFailedError) as e:
                 if not _is_transient_status_error(e):
                     raise
@@ -700,10 +698,9 @@ class LaunchAgent:
                             )
 
                 if self._ticks % 2 == 0:
-                    if len(self.thread_ids) == 0:
-                        await self.update_status(AGENT_POLLING)
-                    else:
-                        await self.update_status(AGENT_RUNNING)
+                    await self.update_status(
+                        AGENT_RUNNING if self.thread_ids else AGENT_POLLING
+                    )
                 if time.time() - self._last_status_print_time > print_interval:
                     self.print_status()
 
@@ -713,10 +710,12 @@ class LaunchAgent:
                 else:
                     await asyncio.sleep(RECEIVED_JOB_POLLING_INTERVAL)
 
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, asyncio.CancelledError) as error:
             await self.update_status(AGENT_KILLED)
             wandb.termlog(f"{LOG_PREFIX}Shutting down, active jobs:")
             self.print_status()
+            if isinstance(error, asyncio.CancelledError):
+                raise
         finally:
             self._jobs_event.clear()
 

@@ -1,10 +1,20 @@
 import asyncio
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import textwrap
 import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from wandb.analytics import TelemetryRecorder
 from wandb.apis.normalize import normalize_exceptions
+from wandb.apis.public.service_api import ServiceApi
 from wandb.errors import AuthenticationError, CommError
 from wandb.proto.wandb_api_pb2 import ApiErrorResponse
 from wandb.sdk.launch.agent.agent import (
@@ -12,8 +22,10 @@ from wandb.sdk.launch.agent.agent import (
     AGENT_STATUS_MAX_RETRY_INTERVAL,
     LaunchAgent,
 )
+from wandb.sdk.launch.api import LaunchApi
 from wandb.sdk.lib.service.service_connection import WandbApiFailedError
 from wandb.sdk.mailbox import HandleAbandonedError
+from wandb.sdk.wandb_settings import Settings
 
 
 def _service_error(cause):
@@ -23,8 +35,8 @@ def _service_error(cause):
     def request():
         try:
             wait()
-        except (TimeoutError, HandleAbandonedError):
-            raise WandbApiFailedError("service request failed") from None
+        except (TimeoutError, HandleAbandonedError) as cause:
+            raise WandbApiFailedError("service request failed") from cause
 
     with pytest.raises((CommError, WandbApiFailedError)) as error:
         request()
@@ -60,6 +72,9 @@ def agent(mocker):
     api.create_launch_agent.return_value = {"launchAgentId": "test-agent"}
     api.entity_is_team.return_value = False
     api.get_launch_agent.return_value = {"name": "test-agent", "stopPolling": False}
+    api.get_launch_agent_async = AsyncMock(
+        side_effect=lambda agent_id: api.get_launch_agent(agent_id)
+    )
     api.update_launch_agent_status.return_value = {"success": True}
     result = LaunchAgent(api, {"entity": "test-entity"}, TelemetryRecorder())
     result._wandb_run = MagicMock()
@@ -223,19 +238,18 @@ async def test_decorated_launch_api_timeout_recovers(
 
 
 async def test_status_read_leaves_event_loop_available(agent):
-    started = threading.Event()
-    release = threading.Event()
+    started = asyncio.Event()
+    release = asyncio.Event()
 
-    def get_status(agent_id):
+    async def get_status(agent_id):
         started.set()
-        assert release.wait(timeout=2), "status read blocked the event loop"
+        await release.wait()
         return {"stopPolling": False}
 
-    agent._api.get_launch_agent.side_effect = get_status
+    agent._api.get_launch_agent_async.side_effect = get_status
 
     async def monitor_job():
-        while not started.is_set():
-            await asyncio.sleep(0)
+        await started.wait()
         release.set()
 
     status, _ = await asyncio.gather(agent._get_agent_status(), monitor_job())
@@ -253,6 +267,7 @@ async def test_status_retry_can_be_cancelled(mocker, agent):
         await agent.loop()
 
     assert agent._api.get_launch_agent.call_count == 1
+    agent._api.update_launch_agent_status.assert_called_once_with(agent._id, "KILLED")
     assert not agent._jobs_event.is_set()
 
 
@@ -309,3 +324,170 @@ async def test_status_write_preserves_permanent_error(agent):
         await agent.update_status("RUNNING")
 
     assert raised.value is error
+
+
+@pytest.mark.wandb_core_only
+@pytest.mark.parametrize("operation", ["read", "write"])
+@pytest.mark.parametrize("failure", ["http503", "transport"])
+async def test_status_failures_through_core_http_transport(
+    mocker, agent, dummy_api_key, operation, failure
+):
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            requests.append(request)
+            if failure == "transport":
+                self.connection.shutdown(socket.SHUT_RDWR)
+                self.connection.close()
+                return
+            if len(requests) <= 2:
+                self.send_response(503)
+                result = {"errors": [{"message": "temporarily unavailable"}]}
+            else:
+                self.send_response(200)
+                result = {"data": {"launchAgent": {"stopPolling": False}}}
+            body = json.dumps(result).encode()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    settings = Settings(
+        api_key=dummy_api_key,
+        base_url=f"http://127.0.0.1:{server.server_port}",
+        x_graphql_retry_max=1,
+        x_graphql_retry_wait_min_seconds=0.001,
+        x_graphql_retry_wait_max_seconds=0.001,
+    )
+    api = object.__new__(LaunchApi)
+    api._service_api = ServiceApi(settings, timeout=19)
+    agent._api = api
+    mocker.patch("wandb.sdk.launch.agent.agent.AGENT_POLLING_INTERVAL", 0)
+    try:
+        if failure == "transport":
+            with pytest.raises((CommError, WandbApiFailedError)) as raised:
+                if operation == "read":
+                    await agent._get_agent_status()
+                else:
+                    await agent.update_status("RUNNING")
+            error = raised.value
+            raw = error.exc if isinstance(error, CommError) else error
+            assert raw.response.http_status == 0
+            assert len(requests) == 2
+            agent._internal_logger.warn.assert_not_called()
+        elif operation == "read":
+            assert await agent._get_agent_status() == {"stopPolling": False}
+            assert len(requests) == 3
+            agent._internal_logger.warn.assert_called_once()
+        else:
+            await agent.update_status("RUNNING")
+            assert len(requests) == 2
+            agent._internal_logger.warn.assert_called_once()
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+@pytest.mark.wandb_core_only
+@pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX SIGINT")
+def test_sigint_during_status_read_writes_killed_and_exits_promptly(dummy_api_key):
+    started = threading.Event()
+    release = threading.Event()
+    statuses = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if "query LaunchAgent(" in request["query"]:
+                started.set()
+                release.wait(10)
+                result = {"data": {"launchAgent": {"stopPolling": False}}}
+            else:
+                statuses.append(request["variables"]["agentStatus"])
+                result = {"data": {"updateLaunchAgent": {"success": True}}}
+            body = json.dumps(result).encode()
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    code = textwrap.dedent("""\
+        import asyncio
+        import sys
+        import threading
+        import wandb
+        from wandb.apis.public.service_api import ServiceApi
+        from wandb.sdk.launch.api import LaunchApi
+        from wandb.sdk.launch.agent.agent import LaunchAgent
+
+        api = object.__new__(LaunchApi)
+        api._service_api = ServiceApi(wandb.Settings(
+            base_url=sys.argv[1], api_key=sys.argv[2], x_graphql_retry_max=1,
+        ), timeout=19)
+        agent = object.__new__(LaunchAgent)
+        agent._api = api
+        agent._id = "test-agent"
+        agent._verbosity = 0
+        agent._ticks = 0
+        agent._jobs_event = threading.Event()
+        agent._jobs_event.set()
+        agent.print_status = lambda: None
+        try:
+            asyncio.run(agent.loop())
+        except KeyboardInterrupt:
+            pass
+        finally:
+            wandb.teardown()
+        print("STOPPED", agent._jobs_event.is_set(), flush=True)
+    """)
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            code,
+            f"http://127.0.0.1:{server.server_port}",
+            dummy_api_key,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+    )
+    try:
+        assert started.wait(15), "No HTTP status read reached the server"
+        time.sleep(0.1)
+        start = time.monotonic()
+        os.kill(process.pid, signal.SIGINT)
+        stdout, stderr = process.communicate(timeout=3)
+        elapsed = time.monotonic() - start
+        assert process.returncode == 0, stderr
+        assert statuses == ["KILLED"]
+        assert "STOPPED False" in stdout
+        assert elapsed < 3
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+        release.set()
+        server.shutdown()
+        thread.join()
+        server.server_close()
