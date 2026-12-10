@@ -22,7 +22,6 @@ import (
 	"github.com/wandb/wandb/core/internal/runbranch"
 	"github.com/wandb/wandb/core/internal/runconfig"
 	"github.com/wandb/wandb/core/internal/runenvironment"
-	"github.com/wandb/wandb/core/internal/runmetric"
 	"github.com/wandb/wandb/core/internal/runsyncstate"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/version"
@@ -70,7 +69,6 @@ type RunUpserter struct {
 	params      *runbranch.RunParams
 	config      *runconfig.RunConfig
 	telemetry   *spb.TelemetryRecord
-	metrics     *runmetric.MetricHandler
 	environment *runenvironment.RunEnvironment
 }
 
@@ -117,9 +115,6 @@ func InitRun(
 		panic("runupserter: RunRecord is nil")
 	}
 
-	// Initialize run environment info.
-	environment := runenvironment.New(runRecord.SegmentId)
-
 	// Initialize the run config.
 	config := runconfig.New()
 	config.ApplyChangeRecord(runRecord.Config,
@@ -132,11 +127,7 @@ func InitRun(
 	telemetry := &spb.TelemetryRecord{}
 	proto.Merge(telemetry, runRecord.Telemetry)
 	telemetry.CoreVersion = version.Version
-	config.AddInternalData(
-		telemetry,
-		make([]map[string]any, 0),
-		environment.ToRunConfigData(),
-	)
+	config.SetTelemetry(telemetry)
 
 	// Initialize other run metadata.
 	runParams := runbranch.NewRunParams(runRecord, params.Settings)
@@ -178,8 +169,7 @@ func InitRun(
 		params:      runParams,
 		config:      config,
 		telemetry:   telemetry,
-		metrics:     runmetric.New(),
-		environment: environment,
+		environment: runenvironment.New(runRecord.SegmentId),
 	}
 
 	// If resuming, rewinding or forking, we need to modify metadata
@@ -292,12 +282,7 @@ func (upserter *RunUpserter) UpdateTelemetry(telemetry *spb.TelemetryRecord) {
 	defer upserter.mu.Unlock()
 
 	proto.Merge(upserter.telemetry, telemetry)
-
-	upserter.config.AddInternalData(
-		upserter.telemetry,
-		upserter.metrics.ToRunConfigData(),
-		upserter.environment.ToRunConfigData(),
-	)
+	upserter.config.SetTelemetry(upserter.telemetry)
 
 	upserter.isConfigDirty = true
 	upserter.signalDirty()
@@ -310,40 +295,24 @@ func (upserter *RunUpserter) UpdateEnvironment(metadata *spb.EnvironmentRecord) 
 
 	upserter.environment.ProcessRecord(metadata)
 
-	upserter.config.AddInternalData(
-		upserter.telemetry,
-		upserter.metrics.ToRunConfigData(),
-		upserter.environment.ToRunConfigData(),
-	)
+	// Avoid uploading an empty "_wandb.e" to the config.
+	configData := upserter.environment.ToRunConfigData()
+	if len(configData) == 0 {
+		return
+	}
+
+	upserter.config.SetEnvironment(configData)
 
 	upserter.isConfigDirty = true
 	upserter.signalDirty()
 }
 
 // UpdateMetrics schedules an update to the run's metrics in the config.
-func (upserter *RunUpserter) UpdateMetrics(metric *spb.MetricRecord) {
+func (upserter *RunUpserter) UpdateMetrics(metricsConfigData []map[string]any) {
 	upserter.mu.Lock()
 	defer upserter.mu.Unlock()
 
-	// Skip uploading expanded metrics if the server expands them itself.
-	if metric.GetExpandedFromGlob() {
-		return
-	}
-
-	err := upserter.metrics.ProcessRecord(metric)
-	if err != nil {
-		upserter.logger.CaptureError(
-			"runupserter",
-			fmt.Errorf("runupserter: failed to process metric: %v", err),
-		)
-		return
-	}
-
-	upserter.config.AddInternalData(
-		upserter.telemetry,
-		upserter.metrics.ToRunConfigData(),
-		upserter.environment.ToRunConfigData(),
-	)
+	upserter.config.SetCustomMetrics(metricsConfigData)
 
 	upserter.isConfigDirty = true
 	upserter.signalDirty()

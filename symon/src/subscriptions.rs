@@ -17,6 +17,7 @@ use prost_types::Timestamp;
 use tokio::sync::{Notify, mpsc};
 use tonic::Status;
 
+use crate::job::Job;
 use crate::metrics::{Field, Sample, Scope};
 use crate::monitors::Collectors;
 use crate::record;
@@ -43,6 +44,8 @@ struct Subscription {
     interval: Duration,
     gpu_device_ids: Vec<i32>,
     scope: Scope,
+    /// The job of the monitored process, read once when it subscribes.
+    job: Job,
     baseline: BaselineKey,
     tx: Sender,
     /// The scheduled time of the sweep that last served this subscriber.
@@ -133,6 +136,7 @@ impl Subscriptions {
             interval: GRANULARITY * ticks,
             gpu_device_ids: request.gpu_device_ids.clone(),
             scope: Scope::from(request),
+            job: Job::of(request.pid.max(0) as u32),
             baseline,
             tx,
             last_delivery: None,
@@ -207,6 +211,7 @@ impl Subscriptions {
             }
         }
 
+        let timestamp = wall_clock_time(at);
         for sub in subs.iter_mut() {
             let scoped = sample.scoped.get(&sub.scope);
             if scoped.is_none() && !sample.scoped.is_empty() {
@@ -224,6 +229,7 @@ impl Subscriptions {
             if !sub.due(at) {
                 continue;
             }
+            let since_last = sub.last_delivery.map_or(Duration::ZERO, |last| at - last);
             sub.last_delivery = Some(at);
 
             let mut values: Vec<(Field, f64)> = sub
@@ -247,12 +253,13 @@ impl Subscriptions {
                 _ => std::slice::from_ref(&sub.scope.pid),
             };
             let mut typed =
-                record::typed_record(sample, scoped, &values, pids, &sub.gpu_device_ids);
+                record::typed_record(sample, scoped, &values, pids, &sub.job, &sub.gpu_device_ids);
             if typed == SystemMetricsSample::default() {
                 continue;
             }
-            typed.timestamp = Some(current_timestamp());
-            typed.interval_ms = sub.interval.as_millis() as u32;
+            typed.timestamp = Some(timestamp);
+            typed.window_ms = since_last.as_millis() as u32;
+            typed.sampling_interval_ms = sub.interval.as_millis() as u32;
             typed.dropped_samples = sub.dropped;
             let response = SubscribeResponse {
                 sample: Some(typed),
@@ -324,11 +331,12 @@ fn gcd(a: u64, b: u64) -> u64 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
-fn current_timestamp() -> Timestamp {
-    let now = chrono::Utc::now();
+/// The wall-clock time of the sweep scheduled for `at`.
+fn wall_clock_time(at: Instant) -> Timestamp {
+    let time = chrono::Utc::now() - Instant::now().saturating_duration_since(at);
     Timestamp {
-        seconds: now.timestamp(),
-        nanos: now.timestamp_subsec_nanos() as i32,
+        seconds: time.timestamp(),
+        nanos: time.timestamp_subsec_nanos() as i32,
     }
 }
 
@@ -387,6 +395,37 @@ mod tests {
             assert_eq!(next_value(&mut fast), Some(expected));
         }
         assert_eq!(next_value(&mut fast), None);
+    }
+
+    #[test]
+    fn samples_carry_the_scheduled_time_and_the_time_since_the_previous_one() {
+        let subscriptions = Subscriptions::new();
+        let mut rx = subscriptions
+            .add(&SubscribeRequest {
+                interval_seconds: 15.0,
+                ..Default::default()
+            })
+            .unwrap();
+        let start = Instant::now() - Duration::from_secs(60);
+        for secs in [0, 15, 32] {
+            let sample = Sample {
+                averages: vec![(Field::NetworkSent, 1.0)],
+                ..Default::default()
+            };
+            subscriptions.deliver(&sample, start + Duration::from_secs(secs), 1.0);
+        }
+
+        let samples: Vec<SystemMetricsSample> =
+            std::iter::from_fn(|| rx.try_recv().ok()?.ok()?.sample).collect();
+        let windows: Vec<u32> = samples.iter().map(|sample| sample.window_ms).collect();
+        assert_eq!(windows, [0, 15_000, 17_000]);
+        assert!(samples.iter().all(|s| s.sampling_interval_ms == 15_000));
+        let seconds = |sample: &SystemMetricsSample| {
+            let time = sample.timestamp.expect("no timestamp");
+            time.seconds as f64 + f64::from(time.nanos) / 1e9
+        };
+        let elapsed = seconds(&samples[2]) - seconds(&samples[0]);
+        assert!((elapsed - 32.0).abs() < 0.5, "{elapsed}");
     }
 
     #[test]
