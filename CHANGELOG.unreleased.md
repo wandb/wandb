@@ -36,7 +36,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Fixed
 
-- Public API errors preserve HTTP status codes after retries are exhausted and report terminal credential failures ahead of earlier retry errors. Artifact existence checks continue to raise during temporary server failures (@nicholaspun-wandb)
+- Public API errors preserve HTTP status codes after retries are exhausted and report terminal credential failures ahead of earlier retry errors. Artifact existence checks continue to raise during temporary server failures (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13581)
 - System metrics timestamps no longer shift by the time it took to collect the sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
 - Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - Fixed `run.log()` modifying dicts nested in the logged dict: nested media and DataFrames were replaced with their serialized form, and nested custom charts were removed (@dmitryduev in https://github.com/wandb/wandb/pull/13517)
