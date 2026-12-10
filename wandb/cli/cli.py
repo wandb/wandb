@@ -36,7 +36,7 @@ from wandb.sdk.sweeps import SweepNotFoundError
 
 from .beta import beta
 from .clean import clean
-from .leet import leet, mcp
+from .leet import leet
 
 
 def _get_wandb_dir(root_dir: str | None = None) -> str:
@@ -251,7 +251,7 @@ def projects(entity, display=True):
     """List projects for the current entity."""
     api = wandb.Api()
     entity = entity or api.settings["entity"] or api.default_entity
-    projects = api.projects(entity)
+    projects = list(api.projects(entity))
     if len(projects) == 0:
         message = f"No projects found for {entity}"
     else:
@@ -3627,5 +3627,4 @@ def purge_cache(
 
 cli.add_command(beta)
 cli.add_command(leet)
-cli.add_command(mcp)
 cli.add_command(clean)

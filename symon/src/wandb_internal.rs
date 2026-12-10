@@ -259,7 +259,7 @@ pub struct Imports {
     #[prost(bool, tag = "107")]
     pub dspy: bool,
 }
-/// Next ID: 81
+/// Next ID: 83
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Feature {
@@ -495,6 +495,12 @@ pub struct Feature {
     /// Consuming GPU metrics from a DCGM exporter
     #[prost(bool, tag = "80")]
     pub dcgm_exporter: bool,
+    /// User logged a Weave-backed EvalTable via run.log()
+    #[prost(bool, tag = "81")]
+    pub eval_table_weave: bool,
+    /// User logged a CES-backed EvalTable via run.log()
+    #[prost(bool, tag = "82")]
+    pub eval_table_ces: bool,
 }
 /// Next ID: 19
 #[allow(clippy::all)]
@@ -598,6 +604,847 @@ pub struct Deprecated {
     /// wandb.api or wandb.ensure_configured() used
     #[prost(bool, tag = "32")]
     pub wandb_api: bool,
+}
+/// One system metrics sample for one writer of a run.
+///
+/// wandb-symon fills a sample for each subscriber. wandb-core adds the writer
+/// and stores the sample in the transaction log as StatsRecord.sample, next
+/// to or in place of the legacy items. The sender uploads the sample to
+/// servers with ServerFeature.TYPED_SYSTEM_METRICS and sends the legacy items
+/// to other servers.
+///
+/// The MetricInfo option on each measured field is the only catalog of system
+/// metrics: their units and titles, their OpenTelemetry names, and the legacy
+/// key strings the renderer produces, so nothing has to parse a key.
+///
+/// Names and units follow the OpenTelemetry semantic conventions where they
+/// have one, such as hw.gpu.utilization as a ratio from 0 to 1. Otherwise
+/// they use the name the vendor publishes for OpenTelemetry (NVIDIA's
+/// dcgm-exporter catalog, com.nvidia.*), then the vendor's own term under its
+/// reverse domain (com.google.tpu.*, com.amazon.neuron.*, com.amd.gpu.*,
+/// com.apple.*), and com.coreweave.* for what no standard covers. The legacy
+/// keys keep the names and units older SDKs used.
+///
+/// A field that was not measured is absent, never zero.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SystemMetricsSample {
+    /// When the sample was taken: the time its collection started, on the
+    /// writer's clock. Readings of a current state, such as memory in use or
+    /// a temperature, are from this moment.
+    #[prost(message, optional, tag = "1")]
+    pub timestamp: ::core::option::Option<::prost_types::Timestamp>,
+    /// The length of the window the sample covers, which ends at `timestamp`:
+    /// the time since the writer's previous sample was taken. Readings that
+    /// describe a period, such as utilization and rates, are averages over
+    /// this window. 0 for a writer's first sample.
+    #[prost(uint32, tag = "2")]
+    pub window_ms: u32,
+    /// Samples taken before this one that the writer lost because it did not
+    /// read them in time. This sample's window starts at the last of them, so
+    /// the time before that, back to the previous sample, has no data.
+    #[prost(uint32, tag = "3")]
+    pub dropped_samples: u32,
+    /// Who wrote the sample. Set by wandb-core.
+    #[prost(message, optional, tag = "4")]
+    pub writer: ::core::option::Option<WriterInfo>,
+    #[prost(message, optional, tag = "5")]
+    pub host: ::core::option::Option<HostMetrics>,
+    /// The monitored process tree (x_stats_pid).
+    #[prost(message, optional, tag = "6")]
+    pub process: ::core::option::Option<ProcessMetrics>,
+    /// W&B's own processes (x_stats_self_usage).
+    #[prost(message, optional, tag = "7")]
+    pub sdk: ::core::option::Option<SdkMetrics>,
+    #[prost(message, repeated, tag = "8")]
+    pub accelerators: ::prost::alloc::vec::Vec<AcceleratorMetrics>,
+    #[prost(message, optional, tag = "9")]
+    pub tpu_runtime: ::core::option::Option<TpuRuntimeMetrics>,
+    #[prost(message, optional, tag = "10")]
+    pub trainium_host: ::core::option::Option<TrainiumHostMetrics>,
+    #[prost(message, repeated, tag = "11")]
+    pub generic: ::prost::alloc::vec::Vec<GenericMetric>,
+    /// The sample's number among its writer's samples, starting at 1. Dropped
+    /// samples are counted, so a jump of more than one is a gap. Set by
+    /// wandb-core.
+    #[prost(uint64, tag = "12")]
+    pub sequence: u64,
+    /// The interval between samples the writer was configured with, rounded
+    /// to 100 ms. `window_ms` is at least this. It is longer when a sample was
+    /// taken late, or when writers on one machine have intervals that do not
+    /// divide evenly and share a schedule.
+    #[prost(uint32, tag = "13")]
+    pub sampling_interval_ms: u32,
+}
+/// The process that wrote a sample, and where it ran.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WriterInfo {
+    /// The writer's client ID, a UUIDv7.
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    /// The x_label setting. Legacy: "/l:<label>" at the end of every key.
+    #[prost(string, tag = "2")]
+    pub label: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub hostname: ::prost::alloc::string::String,
+    /// From the launcher's environment (RANK, LOCAL_RANK, GROUP_RANK or
+    /// NODE_RANK, WORLD_SIZE), when set.
+    #[prost(int32, optional, tag = "4")]
+    pub rank: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "5")]
+    pub local_rank: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "6")]
+    pub node_rank: ::core::option::Option<i32>,
+    #[prost(int32, optional, tag = "7")]
+    pub world_size: ::core::option::Option<i32>,
+    /// The scheduler's job, such as "slurm:48213.0" or "k8s:<namespace>/<pod>".
+    #[prost(string, tag = "8")]
+    pub scheduler_job: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HostMetrics {
+    #[prost(message, optional, tag = "1")]
+    pub memory: ::core::option::Option<MemoryMetrics>,
+    #[prost(message, optional, tag = "2")]
+    pub swap: ::core::option::Option<SwapMetrics>,
+    #[prost(message, optional, tag = "3")]
+    pub cpu: ::core::option::Option<CpuMetrics>,
+    #[prost(message, repeated, tag = "4")]
+    pub disk_usage: ::prost::alloc::vec::Vec<DiskUsageMetrics>,
+    #[prost(message, repeated, tag = "5")]
+    pub disk_io: ::prost::alloc::vec::Vec<DiskIoMetrics>,
+    #[prost(message, optional, tag = "6")]
+    pub network: ::core::option::Option<NetworkMetrics>,
+    /// Apple Silicon only.
+    #[prost(message, optional, tag = "7")]
+    pub apple: ::core::option::Option<AppleHostMetrics>,
+    /// Reported only to subscribers that ask for host details (wandb leet symon).
+    #[prost(message, optional, tag = "8")]
+    pub load: ::core::option::Option<LoadMetrics>,
+    #[prost(double, optional, tag = "9")]
+    pub uptime_s: ::core::option::Option<f64>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct MemoryMetrics {
+    /// Used memory: the cgroup's usage over its limit when the process is
+    /// limited, else the host's.
+    #[prost(double, optional, tag = "1")]
+    pub used_ratio: ::core::option::Option<f64>,
+    /// Memory available to the process: the cgroup's headroom when limited,
+    /// else the host's.
+    #[prost(uint64, optional, tag = "2")]
+    pub available_bytes: ::core::option::Option<u64>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct SwapMetrics {
+    #[prost(uint64, optional, tag = "1")]
+    pub used_bytes: ::core::option::Option<u64>,
+    #[prost(double, optional, tag = "2")]
+    pub used_ratio: ::core::option::Option<f64>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CpuMetrics {
+    /// Per logical core. Host details only.
+    #[prost(message, repeated, tag = "1")]
+    pub cores: ::prost::alloc::vec::Vec<CpuCoreMetrics>,
+    #[prost(double, optional, tag = "2")]
+    pub temperature_c: ::core::option::Option<f64>,
+    /// Per CPU package. Linux reads the packages from sysfs; other platforms
+    /// report one, without times.
+    #[prost(message, repeated, tag = "3")]
+    pub sockets: ::prost::alloc::vec::Vec<CpuSocketMetrics>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CpuSocketMetrics {
+    /// The physical package id.
+    #[prost(uint32, tag = "1")]
+    pub index: u32,
+    #[prost(string, tag = "2")]
+    pub model: ::prost::alloc::string::String,
+    #[prost(uint32, optional, tag = "3")]
+    pub physical_cores: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag = "4")]
+    pub logical_cpus: ::core::option::Option<u32>,
+    /// CPU seconds of every core in the package since the first sample. User
+    /// includes nice; system includes irq and softirq.
+    #[prost(double, optional, tag = "5")]
+    pub user_time_s: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "6")]
+    pub system_time_s: ::core::option::Option<f64>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct CpuCoreMetrics {
+    #[prost(uint32, tag = "1")]
+    pub index: u32,
+    #[prost(double, optional, tag = "2")]
+    pub utilization_ratio: ::core::option::Option<f64>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct LoadMetrics {
+    #[prost(double, optional, tag = "1")]
+    pub one_minute: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "2")]
+    pub five_minutes: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "3")]
+    pub fifteen_minutes: ::core::option::Option<f64>,
+}
+/// One entry per path in x_stats_disk_paths.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DiskUsageMetrics {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(double, optional, tag = "2")]
+    pub used_ratio: ::core::option::Option<f64>,
+    #[prost(uint64, optional, tag = "3")]
+    pub used_bytes: ::core::option::Option<u64>,
+}
+/// One entry per block device behind the disk paths, since the subscriber's
+/// first sample.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DiskIoMetrics {
+    #[prost(string, tag = "1")]
+    pub device: ::prost::alloc::string::String,
+    #[prost(uint64, optional, tag = "2")]
+    pub read_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "3")]
+    pub write_bytes: ::core::option::Option<u64>,
+}
+/// All interfaces but loopback and bond members, since the subscriber's first
+/// sample.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NetworkMetrics {
+    #[prost(uint64, optional, tag = "1")]
+    pub sent_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "2")]
+    pub recv_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "3")]
+    pub tcp_retransmits: ::core::option::Option<u64>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AppleHostMetrics {
+    #[prost(uint64, optional, tag = "1")]
+    pub memory_used_bytes: ::core::option::Option<u64>,
+    #[prost(double, optional, tag = "2")]
+    pub memory_used_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "3")]
+    pub ecpu_utilization_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "4")]
+    pub ecpu_frequency_hz: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "5")]
+    pub pcpu_utilization_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "6")]
+    pub pcpu_frequency_hz: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "7")]
+    pub cpu_power_w: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "8")]
+    pub system_power_w: ::core::option::Option<f64>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct ProcessMetrics {
+    /// CPU use of the tree over the CPU capacity: the cgroup's CPU limit when
+    /// set, else the physical core count. All modes together, as the legacy
+    /// key had it.
+    #[prost(double, optional, tag = "1")]
+    pub cpu_ratio: ::core::option::Option<f64>,
+    #[prost(uint64, optional, tag = "2")]
+    pub rss_bytes: ::core::option::Option<u64>,
+    /// RSS over the cgroup's memory limit, else over the host's memory.
+    #[prost(double, optional, tag = "3")]
+    pub memory_ratio: ::core::option::Option<f64>,
+    #[prost(uint32, optional, tag = "4")]
+    pub threads: ::core::option::Option<u32>,
+    /// Share of the cgroup's CPU periods that were throttled.
+    #[prost(double, optional, tag = "5")]
+    pub cgroup_cpu_throttled_ratio: ::core::option::Option<f64>,
+    /// OOM kills in the cgroup since the subscriber's first sample.
+    #[prost(uint64, optional, tag = "6")]
+    pub cgroup_oom_kills: ::core::option::Option<u64>,
+    /// User and system CPU time over the same capacity. Not on Windows.
+    #[prost(double, optional, tag = "7")]
+    pub cpu_user_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "8")]
+    pub cpu_system_ratio: ::core::option::Option<f64>,
+    /// CPU capacity used for process CPU ratios on Linux with cgroup v2.
+    /// A finite leaf cpu.max quota or a restricted process affinity supplies
+    /// the limit in CPUs. When both apply, the smaller limit is used.
+    #[prost(double, optional, tag = "9")]
+    pub cpu_limit: ::core::option::Option<f64>,
+    /// User and system CPU seconds since the first sample on Linux and macOS.
+    /// Each sweep counts the monitored process and, when x_stats_track_process_tree
+    /// is enabled, its descendants. Each process contributes through its last
+    /// observed sweep. The counters can decrease on resume if another subscription
+    /// kept sampling a different process set during the pause.
+    #[prost(double, optional, tag = "10")]
+    pub cpu_user_time_s: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "11")]
+    pub cpu_system_time_s: ::core::option::Option<f64>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct SdkMetrics {
+    #[prost(double, optional, tag = "1")]
+    pub cpu_ratio: ::core::option::Option<f64>,
+    #[prost(uint64, optional, tag = "2")]
+    pub rss_bytes: ::core::option::Option<u64>,
+    /// User and system CPU time over the same capacity. Not on Windows.
+    #[prost(double, optional, tag = "3")]
+    pub cpu_user_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "4")]
+    pub cpu_system_ratio: ::core::option::Option<f64>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AcceleratorMetrics {
+    #[prost(enumeration = "AcceleratorType", tag = "1")]
+    pub r#type: i32,
+    /// Device index as the collector numbers it: NVML, DCGM or ROCm SMI index,
+    /// TPU device, NeuronCore.
+    #[prost(uint32, tag = "2")]
+    pub index: u32,
+    /// Stable device ID when the vendor has one, such as the NVML UUID. The
+    /// index stands in for hw.id when there is none.
+    #[prost(string, tag = "3")]
+    pub uuid: ::prost::alloc::string::String,
+    /// The device's host when the sample comes from another machine, as with
+    /// DCGM exporter queries. Legacy: "/l:<host>" after the device's keys.
+    #[prost(string, tag = "4")]
+    pub host: ::prost::alloc::string::String,
+    /// The collector: "nvml", "dcgm", "dcgm-exporter", "rocm-smi", "ioreport",
+    /// "libtpu", "neuron-monitor".
+    #[prost(string, tag = "5")]
+    pub source: ::prost::alloc::string::String,
+    #[prost(enumeration = "Binding", tag = "6")]
+    pub binding: i32,
+    /// PCI bus ID as NVML formats it, such as "00000000:1B:00.0".
+    #[prost(string, tag = "7")]
+    pub pci_bus_id: ::prost::alloc::string::String,
+    /// Product name, such as "NVIDIA H100 80GB HBM3".
+    #[prost(string, tag = "8")]
+    pub model: ::prost::alloc::string::String,
+    /// For a partition of a physical device, such as a MIG instance: the uuid
+    /// of the physical device, the partition's profile, such as "3g.40gb", and
+    /// its share of the physical device, such as 3/7 of the compute slices.
+    /// The sample includes the physical device with its own readings and binding,
+    /// so readers count only its partitions toward GPU time.
+    /// Partitions have no legacy keys.
+    #[prost(string, tag = "9")]
+    pub parent_uuid: ::prost::alloc::string::String,
+    #[prost(string, tag = "10")]
+    pub profile: ::prost::alloc::string::String,
+    #[prost(double, optional, tag = "11")]
+    pub share: ::core::option::Option<f64>,
+    /// Compute processes the driver lists on the device, whoever owns them.
+    /// Zero when the compute query succeeds with an empty list, unset when
+    /// the collector has no compute process list.
+    #[prost(uint32, optional, tag = "12")]
+    pub process_count: ::core::option::Option<u32>,
+    /// Fraction of time the compute units were busy, as each vendor defines it.
+    #[prost(double, optional, tag = "20")]
+    pub utilization_ratio: ::core::option::Option<f64>,
+    /// Fraction of time the memory controller was busy.
+    #[prost(double, optional, tag = "21")]
+    pub memory_activity_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "22")]
+    pub memory_used_ratio: ::core::option::Option<f64>,
+    #[prost(uint64, optional, tag = "23")]
+    pub memory_used_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "24")]
+    pub memory_total_bytes: ::core::option::Option<u64>,
+    #[prost(double, optional, tag = "25")]
+    pub temperature_c: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "26")]
+    pub power_w: ::core::option::Option<f64>,
+    /// Power over the enforced limit.
+    #[prost(double, optional, tag = "27")]
+    pub power_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "28")]
+    pub power_limit_w: ::core::option::Option<f64>,
+    /// Core clock.
+    #[prost(double, optional, tag = "29")]
+    pub clock_hz: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "30")]
+    pub fan_speed_ratio: ::core::option::Option<f64>,
+    /// Energy since the driver loaded.
+    #[prost(double, optional, tag = "31")]
+    pub energy_j: ::core::option::Option<f64>,
+    #[prost(oneof = "accelerator_metrics::Vendor", tags = "40, 41, 42, 43")]
+    pub vendor: ::core::option::Option<accelerator_metrics::Vendor>,
+}
+/// Nested message and enum types in `AcceleratorMetrics`.
+pub mod accelerator_metrics {
+    #[allow(clippy::all)]
+    #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
+    pub enum Vendor {
+        #[prost(message, tag = "40")]
+        Nvidia(super::NvidiaMetrics),
+        #[prost(message, tag = "41")]
+        Amd(super::AmdMetrics),
+        #[prost(message, tag = "42")]
+        Tpu(super::TpuMetrics),
+        #[prost(message, tag = "43")]
+        Trainium(super::TrainiumMetrics),
+    }
+}
+/// NVML and GPM, DCGM profiling, and DCGM exporter queries. GPM and the
+/// DCGM_FI_PROF fields need Hopper or newer.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct NvidiaMetrics {
+    #[prost(double, optional, tag = "1")]
+    pub sm_clock_hz: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "2")]
+    pub memory_clock_hz: ::core::option::Option<f64>,
+    #[prost(uint64, optional, tag = "3")]
+    pub corrected_memory_errors: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "4")]
+    pub uncorrected_memory_errors: ::core::option::Option<u64>,
+    #[prost(double, optional, tag = "10")]
+    pub pcie_tx_bytes_per_s: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "11")]
+    pub pcie_rx_bytes_per_s: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "12")]
+    pub nvlink_tx_bytes_per_s: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "13")]
+    pub nvlink_rx_bytes_per_s: ::core::option::Option<f64>,
+    /// DCGM exporter queries report these as ratios.
+    #[prost(double, optional, tag = "20")]
+    pub sm_active_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "21")]
+    pub sm_occupancy_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "22")]
+    pub dram_active_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "23")]
+    pub pipe_tensor_active_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "24")]
+    pub pipe_tensor_hmma_active_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "25")]
+    pub pipe_fp64_active_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "26")]
+    pub pipe_fp32_active_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "27")]
+    pub pipe_fp16_active_ratio: ::core::option::Option<f64>,
+    /// DCGM exporter queries only.
+    #[prost(double, optional, tag = "30")]
+    pub memory_temperature_c: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "31")]
+    pub max_operating_temperature_c: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "32")]
+    pub memory_max_operating_temperature_c: ::core::option::Option<f64>,
+    #[prost(uint64, optional, tag = "33")]
+    pub memory_free_bytes: ::core::option::Option<u64>,
+}
+/// ROCm SMI.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct AmdMetrics {
+    #[prost(double, optional, tag = "1")]
+    pub memory_overdrive_ratio: ::core::option::Option<f64>,
+}
+/// libtpu, per TPU device.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct TpuMetrics {
+    #[prost(double, optional, tag = "1")]
+    pub duty_cycle_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "2")]
+    pub tensorcore_idle_duration_s: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "3")]
+    pub runtime_hbm_utilization_ratio: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "4")]
+    pub ici_link_health: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "5")]
+    pub throttle_score: ::core::option::Option<f64>,
+}
+/// neuron-monitor, per NeuronCore.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TrainiumMetrics {
+    #[prost(uint64, optional, tag = "1")]
+    pub memory_constants_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "2")]
+    pub memory_model_code_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "3")]
+    pub memory_model_shared_scratchpad_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "4")]
+    pub memory_runtime_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "5")]
+    pub memory_tensors_bytes: ::core::option::Option<u64>,
+}
+/// libtpu distributions and queues on the host.
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TpuRuntimeMetrics {
+    #[prost(message, repeated, tag = "1")]
+    pub distributions: ::prost::alloc::vec::Vec<tpu_runtime_metrics::Distribution>,
+    #[prost(message, repeated, tag = "2")]
+    pub hlo_queue_sizes: ::prost::alloc::vec::Vec<tpu_runtime_metrics::QueueSize>,
+}
+/// Nested message and enum types in `TpuRuntimeMetrics`.
+pub mod tpu_runtime_metrics {
+    /// In the kind's unit. Legacy keys are in microseconds and megabits per
+    /// second: tpu.<kind>\[.<label>\].<stat><unit>, such as
+    /// tpu.hloExecTiming.program_main.p50Us.
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Distribution {
+        #[prost(enumeration = "DistributionKind", tag = "1")]
+        pub kind: i32,
+        /// The program, buffer class or series. Empty for the libtpu SDK's flat
+        /// distributions, whose legacy keys have no label segment.
+        #[prost(string, tag = "2")]
+        pub label: ::prost::alloc::string::String,
+        #[prost(double, optional, tag = "3")]
+        pub mean: ::core::option::Option<f64>,
+        #[prost(double, optional, tag = "4")]
+        pub p50: ::core::option::Option<f64>,
+        #[prost(double, optional, tag = "5")]
+        pub p90: ::core::option::Option<f64>,
+        #[prost(double, optional, tag = "6")]
+        pub p95: ::core::option::Option<f64>,
+        #[prost(double, optional, tag = "7")]
+        pub p99: ::core::option::Option<f64>,
+        #[prost(double, optional, tag = "8")]
+        pub p999: ::core::option::Option<f64>,
+    }
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct QueueSize {
+        #[prost(string, tag = "1")]
+        pub label: ::prost::alloc::string::String,
+        #[prost(double, optional, tag = "2")]
+        pub size: ::core::option::Option<f64>,
+    }
+    #[allow(clippy::all)]
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum DistributionKind {
+        DistributionUnspecified = 0,
+        BufferTransferLatency = 1,
+        InboundBufferTransferLatency = 2,
+        HostToDeviceTransferLatency = 3,
+        DeviceToHostTransferLatency = 4,
+        CollectiveE2eLatency = 5,
+        HostComputeLatency = 6,
+        HloExecTiming = 7,
+        GrpcTcpMinRtt = 8,
+        GrpcTcpDeliveryRate = 9,
+    }
+    impl DistributionKind {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::DistributionUnspecified => "DISTRIBUTION_UNSPECIFIED",
+                Self::BufferTransferLatency => "BUFFER_TRANSFER_LATENCY",
+                Self::InboundBufferTransferLatency => "INBOUND_BUFFER_TRANSFER_LATENCY",
+                Self::HostToDeviceTransferLatency => "HOST_TO_DEVICE_TRANSFER_LATENCY",
+                Self::DeviceToHostTransferLatency => "DEVICE_TO_HOST_TRANSFER_LATENCY",
+                Self::CollectiveE2eLatency => "COLLECTIVE_E2E_LATENCY",
+                Self::HostComputeLatency => "HOST_COMPUTE_LATENCY",
+                Self::HloExecTiming => "HLO_EXEC_TIMING",
+                Self::GrpcTcpMinRtt => "GRPC_TCP_MIN_RTT",
+                Self::GrpcTcpDeliveryRate => "GRPC_TCP_DELIVERY_RATE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "DISTRIBUTION_UNSPECIFIED" => Some(Self::DistributionUnspecified),
+                "BUFFER_TRANSFER_LATENCY" => Some(Self::BufferTransferLatency),
+                "INBOUND_BUFFER_TRANSFER_LATENCY" => {
+                    Some(Self::InboundBufferTransferLatency)
+                }
+                "HOST_TO_DEVICE_TRANSFER_LATENCY" => {
+                    Some(Self::HostToDeviceTransferLatency)
+                }
+                "DEVICE_TO_HOST_TRANSFER_LATENCY" => {
+                    Some(Self::DeviceToHostTransferLatency)
+                }
+                "COLLECTIVE_E2E_LATENCY" => Some(Self::CollectiveE2eLatency),
+                "HOST_COMPUTE_LATENCY" => Some(Self::HostComputeLatency),
+                "HLO_EXEC_TIMING" => Some(Self::HloExecTiming),
+                "GRPC_TCP_MIN_RTT" => Some(Self::GrpcTcpMinRtt),
+                "GRPC_TCP_DELIVERY_RATE" => Some(Self::GrpcTcpDeliveryRate),
+                _ => None,
+            }
+        }
+    }
+}
+/// neuron-monitor memory on the host.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TrainiumHostMetrics {
+    #[prost(uint64, optional, tag = "1")]
+    pub host_memory_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "2")]
+    pub device_memory_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "3")]
+    pub host_memory_application_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "4")]
+    pub host_memory_constants_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "5")]
+    pub host_memory_dma_buffers_bytes: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "6")]
+    pub host_memory_tensors_bytes: ::core::option::Option<u64>,
+}
+/// A gauge or counter scraped from an OpenMetrics endpoint
+/// (x_stats_open_metrics_endpoints).
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GenericMetric {
+    /// The endpoint's name in x_stats_open_metrics_endpoints.
+    #[prost(string, tag = "1")]
+    pub source: ::prost::alloc::string::String,
+    /// The metric family name.
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "3")]
+    pub labels: ::prost::alloc::vec::Vec<MetricLabel>,
+    #[prost(enumeration = "metric_info::Kind", tag = "4")]
+    pub kind: i32,
+    #[prost(double, optional, tag = "5")]
+    pub value: ::core::option::Option<f64>,
+    /// The label set's position among the label sets of this metric in the
+    /// order symon first saw them. The {series} in the legacy key.
+    #[prost(uint32, tag = "6")]
+    pub series: u32,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MetricInfo {
+    /// The field's unit in UCUM syntax (<https://ucum.org>), which OpenTelemetry
+    /// uses too: "1" for a ratio, "By" for bytes, "By/s", "W", "Cel", "Hz",
+    /// "s", "J", and "{thread}" for a count of things. Nothing parses it; code
+    /// that converts units looks up the strings it knows.
+    #[prost(string, tag = "1")]
+    pub unit: ::prost::alloc::string::String,
+    /// Title without the unit, for example "GPU Temperature". Fields that
+    /// measure one thing in two units share a title, as a memory reading in
+    /// bytes and as a share of the total do.
+    #[prost(string, tag = "2")]
+    pub display: ::prost::alloc::string::String,
+    #[prost(enumeration = "metric_info::Kind", tag = "3")]
+    pub kind: i32,
+    /// Legacy key templates, without the "system." prefix. More than one when
+    /// the legacy key depends on the accelerator type or the source. A field
+    /// with no matching template has no legacy key.
+    ///
+    /// Placeholders are the identity fields of the enclosing messages: {index},
+    /// {path}, {device}, {label}, {source}, {name}, {series}.
+    #[prost(message, repeated, tag = "4")]
+    pub legacy: ::prost::alloc::vec::Vec<LegacyKey>,
+    /// The legacy renderer repeats the field under gpu.process.{index}.\* when
+    /// the accelerator's binding is PROCESS.
+    #[prost(bool, tag = "5")]
+    pub legacy_process_copy: bool,
+    /// Chart range hints.
+    #[prost(double, optional, tag = "6")]
+    pub range_min: ::core::option::Option<f64>,
+    #[prost(double, optional, tag = "7")]
+    pub range_max: ::core::option::Option<f64>,
+    /// OpenTelemetry names. More than one when the name depends on the
+    /// accelerator type.
+    #[prost(message, repeated, tag = "8")]
+    pub names: ::prost::alloc::vec::Vec<MetricName>,
+}
+/// Nested message and enum types in `MetricInfo`.
+pub mod metric_info {
+    #[allow(clippy::all)]
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum Kind {
+        /// A field that sets no kind is a gauge.
+        Unspecified = 0,
+        Gauge = 1,
+        /// Grows monotonically, such as bytes sent since the writer started.
+        Counter = 2,
+    }
+    impl Kind {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "KIND_UNSPECIFIED",
+                Self::Gauge => "GAUGE",
+                Self::Counter => "COUNTER",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "KIND_UNSPECIFIED" => Some(Self::Unspecified),
+                "GAUGE" => Some(Self::Gauge),
+                "COUNTER" => Some(Self::Counter),
+                _ => None,
+            }
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MetricName {
+    /// Empty matches any accelerator type.
+    #[prost(enumeration = "AcceleratorType", repeated, tag = "1")]
+    pub accelerator_type: ::prost::alloc::vec::Vec<i32>,
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// Attributes that tell the field apart from others with the same name,
+    /// such as network.io.direction=transmit.
+    #[prost(message, repeated, tag = "3")]
+    pub attributes: ::prost::alloc::vec::Vec<MetricLabel>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MetricLabel {
+    #[prost(string, tag = "1")]
+    pub key: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub value: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LegacyKey {
+    /// Unset matches any accelerator type.
+    #[prost(enumeration = "AcceleratorType", tag = "1")]
+    pub accelerator_type: i32,
+    /// Unset matches any source.
+    #[prost(string, tag = "2")]
+    pub source: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub template: ::prost::alloc::string::String,
+    /// Unit of the legacy value when it differs from MetricInfo.unit, for
+    /// example "MiBy" for proc.memory.rssMB or "%" for a ratio. The renderer
+    /// converts.
+    #[prost(string, tag = "4")]
+    pub unit: ::prost::alloc::string::String,
+}
+/// Why an accelerator is in a writer's sample: the strongest tie between the
+/// device and the monitored process, PROCESS first, then VISIBLE_DEVICES,
+/// SCHEDULER and VISIBLE. With process_count, it lets a reader count a busy
+/// device of the job that no process of the writer is on.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum Binding {
+    /// The collector cannot tell, as for a device on another machine.
+    Unspecified = 0,
+    /// The device is on the host and nothing more is known.
+    Visible = 1,
+    /// The device list in the monitored process's environment
+    /// (CUDA_VISIBLE_DEVICES) names it.
+    VisibleDevices = 2,
+    /// A process of the monitored tree is on the device.
+    Process = 3,
+    /// Device assignment inferred from a Kubernetes pod outside a Slurm job.
+    /// A privileged pod or one exposing all GPUs without an allocation can
+    /// see devices assigned to other jobs.
+    Scheduler = 4,
+}
+impl Binding {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "BINDING_UNSPECIFIED",
+            Self::Visible => "VISIBLE",
+            Self::VisibleDevices => "VISIBLE_DEVICES",
+            Self::Process => "PROCESS",
+            Self::Scheduler => "SCHEDULER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "BINDING_UNSPECIFIED" => Some(Self::Unspecified),
+            "VISIBLE" => Some(Self::Visible),
+            "VISIBLE_DEVICES" => Some(Self::VisibleDevices),
+            "PROCESS" => Some(Self::Process),
+            "SCHEDULER" => Some(Self::Scheduler),
+            _ => None,
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum AcceleratorType {
+    AcceleratorUnspecified = 0,
+    NvidiaGpu = 1,
+    AmdGpu = 2,
+    AppleGpu = 3,
+    AppleAne = 4,
+    GoogleTpu = 5,
+    /// One entry per NeuronCore.
+    AwsTrainium = 6,
+}
+impl AcceleratorType {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::AcceleratorUnspecified => "ACCELERATOR_UNSPECIFIED",
+            Self::NvidiaGpu => "NVIDIA_GPU",
+            Self::AmdGpu => "AMD_GPU",
+            Self::AppleGpu => "APPLE_GPU",
+            Self::AppleAne => "APPLE_ANE",
+            Self::GoogleTpu => "GOOGLE_TPU",
+            Self::AwsTrainium => "AWS_TRAINIUM",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ACCELERATOR_UNSPECIFIED" => Some(Self::AcceleratorUnspecified),
+            "NVIDIA_GPU" => Some(Self::NvidiaGpu),
+            "AMD_GPU" => Some(Self::AmdGpu),
+            "APPLE_GPU" => Some(Self::AppleGpu),
+            "APPLE_ANE" => Some(Self::AppleAne),
+            "GOOGLE_TPU" => Some(Self::GoogleTpu),
+            "AWS_TRAINIUM" => Some(Self::AwsTrainium),
+            _ => None,
+        }
+    }
 }
 /// A sequence of Records fully defines a run.
 ///
@@ -804,14 +1651,16 @@ pub struct BranchPoint {
 /// the backend returns when creating a new online run), and some fields may be
 /// updated (like `entity` and `project`, which are determined through a query
 /// if not given).
-///
-/// After creating a run, the values in RunUpdateResult must be propagated to
-/// the RunStartRequest. This is a legacy pattern that wandb-core uses to
-/// communicate with itself. The updated run record may be returned to another
-/// process that "attaches" to the run via the AttachResponse.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunRecord {
+    /// A unique ID for this run segment.
+    ///
+    /// This is essentially a unique ID for a transaction log. If a run consists
+    /// of multiple resumed segments, each segment has a different ID. This is
+    /// empty in older transaction logs.
+    #[prost(string, tag = "25")]
+    pub segment_id: ::prost::alloc::string::String,
     #[prost(string, tag = "1")]
     pub run_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
@@ -838,8 +1687,6 @@ pub struct RunRecord {
     pub sweep_id: ::prost::alloc::string::String,
     #[prost(string, tag = "13")]
     pub host: ::prost::alloc::string::String,
-    #[prost(int64, tag = "14")]
-    pub starting_step: i64,
     #[prost(string, tag = "16")]
     pub storage_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "17")]
@@ -848,12 +1695,8 @@ pub struct RunRecord {
     pub resumed: bool,
     #[prost(message, optional, tag = "19")]
     pub telemetry: ::core::option::Option<TelemetryRecord>,
-    #[prost(int32, tag = "20")]
-    pub runtime: i32,
     #[prost(message, optional, tag = "21")]
     pub git: ::core::option::Option<GitRepoRecord>,
-    #[prost(bool, tag = "22")]
-    pub forked: bool,
     /// Information about the source if this is a fork or rewind of another run.
     #[prost(message, optional, tag = "23")]
     pub branch_point: ::core::option::Option<BranchPoint>,
@@ -969,8 +1812,23 @@ pub struct RunExitRecord {
     /// for a run sets its completion state.
     #[prost(bool, tag = "3")]
     pub not_complete: bool,
+    /// The total duration of the run in seconds.
+    ///
+    /// This is deprecated because it cannot be computed for offline resumed runs.
+    /// The relative_time_ms should be used instead.
+    ///
+    /// This field is set only by older SDKs, and read only by newer SDKs.
+    /// It is thus kept only for compatibility and can be removed when
+    /// transaction log version 0 is unsupported.
     #[prost(int32, tag = "2")]
     pub runtime: i32,
+    /// The duration of the run segment in milliseconds.
+    ///
+    /// In other words, this is relative to the start of the .wandb file (if one
+    /// exists). In a resumed run, this is different from the "runtime", which is
+    /// the time from the start of the run.
+    #[prost(int64, optional, tag = "4")]
+    pub relative_time_ms: ::core::option::Option<i64>,
     #[prost(message, optional, tag = "200")]
     pub info: ::core::option::Option<RecordInfo>,
 }
@@ -1027,6 +1885,13 @@ pub struct HistoryRecord {
     pub item: ::prost::alloc::vec::Vec<HistoryItem>,
     #[prost(message, optional, tag = "2")]
     pub step: ::core::option::Option<HistoryStep>,
+    /// The time the step was logged relative to the start of this run segment.
+    ///
+    /// In other words, this is relative to the start of the .wandb file (if one
+    /// exists). In a resumed run, this is different from the "runtime", which is
+    /// the time from the start of the run.
+    #[prost(int64, optional, tag = "3")]
+    pub relative_time_ms: ::core::option::Option<i64>,
     #[prost(message, optional, tag = "200")]
     pub info: ::core::option::Option<RecordInfo>,
 }
@@ -1358,6 +2223,12 @@ pub struct SummaryItem {
     pub nested_key: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, tag = "16")]
     pub value_json: ::prost::alloc::string::String,
+    /// Whether this is exactly the key's latest history value.
+    ///
+    /// This is false for `define_metric(..., summary="last")` because the value
+    /// in this case is the JSON `{"last": X}` instead of `X` itself.
+    #[prost(bool, tag = "3")]
+    pub latest_from_history: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1485,8 +2356,12 @@ pub struct StatsRecord {
     pub stats_type: i32,
     #[prost(message, optional, tag = "2")]
     pub timestamp: ::core::option::Option<::prost_types::Timestamp>,
+    /// The legacy string-keyed form of the sample.
     #[prost(message, repeated, tag = "3")]
     pub item: ::prost::alloc::vec::Vec<StatsItem>,
+    /// The typed form of the same sample, stored when x_stats_typed is on.
+    #[prost(message, optional, tag = "4")]
+    pub sample: ::core::option::Option<SystemMetricsSample>,
     #[prost(message, optional, tag = "200")]
     pub info: ::core::option::Option<RecordInfo>,
 }
@@ -1777,13 +2652,13 @@ pub struct AlertResult {}
 /// step with a PartialHistoryRequest, which produces artificial Records
 /// when a step is committed).
 ///
-/// Next ID: 85
+/// Next ID: 86
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Request {
     #[prost(
         oneof = "request::RequestType",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 84, 11, 12, 13, 14, 17, 20, 21, 23, 24, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 77, 78, 81, 82, 83, 1000"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 84, 12, 13, 14, 17, 20, 21, 23, 24, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 77, 78, 81, 85, 82, 83, 1000"
     )]
     pub request_type: ::core::option::Option<request::RequestType>,
 }
@@ -1814,8 +2689,6 @@ pub mod request {
         PartialHistory(super::PartialHistoryRequest),
         #[prost(message, tag = "84")]
         HistoryStep(super::HistoryStepRequest),
-        #[prost(message, tag = "11")]
-        RunStart(super::RunStartRequest),
         #[prost(message, tag = "12")]
         CheckVersion(super::CheckVersionRequest),
         #[prost(message, tag = "13")]
@@ -1860,6 +2733,8 @@ pub mod request {
         LinkArtifact(super::LinkArtifactRequest),
         #[prost(message, tag = "81")]
         SyncFinish(super::SyncFinishRequest),
+        #[prost(message, tag = "85")]
+        WaitForRunExitFlush(super::WaitForRunExitFlushRequest),
         /// Requests information about tasks the service is performing.
         #[prost(message, tag = "82")]
         Operations(super::OperationStatsRequest),
@@ -1872,13 +2747,13 @@ pub mod request {
 }
 /// Response: all non persistent responses to Requests
 ///
-/// Next ID: 75
+/// Next ID: 77
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Response {
     #[prost(
         oneof = "response::ResponseType",
-        tags = "18, 19, 20, 24, 25, 26, 27, 75, 28, 29, 30, 31, 35, 36, 37, 64, 65, 66, 67, 68, 69, 71, 70, 74, 1000"
+        tags = "18, 19, 20, 24, 25, 26, 27, 75, 29, 30, 31, 35, 36, 37, 64, 65, 66, 67, 68, 69, 71, 70, 76, 74, 1000"
     )]
     pub response_type: ::core::option::Option<response::ResponseType>,
 }
@@ -1903,8 +2778,6 @@ pub mod response {
         SampledHistoryResponse(super::SampledHistoryResponse),
         #[prost(message, tag = "75")]
         HistoryStepResponse(super::HistoryStepResponse),
-        #[prost(message, tag = "28")]
-        RunStartResponse(super::RunStartResponse),
         #[prost(message, tag = "29")]
         CheckVersionResponse(super::CheckVersionResponse),
         #[prost(message, tag = "30")]
@@ -1933,6 +2806,8 @@ pub mod response {
         LinkArtifactResponse(super::LinkArtifactResponse),
         #[prost(message, tag = "70")]
         SyncResponse(super::SyncResponse),
+        #[prost(message, tag = "76")]
+        WaitForRunExitFlushResponse(super::WaitForRunExitFlushResponse),
         #[prost(message, tag = "74")]
         OperationsResponse(super::OperationStatsResponse),
         #[prost(message, tag = "1000")]
@@ -2611,18 +3486,18 @@ pub struct RunStatusResponse {
     #[prost(message, optional, tag = "3")]
     pub sync_time: ::core::option::Option<::prost_types::Timestamp>,
 }
-/// RunStartRequest: start the run
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct RunStartRequest {
-    #[prost(message, optional, tag = "1")]
-    pub run: ::core::option::Option<RunRecord>,
-    #[prost(message, optional, tag = "200")]
-    pub info: ::core::option::Option<RequestInfo>,
-}
+/// Waits until the transaction log has been flushed after the run's exit record.
+///
+/// After this message is record has been received by a client
+/// it signals that the transaction log file's contents are finalized and can be read by other programs,
+/// for example to create a backup.
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct RunStartResponse {}
+pub struct WaitForRunExitFlushRequest {}
+/// Indicates the transaction log was successfully flushed.
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WaitForRunExitFlushResponse {}
 /// CheckVersion:
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -3076,6 +3951,9 @@ pub struct EnvironmentRecord {
     ///
     /// This ID distinguishes this writer's metadata from that of other writers
     /// that may be contributing to the same run.
+    ///
+    /// Deprecated in favor of RunRecord.segment_id. For compatibility with past
+    /// SDK versions, both fields are set to the same value.
     #[prost(string, tag = "199")]
     pub writer_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "200")]
@@ -3255,6 +4133,20 @@ pub enum ServerFeature {
     ArtifactMembershipOnArtifactPayload = 39,
     /// Indicates that the server supports automation event SANDBOX_STATE.
     AutomationEventSandboxState = 40,
+    /// Indicates that the server supports paginating
+    /// ArtifactCollectionMembership's aliases via `aliasesConnection`.
+    ArtifactMembershipAliasesPagination = 41,
+    /// Indicates that the server accepts typed system metrics
+    TypedSystemMetrics = 42,
+    /// Indicates that the server supports Project.acceptsSummaryDelta, which says
+    /// whether a run's filestream may send its summary as deltas.
+    FilestreamSummaryDelta = 43,
+    /// Indicates that the server marks every API response with the
+    /// `X-Wandb-Server: gorilla` header.
+    ///
+    /// A filestream 404 without that header then likely came from something in
+    /// front of the server, like a load balancer, rather than from the server.
+    ResponseOriginHeader = 44,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -3329,6 +4221,12 @@ impl ServerFeature {
                 "ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD"
             }
             Self::AutomationEventSandboxState => "AUTOMATION_EVENT_SANDBOX_STATE",
+            Self::ArtifactMembershipAliasesPagination => {
+                "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION"
+            }
+            Self::TypedSystemMetrics => "TYPED_SYSTEM_METRICS",
+            Self::FilestreamSummaryDelta => "FILESTREAM_SUMMARY_DELTA",
+            Self::ResponseOriginHeader => "RESPONSE_ORIGIN_HEADER",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3408,6 +4306,12 @@ impl ServerFeature {
                 Some(Self::ArtifactMembershipOnArtifactPayload)
             }
             "AUTOMATION_EVENT_SANDBOX_STATE" => Some(Self::AutomationEventSandboxState),
+            "ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION" => {
+                Some(Self::ArtifactMembershipAliasesPagination)
+            }
+            "TYPED_SYSTEM_METRICS" => Some(Self::TypedSystemMetrics),
+            "FILESTREAM_SUMMARY_DELTA" => Some(Self::FilestreamSummaryDelta),
+            "RESPONSE_ORIGIN_HEADER" => Some(Self::ResponseOriginHeader),
             _ => None,
         }
     }
@@ -3504,8 +4408,8 @@ pub struct OpenMetricsFilter {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SubscribeResponse {
     /// System metrics.
-    #[prost(message, optional, tag = "1")]
-    pub record: ::core::option::Option<Record>,
+    #[prost(message, optional, tag = "3")]
+    pub sample: ::core::option::Option<SystemMetricsSample>,
     /// Every process on the host, for subscribers that asked for host_details.
     #[prost(message, repeated, tag = "2")]
     pub processes: ::prost::alloc::vec::Vec<ProcessStats>,

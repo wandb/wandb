@@ -109,7 +109,7 @@ func QueryHistory(wandbDir, runFile, run string, q HistoryQuery, w io.Writer) er
 		switch {
 		case c.Version != 1:
 			return badRequest("after: unsupported cursor version")
-		case c.RunID != s.run.GetRunId(), c.Size > stat.Size(), c.Offset > stat.Size():
+		case c.stale(s.run.GetRunId(), stat.Size()):
 			return badRequest("after: the cursor is from another run or an older file")
 		}
 		for _, d := range c.Metrics {
@@ -150,6 +150,9 @@ type historyScan struct {
 	nonNumeric map[string]bool
 	// xSeen is whether any record held a value for q.XAxis.
 	xSeen bool
+	// noStep is whether any history record had no step, as the records of
+	// a shared-mode run do, and was left out.
+	noStep bool
 	// corrupt is whether the scan skipped corrupt data since the last object
 	// was written, so that its rows may be missing.
 	corrupt  bool
@@ -192,9 +195,12 @@ func (s *historyScan) scan(visit func(*spb.HistoryRecord) bool) error {
 		case *spb.Record_Metric:
 			_ = s.metrics.ProcessRecord(rec.Metric)
 			if m := rec.Metric; m.GetStepMetric() != "" {
-				s.defs = append(s.defs, metricDef{
+				def := metricDef{
 					Name: m.GetName(), Glob: m.GetGlobName(), Step: m.GetStepMetric(),
-				})
+				}
+				s.defs = append(slices.DeleteFunc(s.defs, func(d metricDef) bool {
+					return d.Name == def.Name && d.Glob == def.Glob
+				}), def)
 			}
 		case *spb.Record_Exit:
 			s.exit, s.atEOF = rec.Exit, true
@@ -202,7 +208,7 @@ func (s *historyScan) scan(visit func(*spb.HistoryRecord) bool) error {
 		case *spb.Record_History:
 			if !visit(rec.History) {
 				s.offset, s.atEOF = before, false
-				return nil
+				return s.reader.SeekRecord(before)
 			}
 			s.rowsScanned++
 		}
@@ -215,6 +221,7 @@ func (s *historyScan) scan(visit func(*spb.HistoryRecord) bool) error {
 func (s *historyScan) rowValues(h *spb.HistoryRecord) (int64, bool) {
 	step, ok := historyRowValues(h, s.values)
 	if !ok {
+		s.noStep = true
 		return 0, false
 	}
 	s.values["_step"] = float64(step)
@@ -225,8 +232,9 @@ func (s *historyScan) rowValues(h *spb.HistoryRecord) (int64, bool) {
 	if (s.q.MinStep != nil && step < *s.q.MinStep) || (s.q.MaxStep != nil && step > *s.q.MaxStep) {
 		return 0, false
 	}
+	media := historyMediaKeys(h)
 	for _, item := range h.GetItem() {
-		if _, _, ok := historyMediaField(item); ok {
+		if _, _, ok := historyMediaField(item, media); ok {
 			continue
 		}
 		key := historyItemKey(item)
@@ -420,12 +428,17 @@ func (s *historyScan) envelope(warnings []string) (map[string]any, error) {
 		}
 	}
 	warnings = append(append([]string{}, s.warnings...), warnings...)
-	if s.q.XAxis != "" && !s.xSeen && s.rowsScanned > 0 {
+	seen := slices.AppendSeq(slices.Clone(keys), maps.Keys(s.nonNumeric))
+	switch {
+	case s.noStep:
+		warnings = append(warnings, "history records without a step were left out")
+	case s.q.XAxis != "" && !s.xSeen && s.rowsScanned > 0:
 		warnings = append(warnings,
 			fmt.Sprintf("x axis %q was not found in any row", s.q.XAxis))
+	case s.q.After == "" && s.atEOF && s.q.MinStep == nil && s.q.MaxStep == nil:
+		// Only a read of every row can tell that a pattern matches no key.
+		warnings = append(warnings, unmatchedKeyWarnings(s.q.Keys, seen)...)
 	}
-	seen := slices.AppendSeq(slices.Clone(keys), maps.Keys(s.nonNumeric))
-	warnings = append(warnings, unmatchedKeyWarnings(s.q.Keys, seen)...)
 	out := map[string]any{
 		"schema": "leet.history/1",
 		"source": querySource(s.path, s.run.GetEntity(), s.run.GetProject(), s.run.GetRunId()),
@@ -499,18 +512,30 @@ func (s *historyScan) binPoints() (map[string]*binSeries, error) {
 			if !ok || !isFinite(x) {
 				continue
 			}
-			s.axes[key] = axis
-			ser := series[key]
-			if ser == nil {
-				ser = &binSeries{}
-				series[key] = ser
-			}
+			ser := s.seriesOn(series, key, axis)
 			ser.xs = append(ser.xs, x)
 			ser.ys = append(ser.ys, y)
 		}
 		return true
 	})
 	return series, err
+}
+
+// seriesOn returns the series of key on axis. A key whose x axis has
+// changed, with a define_metric after its first rows, starts over, as its
+// chart in LEET does: one series cannot hold points on two axes.
+func (s *historyScan) seriesOn(series map[string]*binSeries, key, axis string) *binSeries {
+	ser := series[key]
+	if ser != nil && s.axes[key] == axis {
+		return ser
+	}
+	if ser != nil {
+		s.warnings = append(s.warnings, fmt.Sprintf(
+			"%q changed its x axis to %q: its earlier points were left out", key, axis))
+	}
+	s.axes[key] = axis
+	series[key] = &binSeries{}
+	return series[key]
 }
 
 func (s *historyScan) writeBins(w io.Writer) error {

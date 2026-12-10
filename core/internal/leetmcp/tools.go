@@ -218,9 +218,12 @@ func (src *source) take(fields map[string]json.RawMessage, perRun bool) error {
 			delete(fields, name)
 		}
 	}
-	for _, name := range followInputs {
-		if _, ok := fields[name]; ok {
-			return badRequest("%s is not available to a tool: call again for new rows", name)
+	// JSON decoding matches field names in any case, so the check does too.
+	for key := range fields {
+		for _, name := range followInputs {
+			if strings.EqualFold(key, name) {
+				return badRequest("%s is not available to a tool: call again for new rows", name)
+			}
 		}
 	}
 	return nil

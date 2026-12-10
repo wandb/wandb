@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+from collections.abc import Callable
 from typing import Any
 
 import wandb
@@ -120,49 +122,54 @@ class DockerBuilder(AbstractBuilder):
         await self.login()
 
         build_context_manager = BuildContextManager(launch_project=launch_project)
-        build_ctx_path, image_tag = build_context_manager.create_build_context("docker")
-        dockerfile = os.path.join(build_ctx_path, _WANDB_DOCKERFILE_NAME)
-        repository = None if not self.registry else await self.registry.get_repo_uri()
-
-        # if repo is set, use the repo name as the image name
-        if repository:
-            image_uri = f"{repository}:{image_tag}"
-        # otherwise, base the image name off of the source
-        # which the launch_project checks in image_name
-        else:
-            image_uri = f"{launch_project.image_name}:{image_tag}"
-
-        if (
-            not launch_project.build_required()
-            and await self.registry.check_image_exists(image_uri)
-        ):
-            return image_uri
-
-        _logger.info(
-            f"image {image_uri} does not already exist in repository, building."
-        )
+        build: asyncio.Future | None = None
         try:
-            output = await event_loop_thread_exec(docker.build)(
-                tags=[image_uri],
-                file=dockerfile,
-                context_path=build_ctx_path,
-                platform=self.config.get("platform"),
+            build_ctx_path, image_tag = build_context_manager.create_build_context(
+                "docker"
+            )
+            dockerfile = os.path.join(build_ctx_path, _WANDB_DOCKERFILE_NAME)
+            repository = (
+                None if not self.registry else await self.registry.get_repo_uri()
             )
 
-            warn_failed_packages_from_build_logs(
-                output, image_uri, launch_project.api, job_tracker
+            # if repo is set, use the repo name as the image name
+            if repository:
+                image_uri = f"{repository}:{image_tag}"
+            # otherwise, base the image name off of the source
+            # which the launch_project checks in image_name
+            else:
+                image_uri = f"{launch_project.image_name}:{image_tag}"
+
+            if (
+                not launch_project.build_required()
+                and await self.registry.check_image_exists(image_uri)
+            ):
+                return image_uri
+
+            _logger.info(
+                f"image {image_uri} does not already exist in repository, building."
             )
+            try:
+                build = asyncio.ensure_future(
+                    event_loop_thread_exec(docker.build)(
+                        tags=[image_uri],
+                        file=dockerfile,
+                        context_path=build_ctx_path,
+                        platform=self.config.get("platform"),
+                    )
+                )
+                output = await asyncio.shield(build)
 
-        except docker.DockerError as e:
-            if job_tracker:
-                job_tracker.set_err_stage("build")
-            raise LaunchDockerError(f"Error communicating with docker client: {e}")
+                warn_failed_packages_from_build_logs(
+                    output, image_uri, launch_project.api, job_tracker
+                )
 
-        try:
-            os.remove(build_ctx_path)
-        except Exception:
-            _msg = f"{LOG_PREFIX}Temporary docker context file {build_ctx_path} was not deleted."
-            _logger.info(_msg)
+            except docker.DockerError as e:
+                if job_tracker:
+                    job_tracker.set_err_stage("build")
+                raise LaunchDockerError(f"Error communicating with docker client: {e}")
+        finally:
+            _cleanup_after(build, build_context_manager.cleanup)
 
         if repository:
             reg, tag = image_uri.split(":")
@@ -177,3 +184,21 @@ class DockerBuilder(AbstractBuilder):
                 raise LaunchError(f"Unable to push image to ECR, response: {push_resp}")
 
         return image_uri
+
+
+def _cleanup_after(build: asyncio.Future | None, cleanup: Callable[[], None]) -> None:
+    """Run `cleanup` now, or once a docker build that is still running exits.
+
+    The build runs in a worker thread that keeps reading the build context
+    after the task awaiting it is cancelled.
+    """
+    if build is None or build.done():
+        cleanup()
+        return
+
+    def on_done(future: asyncio.Future) -> None:
+        if not future.cancelled():
+            future.exception()  # Mark the build's error as retrieved.
+        cleanup()
+
+    build.add_done_callback(on_done)

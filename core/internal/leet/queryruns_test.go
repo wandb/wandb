@@ -20,6 +20,7 @@ type runsResponse struct {
 	Total     int              `json:"total"`
 	States    map[string]int   `json:"states"`
 	Truncated bool             `json:"truncated"`
+	Warnings  []string         `json:"warnings"`
 }
 
 func listRuns(t *testing.T, wandbDir string, q leet.RunsQuery) runsResponse {
@@ -104,6 +105,29 @@ func TestListRuns_FilterThenLimit(t *testing.T) {
 		"selected":     false,
 		"pinned":       false,
 	}, cut.Runs[0])
+}
+
+func TestListRuns_FilterSeesConfigSetAfterInit(t *testing.T) {
+	wandbDir := t.TempDir()
+	records := []*spb.Record{
+		{RecordType: &spb.Record_Run{Run: &spb.RunRecord{RunId: "aaa"}}},
+		{RecordType: &spb.Record_Config{Config: &spb.ConfigRecord{
+			Update: []*spb.ConfigItem{{Key: "lr", ValueJson: "0.01"}},
+		}}},
+	}
+	createRunWandbFile(t, wandbDir, "run-20250101_000000-aaa", records)
+	// A file too long for its start and end to cover it.
+	pad := `"` + strings.Repeat("x", 4096) + `"`
+	for step := range int64(600) {
+		records = append(records, historyRecord(step, item("pad", pad)))
+	}
+	createRunWandbFile(t, wandbDir, "run-20250101_000001-aaa", records)
+
+	out := listRuns(t, wandbDir, leet.RunsQuery{Filter: "cfg.lr>=0.001"})
+	assert.Len(t, out.Runs, 2)
+	assert.Len(t, out.Warnings, 1)
+	assert.Empty(t, listRuns(t, wandbDir, leet.RunsQuery{Filter: "cfg.lr>1"}).Runs)
+	assert.Empty(t, listRuns(t, wandbDir, leet.RunsQuery{Filter: "aaa"}).Warnings)
 }
 
 func TestListRuns_State(t *testing.T) {

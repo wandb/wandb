@@ -101,7 +101,7 @@ func TestServe_ViewTool(t *testing.T) {
 	for i, id := range []string{"a", "b"} {
 		dir := filepath.Join(wandbDir, "run-20250101_00000"+string(rune('1'+i))+"-"+id)
 		require.NoError(t, os.MkdirAll(dir, 0o755))
-		w, err := transactionlog.OpenWriter(filepath.Join(dir, "run-"+id+".wandb"))
+		w, err := transactionlog.OpenWriter(filepath.Join(dir, "run-"+id+".wandb"), 0)
 		require.NoError(t, err)
 		require.NoError(t, w.Write(&spb.Record{RecordType: &spb.Record_Run{
 			Run: &spb.RunRecord{RunId: id, DisplayName: "run " + id},

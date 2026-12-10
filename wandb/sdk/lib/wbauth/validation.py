@@ -84,7 +84,7 @@ def check_api_key_validity(
 
     from .settings import set_auth_settings_for_api_key
 
-    settings = wandb_setup.singleton().settings.model_copy()
+    settings = wandb_setup.singleton().settings.clone()
     set_auth_settings_for_api_key(settings, api_key, str(host))
     service_api = ServiceApi(
         settings=settings,
@@ -117,7 +117,7 @@ def check_identity_token_validity(
 
     from .settings import set_auth_settings_for_identity_token_file
 
-    settings = wandb_setup.singleton().settings.model_copy()
+    settings = wandb_setup.singleton().settings.clone()
     set_auth_settings_for_identity_token_file(
         settings,
         str(identity_token_file),

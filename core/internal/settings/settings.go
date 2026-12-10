@@ -220,16 +220,6 @@ func (s *Settings) GetBaseURL() string {
 	return s.Proto.BaseUrl.GetValue()
 }
 
-// An approximate maximum request size for the filestream API.
-func (s *Settings) GetFileStreamMaxBytes() int32 {
-	return s.Proto.XFileStreamMaxBytes.GetValue()
-}
-
-// Whether to gzip filestream request bodies.
-func (s *Settings) IsFileStreamGzipEnabled() bool {
-	return !s.Proto.XFileStreamNoGzip.GetValue()
-}
-
 // Additional headers to add to all outgoing HTTP requests.
 func (s *Settings) GetExtraHTTPHeaders() http.Header {
 	extraHeaders := s.Proto.XExtraHttpHeaders.GetValue()
@@ -242,6 +232,26 @@ func (s *Settings) GetExtraHTTPHeaders() http.Header {
 		h.Set(key, value)
 	}
 	return h
+}
+
+// The W&B-provided application or feature being used.
+//
+// SDKs or applications that wrap the W&B SDK can provide a different value
+// for telemetry purposes.
+//
+// This is set as the X-Wandb-Application request header where appropriate.
+func (s *Settings) GetApplication() string {
+	return s.Proto.XApplication.GetValue()
+}
+
+// An approximate maximum request size for the filestream API.
+func (s *Settings) GetFileStreamMaxBytes() int32 {
+	return s.Proto.XFileStreamMaxBytes.GetValue()
+}
+
+// Whether to gzip filestream request bodies.
+func (s *Settings) IsFileStreamGzipEnabled() bool {
+	return !s.Proto.XFileStreamNoGzip.GetValue()
 }
 
 // Maximum number of retries for filestream operations.
@@ -537,10 +547,6 @@ func (s *Settings) IsDisableStats() bool {
 	return s.Proto.XDisableStats.GetValue()
 }
 
-func (s *Settings) IsEnableServerSideDerivedSummary() bool {
-	return s.Proto.XServerSideDerivedSummary.GetValue()
-}
-
 // Determines whether to save internal wandb files and metadata.
 //
 // In a distributed setting, this is useful for avoiding file overwrites from secondary processes
@@ -646,6 +652,12 @@ func (s *Settings) GetStatsGpuType() string {
 // Whether to track the process-specific metrics for the entire process tree.
 func (s *Settings) GetStatsTrackProcessTree() bool {
 	return s.Proto.XStatsTrackProcessTree.GetValue()
+}
+
+// IsStatsTyped reports whether to store the typed form of each system
+// metrics sample in the transaction log, next to the legacy items.
+func (s *Settings) IsStatsTyped() bool {
+	return s.Proto.XStatsTyped.GetValue()
 }
 
 // Whether to skip cgroup resource limits for system metric percentages.

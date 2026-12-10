@@ -1,7 +1,6 @@
 package leet
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -109,6 +108,9 @@ type runDigest struct {
 
 	// historyKeys holds every key logged to the history by name.
 	historyKeys map[string]*historyKey
+
+	// warnings notes the corrupt data the read skipped.
+	warnings []string
 }
 
 // historyKey is what the history of a run holds for one key.
@@ -147,6 +149,7 @@ func readRunDigest(path string) (*runDigest, error) {
 		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 			return d, nil
 		case errors.Is(err, errCorruptSkipped):
+			d.warnings = append(d.warnings, err.Error())
 			continue
 		case err != nil:
 			return nil, err
@@ -170,8 +173,9 @@ func (d *runDigest) apply(record *spb.Record) {
 			return
 		}
 		d.lastStep = max(d.lastStep, step)
+		media := historyMediaKeys(rec.History)
 		for _, item := range rec.History.GetItem() {
-			if _, _, ok := historyMediaField(item); ok {
+			if _, _, ok := historyMediaField(item, media); ok {
 				continue
 			}
 			key := historyItemKey(item)
@@ -186,9 +190,8 @@ func (d *runDigest) apply(record *spb.Record) {
 			hk.count++
 			hk.last, hk.lastStep = item, step
 		}
-	case *spb.Record_OutputRaw:
-		msg := parseOutputRaw(d.path, rec.OutputRaw).(ConsoleLogMsg)
-		d.console.ProcessRaw(msg.Text, msg.IsStderr, msg.Time)
+	case *spb.Record_OutputRaw, *spb.Record_OutputLogger:
+		d.console.Process(consoleLogMsg(d.path, record))
 	case *spb.Record_Exit:
 		d.exit = rec.Exit
 	}
@@ -351,15 +354,9 @@ func (d *runDigest) writeQueryJSON(w io.Writer, keys []string) error {
 	names := slices.AppendSeq(slices.Collect(maps.Keys(summary)), maps.Keys(d.historyKeys))
 	selected, unmatched := keySelector(keys, names)
 	out["summary"] = selectTree(summary, "", selected)
-	historyKeys := make(map[string]any, len(d.historyKeys))
-	for key, hk := range d.historyKeys {
-		if selected(key) {
-			historyKeys[key] = map[string]any{
-				"count":     hk.count,
-				"last":      historyItemValue(hk.last),
-				"last_step": hk.lastStep,
-			}
-		}
+	historyKeys, err := d.historyKeysJSON(selected)
+	if err != nil {
+		return err
 	}
 	warnings := unmatched()
 
@@ -375,12 +372,33 @@ func (d *runDigest) writeQueryJSON(w io.Writer, keys []string) error {
 	out["history_keys"] = historyKeys
 	out["console"] = console
 	out["console_lines"] = total
-	out["warnings"] = warnings
 	out["truncated"] = len(keys) == 0 && len(warnings) > 0
+	out["warnings"] = append(warnings, d.warnings...)
 	out["has_more"] = false
 	out["next_cursor"] = nil
 
 	return encodeJSON(w, out, "")
+}
+
+// historyKeysJSON returns the count, last value and last step of every
+// history key that selected accepts.
+func (d *runDigest) historyKeysJSON(selected func(string) bool) (map[string]any, error) {
+	out := make(map[string]any, len(d.historyKeys))
+	for key, hk := range d.historyKeys {
+		if !selected(key) {
+			continue
+		}
+		last, err := historyItemValue(hk.last)
+		if err != nil {
+			return nil, fmt.Errorf("history key %q: %w", key, err)
+		}
+		out[key] = map[string]any{
+			"count":     hk.count,
+			"last":      last,
+			"last_step": hk.lastStep,
+		}
+	}
+	return out, nil
 }
 
 // keySelector returns a function reporting whether keys, keys or globs,
@@ -443,32 +461,6 @@ func selectTree(tree map[string]any, prefix string, selected func(string) bool) 
 		}
 	}
 	return out
-}
-
-// historyItemValue returns the item's value: its typed number, boolean,
-// null or text, a text that parses as a number as that number, else its
-// decoded JSON, or the JSON text when it does not decode.
-func historyItemValue(item *spb.HistoryItem) any {
-	switch value := item.GetValue().(type) {
-	case *spb.HistoryItem_Number:
-		return value.Number
-	case *spb.HistoryItem_Integer:
-		return value.Integer
-	case *spb.HistoryItem_Text:
-		if v, ok := historyItemFloat(item); ok {
-			return v
-		}
-		return value.Text
-	case *spb.HistoryItem_Boolean:
-		return value.Boolean
-	case *spb.HistoryItem_None:
-		return nil
-	}
-	s := cmp.Or(item.GetJson(), item.GetValueJson())
-	if v, err := simplejsonext.UnmarshalString(s); err == nil {
-		return v
-	}
-	return s
 }
 
 // jsonFields returns the run's identity, state, summary and config as

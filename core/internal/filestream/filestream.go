@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Khan/genqlient/graphql"
 	"github.com/google/wire"
 	"golang.org/x/time/rate"
 
@@ -28,6 +29,10 @@ const (
 	OutputFileName           = "output.log"
 	defaultHeartbeatInterval = 30 * time.Second
 	defaultTransmitInterval  = 15 * time.Second
+
+	// How long to wait for the backend to say whether it accepts
+	// incremental summaries before sending full summaries.
+	summaryDeltaQueryTimeout = 10 * time.Second
 
 	// Maximum line length for filestream jsonl files, imposed by the back-end.
 	//
@@ -71,6 +76,7 @@ type FileStream interface {
 		entity string,
 		project string,
 		runID string,
+		segmentID string,
 		offsetMap FileStreamOffsetMap,
 	)
 
@@ -98,6 +104,13 @@ type fileStream struct {
 	// This must not include the schema and hostname prefix.
 	path string
 
+	// segmentID identifies the segment of run data being uploaded.
+	//
+	// When the same data is reuploaded by syncing a .wandb file, the same
+	// ID is used. If this is the empty string, then no ID was assigned,
+	// like when syncing a .wandb file from a previous SDK version.
+	segmentID string
+
 	mu              sync.Mutex
 	isFinished      bool
 	beforeRunEndCtx context.Context
@@ -119,6 +132,10 @@ type fileStream struct {
 
 	// featureProvider indicates which features the server supports.
 	featureProvider *featurechecker.FeatureProvider
+
+	// graphqlClient is used to ask whether the backend accepts
+	// incremental summaries.
+	graphqlClient graphql.Client
 
 	// The client for making API requests.
 	apiClient api.RetryableClient
@@ -144,6 +161,50 @@ type fileStream struct {
 	//
 	// It may be nil, in which case nothing is measured.
 	stats *filestreamstats.Stats
+
+	// sawMarkedSuccess is whether a request in this run succeeded with the
+	// server's response-origin header (api.ServerHeader).
+	//
+	// Until it does, a 404 without the header is not retried: the header may
+	// never reach this client, for example because a proxy strips it.
+	//
+	// Once it becomes true, it does not switch back to false.
+	sawMarkedSuccess atomic.Bool
+
+	// unmarked404RetryDeadline is how long a request retries 404s that lack
+	// the response-origin header. See RetryPolicy.
+	//
+	// It is DefaultUnmarked404RetryDeadline; tests shorten it.
+	unmarked404RetryDeadline time.Duration
+
+	// featurePrefetchTimeout bounds the server feature load that the first
+	// marked success starts. See prefetchFeatures.
+	//
+	// It is defaultFeaturePrefetchTimeout; tests shorten it.
+	featurePrefetchTimeout time.Duration
+
+	// featureLookupTimeout bounds the server feature lookup that a 404
+	// without the response-origin header starts. See shouldRetryUnmarked404s.
+	//
+	// It is defaultFeatureLookupTimeout; tests shorten it.
+	featureLookupTimeout time.Duration
+
+	// featuresCached is whether prefetchFeatures has loaded the server
+	// features. After that, it doesn't run again.
+	featuresCached atomic.Bool
+
+	// prefetching is whether prefetchFeatures is running.
+	prefetching atomic.Bool
+
+	// nextPrefetch is the earliest time, in Unix nanoseconds, at which
+	// prefetchFeatures may start again after it failed.
+	nextPrefetch atomic.Int64
+
+	// featurePrefetchCooldown is how long to wait after a failed
+	// prefetchFeatures before starting another.
+	//
+	// It is defaultFeaturePrefetchCooldown; tests change it.
+	featurePrefetchCooldown time.Duration
 }
 
 // FileStreamProviders binds FileStreamFactory.
@@ -154,6 +215,7 @@ var FileStreamProviders = wire.NewSet(
 type FileStreamFactory struct {
 	BaseURL         api.WBBaseURL
 	FeatureProvider *featurechecker.FeatureProvider
+	GraphqlClient   graphql.Client
 	Logger          *observability.CoreLogger
 	Operations      *wboperation.WandbOperations
 	Printer         *observability.Printer
@@ -182,6 +244,7 @@ func (f *FileStreamFactory) New(
 		beforeRunEndCtx: beforeRunEndCtx,
 		settings:        f.Settings,
 		featureProvider: f.FeatureProvider,
+		graphqlClient:   f.GraphqlClient,
 		logger:          f.Logger,
 		operations:      f.Operations,
 		printer:         f.Printer,
@@ -192,6 +255,11 @@ func (f *FileStreamFactory) New(
 		deadChanOnce:    &sync.Once{},
 		deadChan:        make(chan struct{}),
 		stats:           f.Stats,
+
+		unmarked404RetryDeadline: DefaultUnmarked404RetryDeadline,
+		featurePrefetchTimeout:   defaultFeaturePrefetchTimeout,
+		featureLookupTimeout:     defaultFeatureLookupTimeout,
+		featurePrefetchCooldown:  defaultFeaturePrefetchCooldown,
 	}
 
 	fs.heartbeatPeriod = heartbeatPeriod
@@ -211,10 +279,12 @@ func (fs *fileStream) Start(
 	entity string,
 	project string,
 	runID string,
+	segmentID string,
 	offsetMap FileStreamOffsetMap,
 ) {
 	fs.logger.Debug("filestream: start", "path", fs.path)
 
+	fs.segmentID = segmentID
 	fs.path = fmt.Sprintf(
 		"files/%s/%s/%s/file_stream",
 		entity,
@@ -222,8 +292,9 @@ func (fs *fileStream) Start(
 		runID,
 	)
 
+	state := fs.fetchInitialState(entity, project, offsetMap)
 	transmitChan := fs.startProcessingUpdates(fs.processChan)
-	feedbackChan := fs.startTransmitting(transmitChan, offsetMap)
+	feedbackChan := fs.startTransmitting(transmitChan, state)
 	fs.startProcessingFeedback(feedbackChan, fs.feedbackWait)
 }
 

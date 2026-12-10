@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,9 +34,9 @@ const (
 type ConsoleQuery struct {
 	Last        int           `json:"last"         doc:"Return only the last N matching lines (default 50). For a W&B URL, grep and since filter only the last N lines the server returns."`
 	Grep        string        `json:"grep"         doc:"Return only the lines matching this regular expression."`
-	Since       string        `json:"since"        doc:"Return only the lines logged at or after this RFC 3339 time, or within this duration (e.g. 10m) of the run's last write, or of now while it runs. A line redrawn in place keeps the time it was first written."`
+	Since       string        `json:"since"        doc:"Return only the lines logged at or after this RFC 3339 time, or within this duration (e.g. 10m) of the run's end, or of now while it runs. A line redrawn in place keeps the time it was first written."`
 	Limit       int           `json:"limit"        doc:"Lines per call when paging from the start or from after (default 1000); last is ignored."`
-	After       string        `json:"after"        doc:"The next_cursor of a previous call, to continue after the lines it returned."`
+	After       string        `json:"after"        doc:"The next_cursor of a previous call, to continue after the lines it returned. A line of a local run redrawn or completed since is returned again."`
 	Follow      bool          `json:"follow"       doc:"Keep printing new lines as the run writes them, one JSON object per poll, until it exits."`
 	IdleTimeout time.Duration `json:"idle_timeout" doc:"With --follow, stop once the run's file has gone this long without a write. 0 waits forever."`
 }
@@ -45,6 +47,11 @@ type consoleCursor struct {
 	Version int    `json:"v"`
 	Next    int    `json:"n"`
 	RunID   string `json:"f"`
+
+	// Open holds the number and the content checksum of the last stdout
+	// line and the last stderr line below Next, which the run may still
+	// redraw or complete.
+	Open [][2]uint32 `json:"o,omitempty"`
 }
 
 // QueryConsole writes the console output of a run as one JSON object with
@@ -77,7 +84,7 @@ func QueryConsole(wandbDir, runFile, run string, q ConsoleQuery, w io.Writer) er
 	if err := s.scan(); err != nil {
 		return err
 	}
-	from, err := s.start(q.After)
+	from, open, err := s.start(q.After)
 	if err != nil {
 		return err
 	}
@@ -91,6 +98,7 @@ func QueryConsole(wandbDir, runFile, run string, q ConsoleQuery, w io.Writer) er
 
 	s.console.dirtyFrom = len(s.console.lines)
 	lines, matched, truncated, next := s.page(from, last, limit)
+	lines = append(s.redrawn(open), lines...)
 	hasMore := last == 0 && truncated
 	if err := s.writeObject(w, lines, matched, truncated, hasMore, next, nil); err != nil {
 		return err
@@ -121,8 +129,8 @@ type consoleScan struct {
 }
 
 // resolveSince turns a q.Since given as a duration into the time it names,
-// counted back from now while the run is running, else from the last write
-// of its file, and warns when a since keeps lines that have no timestamp.
+// counted back from now while the run is running, else from its last line,
+// and warns when a since keeps lines that have no timestamp.
 func (s *consoleScan) resolveSince() error {
 	if s.sinceAgo > 0 {
 		stat, err := os.Stat(s.path)
@@ -131,7 +139,7 @@ func (s *consoleScan) resolveSince() error {
 		}
 		end := time.Now()
 		if runState(s.exit, s.run != nil, stat.ModTime()) != RunStateRunning {
-			end = stat.ModTime()
+			end = s.lastLineTime(stat.ModTime())
 		}
 		s.since = end.Add(-s.sinceAgo)
 	}
@@ -150,23 +158,70 @@ func (s *consoleScan) resolveSince() error {
 	return nil
 }
 
-// start returns the number of the line to page from: 0, or the line the
-// cursor after says.
-func (s *consoleScan) start(after string) (int, error) {
+// lastLineTime returns when the run logged its last line that has a
+// timestamp, or fallback when no line has one.
+func (s *consoleScan) lastLineTime(fallback time.Time) time.Time {
+	for _, line := range slices.Backward(s.console.lines) {
+		if !line.Timestamp.IsZero() {
+			return line.Timestamp
+		}
+	}
+	return fallback
+}
+
+// start returns the number of the line to page from, 0 or the line the
+// cursor after says, and the lines that cursor left open.
+func (s *consoleScan) start(after string) (int, [][2]uint32, error) {
 	if after == "" {
-		return 0, nil
+		return 0, nil, nil
 	}
 	var c consoleCursor
 	if err := decodeCursor(after, &c); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	switch {
 	case c.Version != 1:
-		return 0, badRequest("after: unsupported cursor version")
-	case c.RunID != s.run.GetRunId(), c.Next < 0, c.Next > len(s.console.lines):
-		return 0, badRequest("after: the cursor is from another run or an older file")
+		return 0, nil, badRequest("after: unsupported cursor version")
+	case c.RunID != "" && c.RunID != s.run.GetRunId(), c.Next < 0, c.Next > len(s.console.lines):
+		return 0, nil, badRequest("after: the cursor is from another run or an older file")
 	}
-	return c.Next, nil
+	return c.Next, c.Open, nil
+}
+
+// openLines returns the number and the content checksum of the last stdout
+// line and the last stderr line below number next, lowest first.
+func (s *consoleScan) openLines(next int) [][2]uint32 {
+	var open [][2]uint32
+	var found [2]bool
+	for i := next - 1; i >= 0 && (!found[0] || !found[1]); i-- {
+		stream := 0
+		if s.console.lines[i].IsStderr {
+			stream = 1
+		}
+		if !found[stream] && !s.console.lines[i].Logger {
+			found[stream] = true
+			open = append(open, [2]uint32{uint32(i), lineChecksum(s.console.lines[i])})
+		}
+	}
+	slices.Reverse(open)
+	return open
+}
+
+// redrawn returns, in JSON form, the lines a cursor left open that the run
+// has redrawn or completed since and that the query selects.
+func (s *consoleScan) redrawn(open [][2]uint32) []any {
+	var lines []any
+	for _, o := range open {
+		i := int(o[0])
+		if i < len(s.console.lines) && lineChecksum(s.console.lines[i]) != o[1] && s.selects(i) {
+			lines = append(lines, consoleLineJSON(i, s.console.lines[i]))
+		}
+	}
+	return lines
+}
+
+func lineChecksum(line ConsoleLogLine) uint32 {
+	return crc32.ChecksumIEEE([]byte(line.Content))
 }
 
 // follow writes one object per poll with the lines from number next on
@@ -251,9 +306,8 @@ func (s *consoleScan) scan() error {
 			if s.run == nil {
 				s.run = rec.Run
 			}
-		case *spb.Record_OutputRaw:
-			msg := parseOutputRaw(s.path, rec.OutputRaw).(ConsoleLogMsg)
-			s.console.ProcessRaw(msg.Text, msg.IsStderr, msg.Time)
+		case *spb.Record_OutputRaw, *spb.Record_OutputLogger:
+			s.console.Process(consoleLogMsg(s.path, record))
 		case *spb.Record_Exit:
 			s.exit = rec.Exit
 		}
@@ -355,7 +409,7 @@ func (s *consoleScan) writeObject(
 	}
 	if s.exit == nil || hasMore {
 		out["next_cursor"] = encodeCursor(consoleCursor{
-			Version: 1, Next: next, RunID: s.run.GetRunId(),
+			Version: 1, Next: next, RunID: s.run.GetRunId(), Open: s.openLines(next),
 		})
 	}
 	s.warnings = nil

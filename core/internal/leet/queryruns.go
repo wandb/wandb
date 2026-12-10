@@ -2,6 +2,7 @@ package leet
 
 import (
 	"cmp"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/wandb/wandb/core/internal/observability"
+	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
 // defaultRunsLimit is how many runs ListRuns returns unless told otherwise.
@@ -87,14 +89,15 @@ func ListRuns(wandbDir, runFile string, q RunsQuery, w io.Writer) error {
 		}
 	}
 
+	query := q.filter()
 	var g errgroup.Group
 	g.SetLimit(maxConcurrentPreloads)
 	for i := range listings {
-		g.Go(func() error { listings[i].read(); return nil })
+		g.Go(func() error { listings[i].read(query.usesConfig()); return nil })
 	}
 	_ = g.Wait()
 
-	query := q.filter()
+	warnings := configGapWarnings(listings)
 	states := make(map[string]int)
 	listings = slices.DeleteFunc(listings, func(l runListing) bool {
 		if !query.Match(buildWorkspaceRunFilterData(l.key, l.run)) {
@@ -118,8 +121,24 @@ func ListRuns(wandbDir, runFile string, q RunsQuery, w io.Writer) error {
 		"total":     total,
 		"states":    states,
 		"truncated": total > len(runs),
-		"warnings":  []string{},
+		"warnings":  warnings,
 	}, "")
+}
+
+// configGapWarnings returns a warning when the filter read the config of
+// runs whose files are too large for their start and end to cover them.
+func configGapWarnings(listings []runListing) []string {
+	gaps := 0
+	for i := range listings {
+		if listings[i].configGap {
+			gaps++
+		}
+	}
+	if gaps == 0 {
+		return []string{}
+	}
+	return []string{fmt.Sprintf("%d runs were read at their start and end only:"+
+		" the filter does not see config they set in between", gaps)}
 }
 
 // dirListings returns a listing for each run of a wandb directory that has
@@ -145,17 +164,35 @@ type runListing struct {
 	run       RunMsg
 	tail      runTail
 	lastWrite time.Time
+
+	// configGap is whether config was read from a file too large for its
+	// start and end to cover it.
+	configGap bool
 }
 
-func (l *runListing) read() {
-	if run := readRunRecord(l.file); run != nil {
-		l.run = runMsgFromRecord(l.file, run)
-	}
+// read reads the run's identity from the first records of its file and
+// its state from the last ones. With config, it also applies the config
+// updates among them to the config of the run record, which holds only
+// what wandb.init was given.
+func (l *runListing) read(config bool) {
 	var size int64
 	if stat, err := os.Stat(l.file); err == nil {
 		l.lastWrite, size = stat.ModTime(), stat.Size()
 	}
 	l.tail = readRunTail(l.file, size)
+	run := readRunRecord(l.file)
+	if run == nil {
+		return
+	}
+	if config {
+		updates := l.tail.config
+		if size > queryTailBytes {
+			updates = append(readHeadConfig(l.file), updates...)
+			l.configGap = size > queryHeadBytes+queryTailBytes
+		}
+		run.Config = &spb.ConfigRecord{Update: append(run.GetConfig().GetUpdate(), updates...)}
+	}
+	l.run = runMsgFromRecord(l.file, run)
 }
 
 func (l *runListing) state() string {

@@ -96,6 +96,39 @@ func TestQueryHistory_CustomAxisSurvivesCursor(t *testing.T) {
 	assert.EqualValues(t, 1, second["total_steps"])
 }
 
+func TestQueryHistory_NestedMetricNamedLikeAMediaField(t *testing.T) {
+	nested := func(valueJSON string, key ...string) *spb.HistoryItem {
+		return &spb.HistoryItem{NestedKey: key, ValueJson: valueJSON}
+	}
+	path := txnlogtest.WandbFile(t, historyRecord(0,
+		nested("3", "stats", "count"),
+		nested(`"images/separated"`, "img", "_type"),
+		nested("2", "img", "count"),
+	))
+
+	out := queryHistory(t, path, leet.HistoryQuery{Keys: []string{"*"}})
+	assert.Equal(t, []any{"stats.count"}, out["keys"])
+}
+
+func TestQueryHistory_BinsStartOverWhenTheAxisChanges(t *testing.T) {
+	path := txnlogtest.WandbFile(
+		t,
+		historyRecord(0, item("loss", "9")),
+		&spb.Record{RecordType: &spb.Record_Metric{Metric: &spb.MetricRecord{
+			Name: "loss", StepMetric: "epoch",
+		}}},
+		historyRecord(1, item("epoch", "10"), item("loss", "1")),
+		historyRecord(2, item("epoch", "20"), item("loss", "2")),
+	)
+
+	out := queryHistory(t, path, leet.HistoryQuery{Keys: []string{"loss"}, Bins: 1})
+	series := out["series"].([]any)[0].(map[string]any)
+	bin := series["bins"].([]any)[0].(map[string]any)
+	assert.Equal(t, "epoch", series["x_axis"])
+	assert.Equal(t, []any{10.0, 20.0, 2.0}, []any{bin["x0"], bin["x1"], bin["max"]})
+	assert.Len(t, out["warnings"], 1)
+}
+
 func TestQueryHistory_ExitRecordBeyondTheFirstPage(t *testing.T) {
 	records := []*spb.Record{
 		{RecordType: &spb.Record_Run{Run: &spb.RunRecord{RunId: "long"}}},
@@ -155,7 +188,7 @@ func TestQueryHistory_SharedBinEdges(t *testing.T) {
 func TestQueryHistory_LastThenFollow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "run-live.wandb")
-		w, err := transactionlog.OpenWriter(path)
+		w, err := transactionlog.OpenWriter(path, 0)
 		require.NoError(t, err)
 		require.NoError(t, w.Write(&spb.Record{
 			RecordType: &spb.Record_Run{Run: &spb.RunRecord{RunId: "live"}},
@@ -179,7 +212,10 @@ func TestQueryHistory_LastThenFollow(t *testing.T) {
 		assert.Equal(t, true, first["truncated"])
 		assert.NotNil(t, first["next_cursor"])
 
-		require.NoError(t, w.Write(historyRecord(3, item("loss", "2"))))
+		// More rows than one page of the follow holds.
+		for step := int64(3); step < 105; step++ {
+			require.NoError(t, w.Write(historyRecord(step, item("loss", "2"))))
+		}
 		require.NoError(t, w.Write(&spb.Record{
 			RecordType: &spb.Record_Exit{Exit: &spb.RunExitRecord{ExitCode: 0}},
 		}))
@@ -187,10 +223,15 @@ func TestQueryHistory_LastThenFollow(t *testing.T) {
 		require.NoError(t, <-done)
 
 		lines := bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n"))
-		require.Len(t, lines, 2)
-		var last map[string]any
-		require.NoError(t, json.Unmarshal(lines[1], &last))
-		assert.Equal(t, []any{map[string]any{"_step": 3.0, "loss": 2.0}}, last["rows"])
+		require.Len(t, lines, 3)
+		var page, last map[string]any
+		require.NoError(t, json.Unmarshal(lines[1], &page))
+		require.NoError(t, json.Unmarshal(lines[2], &last))
+		assert.Len(t, page["rows"], 100)
+		assert.Equal(t, []any{
+			map[string]any{"_step": 103.0, "loss": 2.0},
+			map[string]any{"_step": 104.0, "loss": 2.0},
+		}, last["rows"])
 		assert.Equal(t, "finished", last["state"])
 		assert.EqualValues(t, 0, last["exit_code"])
 		assert.Equal(t, false, last["has_more"])
