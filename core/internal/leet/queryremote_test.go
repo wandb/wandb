@@ -405,3 +405,62 @@ func TestQueryRemoteHistory_Bins(t *testing.T) {
 	assert.Equal(t, []any{}, obj["keys"])
 	assert.Equal(t, []any{}, obj["series"])
 }
+
+func TestQueryRemoteSystem(t *testing.T) {
+	client := gqlmock.NewMockClient()
+	params := &leet.RemoteRunParams{
+		BaseURL: "https://api.wandb.ai", Entity: "e", Project: "p", RunID: "abc",
+	}
+
+	err := leet.QueryRemoteSystemWith(leet.NewRemoteClientsForTest(client), params,
+		leet.SystemQuery{Last: 5}, &bytes.Buffer{})
+	var qerr *leet.QueryError
+	require.ErrorAs(t, err, &qerr)
+	assert.Equal(t, "not_available", qerr.Code)
+	assert.Equal(t, "system metrics of a remote run are served in bins only: pass --bins N",
+		qerr.Message)
+
+	client.StubMatchOnce(gqlmock.WithOpName("QueryRunInfo"), strings.Replace(runInfo,
+		`"systemMetrics":""`,
+		`"systemMetrics":"{\"system.cpu\":1.0,\"system.gpu.0.gpu\":2.0,\"system.memory\":3.0}"`, 1))
+	const gpu = "system/gpu.0.gpu"
+	client.StubMatchOnce(
+		gomock.All(gqlmock.WithOpName("QueryRunBucketedHistory"),
+			gqlmock.WithVariables(gqlmock.GQLVar("specs", gomock.Eq([]any{
+				`{"bins":2,"keys":["_timestamp","` + gpu + `"],"xAxis":"_timestamp"}`,
+			})))),
+		`{"project":{"run":{"bucketedHistory":[[`+
+			`{"bucketSize":5,"_timestampMin":100,"_timestampMax":104,"`+gpu+`Min":10,"`+gpu+
+			`Max":20,"`+gpu+`Avg":15,"`+gpu+`Last":20,"`+gpu+`HasNaN":false,"`+gpu+`Count":5},`+
+			`{"bucketSize":5,"_timestampMin":105,"_timestampMax":109,"`+gpu+`Min":30,"`+gpu+
+			`Max":40,"`+gpu+`Avg":35,"`+gpu+`Last":40,"`+gpu+`HasNaN":false,"`+gpu+`Count":5}`+
+			`]]}}}`)
+	var out bytes.Buffer
+	err = leet.QueryRemoteSystemWith(leet.NewRemoteClientsForTest(client), params,
+		leet.SystemQuery{Keys: []string{"system.gpu.*", "system.nope"}, Bins: 2}, &out)
+	obj := remoteQuery(t, &out, err)
+
+	assert.True(t, client.AllStubsUsed())
+	assert.Equal(t, "leet.system/1", obj["schema"])
+	assert.Equal(t, "remote_bucketed", obj["retrieval_method"])
+	assert.Equal(t, []any{"system.gpu.0.gpu"}, obj["keys"])
+	assert.Equal(t, []any{`no key matches "system.nope"`}, obj["warnings"])
+	assert.EqualValues(t, 10, obj["rows_scanned"])
+	coverage := obj["coverage"].(map[string]any)
+	assert.Equal(t, 100.0, coverage["first_x"])
+	assert.Equal(t, 109.0, coverage["last_x"])
+	assert.Nil(t, coverage["requested_since"])
+	series := obj["series"].([]any)
+	require.Len(t, series, 1)
+	entry := series[0].(map[string]any)
+	assert.Equal(t, "system.gpu.0.gpu", entry["key"])
+	assert.Equal(t, "_timestamp", entry["x_axis"])
+	assert.Equal(t, "GPU Utilization", entry["title"])
+	assert.Equal(t, "%", entry["unit"])
+	assert.EqualValues(t, 10, entry["count"])
+	bins := entry["bins"].([]any)
+	require.Len(t, bins, 2)
+	assert.Equal(t, 100.0, bins[0].(map[string]any)["x0"])
+	assert.Equal(t, 105.0, bins[1].(map[string]any)["x0"])
+	assert.Equal(t, 35.0, bins[1].(map[string]any)["avg"])
+}

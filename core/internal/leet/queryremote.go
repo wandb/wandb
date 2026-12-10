@@ -60,13 +60,6 @@ func remoteContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 60*time.Second)
 }
 
-// ErrRemoteNotAvailable is the error of a query that does not read W&B
-// URLs yet.
-var ErrRemoteNotAvailable = &QueryError{
-	Code:    "not_available",
-	Message: "remote runs come in the next release",
-}
-
 // errRemoteFollow is the error of --follow on a remote run.
 var errRemoteFollow = &QueryError{
 	Code: "not_available",

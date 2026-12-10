@@ -29,7 +29,7 @@ const defaultSystemLast = 10
 type SystemQuery struct {
 	Keys  []string `json:"keys"  doc:"System metric keys or globs with * and ? to return, e.g. system.gpu.*.gpu or system.memory*. Defaults to every key."`
 	Since string   `json:"since" doc:"Return only the samples taken at or after this RFC 3339 time, or within this duration (e.g. 10m) of the run's last sample, or of now while it runs."`
-	Bins  int      `json:"bins"  doc:"Aggregate each metric into this many equal-width bins over time instead of returning rows."`
+	Bins  int      `json:"bins"  doc:"Aggregate each metric into this many equal-width bins over time instead of returning rows. Required for a W&B URL, whose system metrics the server serves in bins only, choosing the bin edges itself so about this many come back."`
 	Last  int      `json:"last"  doc:"Return only the last N samples (default 10)."`
 	Limit int      `json:"limit" doc:"Return only the first N samples."`
 }
