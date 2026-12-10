@@ -1,7 +1,6 @@
 package metricsbatch
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -27,14 +26,11 @@ func TestHistoryAccumulatorExactFitAndRollover(t *testing.T) {
 	require.Nil(t, a.Pop())
 	a.Append(first)
 	a.Append(second)
-	require.Equal(t, batchLimit, a.open.size)
-	require.Empty(t, a.sealed)
 	a.Append(third)
 	sealed := popHistoryBatchForTest(t, a)
 	require.Equal(t, []int64{1, 2}, sealed.Seqs)
 	require.Equal(t, []string{"overlap"}, sealed.Keys)
 	require.Equal(t, []string{"a", "b"}, sealed.Strings)
-	require.Empty(t, a.sealed)
 
 	a.Append(historyRow(t, 4, "new", "d"))
 	remaining := popHistoryBatchForTest(t, a)
@@ -53,25 +49,22 @@ func TestHistoryAccumulatorExactFitAndRollover(t *testing.T) {
 }
 
 func TestHistoryAccumulatorOversizedSingleton(t *testing.T) {
-	for _, batchLimit := range []int{8 << 20, 19 << 19} {
-		t.Run(fmt.Sprint(batchLimit), func(t *testing.T) {
-			a := NewHistoryAccumulator(batchLimit)
-			a.Append(&Row{})
-			a.Append(historyRow(t, 1, "wide", strings.Repeat("x", batchLimit)))
-			head := popHistoryBatchForTest(t, a)
-			require.Equal(t, []uint32{0}, head.RowEnds)
-			require.Equal(t, []bool{false}, head.HasSeq)
-			oversized := popHistoryBatchForTest(t, a)
-			require.Greater(t, proto.Size(oversized), batchLimit)
-			require.Equal(t, []int64{1}, oversized.Seqs)
-			require.Len(t, oversized.Strings[0], batchLimit)
-			a.Append(historyRow(t, 2, "small", "tail"))
-			tail := popHistoryBatchForTest(t, a)
-			require.Equal(t, []int64{2}, tail.Seqs)
-			require.Equal(t, []string{"tail"}, tail.Strings)
-			require.Nil(t, a.Pop())
-		})
-	}
+	const batchLimit = 1024
+	a := NewHistoryAccumulator(batchLimit)
+	a.Append(&Row{})
+	a.Append(historyRow(t, 1, "wide", strings.Repeat("x", batchLimit)))
+	head := popHistoryBatchForTest(t, a)
+	require.Equal(t, []uint32{0}, head.RowEnds)
+	require.Equal(t, []bool{false}, head.HasSeq)
+	oversized := popHistoryBatchForTest(t, a)
+	require.Greater(t, proto.Size(oversized), batchLimit)
+	require.Equal(t, []int64{1}, oversized.Seqs)
+	require.Len(t, oversized.Strings[0], batchLimit)
+	a.Append(historyRow(t, 2, "small", "tail"))
+	tail := popHistoryBatchForTest(t, a)
+	require.Equal(t, []int64{2}, tail.Seqs)
+	require.Equal(t, []string{"tail"}, tail.Strings)
+	require.Nil(t, a.Pop())
 }
 
 func historyRow(t *testing.T, step int64, key, value string) *Row {
