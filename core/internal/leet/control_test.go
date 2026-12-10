@@ -55,6 +55,56 @@ func control(m *leet.Model, method, params string) (leet.ControlReply, tea.Cmd) 
 	return <-reply, cmd
 }
 
+func readDirState(t *testing.T, wandbDir string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(wandbDir, ".wandb-leet.json"))
+	require.NoError(t, err)
+	var state map[string]any
+	require.NoError(t, json.Unmarshal(data, &state))
+	return state
+}
+
+func TestControl_SelectRunsByFilter(t *testing.T) {
+	wandbDir := t.TempDir()
+	m := newControlModel(t, wandbDir)
+
+	reply, cmd := control(m, "runs.select", `{"filter": "name:resnet", "exclusive": true}`)
+	require.Nil(t, reply.Err)
+	require.NotNil(t, cmd)
+	result := reply.Result.(map[string]any)
+	require.Equal(t, []string{controlRunA}, result["selected_runs"])
+	require.Equal(t, 0, result["unindexed"])
+
+	reply, _ = control(m, "runs.select", `{"keys": ["cccccccc"]}`)
+	require.Nil(t, reply.Err)
+	result = reply.Result.(map[string]any)
+	require.Equal(t, []string{controlRunA, controlRunC}, result["selected_runs"])
+	require.Equal(t, 1, result["unindexed"])
+
+	require.Equal(t,
+		[]any{controlRunA, controlRunC}, readDirState(t, wandbDir)["selected_runs"])
+
+	reply, _ = control(m, "runs.deselect", `{"keys": ["aaaaaaaa", "cccccccc"]}`)
+	require.Nil(t, reply.Err)
+	require.Equal(t, []string{}, reply.Result.(map[string]any)["selected_runs"])
+}
+
+func TestControl_SetRunsFilter(t *testing.T) {
+	wandbDir := t.TempDir()
+	m := newControlModel(t, wandbDir)
+
+	reply, _ := control(m, "filter.set", `{"target": "runs", "query": "name:vit"}`)
+	require.Nil(t, reply.Err)
+	require.Equal(t, []string{controlRunB}, m.TestWorkspace().TestFilteredRunKeys())
+
+	filter := readDirState(t, wandbDir)["runs_filter"].(map[string]any)
+	require.Equal(t, "name:vit", filter["query"])
+
+	status, _ := control(m, "status", "")
+	require.Equal(t,
+		"name:vit", status.Result.(map[string]any)["runs_filter"].(map[string]any)["query"])
+}
+
 func TestControl_BusyWhileTypingAFilter(t *testing.T) {
 	m := newControlModel(t, t.TempDir())
 	m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
@@ -67,6 +117,34 @@ func TestControl_BusyWhileTypingAFilter(t *testing.T) {
 	reply, _ = control(m, "status", "")
 	require.Nil(t, reply.Err)
 	require.Equal(t, "filter", reply.Result.(map[string]any)["pending_input"])
+}
+
+func TestControl_ActionCannotEnterAnInputMode(t *testing.T) {
+	m := newControlModel(t, t.TempDir())
+
+	reply, _ := control(m, "action", `{"name": "workspace.enter_runs_filter"}`)
+	require.NotNil(t, reply.Err)
+	require.Equal(t, -32602, reply.Err.Code)
+
+	reply, _ = control(m, "status", "")
+	require.Nil(t, reply.Result.(map[string]any)["pending_input"])
+}
+
+func TestControl_ActionPressesTheGivenKey(t *testing.T) {
+	m := newControlModel(t, t.TempDir())
+	require.Equal(t, controlRunC, m.TestWorkspace().SelectedRunKey())
+
+	reply, _ := control(m, "action", `{"name": "workspace.runs_vertical_nav", "key": "s"}`)
+	require.Nil(t, reply.Err)
+	require.Equal(t, controlRunB, reply.Result.(map[string]any)["cursor_run"])
+}
+
+func TestControl_ActionsIsAnObject(t *testing.T) {
+	m := newControlModel(t, t.TempDir())
+
+	reply, _ := control(m, "actions", "{}")
+	require.Nil(t, reply.Err)
+	require.NotEmpty(t, reply.Result.(map[string]any)["actions"])
 }
 
 func TestControl_RestartStopsWaiting(t *testing.T) {
