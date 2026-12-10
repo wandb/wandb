@@ -328,27 +328,51 @@ async def test_status_write_preserves_permanent_error(agent):
 
 @pytest.mark.wandb_core_only
 @pytest.mark.parametrize("operation", ["read", "write"])
-@pytest.mark.parametrize("failure", ["http503", "transport"])
+@pytest.mark.parametrize(
+    "failure, expected_status, expected_requests",
+    [("http503", None, None), ("transport", 0, 2), ("oauth401", 401, 1)],
+)
 async def test_status_failures_through_core_http_transport(
-    mocker, agent, dummy_api_key, operation, failure
+    mocker,
+    agent,
+    dummy_api_key,
+    tmp_path,
+    operation,
+    failure,
+    expected_status,
+    expected_requests,
 ):
     requests = []
+    token_requests = []
+    token_responses = [
+        (200, {"access_token": "short-lived", "expires_in": 60}),
+        (401, {"error": "invalid_grant"}),
+    ]
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path == "/oidc/token":
+                token_requests.append(body)
+                self.respond(*token_responses[min(len(token_requests) - 1, 1)])
+                return
+            request = json.loads(body)
             requests.append(request)
             if failure == "transport":
                 self.connection.shutdown(socket.SHUT_RDWR)
                 self.connection.close()
                 return
             if len(requests) <= 2:
-                self.send_response(503)
+                status = 503
                 result = {"errors": [{"message": "temporarily unavailable"}]}
             else:
-                self.send_response(200)
+                status = 200
                 result = {"data": {"launchAgent": {"stopPolling": False}}}
+            self.respond(status, result)
+
+        def respond(self, status, result):
             body = json.dumps(result).encode()
+            self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -367,12 +391,17 @@ async def test_status_failures_through_core_http_transport(
         x_graphql_retry_wait_min_seconds=0.001,
         x_graphql_retry_wait_max_seconds=0.001,
     )
+    if failure == "oauth401":
+        token_file = tmp_path / "identity-token"
+        token_file.write_text("test-identity-token")
+        settings.identity_token_file = str(token_file)
+        settings.credentials_file = str(tmp_path / "credentials.json")
     api = object.__new__(LaunchApi)
     api._service_api = ServiceApi(settings, timeout=19)
     agent._api = api
     mocker.patch("wandb.sdk.launch.agent.agent.AGENT_POLLING_INTERVAL", 0)
     try:
-        if failure == "transport":
+        if expected_status is not None:
             with pytest.raises((CommError, WandbApiFailedError)) as raised:
                 if operation == "read":
                     await agent._get_agent_status()
@@ -380,8 +409,8 @@ async def test_status_failures_through_core_http_transport(
                     await agent.update_status("RUNNING")
             error = raised.value
             raw = error.exc if isinstance(error, CommError) else error
-            assert raw.response.http_status == 0
-            assert len(requests) == 2
+            assert raw.response.http_status == expected_status
+            assert len(requests) == expected_requests
             agent._internal_logger.warn.assert_not_called()
         elif operation == "read":
             assert await agent._get_agent_status() == {"stopPolling": False}
@@ -391,6 +420,8 @@ async def test_status_failures_through_core_http_transport(
             await agent.update_status("RUNNING")
             assert len(requests) == 2
             agent._internal_logger.warn.assert_called_once()
+        if failure == "oauth401":
+            assert len(token_requests) == 2
     finally:
         server.shutdown()
         thread.join()

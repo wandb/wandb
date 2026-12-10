@@ -10,6 +10,7 @@ import (
 	"github.com/Khan/genqlient/graphql"
 
 	"github.com/wandb/wandb/core/internal/api"
+	"github.com/wandb/wandb/core/internal/clients"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -98,13 +99,21 @@ func apiErrorResponse(message string, httpStatus int32) *spb.ApiResponse {
 // would see. When the body carries GraphQL `errors`, prefer their messages;
 // otherwise fall back to the HTTPError's default rendering.
 func graphqlErrorInfo(err error) (string, int32) {
-	httpError, ok := errors.AsType[*graphql.HTTPError](err)
-	if !ok {
-		if retryError, ok := errors.AsType[*api.RetryError](err); ok {
-			return err.Error(), int32(retryError.LastHTTPStatus)
-		}
-		return err.Error(), 0
+	if httpError, ok := errors.AsType[*graphql.HTTPError](err); ok {
+		return api.FormatGQLErrors(httpError), int32(httpError.StatusCode)
 	}
 
-	return api.FormatGQLErrors(httpError), int32(httpError.StatusCode)
+	// A terminal credential failure takes precedence over an earlier retried
+	// response. Otherwise, an old 503 can hide a rejected or removed login.
+	if tokenError, ok := errors.AsType[*api.TokenExchangeError](err); ok {
+		return err.Error(), int32(tokenError.StatusCode)
+	}
+	permanent, ok := errors.AsType[clients.PermanentError](err)
+	if ok && permanent.PermanentError() {
+		return err.Error(), 0
+	}
+	if retryError, ok := errors.AsType[*api.RetryError](err); ok {
+		return err.Error(), int32(retryError.LastHTTPStatus)
+	}
+	return err.Error(), 0
 }
