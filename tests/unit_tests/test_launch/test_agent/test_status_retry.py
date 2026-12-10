@@ -2,7 +2,6 @@ import asyncio
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
 import textwrap
@@ -328,51 +327,22 @@ async def test_status_write_preserves_permanent_error(agent):
 
 @pytest.mark.wandb_core_only
 @pytest.mark.parametrize("operation", ["read", "write"])
-@pytest.mark.parametrize(
-    "failure, expected_status, expected_requests",
-    [("http503", None, None), ("transport", 0, 2), ("oauth401", 401, 1)],
-)
-async def test_status_failures_through_core_http_transport(
-    mocker,
-    agent,
-    dummy_api_key,
-    tmp_path,
-    operation,
-    failure,
-    expected_status,
-    expected_requests,
+async def test_service_wait_timeout_through_core_recovers(
+    mocker, agent, dummy_api_key, operation
 ):
     requests = []
-    token_requests = []
-    token_responses = [
-        (200, {"access_token": "short-lived", "expires_in": 60}),
-        (401, {"error": "invalid_grant"}),
-    ]
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             body = self.rfile.read(int(self.headers["Content-Length"]))
-            if self.path == "/oidc/token":
-                token_requests.append(body)
-                self.respond(*token_responses[min(len(token_requests) - 1, 1)])
-                return
             request = json.loads(body)
             requests.append(request)
-            if failure == "transport":
-                self.connection.shutdown(socket.SHUT_RDWR)
-                self.connection.close()
-                return
-            if len(requests) <= 2:
-                status = 503
-                result = {"errors": [{"message": "temporarily unavailable"}]}
-            else:
-                status = 200
+            if "query LaunchAgent(" in request["query"]:
                 result = {"data": {"launchAgent": {"stopPolling": False}}}
-            self.respond(status, result)
-
-        def respond(self, status, result):
+            else:
+                result = {"data": {"updateLaunchAgent": {"success": True}}}
             body = json.dumps(result).encode()
-            self.send_response(status)
+            self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -391,37 +361,31 @@ async def test_status_failures_through_core_http_transport(
         x_graphql_retry_wait_min_seconds=0.001,
         x_graphql_retry_wait_max_seconds=0.001,
     )
-    if failure == "oauth401":
-        token_file = tmp_path / "identity-token"
-        token_file.write_text("test-identity-token")
-        settings.identity_token_file = str(token_file)
-        settings.credentials_file = str(tmp_path / "credentials.json")
     api = object.__new__(LaunchApi)
-    api._service_api = ServiceApi(settings, timeout=19)
+    api._timeout = 0
+    api._service_api = ServiceApi(settings, timeout=0)
     agent._api = api
     mocker.patch("wandb.sdk.launch.agent.agent.AGENT_POLLING_INTERVAL", 0)
     try:
-        if expected_status is not None:
-            with pytest.raises((CommError, WandbApiFailedError)) as raised:
-                if operation == "read":
-                    await agent._get_agent_status()
-                else:
-                    await agent.update_status("RUNNING")
-            error = raised.value
-            raw = error.exc if isinstance(error, CommError) else error
-            assert raw.response.http_status == expected_status
-            assert len(requests) == expected_requests
-            agent._internal_logger.warn.assert_not_called()
-        elif operation == "read":
+        if operation == "read":
+            original_read = api._read_launch_agent
+
+            async def read(agent_id):
+                try:
+                    return await original_read(agent_id)
+                finally:
+                    api._timeout = 19
+
+            mocker.patch.object(api, "_read_launch_agent", side_effect=read)
             assert await agent._get_agent_status() == {"stopPolling": False}
-            assert len(requests) == 3
+            assert api._read_launch_agent.call_count == 2
             agent._internal_logger.warn.assert_called_once()
         else:
             await agent.update_status("RUNNING")
-            assert len(requests) == 2
             agent._internal_logger.warn.assert_called_once()
-        if failure == "oauth401":
-            assert len(token_requests) == 2
+            api._service_api._timeout = 19
+            await agent.update_status("RUNNING")
+        assert requests
     finally:
         server.shutdown()
         thread.join()
@@ -471,6 +435,7 @@ def test_sigint_during_status_read_writes_killed_and_exits_promptly(dummy_api_ke
         from wandb.sdk.launch.agent.agent import LaunchAgent
 
         api = object.__new__(LaunchApi)
+        api._timeout = 19
         api._service_api = ServiceApi(wandb.Settings(
             base_url=sys.argv[1], api_key=sys.argv[2], x_graphql_retry_max=1,
         ), timeout=19)

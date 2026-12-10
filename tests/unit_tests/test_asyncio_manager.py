@@ -1,4 +1,3 @@
-import asyncio
 import threading
 import unittest.mock
 
@@ -39,50 +38,6 @@ def test_run_bubbles_exception():
             asyncer.run(_raise_test_error)
     finally:
         asyncer.join()
-
-
-async def test_run_async_returns_result():
-    asyncer = asyncio_manager.AsyncioManager()
-    asyncer.start()
-    try:
-        assert await asyncer.run_async(lambda: _return_value("test")) == "test"
-    finally:
-        asyncer.join()
-
-
-async def test_run_async_bubbles_exception():
-    asyncer = asyncio_manager.AsyncioManager()
-    asyncer.start()
-    try:
-        with pytest.raises(_TestError):
-            await asyncer.run_async(_raise_test_error)
-    finally:
-        asyncer.join()
-
-
-async def test_run_async_cancels_sdk_task():
-    asyncer = asyncio_manager.AsyncioManager()
-    asyncer.start()
-    started = threading.Event()
-    cancelled = threading.Event()
-
-    async def wait():
-        started.set()
-        try:
-            await asyncio.Event().wait()
-        finally:
-            cancelled.set()
-
-    task = asyncio.create_task(asyncer.run_async(wait))
-    try:
-        while not started.is_set():
-            await asyncio.sleep(0)
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-    finally:
-        asyncer.join()
-    assert cancelled.is_set()
 
 
 def test_run__during_run__fails():

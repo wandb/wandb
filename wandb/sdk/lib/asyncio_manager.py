@@ -160,14 +160,6 @@ class AsyncioManager:
             future.cancel()
             raise
 
-    async def run_async(self, fn: Callable[[], Awaitable[_T]]) -> _T:
-        """Await work in the SDK thread, cancelling it if the caller is cancelled."""
-        future = self._schedule(fn, daemon=False)
-        try:
-            return await asyncio.wrap_future(future)
-        finally:
-            future.cancel()
-
     def run_soon(
         self,
         fn: Callable[[], Awaitable[None]],

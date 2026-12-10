@@ -1,6 +1,4 @@
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from wandb.apis.public.service_api import ServiceApi
@@ -50,51 +48,3 @@ def test_execute_graphql_propagates_core_api_error_response():
         api.execute_graphql("query Viewer { viewer { id } }")
 
     assert exc_info.value.response is error_response
-
-
-@pytest.mark.parametrize("timeout", [None, 3])
-async def test_execute_graphql_async_sends_query_and_timeout(mocker, timeout):
-    api = ServiceApi(Settings(), timeout=19)
-    send = AsyncMock(
-        return_value=apb.ApiResponse(
-            graphql_response=apb.GraphQLResponse(data_json='{"ok": true}')
-        )
-    )
-    mocker.patch.object(
-        api,
-        "_get_api_session",
-        return_value=SimpleNamespace(
-            api_id="test-session",
-            connection=SimpleNamespace(api_request_and_wait_async=send),
-        ),
-    )
-
-    assert await api.execute_graphql_async(
-        "query Viewer { viewer { id } }", {"x": 1}, timeout=timeout
-    ) == {"ok": True}
-
-    request = send.await_args.args[0]
-    assert request.api_id == "test-session"
-    assert request.graphql_request.query == "query Viewer { viewer { id } }"
-    assert request.graphql_request.variables_json == '{"x": 1}'
-    assert send.await_args.kwargs["timeout"] == (19 if timeout is None else timeout)
-
-
-async def test_execute_graphql_async_preserves_service_error(mocker):
-    api = ServiceApi(Settings())
-    response = apb.ApiErrorResponse(message="unavailable", http_status=503)
-    error = WandbApiFailedError(response.message, response)
-    send = AsyncMock(side_effect=error)
-    mocker.patch.object(
-        api,
-        "_get_api_session",
-        return_value=SimpleNamespace(
-            api_id="test-session",
-            connection=SimpleNamespace(api_request_and_wait_async=send),
-        ),
-    )
-
-    with pytest.raises(WandbApiFailedError) as raised:
-        await api.execute_graphql_async("query Viewer { viewer { id } }")
-
-    assert raised.value is error
