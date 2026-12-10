@@ -303,9 +303,10 @@ type leetOptions struct {
 	wandbDir         string
 
 	// run selects a run in the wandb directory for the query commands.
-	run     string
-	runs    leet.RunsQuery
-	history leet.HistoryQuery
+	run          string
+	runs         leet.RunsQuery
+	history      leet.HistoryQuery
+	summaryQuery leet.SummaryQuery
 
 	// remoteURL is the W&B URL of the project or run to open
 	// (e.g. https://api.forge.coreweave.com/<entity>/<project> or
@@ -373,6 +374,16 @@ var leetCommands = []*leetCommand{
 		bindFlags: bindLeetHistoryFlags,
 		validate:  validateLeetQuerySource,
 		run:       runLeetHistory,
+	},
+	{
+		name:      "summary",
+		args:      "[<wandb-directory>]",
+		short:     "Print a run's state, latest metrics, config and console tail as JSON",
+		mode:      "summary",
+		isScript:  true,
+		bindFlags: bindLeetSummaryFlags,
+		validate:  validateLeetQuerySource,
+		run:       runLeetSummary,
 	},
 	{
 		name:      "symon",
@@ -619,6 +630,13 @@ func bindLeetHistoryFlags(fs *flag.FlagSet, opts *leetOptions) {
 			" a write. 0 waits forever.")
 }
 
+func bindLeetSummaryFlags(fs *flag.FlagSet, opts *leetOptions) {
+	bindLeetQueryFlags(fs, opts)
+	fs.Func("keys", "Comma-separated summary and history keys or globs with * and ? to"+
+		" report, e.g. 'val/*,train/loss'. A glob never matches keys starting with _.",
+		appendKeys(&opts.summaryQuery.Keys))
+}
+
 // appendKeys returns a flag function that appends the comma-separated keys
 // in its argument to keys.
 func appendKeys(keys *[]string) func(string) error {
@@ -778,6 +796,15 @@ func runLeetRuns(opts *leetOptions, _ *observability.CoreLogger) int {
 
 func runLeetHistory(opts *leetOptions, _ *observability.CoreLogger) int {
 	err := leet.QueryHistory(opts.wandbDir, opts.runFile, opts.run, opts.history, os.Stdout)
+	if err != nil {
+		leet.WriteQueryError(os.Stderr, err)
+		return exitCodeErrorInternal
+	}
+	return exitCodeSuccess
+}
+
+func runLeetSummary(opts *leetOptions, _ *observability.CoreLogger) int {
+	err := leet.QuerySummary(opts.wandbDir, opts.runFile, opts.run, opts.summaryQuery, os.Stdout)
 	if err != nil {
 		leet.WriteQueryError(os.Stderr, err)
 		return exitCodeErrorInternal

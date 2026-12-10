@@ -82,6 +82,7 @@ def leet() -> None:
         wandb leet inspect --summary  Print the latest run's state and metrics
         wandb leet runs [PATH]        List the runs of a wandb directory as JSON
         wandb leet history --keys K   Print a run's metric series as JSON
+        wandb leet summary [PATH]     Print a run's state, metrics and console as JSON
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
 
 
@@ -375,6 +376,45 @@ def history(
         follow=follow,
         idle_timeout=idle_timeout,
     )
+
+
+@leet.command(cls=ScriptCommand)
+@click.argument("path", nargs=1, type=click.STRING, required=False)
+@click.option(
+    "--run",
+    default="",
+    metavar="RUN",
+    help="The run to read: its directory name, its ID or its display name."
+    " Defaults to the newest run.",
+)
+@click.option(
+    "--keys",
+    default="",
+    metavar="KEYS",
+    help="Comma-separated summary and history keys or globs with * and ? to report,"
+    " e.g. 'val/*,train/loss'. A glob never matches keys starting with _."
+    " Defaults to the first 100 keys.",
+)
+@click.help_option("-h", "--help")
+def summary(path: str | None = None, run: str = "", keys: str = "") -> None:
+    """Print a run's state, latest metrics, config and console tail as JSON.
+
+    Prints one JSON object with the run's identity, state, exit code and
+    last step, its summary and config, the keys it logged to its history
+    with each one's count, last value and last step, and its last 50
+    console lines.
+
+    \b
+    Examples:
+        wandb leet summary
+        wandb leet summary --keys 'val/*,train/loss'
+        wandb leet summary ./wandb --run sim-unstable-L32
+
+    PATH can be a .wandb file, a run directory containing one, or a
+    wandb directory. If PATH is not provided, the configured wandb
+    directory is used.
+    """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
+    launch_query("summary", path, run=run, keys=keys)
 
 
 @leet.command()
