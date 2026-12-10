@@ -84,11 +84,22 @@ type ConsoleLogMsg struct {
 	Text     string
 	IsStderr bool
 	Time     time.Time
+
+	// Logger marks whole lines written with run.write_logs or by a captured
+	// logger, from an output_logger record, instead of terminal output.
+	Logger bool
 }
 
 // ErrorMsg wraps an error.
 type ErrorMsg struct {
 	Err error
+}
+
+// runOwnedMsg is the message of a command that a run view started, for
+// that run view only: a run view opened in its place drops it.
+type runOwnedMsg struct {
+	run *Run
+	msg tea.Msg
 }
 
 // InitMsg contains the initialized history source.

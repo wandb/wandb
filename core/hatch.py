@@ -59,6 +59,7 @@ def build_wandb_core(
         [
             str(go_binary),
             "build",
+            "-trimpath",
             *build_tags,
             *coverage_flags,
             *race_detect_flags,

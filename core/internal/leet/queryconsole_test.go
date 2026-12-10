@@ -101,7 +101,8 @@ func TestQueryConsole_SinceDurationBeforeTheLastWrite(t *testing.T) {
 		outputRecord("new\n", false, at.Add(time.Minute)),
 		&spb.Record{RecordType: &spb.Record_Exit{Exit: &spb.RunExitRecord{ExitCode: 0}}},
 	)
-	require.NoError(t, os.Chtimes(path, at.Add(time.Minute), at.Add(time.Minute)))
+	// As for a copied run, the file is newer than its last line.
+	require.NoError(t, os.Chtimes(path, at.Add(time.Hour), at.Add(time.Hour)))
 
 	out := queryConsole(t, path, leet.ConsoleQuery{Since: "30s"})
 	lines := out["lines"].([]any)
@@ -114,10 +115,56 @@ func TestQueryConsole_SinceDurationBeforeTheLastWrite(t *testing.T) {
 	require.Len(t, out["lines"], 3)
 }
 
+func TestQueryConsole_LoggerLines(t *testing.T) {
+	path := txnlogtest.WandbFile(t,
+		outputRecord("epoch 1\n", false, time.Time{}),
+		&spb.Record{RecordType: &spb.Record_OutputLogger{
+			OutputLogger: &spb.OutputLoggerRecord{Line: "ERROR loss is nan\n"},
+		}},
+		outputRecord("epoch 2\n", false, time.Time{}),
+	)
+
+	out := queryConsole(t, path, leet.ConsoleQuery{Grep: "ERROR"})
+	require.Len(t, out["lines"], 1)
+	line := out["lines"].([]any)[0].(map[string]any)
+	assert.EqualValues(t, 1, line["number"])
+	assert.Equal(t, "ERROR loss is nan", line["content"])
+
+	var summary bytes.Buffer
+	require.NoError(t, leet.QuerySummary("", path, "", leet.SummaryQuery{}, &summary))
+	assert.Contains(t, summary.String(), "ERROR loss is nan")
+}
+
+func TestQueryConsole_AfterReturnsRedrawnLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "run-live.wandb")
+	w, err := transactionlog.OpenWriter(path, 0)
+	require.NoError(t, err)
+	require.NoError(t, w.Write(&spb.Record{
+		RecordType: &spb.Record_Run{Run: &spb.RunRecord{RunId: "live"}},
+	}))
+	require.NoError(t, w.Write(outputRecord("a\n", false, time.Time{})))
+	require.NoError(t, w.Write(outputRecord("10%", true, time.Time{})))
+	require.NoError(t, w.Flush())
+	first := queryConsole(t, path, leet.ConsoleQuery{})
+	require.Len(t, first["lines"], 2)
+
+	require.NoError(t, w.Write(outputRecord("\r100%\n", true, time.Time{})))
+	require.NoError(t, w.Write(outputRecord("b\n", false, time.Time{})))
+	require.NoError(t, w.Close())
+	next := queryConsole(t, path, leet.ConsoleQuery{After: first["next_cursor"].(string)})
+
+	var got []any
+	for _, line := range next["lines"].([]any) {
+		line := line.(map[string]any)
+		got = append(got, line["number"], line["content"])
+	}
+	assert.Equal(t, []any{1.0, "100%", 2.0, "b"}, got)
+}
+
 func TestQueryConsole_AfterThenFollowRewrittenLine(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "run-live.wandb")
-		w, err := transactionlog.OpenWriter(path)
+		w, err := transactionlog.OpenWriter(path, 0)
 		require.NoError(t, err)
 		require.NoError(t, w.Write(&spb.Record{
 			RecordType: &spb.Record_Run{Run: &spb.RunRecord{RunId: "live"}},
@@ -185,7 +232,7 @@ func TestQueryConsole_AfterThenFollowRewrittenLine(t *testing.T) {
 func TestQueryConsole_FollowDrainsPagesAfterExit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "run-live.wandb")
-		w, err := transactionlog.OpenWriter(path)
+		w, err := transactionlog.OpenWriter(path, 0)
 		require.NoError(t, err)
 		require.NoError(t, w.Write(&spb.Record{
 			RecordType: &spb.Record_Run{Run: &spb.RunRecord{RunId: "live"}},

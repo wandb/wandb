@@ -21,13 +21,17 @@ import (
 // metric.
 const systemKeyPrefix = "system."
 
+// defaultSystemLast is how many of the last samples QuerySystem returns as
+// rows unless told otherwise.
+const defaultSystemLast = 10
+
 // SystemQuery selects the system metrics of a run for QuerySystem.
 type SystemQuery struct {
 	Keys  []string `json:"keys"  doc:"System metric keys or globs with * and ? to return, e.g. system.gpu.*.gpu or system.memory*. Defaults to every key."`
 	Since string   `json:"since" doc:"Return only the samples taken at or after this RFC 3339 time, or within this duration (e.g. 10m) of the run's last sample, or of now while it runs."`
 	Bins  int      `json:"bins"  doc:"Aggregate each metric into this many equal-width bins over time instead of returning rows. Required for a W&B URL, whose system metrics the server serves in bins only, choosing the bin edges itself so about this many come back."`
-	Last  int      `json:"last"  doc:"Return only the last N samples."`
-	Limit int      `json:"limit" doc:"Samples to return (default 100)."`
+	Last  int      `json:"last"  doc:"Return only the last N samples (default 10)."`
+	Limit int      `json:"limit" doc:"Return only the first N samples."`
 }
 
 func (q SystemQuery) validate() error {
@@ -72,7 +76,9 @@ func QuerySystem(wandbDir, runFile, run string, q SystemQuery, w io.Writer) erro
 	}
 	defer reader.Close()
 
-	s := &systemScan{q: q, path: path, seen: make(map[string]bool)}
+	s := &systemScan{
+		q: q, path: path, seen: make(map[string]bool), bySecond: make(map[int64][]int),
+	}
 	if err := s.scan(reader); err != nil {
 		return err
 	}
@@ -89,9 +95,8 @@ func QuerySystem(wandbDir, runFile, run string, q SystemQuery, w io.Writer) erro
 		since = end.Add(-sinceAgo)
 	}
 	if !since.IsZero() {
-		s.samples = slices.DeleteFunc(s.samples, func(m StatsMsg) bool {
-			return time.Unix(m.Timestamp, 0).Before(since)
-		})
+		from := float64(since.UnixNano()) / 1e9
+		s.samples = slices.DeleteFunc(s.samples, func(m systemSample) bool { return m.at < from })
 	}
 
 	out := s.envelope(state, since)
@@ -111,9 +116,12 @@ type systemScan struct {
 	exit *spb.RunExitRecord
 
 	// samples holds the selected metrics of every stats record that has
-	// one, by prefixed name, in time order; records at the same second
-	// merge into one sample.
-	samples []StatsMsg
+	// one, in time order. Records of the same second make one sample
+	// unless one repeats a metric of the other, as a run that samples
+	// more than once a second writes them.
+	samples []systemSample
+	// bySecond holds the indexes in samples of the samples of each second.
+	bySecond map[int64][]int
 	// last is the unix time of the latest stats record.
 	last int64
 	// seen is every prefixed name in the file.
@@ -123,17 +131,23 @@ type systemScan struct {
 	warnings []string
 }
 
+// systemSample holds the metrics sampled at one time by prefixed name.
+type systemSample struct {
+	// at is the unix time of the sample in seconds.
+	at      float64
+	metrics map[string]float64
+}
+
 // scan reads records up to the end of the file, keeping the selected
 // metrics of every stats record.
 func (s *systemScan) scan(reader *transactionlog.Reader) error {
-	bySecond := make(map[int64]map[string]float64)
 	for {
 		record, err := readRecord(reader)
 		switch {
 		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-			for _, ts := range slices.Sorted(maps.Keys(bySecond)) {
-				s.samples = append(s.samples, StatsMsg{Timestamp: ts, Metrics: bySecond[ts]})
-			}
+			slices.SortStableFunc(s.samples, func(a, b systemSample) int {
+				return cmp.Compare(a.at, b.at)
+			})
 			return nil
 		case errors.Is(err, errCorruptSkipped):
 			s.warnings = append(s.warnings, err.Error())
@@ -149,14 +163,14 @@ func (s *systemScan) scan(reader *transactionlog.Reader) error {
 		case *spb.Record_Exit:
 			s.exit = rec.Exit
 		case *spb.Record_Stats:
-			s.addStats(rec.Stats, bySecond)
+			s.addStats(rec.Stats)
 		}
 	}
 }
 
-// addStats merges the selected metrics of a stats record into the sample
-// of its second in bySecond.
-func (s *systemScan) addStats(stats *spb.StatsRecord, bySecond map[int64]map[string]float64) {
+// addStats adds the selected metrics of a stats record as a sample, or to
+// a sample of the same second that holds none of them.
+func (s *systemScan) addStats(stats *spb.StatsRecord) {
 	msg, ok := ParseStats(s.path, stats).(StatsMsg)
 	if !ok || stats.Timestamp == nil {
 		return
@@ -175,11 +189,27 @@ func (s *systemScan) addStats(stats *spb.StatsRecord, bySecond map[int64]map[str
 	if len(selected) == 0 {
 		return
 	}
-	if prev := bySecond[msg.Timestamp]; prev != nil {
-		maps.Copy(prev, selected)
-	} else {
-		bySecond[msg.Timestamp] = selected
+	for _, i := range s.bySecond[msg.Timestamp] {
+		if !sharesKey(s.samples[i].metrics, selected) {
+			maps.Copy(s.samples[i].metrics, selected)
+			return
+		}
 	}
+	s.bySecond[msg.Timestamp] = append(s.bySecond[msg.Timestamp], len(s.samples))
+	s.samples = append(s.samples, systemSample{
+		at:      float64(msg.Timestamp) + float64(stats.Timestamp.GetNanos())/1e9,
+		metrics: selected,
+	})
+}
+
+// sharesKey reports whether a holds any key of b.
+func sharesKey(a, b map[string]float64) bool {
+	for key := range b {
+		if _, ok := a[key]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // envelope returns the fields shared by the rows and bins objects.
@@ -222,21 +252,22 @@ func (s *systemScan) envelope(state RunState, since time.Time) map[string]any {
 	return out
 }
 
-// rows adds the samples as rows to out: the last q.Last of them, else the
-// first q.Limit.
+// rows adds the samples as rows to out: the first q.Limit of them, else
+// the last q.Last.
 func (s *systemScan) rows(out map[string]any) {
 	samples := s.samples
-	if last := s.q.Last; last > 0 {
+	if limit := s.q.Limit; limit > 0 {
+		samples = samples[:min(limit, len(samples))]
+	} else {
+		last := cmp.Or(s.q.Last, defaultSystemLast)
 		samples = samples[max(len(samples)-last, 0):]
-	} else if limit := cmp.Or(s.q.Limit, defaultHistoryLimit); len(samples) > limit {
-		samples = samples[:limit]
 	}
 	keys := make(map[string]bool)
 	rows := make([]any, 0, len(samples))
 	for _, m := range samples {
-		row := make(map[string]any, len(m.Metrics)+1)
-		row["_timestamp"] = float64(m.Timestamp)
-		for key, v := range m.Metrics {
+		row := make(map[string]any, len(m.metrics)+1)
+		row["_timestamp"] = m.at
+		for key, v := range m.metrics {
 			row[key] = v
 			keys[key] = true
 		}
@@ -247,8 +278,8 @@ func (s *systemScan) rows(out map[string]any) {
 	out["truncated"] = len(samples) < len(s.samples)
 	if len(samples) > 0 {
 		coverage := out["coverage"].(map[string]any)
-		coverage["first_x"] = float64(samples[0].Timestamp)
-		coverage["last_x"] = float64(samples[len(samples)-1].Timestamp)
+		coverage["first_x"] = samples[0].at
+		coverage["last_x"] = samples[len(samples)-1].at
 	}
 }
 
@@ -266,9 +297,9 @@ func (s *systemScan) bins(out map[string]any) {
 	series := make(map[string]*binSeries)
 	lo, hi := math.Inf(1), math.Inf(-1)
 	for _, m := range s.samples {
-		x := float64(m.Timestamp)
+		x := m.at
 		lo, hi = min(lo, x), max(hi, x)
-		for key, y := range m.Metrics {
+		for key, y := range m.metrics {
 			ser := series[key]
 			if ser == nil {
 				ser = &binSeries{}

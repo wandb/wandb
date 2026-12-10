@@ -1,8 +1,19 @@
 package filestream
 
 import (
+	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/wandb/wandb/core/internal/featurechecker"
+	"github.com/wandb/wandb/core/internal/gqlmock"
+	"github.com/wandb/wandb/core/internal/observabilitytest"
+	"github.com/wandb/wandb/core/internal/settings"
+	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
 func TestStopState_FeedbackTable(t *testing.T) {
@@ -37,4 +48,78 @@ func TestStopState_FeedbackTable(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFetchInitialState_SummaryDelta(t *testing.T) {
+	const query = "ProjectAcceptsSummaryDelta"
+	tests := []struct {
+		name    string
+		feature bool
+		stub    func(*gqlmock.MockClient)
+		want    bool
+	}{
+		{"accepted", true, func(c *gqlmock.MockClient) {
+			c.StubMatchOnce(gqlmock.WithOpName(query),
+				`{"project": {"acceptsSummaryDelta": true}}`)
+		}, true},
+		{"not accepted", true, func(c *gqlmock.MockClient) {
+			c.StubMatchOnce(gqlmock.WithOpName(query),
+				`{"project": {"acceptsSummaryDelta": false}}`)
+		}, false},
+		{"no project", true, func(c *gqlmock.MockClient) {
+			c.StubMatchOnce(gqlmock.WithOpName(query), `{"project": null}`)
+		}, false},
+		{"query fails", true, func(c *gqlmock.MockClient) {
+			c.StubMatchWithError(gqlmock.WithOpName(query), errors.New("down"))
+		}, false},
+		{"server without the feature is not asked", false, nil, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			client := gqlmock.NewMockClient()
+			if tc.stub != nil {
+				tc.stub(client)
+			}
+			fs := &fileStream{
+				beforeRunEndCtx: t.Context(),
+				settings:        settings.New(),
+				logger:          observabilitytest.NewTestLogger(t),
+				graphqlClient:   client,
+				featureProvider: featurechecker.NewPreloaded(
+					map[spb.ServerFeature]bool{
+						spb.ServerFeature_FILESTREAM_SUMMARY_DELTA: tc.feature,
+					}),
+			}
+
+			state := fs.fetchInitialState("entity", "project", nil)
+
+			assert.Equal(t, tc.want, state.IncrementalSummaries)
+			assert.True(t, client.AllStubsUsed())
+			if !tc.feature {
+				assert.Empty(t, client.AllRequests())
+			}
+		})
+	}
+}
+
+func TestFetchInitialState_SlowFeatureLookupFallsBackToFull(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := gqlmock.NewMockClient()
+		client.StubMatchHang(gqlmock.WithOpName("ServerFeaturesQuery"))
+		logger := observabilitytest.NewTestLogger(t)
+		fs := &fileStream{
+			beforeRunEndCtx: t.Context(),
+			settings:        settings.New(),
+			logger:          logger,
+			graphqlClient:   client,
+			featureProvider: featurechecker.New(client, logger),
+		}
+
+		start := time.Now()
+		state := fs.fetchInitialState("entity", "project", nil)
+		assert.False(t, state.IncrementalSummaries)
+		assert.Equal(t, summaryDeltaQueryTimeout, time.Since(start))
+		assert.Len(t, client.AllRequests(), 1)
+	})
 }

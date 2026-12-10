@@ -54,6 +54,9 @@ const (
 
 	defaultDetachedIdleTimeout = 10 * time.Minute
 
+	// Allow streams time to flush and close before exiting after SIGTERM.
+	signalShutdownGracePeriod = 30 * time.Second
+
 	// exitCodeSignal is used when the program shuts down due to a signal.
 	//
 	// A common convention is to use 128 plus the signal number, but Go's
@@ -208,13 +211,32 @@ func serviceMain() int {
 				return exitCodeSuccess
 			}
 		case sig := <-signalCh:
-			slog.Info("main: received shutdown signal", "signal", sig)
-			srv.ForceStop()
-			if err := <-srvCh; err != nil {
-				slog.Error("main: Serve() returned error", "error", err)
-			}
+			shutdownOnSignal(srv, srvCh, sig)
 			return exitCodeSignal
 		}
+	}
+}
+
+func shutdownOnSignal(srv *server.Server, srvCh <-chan error, sig os.Signal) {
+	slog.Info("main: received shutdown signal", "signal", sig)
+	var timeout <-chan time.Time
+	if sig == syscall.SIGTERM {
+		srv.Shutdown(1)
+		timer := time.NewTimer(signalShutdownGracePeriod)
+		defer timer.Stop()
+		timeout = timer.C
+	} else {
+		srv.ForceStop()
+	}
+
+	select {
+	case err := <-srvCh:
+		if err != nil {
+			slog.Error("main: Serve() returned error", "error", err)
+		}
+	case <-timeout:
+		slog.Warn("main: shutdown grace period expired", "timeout", signalShutdownGracePeriod)
+		srv.ForceStop()
 	}
 }
 
@@ -224,7 +246,7 @@ func leetMain(args []string) int {
 	switch {
 	case errors.Is(err, flag.ErrHelp):
 		return exitCodeSuccess
-	case err != nil && cmd != nil && cmd.script:
+	case err != nil && cmd != nil && cmd.isScript:
 		leet.WriteQueryError(os.Stderr, &leet.QueryError{Code: "bad_request", Message: err.Error()})
 		return exitCodeErrorInternal
 	case err != nil:
@@ -247,7 +269,7 @@ func leetMain(args []string) int {
 	defer stopTelemetry()
 
 	logLevel := opts.logLevel
-	if cmd.script {
+	if cmd.isScript {
 		logLevel = 0
 	}
 	logger, closeLogger, err := newLeetLogger(logLevel, recorder, leet.DebugLogPath())
@@ -342,6 +364,7 @@ func mcpMain(args []string) int {
 	defer closeLogger()
 	analytics.ConfigureOTelErrorHandler(logger.Logger)
 	slog.SetDefault(logger.Logger)
+	logger.RecordTelemetry("leet_launch", nil)
 
 	err = leetmcp.Serve(os.Stdin, os.Stdout, os.Stderr, opts.baseURL, appURLs)
 	if err != nil {
@@ -395,9 +418,9 @@ type leetCommand struct {
 	short string // one-line description for the command list
 	mode  string // launch mode reported in telemetry
 
-	// script marks a command for scripts and agents: its errors are JSON
+	// isScript marks a command for scripts and agents: its errors are JSON
 	// lines with exit code 1, and it never writes the debug log.
-	script bool
+	isScript bool
 
 	// noTelemetry marks a command that reports no launch or session telemetry.
 	noTelemetry bool
@@ -432,7 +455,7 @@ var leetCommands = []*leetCommand{
 		args:      "[<wandb-directory>]",
 		short:     "List the runs of a wandb directory or a W&B project as JSON",
 		mode:      "runs",
-		script:    true,
+		isScript:  true,
 		bindFlags: bindLeetRunsFlags,
 		validate:  validateLeetQuerySource,
 		run:       runLeetRuns,
@@ -442,7 +465,7 @@ var leetCommands = []*leetCommand{
 		args:      "[<wandb-directory>]",
 		short:     "Print the metric series of a run as JSON",
 		mode:      "history",
-		script:    true,
+		isScript:  true,
 		bindFlags: bindLeetHistoryFlags,
 		validate:  validateLeetQuerySource,
 		run:       runLeetHistory,
@@ -452,7 +475,7 @@ var leetCommands = []*leetCommand{
 		args:      "[<wandb-directory>]",
 		short:     "Print a run's state, latest metrics, config and console tail as JSON",
 		mode:      "summary",
-		script:    true,
+		isScript:  true,
 		bindFlags: bindLeetSummaryFlags,
 		validate:  validateLeetQuerySource,
 		run:       runLeetSummary,
@@ -462,7 +485,7 @@ var leetCommands = []*leetCommand{
 		args:      "[<wandb-directory>]",
 		short:     "Print the console output of a run as JSON",
 		mode:      "console",
-		script:    true,
+		isScript:  true,
 		bindFlags: bindLeetConsoleFlags,
 		validate:  validateLeetQuerySource,
 		run:       runLeetConsole,
@@ -472,15 +495,15 @@ var leetCommands = []*leetCommand{
 		args:      "[<wandb-directory>]",
 		short:     "Print the system metrics of a run as JSON",
 		mode:      "system",
-		script:    true,
+		isScript:  true,
 		bindFlags: bindLeetSystemFlags,
 		validate:  validateLeetQuerySource,
 		run:       runLeetSystem,
 	},
 	{
-		name:   "compute",
-		short:  "Read compute usage and per-device metrics as JSON",
-		script: true,
+		name:     "compute",
+		short:    "Read compute usage and per-device metrics as JSON",
+		isScript: true,
 	},
 	{
 		name:      "compass",
@@ -496,7 +519,7 @@ var leetCommands = []*leetCommand{
 		args:        "<wandb-directory>",
 		short:       "Send a request to the LEET showing a wandb directory",
 		mode:        "session",
-		script:      true,
+		isScript:    true,
 		noTelemetry: true,
 		bindFlags:   bindLeetSessionFlags,
 		validate:    validateLeetSessionOptions,
@@ -548,12 +571,12 @@ func parseLeetCommandArgs(cmd *leetCommand, args []string) (*leetCommand, *leetO
 		cmd.bindFlags(fs, opts)
 	}
 	fs.Usage = func() { printLeetCommandUsage(fs, cmd) }
-	if cmd.script {
+	if cmd.isScript {
 		fs.SetOutput(io.Discard)
 	}
 
 	if err := fs.Parse(args); err != nil {
-		if cmd.script && errors.Is(err, flag.ErrHelp) {
+		if cmd.isScript && errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(os.Stderr)
 			fs.Usage()
 		}
@@ -561,7 +584,7 @@ func parseLeetCommandArgs(cmd *leetCommand, args []string) (*leetCommand, *leetO
 	}
 
 	if err := validateLeetArgs(fs, cmd, opts); err != nil {
-		if !cmd.script {
+		if !cmd.isScript {
 			fmt.Fprintln(os.Stderr, "Error:", err)
 			fs.Usage()
 		}

@@ -64,7 +64,7 @@ func (r *Run) handleRecordMsg(msg tea.Msg) tea.Cmd {
 
 	case ConsoleLogMsg:
 		r.logger.Debug("model: processing ConsoleLogMsg")
-		r.consoleLogs.ProcessRaw(msg.Text, msg.IsStderr, msg.Time)
+		r.consoleLogs.Process(msg)
 		// Keep the pane's data (and thus focus availability) current
 		// without waiting for the next render.
 		r.consoleLogsPane.SetConsoleLogs(r.consoleLogs.takeChanges())
@@ -631,6 +631,14 @@ func (r *Run) handleCycleFocusedChartMode(tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (r *Run) handleScrollFocusedChartRows(msg tea.KeyPressMsg) tea.Cmd {
+	if r.focus.Type == FocusSystemChart && r.rightSidebar != nil &&
+		r.rightSidebar.metricsGrid != nil {
+		r.rightSidebar.metricsGrid.scrollFocusedChartRows(chartRowScrollDelta(msg))
+	}
+	return nil
+}
+
 func (r *Run) handleCycleChartGuides(tea.KeyPressMsg) tea.Cmd {
 	guides := nextChartGuides(r.config.ChartGuides())
 	if err := r.config.SetChartGuides(guides); err != nil {
@@ -955,7 +963,7 @@ func (r *Run) readChunkCmd(
 	chunkSize int,
 	maxTimePerChunk time.Duration,
 ) tea.Cmd {
-	return func() tea.Msg {
+	return r.own(func() tea.Msg {
 		if source == nil {
 			return nil
 		}
@@ -966,7 +974,12 @@ func (r *Run) readChunkCmd(
 		}
 
 		return msg
-	}
+	})
+}
+
+// liveReadCmd reads the records the run wrote since the last read.
+func (r *Run) liveReadCmd() tea.Cmd {
+	return r.own(r.ReadLiveBatchCmd(r.historySource))
 }
 
 func (r *Run) ReadLiveBatchCmd(source HistorySource) tea.Cmd {
@@ -1097,7 +1110,7 @@ func (r *Run) nextLiveReadCmd(hasMore bool) tea.Cmd {
 	if r.historySource == nil {
 		return nil
 	}
-	return r.historySource.NextLiveReadCmd(r.ReadLiveBatchCmd(r.historySource), hasMore)
+	return r.historySource.NextLiveReadCmd(r.liveReadCmd(), hasMore)
 }
 
 // handleHeartbeat triggers a live read and re-arms the heartbeat.
@@ -1115,7 +1128,7 @@ func (r *Run) handleHeartbeat() []tea.Cmd {
 	}
 	r.heartbeatMgr.Reset(r.isRunning)
 	return []tea.Cmd{
-		r.ReadLiveBatchCmd(r.historySource),
+		r.liveReadCmd(),
 		r.watcherMgr.WaitForMsg,
 	}
 }
@@ -1149,7 +1162,7 @@ func (r *Run) handleFileChange() []tea.Cmd {
 	}
 	r.heartbeatMgr.Reset(r.isRunning)
 	return []tea.Cmd{
-		r.ReadLiveBatchCmd(r.historySource),
+		r.liveReadCmd(),
 		r.watcherMgr.WaitForMsg,
 		r.ensureLivePulseCmd(),
 	}

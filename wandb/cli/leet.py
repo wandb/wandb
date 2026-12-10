@@ -90,6 +90,7 @@ def leet() -> None:
         wandb leet compute drilldown URL --fields F  Print device series as JSON
         wandb leet compass URL        View the compute usage of an organization or team
         wandb leet session status     Steer the LEET open on a wandb directory
+        wandb leet mcp                Serve runs to an MCP client over stdio
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
 
 
@@ -460,7 +461,7 @@ def summary(path: str | None = None, run: str = "", keys: str = "") -> None:
     default="",
     metavar="T",
     help="Return only the lines logged at or after this RFC 3339 time, or within"
-    " this duration (e.g. 10m) of the run's last write, or of now while it runs."
+    " this duration (e.g. 10m) of the run's end, or of now while it runs."
     " A line redrawn in place keeps the time it was first written.",
 )
 @click.option(
@@ -474,7 +475,8 @@ def summary(path: str | None = None, run: str = "", keys: str = "") -> None:
     "--after",
     default="",
     metavar="CURSOR",
-    help="The next_cursor of a previous call, to continue after the lines it returned.",
+    help="The next_cursor of a previous call, to continue after the lines it returned."
+    " A line of a local run redrawn or completed since is returned again.",
 )
 @click.option(
     "--follow",
@@ -571,14 +573,14 @@ def console(
     type=int,
     default=None,
     metavar="N",
-    help="Return only the last N samples.",
+    help="Return only the last N samples. Defaults to 10.",
 )
 @click.option(
     "--limit",
     type=int,
     default=None,
     metavar="N",
-    help="Samples to return. Defaults to 100.",
+    help="Return only the first N samples.",
 )
 @click.help_option("-h", "--help")
 def system(
@@ -783,8 +785,6 @@ def session(args: tuple[str, ...], params: str) -> None:
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
     if len(args) > 2:
         _fatal_json("bad_request", f"unexpected argument: {args[2]}")
-    if len(args) == 1 and os.path.exists(args[0]):
-        _fatal_json("bad_request", "METHOD required after PATH")
     path = args[0] if len(args) == 2 else None
     try:
         request_params: Any = json.loads(params) if params else {}
@@ -804,7 +804,7 @@ def config() -> None:
     launch_config()
 
 
-@click.command()
+@leet.command()
 @click.help_option("-h", "--help")
 def mcp() -> None:
     """Serve W&B runs to an MCP client over stdio.
@@ -815,7 +815,7 @@ def mcp() -> None:
 
     \b
     Example client configuration:
-        {"mcpServers": {"wandb": {"command": "wandb", "args": ["mcp"]}}}
+        {"mcpServers": {"wandb-leet": {"command": "wandb", "args": ["leet", "mcp"]}}}
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap the example.
     settings = wandb_setup.singleton().settings
     args = _base_args("mcp")
@@ -828,7 +828,7 @@ def mcp() -> None:
     try:
         auth = wbauth.authenticate_session(
             host=settings.base_url,
-            source="wandb mcp",
+            source="wandb leet mcp",
             prompt=False,
             update_session=False,
         )
@@ -865,7 +865,13 @@ class RemoteLaunchConfig(LaunchConfig):
 
 
 def _fatal(message: str) -> Never:
-    """Print an error message and exit with code 1."""
+    """Print an error message and exit with code 1.
+
+    A script command prints it as one line of JSON.
+    """
+    ctx = click.get_current_context(silent=True)
+    if ctx and isinstance(ctx.command, ScriptCommand):
+        _fatal_json("not_available", message)
     click.echo(f"Error: {message}", err=True)
     sys.exit(1)
 
@@ -931,7 +937,7 @@ def _base_args(*command: str) -> list[str]:
         core_path = get_core_path()
     except WandbCoreNotAvailableError as e:
         get_telemetry_recorder().exception(
-            WandbCoreNotAvailableError(f"using `wandb {command[0]}`. failed with {e}"),
+            WandbCoreNotAvailableError(f"using `wandb leet`. failed with {e}"),
             attributes=e.context,
         )
         _fatal(str(e))
@@ -1062,7 +1068,9 @@ def _remote_query_source(
     if flags.get("run"):
         _fatal_json("bad_request", "run cannot be used with a URL")
     try:
-        remote = _create_remote_launch_config(path, allow_scope=allow_scope)
+        remote = _create_remote_launch_config(
+            path, prompt=False, allow_scope=allow_scope
+        )
     except ValueError as e:
         _fatal_json("bad_request", str(e))
     except (UsageError, AuthenticationError) as e:
@@ -1130,12 +1138,13 @@ def _get_remote_launch_args(config: RemoteLaunchConfig) -> list[str]:
 
 
 def _create_remote_launch_config(
-    path: str, *, allow_scope: bool = False
+    path: str, *, prompt: bool = True, allow_scope: bool = False
 ) -> RemoteLaunchConfig:
     """Create a LEET launch configuration for a remote project or run.
 
     Raises ValueError for an invalid URL and UsageError or
-    AuthenticationError when no API key is found for its server.
+    AuthenticationError when no API key is found for its server, which
+    with prompt is after asking for one.
     """
     base_url, remote_url = _parse_remote_url(path, allow_scope=allow_scope)
 
@@ -1145,7 +1154,10 @@ def _create_remote_launch_config(
         no_offline=True,
         input_timeout=wandb_setup.singleton().settings.login_timeout,
         update_session=False,
+        prompt=prompt,
     )
+    if auth is None:
+        raise UsageError("No API key configured. Use `wandb login` to log in.")
     if not isinstance(auth, wbauth.AuthApiKey):
         raise UsageError("LEET remote runs require API key authentication.")
 

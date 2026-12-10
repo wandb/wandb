@@ -99,7 +99,9 @@ func makeSenderWithFileStream(
 			"run1",
 			runupserter.RunUpserterParams{Settings: settings},
 		)
+		finishInit := runHandle.WillInit()
 		assert.NoError(t, runHandle.Init(upserter))
+		finishInit()
 	}
 
 	senderFactory := stream.SenderFactory{
@@ -118,7 +120,6 @@ func makeSenderWithFileStream(
 		Peeker:                  &observability.Peeker{},
 		FeatureProvider:         featurechecker.New(nil, logger),
 		RunHandle:               runHandle,
-		HistoryStepTracker:      stream.NewHistoryStepTracker(logger, runHandle),
 	}
 	if len(stats) > 0 {
 		senderFactory.Stats = stats[0]
@@ -190,7 +191,7 @@ func TestSendSummaryIgnoresInboundStep(t *testing.T) {
 	request := fileStream.GetRequest(x.Settings)
 
 	summary := runsummary.New()
-	require.NoError(t, request.SummaryUpdates.Apply(summary))
+	request.SummaryUpdates.Apply(summary)
 	summaryMap := summary.ToNestedMaps()
 	assert.Equal(t, map[string]any{"loss": 1.23, "_step": int64(0)}, summaryMap)
 }
@@ -210,6 +211,11 @@ func TestSendHistoryAppliesSteps(t *testing.T) {
 	request := fileStream.GetRequest(x.Settings)
 	require.Len(t, request.HistoryLines, 1)
 	assert.JSONEq(t, `{"loss": 1.23, "_step": 0}`, request.HistoryLines[0])
+
+	// _step is in the history row, so an incremental summary leaves it out.
+	withoutHistory := runsummary.New()
+	request.SummaryUpdates.ApplyWithoutHistory(withoutHistory)
+	assert.True(t, withoutHistory.IsEmpty())
 }
 
 func sendHistoryItems(x testFixtures, items ...*spb.HistoryItem) {

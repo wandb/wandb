@@ -156,7 +156,12 @@ func (r *remoteHistory) writeRows(start int64, w io.Writer) error {
 	if !more && r.info.runState.mayBeLive() {
 		next = last + 1
 	}
-	out := r.envelope("remote_history", true)
+	out := r.envelope("remote_history", true, start == 0 && !more && r.q.MaxStep == nil)
+	if maxStepFromSummary(r.info.runSummary) < 0 {
+		// Without a last step there is no range of steps to read.
+		out["warnings"] = []string{"the run's summary has no _step, so its rows were not" +
+			" read; pass bins to read the server's aggregates"}
+	}
 	out["rows"] = rows
 	out["truncated"] = more || dropped
 	out["has_more"] = more
@@ -238,21 +243,37 @@ func historyOpenError(ctx context.Context, err error) error {
 func (r *remoteHistory) numericValues(kv parquet.KeyValueList) map[string]float64 {
 	values := make(map[string]float64, len(kv))
 	for _, item := range kv {
-		switch v := item.Value.(type) {
-		case float64:
+		if v, ok := remoteNumber(item.Value); ok {
 			values[item.Key] = v
-		case int64:
-			values[item.Key] = float64(v)
-		case uint64:
-			values[item.Key] = float64(v)
-		case nil:
-		default:
-			if r.selected(item.Key) {
-				r.nonNumeric[item.Key] = true
-			}
+		} else if item.Value != nil && r.selected(item.Key) {
+			r.nonNumeric[item.Key] = true
 		}
 	}
 	return values
+}
+
+// remoteNumber returns a history or summary value of a remote run as a
+// number: a number, or one of the strings the W&B server writes for NaN
+// and the infinities.
+func remoteNumber(v any) (float64, bool) {
+	switch v := v.(type) {
+	case float64:
+		return v, true
+	case int64:
+		return float64(v), true
+	case uint64:
+		return float64(v), true
+	case string:
+		switch v {
+		case "NaN":
+			return math.NaN(), true
+		case "Infinity":
+			return math.Inf(1), true
+		case "-Infinity":
+			return math.Inf(-1), true
+		}
+	}
+	return 0, false
 }
 
 // hasX reports whether values holds a finite value for q.XAxis, when the
@@ -302,19 +323,7 @@ func (r *remoteHistory) row(kv parquet.KeyValueList) map[string]any {
 // numeric summary key over the x axis, between q.MinStep and q.MaxStep.
 func (r *remoteHistory) writeBins(w io.Writer) error {
 	x := cmp.Or(r.q.XAxis, "_step")
-	var keys []string
-	for key, v := range r.info.runSummary {
-		if !r.selected(key) {
-			continue
-		}
-		switch v.(type) {
-		case float64, int64, uint64:
-			keys = append(keys, key)
-		default:
-			r.nonNumeric[key] = true
-		}
-	}
-	slices.Sort(keys)
+	keys := r.binKeys()
 	specKeys := []string{x}
 	for _, key := range keys {
 		if key != x {
@@ -342,7 +351,7 @@ func (r *remoteHistory) writeBins(w io.Writer) error {
 		r.axes[entry.(map[string]any)["key"].(string)] = x
 	}
 	r.scanned, r.xSeen = rows, lo <= hi
-	out := r.envelope("remote_bucketed", false)
+	out := r.envelope("remote_bucketed", false, true)
 	out["series"] = series
 	out["truncated"] = false
 	out["has_more"] = false
@@ -353,8 +362,36 @@ func (r *remoteHistory) writeBins(w io.Writer) error {
 	return encodeJSON(w, out, "")
 }
 
-// envelope returns the fields shared by the rows and bins objects.
-func (r *remoteHistory) envelope(method string, exact bool) map[string]any {
+// binKeys returns the keys to ask the server's aggregates for, in order:
+// the keys named in the query, and the summary keys with a number that
+// its globs match. The summary is the only list of a remote run's keys,
+// and it can lack a key that the history holds or hold another kind of
+// value for it, as with define_metric(summary="none"), so a named key is
+// asked for whatever the summary says.
+func (r *remoteHistory) binKeys() []string {
+	var keys []string
+	for key, v := range r.info.runSummary {
+		_, numeric := remoteNumber(v)
+		switch {
+		case !r.selected(key):
+		case numeric:
+			keys = append(keys, key)
+		default:
+			r.nonNumeric[key] = true
+		}
+	}
+	for _, pattern := range r.q.Keys {
+		if !strings.ContainsAny(pattern, "*?") && !slices.Contains(keys, pattern) {
+			keys = append(keys, pattern)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// envelope returns the fields shared by the rows and bins objects. Only a
+// call that covers the whole run can tell that a pattern matches no key.
+func (r *remoteHistory) envelope(method string, exact, wholeRun bool) map[string]any {
 	skipped := make(map[string]any)
 	for key := range r.nonNumeric {
 		if _, ok := r.axes[key]; !ok {
@@ -369,7 +406,9 @@ func (r *remoteHistory) envelope(method string, exact bool) map[string]any {
 	if r.q.XAxis != "" && !r.xSeen && (r.scanned > 0 || r.info.runSummary[r.q.XAxis] == nil) {
 		warnings = append(warnings, fmt.Sprintf("x axis %q was not found in any row", r.q.XAxis))
 	}
-	warnings = append(warnings, unmatchedKeyWarnings(r.q.Keys, seen)...)
+	if wholeRun {
+		warnings = append(warnings, unmatchedKeyWarnings(r.q.Keys, seen)...)
+	}
 	out := map[string]any{
 		"schema":           "leet.history/1",
 		"source":           r.params.remoteSource(r.params.RunID),
@@ -481,7 +520,7 @@ func remoteSeries(
 	series = make([]any, 0, len(keys))
 	for _, key := range keys {
 		bins := []any{}
-		total := 0
+		var total any = 0
 		for _, bucket := range buckets {
 			fields, _ := bucket.(map[string]any)
 			x0, ok0 := fields[x+"Min"].(float64)
@@ -491,13 +530,8 @@ func remoteSeries(
 				continue
 			}
 			lo, hi = min(lo, x0), max(hi, x1)
-			n := 0
-			if c, ok := fields[key+"Count"].(float64); ok {
-				n = int(c)
-			} else if fields[key+"Avg"] != nil {
-				n = 1
-			}
-			total += n
+			n := bucketCount(fields, key)
+			total = addCounts(total, n)
 			bins = append(bins, map[string]any{
 				"x0":      x0,
 				"x1":      x1,
@@ -517,6 +551,32 @@ func remoteSeries(
 		})
 	}
 	return series, lo, hi, rows
+}
+
+// bucketCount returns how many finite samples of key a bucket holds, or
+// nil when the server does not say: it sends the count only along with
+// the variance of two or more samples.
+func bucketCount(fields map[string]any, key string) any {
+	if c, ok := fields[key+"Count"].(float64); ok {
+		return int(c)
+	}
+	if fields[key+"Avg"] == nil {
+		return 0
+	}
+	if size, _ := fields["bucketSize"].(float64); size == 1 {
+		return 1
+	}
+	return nil
+}
+
+// addCounts adds two sample counts, either of which may be unknown (nil).
+func addCounts(a, b any) any {
+	x, ok := a.(int)
+	y, ok2 := b.(int)
+	if !ok || !ok2 {
+		return nil
+	}
+	return x + y
 }
 
 func queryRemoteSystem(

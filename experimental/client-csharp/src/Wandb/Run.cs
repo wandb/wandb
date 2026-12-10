@@ -47,12 +47,6 @@ namespace Wandb
         public Settings Settings { get; private set; }
 
         /// <summary>
-        /// The internal step at which the run starts.
-        /// Used when resuming a run.
-        /// </summary>
-        public int StartingStep { get; private set; }
-
-        /// <summary>
         ///  The logger for the run.
         /// </summary>
         private readonly ILogger? _logger;
@@ -114,15 +108,6 @@ namespace Wandb
             Settings.Entity = runResult.Run.Entity;
             Settings.DisplayName = runResult.Run.DisplayName;
             Settings.Resumed = runResult.Run.Resumed;
-
-            StartingStep = (int)runResult.Run.StartingStep;
-
-            Result result = await _interface.DeliverRunStart(this, 30000).ConfigureAwait(false);
-
-            if (result.Response == null)
-            {
-                throw new Exception("Failed to deliver run start");
-            }
 
             _logger?.LogInformation("View run {DisplayName} at {RunURL}", Settings.DisplayName, Settings.RunURL);
         }

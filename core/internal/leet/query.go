@@ -70,6 +70,13 @@ type historyCursor struct {
 	MaxStep int64       `json:"t"`
 }
 
+// stale reports whether the cursor is from another run than runID or from
+// a file that was larger than size. A cursor issued before the run wrote
+// its ID fits any run.
+func (c historyCursor) stale(runID string, size int64) bool {
+	return (c.RunID != "" && c.RunID != runID) || c.Size > size
+}
+
 // metricDef is a define_metric rule: the step metric of a key or of a glob.
 type metricDef struct {
 	Name string `json:"n,omitempty"`
@@ -202,6 +209,31 @@ func readRunRecord(path string) *spb.RunRecord {
 // starts reading: 64 LevelDB blocks.
 const queryTailBytes = 64 * 32 * 1024
 
+// queryHeadBytes is how far into a .wandb file readHeadConfig reads:
+// 4 LevelDB blocks.
+const queryHeadBytes = 4 * 32 * 1024
+
+// readHeadConfig returns the config updates among the records in the first
+// queryHeadBytes of a .wandb file, where a run that sets its config right
+// after wandb.init writes them.
+func readHeadConfig(path string) []*spb.ConfigItem {
+	reader, err := transactionlog.OpenReader(path, observability.NewNoOpLogger())
+	if err != nil {
+		return nil
+	}
+	defer reader.Close()
+
+	var items []*spb.ConfigItem
+	for reader.NextRecordOffset() < queryHeadBytes {
+		record, err := reader.Read()
+		if err != nil {
+			break
+		}
+		items = append(items, record.GetConfig().GetUpdate()...)
+	}
+	return items
+}
+
 // runTail is what the last records of a .wandb file say about a run.
 type runTail struct {
 	exit *spb.RunExitRecord
@@ -212,6 +244,8 @@ type runTail struct {
 	// key, nested values assembled as wandb leet inspect --summary shows
 	// them, or is nil when no summary record was read.
 	summary map[string]any
+	// config holds the config updates within the tail.
+	config []*spb.ConfigItem
 }
 
 // readRunTail reads the records in the last queryTailBytes of a .wandb file
@@ -264,11 +298,14 @@ func (t *runTail) add(
 		if step, ok := historyStep(rec.History); ok {
 			t.step = max(t.step, step)
 		}
+	case *spb.Record_Config:
+		t.config = append(t.config, rec.Config.GetUpdate()...)
 	case *spb.Record_Summary:
 		if summary == nil {
 			summary = runsummary.New()
 		}
-		_ = runsummary.FromProto(rec.Summary).Apply(summary)
+		updates, _ := runsummary.FromProto(rec.Summary)
+		updates.Apply(summary)
 	}
 	return summary
 }

@@ -367,7 +367,9 @@ func (m *Model) controlStatus() map[string]any {
 	w := m.workspace
 	mode := "workspace"
 	metrics, system, focus := w.metricsGrid, w.systemMetricsFilter, w.focus
+	var open any
 	if r := m.controlRun(); r != nil {
+		open = filepath.Base(filepath.Dir(r.RunFile()))
 		mode = "run"
 		if m.mode == viewModeInspect {
 			mode = "inspect"
@@ -381,6 +383,7 @@ func (m *Model) controlStatus() map[string]any {
 	return map[string]any{
 		"mode":                  mode,
 		"wandb_dir":             localWandbDir(w.backend),
+		"open_run":              open,
 		"cursor_run":            orNil(w.SelectedRunKey()),
 		"selected_runs":         append([]string{}, slices.Sorted(maps.Keys(w.selectedRuns))...),
 		"pinned_run":            orNil(w.pinnedRun),
@@ -643,6 +646,9 @@ func (m *Model) controlFocusMetric(params json.RawMessage) (ControlReply, tea.Cm
 		defer r.stateMu.Unlock()
 		mg = r.metricsGrid
 	}
+	if mg.ChartCount() == 0 {
+		return controlError(controlErrBusy, "busy: no chart is loaded yet"), nil
+	}
 	if !mg.FocusChartByTitle(p.Key) {
 		return controlError(controlErrInvalidParams,
 			"metric %q is not visible under the current filter", p.Key), nil
@@ -667,16 +673,22 @@ func (m *Model) controlGotoStep(params json.RawMessage) (ControlReply, tea.Cmd) 
 	if p.Step == nil {
 		return controlError(controlErrInvalidParams, "step required"), nil
 	}
-	if r := m.controlRun(); r != nil {
+	r := m.controlRun()
+	mg := m.workspace.metricsGrid
+	if r != nil {
 		r.stateMu.Lock()
 		defer r.stateMu.Unlock()
-		r.metricsGrid.broadcastInspectAtDataX(*p.Step, "")
+		mg = r.metricsGrid
+	}
+	if mg.ChartCount() == 0 {
+		return controlError(controlErrBusy, "busy: no chart is loaded yet"), nil
+	}
+	mg.broadcastInspectAtDataX(*p.Step, "")
+	if r != nil {
 		if t, ok := r.stepTimes.timeAt(*p.Step); ok {
 			r.rightSidebar.metricsGrid.broadcastInspectAtDataX(float64(t.UnixNano()) / 1e9)
 			r.consoleLogsPane.SelectIndex(r.consoleLogs.IndexNear(t))
 		}
-	} else {
-		m.workspace.metricsGrid.broadcastInspectAtDataX(*p.Step, "")
 	}
 	result := m.controlStatus()
 	result["step"] = *p.Step
