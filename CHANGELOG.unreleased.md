@@ -40,4 +40,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `key in run.summary` and `for key in run.summary` no longer raise `KeyError` (@dmitryduev in https://github.com/wandb/wandb/pull/13547)
 - `Registry.save()` no longer saves other staged changes when a rename is rejected, such as when the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
 - A live run keeps attempting to upload run data during temporary W&B server outages. This feature requires server version >=0.88.0 (@guanw in https://github.com/wandb/wandb/pull/13461)
-- Uploads of artifact files of 2 GiB or more no longer fail when their upload URLs expire mid-upload (@dwu-wb in https://github.com/wandb/wandb/pull/13532)
+- Uploads of artifact files of 2 GiB or more no longer fail when their upload URLs expire mid-upload. This feature requires server version >=0.88.0 (@dwu-wb in https://github.com/wandb/wandb/pull/13532)

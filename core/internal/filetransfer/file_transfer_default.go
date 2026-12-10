@@ -1,6 +1,7 @@
 package filetransfer
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -114,8 +115,7 @@ type UploadHTTPError struct {
 // newUploadHTTPError reads the first 1024 bytes of the response body
 // and closes it.
 func newUploadHTTPError(resp *http.Response) *UploadHTTPError {
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
-	resp.Body.Close()
+	body, err := readErrorResponseBody(resp)
 	return &UploadHTTPError{
 		StatusCode: resp.StatusCode,
 		Status:     resp.Status,
@@ -125,24 +125,36 @@ func newUploadHTTPError(resp *http.Response) *UploadHTTPError {
 }
 
 func (e *UploadHTTPError) Error() string {
-	prefix := "file transfer: upload: failed to upload: status: " + e.Status
-	if e.BodyErr != nil {
-		return fmt.Sprintf("%s: error reading body: %s", prefix, e.BodyErr)
+	return formatErrorResponseBody(
+		"file transfer: upload: failed to upload: status: "+e.Status,
+		e.Body,
+		e.BodyErr,
+	)
+}
+
+// readErrorResponseBody returns the first 1024 bytes of the response body
+// and closes it.
+func readErrorResponseBody(resp *http.Response) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	resp.Body.Close()
+	return body, err
+}
+
+// formatErrorResponseBody returns the error prefix followed by the response
+// body, or by the error from reading it.
+func formatErrorResponseBody(errPrefix string, body []byte, bodyErr error) string {
+	if bodyErr != nil {
+		return fmt.Sprintf("%s: error reading body: %s", errPrefix, bodyErr)
 	}
-	return fmt.Sprintf("%s: body: %s", prefix, string(e.Body))
+	return fmt.Sprintf("%s: body: %s", errPrefix, string(body))
 }
 
 // attachErrorResponseBody returns an error with the error prefix and
 // the first 1024 bytes of the response body. It closes the response
 // body after reading the first 1024 bytes.
 func attachErrorResponseBody(errPrefix string, resp *http.Response) error {
-	// Only read first 1024 bytes of error message
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
-	resp.Body.Close()
-	if err != nil {
-		return fmt.Errorf("%s: error reading body: %s", errPrefix, err)
-	}
-	return fmt.Errorf("%s: body: %s", errPrefix, string(body))
+	body, err := readErrorResponseBody(resp)
+	return errors.New(formatErrorResponseBody(errPrefix, body, err))
 }
 
 // Download implements FileTransfer.Download
