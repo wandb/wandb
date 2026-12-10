@@ -581,6 +581,9 @@ func bindLeetHistoryFlags(fs *flag.FlagSet, opts *leetOptions) {
 	fs.StringVar(&q.XAxis, "x-axis", "",
 		"Key to use as the x axis of every metric instead of its own,"+
 			" e.g. _runtime. Rows without a finite value for it are left out.")
+	fs.IntVar(&q.Bins, "bins", 0,
+		"Aggregate each metric into this many equal-width bins over its x range"+
+			" instead of returning rows.")
 	fs.Func("min-step", "First _step to include.", setInt64(&q.MinStep))
 	fs.Func("max-step", "Last _step to include.", setInt64(&q.MaxStep))
 	fs.IntVar(&q.Last, "last", 0, "Return only the last N rows.")

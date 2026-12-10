@@ -208,6 +208,13 @@ def inspect(
     help="Key to use as the x axis of every metric instead of its own, e.g. _runtime.",
 )
 @click.option(
+    "--bins",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Aggregate each metric into N equal-width bins instead of returning rows.",
+)
+@click.option(
     "--min-step", type=int, default=None, metavar="N", help="First _step to include."
 )
 @click.option(
@@ -235,6 +242,7 @@ def history(
     run: str = "",
     keys: str = "",
     x_axis: str = "",
+    bins: int | None = None,
     min_step: int | None = None,
     max_step: int | None = None,
     last: int | None = None,
@@ -244,12 +252,13 @@ def history(
     """Print the metric series of a run as JSON.
 
     Prints one JSON object with the run's state and the rows of the
-    selected metrics. When more rows exist than fit in one call, the
-    object carries a next_cursor to pass back with --after.
+    selected metrics, or with --bins their min, max, average and last
+    value per bin. When more rows exist than fit in one call, the object
+    carries a next_cursor to pass back with --after.
 
     \b
     Examples:
-        wandb leet history --keys 'train/loss,val/*'
+        wandb leet history --keys 'train/loss,val/*' --bins 200
         wandb leet history --keys train/loss --last 100
         wandb leet history --keys train/loss --min-step 4000 --max-step 4400
         wandb leet history ./wandb --run sim-unstable-L32 --keys 'eval/*'
@@ -264,6 +273,7 @@ def history(
         run=run,
         keys=keys,
         x_axis=x_axis,
+        bins=bins,
         min_step=min_step,
         max_step=max_step,
         last=last,

@@ -209,7 +209,7 @@ def test_leet_history_passes_flags_before_the_run(
 
     result = runner.invoke(
         cli.cli,
-        ["leet", "history", "--keys", "train/loss,val/*", "--last", "20", str(run_dir)],
+        ["leet", "history", "--keys", "train/loss,val/*", "--bins", "20", str(run_dir)],
     )
 
     assert result.exit_code == 0
@@ -222,7 +222,7 @@ def test_leet_history_passes_flags_before_the_run(
             _BASE_URL,
             "--keys",
             "train/loss,val/*",
-            "--last",
+            "--bins",
             "20",
             "--run-file",
             str(run_file.resolve()),
