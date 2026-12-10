@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,12 +26,16 @@ const (
 	// queryTailBytes is how far from the end of a .wandb file readExitRecord
 	// starts reading.
 	queryTailBytes = 64 * 1024
+
+	// maxHistoryBins bounds HistoryQuery.Bins.
+	maxHistoryBins = 100_000
 )
 
 // HistoryQuery selects the metric series of a run for QueryHistory.
 type HistoryQuery struct {
 	Keys    []string `json:"keys"`
 	XAxis   string   `json:"x_axis"`
+	Bins    int      `json:"bins"`
 	MinStep *int64   `json:"min_step"`
 	MaxStep *int64   `json:"max_step"`
 	Last    int      `json:"last"`
@@ -42,10 +47,14 @@ func (q HistoryQuery) validate() error {
 	switch {
 	case len(q.Keys) == 0:
 		return badRequest("keys required")
-	case q.Last < 0, q.Limit < 0:
-		return badRequest("last and limit must be >= 0")
+	case q.Bins < 0, q.Last < 0, q.Limit < 0:
+		return badRequest("bins, last and limit must be >= 0")
 	case q.MinStep != nil && q.MaxStep != nil && *q.MinStep > *q.MaxStep:
 		return badRequest("min_step must be <= max_step")
+	case q.Bins > maxHistoryBins:
+		return badRequest("bins must be <= %d", maxHistoryBins)
+	case q.Bins > 0 && (q.Last > 0 || q.Limit > 0 || q.After != ""):
+		return badRequest("bins cannot be used with last, limit or after")
 	case q.Last > 0 && q.Limit > 0:
 		return badRequest("last cannot be used with limit")
 	}
@@ -53,7 +62,8 @@ func (q HistoryQuery) validate() error {
 }
 
 // QueryHistory writes the metric series of a run as one JSON object with the
-// schema leet.history/1: its history rows.
+// schema leet.history/1: its history rows, or their aggregates in equal-width
+// bins with q.Bins.
 //
 // The run is runFile when given, else the run in wandbDir that run names,
 // else the newest run in wandbDir, as resolveQueryRun decides.
@@ -113,6 +123,9 @@ func QueryHistory(wandbDir, runFile, run string, q HistoryQuery, w io.Writer) er
 		}
 	}
 
+	if q.Bins > 0 {
+		return s.writeBins(w)
+	}
 	return s.writeRows(w)
 }
 
@@ -452,4 +465,167 @@ func orNil(s string) any {
 		return nil
 	}
 	return s
+}
+
+// binSeries holds the points of one metric in file order.
+type binSeries struct{ xs, ys []float64 }
+
+// binPoints reads the points of every selected key on its x axis.
+func (s *historyScan) binPoints() (map[string]*binSeries, error) {
+	series := make(map[string]*binSeries)
+	err := s.scan(func(h *spb.HistoryRecord) bool {
+		if _, ok := s.rowValues(h); !ok {
+			return true
+		}
+		for key, y := range s.values {
+			if !s.selected(key) {
+				continue
+			}
+			axis := s.axis(key)
+			x, ok := s.values[axis]
+			if !ok || !isFinite(x) {
+				continue
+			}
+			ser := s.seriesOn(series, key, axis)
+			ser.xs = append(ser.xs, x)
+			ser.ys = append(ser.ys, y)
+		}
+		return true
+	})
+	return series, err
+}
+
+// seriesOn returns the series of key on axis. A key whose x axis has
+// changed, with a define_metric after its first rows, starts over, as its
+// chart in LEET does: one series cannot hold points on two axes.
+func (s *historyScan) seriesOn(series map[string]*binSeries, key, axis string) *binSeries {
+	ser := series[key]
+	if ser != nil && s.axes[key] == axis {
+		return ser
+	}
+	if ser != nil {
+		s.warnings = append(s.warnings, fmt.Sprintf(
+			"%q changed its x axis to %q: its earlier points were left out", key, axis))
+	}
+	s.axes[key] = axis
+	series[key] = &binSeries{}
+	return series[key]
+}
+
+func (s *historyScan) writeBins(w io.Writer) error {
+	series, err := s.binPoints()
+	if err != nil {
+		return err
+	}
+
+	keys := slices.Sorted(maps.Keys(series))
+	lo := make(map[string]float64, len(keys))
+	hi := make(map[string]float64, len(keys))
+	allLo, allHi := math.Inf(1), math.Inf(-1)
+	sharedAxis := true
+	for _, key := range keys {
+		lo[key], hi[key] = slices.Min(series[key].xs), slices.Max(series[key].xs)
+		allLo, allHi = min(allLo, lo[key]), max(allHi, hi[key])
+		sharedAxis = sharedAxis && s.axes[key] == s.axes[keys[0]]
+	}
+
+	out, err := s.envelope(nil)
+	if err != nil {
+		return err
+	}
+	list := make([]any, 0, len(keys))
+	for _, key := range keys {
+		x0, x1 := lo[key], hi[key]
+		if sharedAxis {
+			x0, x1 = allLo, allHi
+		}
+		list = append(list, map[string]any{
+			"key":    key,
+			"x_axis": s.axes[key],
+			"count":  len(series[key].xs),
+			"bins":   bin(series[key].xs, series[key].ys, x0, x1, s.q.Bins),
+		})
+	}
+	out["series"] = list
+	out["truncated"] = false
+	out["has_more"] = false
+	if len(keys) > 0 && sharedAxis {
+		out["coverage"].(map[string]any)["first_x"] = allLo
+		out["coverage"].(map[string]any)["last_x"] = allHi
+	}
+	return encodeJSON(w, out, "")
+}
+
+// bin aggregates points into n equal-width bins over [lo, hi], each
+// [x0, x1) with the last one closed, leaving out empty bins. min, max, avg
+// and last cover the finite values of a bin and has_nan reports whether it
+// held any other.
+func bin(xs, ys []float64, lo, hi float64, n int) []any {
+	accs := make([]binAcc, n)
+	width := (hi - lo) / float64(n)
+	for i, x := range xs {
+		b := 0
+		if width > 0 {
+			b = min(int((x-lo)/width), n-1)
+		}
+		accs[b].add(x, ys[i])
+	}
+
+	bins := make([]any, 0, n)
+	for b, a := range accs {
+		if a.count == 0 && !a.hasNaN {
+			continue
+		}
+		x1 := hi
+		if b < n-1 {
+			x1 = lo + float64(b+1)*width
+		}
+		bins = append(bins, a.json(lo+float64(b)*width, x1))
+	}
+	return bins
+}
+
+// binAcc accumulates the points of one bin.
+type binAcc struct {
+	count         int
+	hasNaN        bool
+	min, max, sum float64
+	lastX, last   float64
+}
+
+func (a *binAcc) add(x, y float64) {
+	if !isFinite(y) {
+		a.hasNaN = true
+		return
+	}
+	if a.count == 0 || y < a.min {
+		a.min = y
+	}
+	if a.count == 0 || y > a.max {
+		a.max = y
+	}
+	if a.count == 0 || x >= a.lastX {
+		a.lastX, a.last = x, y
+	}
+	a.sum += y
+	a.count++
+}
+
+// json returns the bin over [x0, x1] in the bin shape of leet.history/1.
+func (a *binAcc) json(x0, x1 float64) map[string]any {
+	out := map[string]any{
+		"x0":      x0,
+		"x1":      x1,
+		"count":   a.count,
+		"has_nan": a.hasNaN,
+		"min":     nil,
+		"max":     nil,
+		"avg":     nil,
+		"last":    nil,
+	}
+	if a.count > 0 {
+		out["min"], out["max"] = a.min, a.max
+		out["avg"], out["last"] = a.sum/float64(a.count), a.last
+	}
+	return out
 }
