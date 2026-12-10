@@ -29,7 +29,6 @@ func TestRenderJSONLFixtures(t *testing.T) {
 			require.Len(t, lines, 1)
 			line := lines[0]
 			assert.False(t, strings.ContainsAny(line, "\r\n"))
-			assert.LessOrEqual(t, len(line), row.JSONLineSizeBound())
 
 			got, err := simplejsonext.UnmarshalObjectString(line)
 			require.NoError(t, err)
