@@ -388,6 +388,13 @@ def _external_reference_audio(tmp_path, monkeypatch):
     return wandb.Audio("s3://bucket/sound.wav")
 
 
+def _external_reference_image_list(tmp_path, monkeypatch):
+    local_image = wandb.Image(
+        _png(tmp_path), boxes={"predictions": _box_overlay({1: "local"})}
+    )
+    return [local_image, wandb.Image("https://example.test/image.png")]
+
+
 _EXTERNAL_REFERENCE_MEDIA = [
     pytest.param(
         _external_reference_image,
@@ -409,6 +416,13 @@ _EXTERNAL_REFERENCE_MEDIA = [
         "audio-file",
         "reference external storage",
         id="audio",
+    ),
+    pytest.param(
+        _external_reference_image_list,
+        "images",
+        "image-list",
+        "external storage",
+        id="image-list",
     ),
 ]
 
@@ -436,6 +450,7 @@ def test_external_reference_media_is_null_by_default(
     prepared = writer._build_write_payloads(
         name="eval",
         rows=_media_write_rows(column, media),
+        column_types={},
     )
 
     assert prepared.rows[0].input.values[0].WhichOneof("value") is None
@@ -448,6 +463,9 @@ def test_external_reference_media_is_null_by_default(
         )
     ]
     warning.assert_called_once()
+    assert prepared.upload_media_paths == []
+    assert run._add_singleton.call_args_list == []
+    assert list((Path(run.dir) / "media").glob("eval_tables")) == []
 
 
 @pytest.mark.parametrize(
@@ -472,7 +490,11 @@ def test_external_reference_media_raises_in_raise_mode(
         writer._build_write_payloads(
             name="eval",
             rows=_media_write_rows(column, media),
+            column_types={},
         )
+
+    assert run._add_singleton.call_args_list == []
+    assert list((Path(run.dir) / "media").glob("eval_tables")) == []
 
 
 @pytest.mark.parametrize(
