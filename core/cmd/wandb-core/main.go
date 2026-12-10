@@ -235,7 +235,7 @@ func leetMain(args []string) int {
 	switch {
 	case errors.Is(err, flag.ErrHelp):
 		return exitCodeSuccess
-	case err != nil && cmd != nil && cmd.script:
+	case err != nil && cmd != nil && cmd.isScript:
 		leet.WriteQueryError(os.Stderr, &leet.QueryError{Code: "bad_request", Message: err.Error()})
 		return exitCodeErrorInternal
 	case err != nil:
@@ -258,7 +258,7 @@ func leetMain(args []string) int {
 	defer stopTelemetry()
 
 	logLevel := opts.logLevel
-	if cmd.script {
+	if cmd.isScript {
 		logLevel = 0
 	}
 	logger, closeLogger, err := newLeetLogger(logLevel, recorder)
@@ -324,9 +324,9 @@ type leetCommand struct {
 	short string // one-line description for the command list
 	mode  string // launch mode reported in telemetry
 
-	// script marks a command for scripts and agents: its errors are JSON
+	// isScript marks a command for scripts and agents: its errors are JSON
 	// lines with exit code 1, and it never writes the debug log.
-	script bool
+	isScript bool
 
 	bindFlags func(fs *flag.FlagSet, opts *leetOptions)
 	validate  func(opts *leetOptions) error
@@ -358,7 +358,7 @@ var leetCommands = []*leetCommand{
 		args:      "[<wandb-directory>]",
 		short:     "Print the metric series of a run as JSON",
 		mode:      "history",
-		script:    true,
+		isScript:  true,
 		bindFlags: bindLeetHistoryFlags,
 		validate:  validateLeetQuerySource,
 		run:       runLeetHistory,
@@ -403,12 +403,12 @@ func parseLeetArgs(args []string) (*leetCommand, *leetOptions, error) {
 		cmd.bindFlags(fs, opts)
 	}
 	fs.Usage = func() { printLeetCommandUsage(fs, cmd) }
-	if cmd.script {
+	if cmd.isScript {
 		fs.SetOutput(io.Discard)
 	}
 
 	if err := fs.Parse(args); err != nil {
-		if cmd.script && errors.Is(err, flag.ErrHelp) {
+		if cmd.isScript && errors.Is(err, flag.ErrHelp) {
 			fs.SetOutput(os.Stderr)
 			fs.Usage()
 		}
@@ -416,7 +416,7 @@ func parseLeetArgs(args []string) (*leetCommand, *leetOptions, error) {
 	}
 
 	if err := validateLeetArgs(fs, cmd, opts); err != nil {
-		if !cmd.script {
+		if !cmd.isScript {
 			fmt.Fprintln(os.Stderr, "Error:", err)
 			fs.Usage()
 		}
@@ -581,21 +581,12 @@ func bindLeetHistoryFlags(fs *flag.FlagSet, opts *leetOptions) {
 	fs.StringVar(&q.XAxis, "x-axis", "",
 		"Key to use as the x axis of every metric instead of its own,"+
 			" e.g. _runtime. Rows without a finite value for it are left out.")
-	fs.IntVar(&q.Bins, "bins", 0,
-		"Aggregate each metric into this many equal-width bins over its x range"+
-			" instead of returning rows.")
 	fs.Func("min-step", "First _step to include.", setInt64(&q.MinStep))
 	fs.Func("max-step", "Last _step to include.", setInt64(&q.MaxStep))
 	fs.IntVar(&q.Last, "last", 0, "Return only the last N rows.")
 	fs.IntVar(&q.Limit, "limit", 0, "Rows per call (default 100).")
 	fs.StringVar(&q.After, "after", "",
 		"The next_cursor of a previous call, to continue after the rows it returned.")
-	fs.BoolVar(&q.Follow, "follow", false,
-		"Keep printing new rows as the run writes them, one JSON object per poll,"+
-			" until it exits.")
-	fs.DurationVar(&q.IdleTimeout, "idle-timeout", leet.RunCrashTimeout,
-		"With --follow, stop once the run's file has gone this long without"+
-			" a write. 0 waits forever.")
 }
 
 func setInt64(p **int64) func(string) error {
