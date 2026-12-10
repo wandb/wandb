@@ -174,13 +174,13 @@ func (s *FileStreamState) popEvents(
 	builder *requestJSONBuilder,
 	request *FileStreamRequest,
 ) {
-	// Send legacy events lines and typed samples in separate requests.
-	if len(request.EventsLines) > 0 {
-		s.popEventsLines(builder, request)
-		builder.HasMore = builder.HasMore || len(request.SystemMetrics) > 0
-	} else if len(request.SystemMetrics) > 0 {
+	// A stream sends its system metrics in one form, so a request holds
+	// typed samples or events lines, never both.
+	if len(request.SystemMetrics) > 0 {
 		s.popSystemMetrics(builder, request)
+		return
 	}
+	s.popEventsLines(builder, request)
 }
 
 func (s *FileStreamState) popEventsLines(
