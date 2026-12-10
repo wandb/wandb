@@ -501,9 +501,9 @@ var leetCommands = []*leetCommand{
 		run:       runLeetSystem,
 	},
 	{
-		name:   "compute",
-		short:  "Read compute usage and per-device metrics as JSON",
-		script: true,
+		name:     "compute",
+		short:    "Read compute usage and per-device metrics as JSON",
+		isScript: true,
 	},
 	{
 		name:        "session",
