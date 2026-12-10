@@ -15,6 +15,7 @@ import responses
 import soundfile
 import torch
 import wandb
+from bokeh.document import Document
 from bokeh.plotting import figure
 from PIL import Image
 from wandb import data_types, env
@@ -712,6 +713,19 @@ def test_create_bokeh_plot(
     bp = bokeh_plot()
     bp = wandb.data_types.Bokeh(bp)
     bp.bind_to_run(mock_run(), "bokeh", 0)
+
+
+def test_log_bokeh_document(mock_run, bokeh_plot):
+    document = Document()
+    document.add_root(bokeh_plot())
+    run = mock_run()
+
+    bokeh_media = wandb.data_types.Bokeh(document)
+    bokeh_media.bind_to_run(run, "bokeh", 0)
+
+    data = bokeh_media.to_json(run)
+    assert data["_type"] == "bokeh-file"
+    assert (Path(run.dir) / data["path"]).is_file()
 
 
 ################################################################################
