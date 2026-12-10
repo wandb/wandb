@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/Khan/genqlient/graphql"
@@ -11,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
+	"github.com/wandb/wandb/core/internal/api"
+	"github.com/wandb/wandb/core/internal/apitest"
 	"github.com/wandb/wandb/core/internal/wbapi"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -120,4 +123,54 @@ func TestGraphQLHandlerLeavesHttpStatusZeroForNonHTTPError(t *testing.T) {
 
 	require.NotNil(t, response.GetApiErrorResponse())
 	assert.Equal(t, int32(0), response.GetApiErrorResponse().GetHttpStatus())
+}
+
+func TestGraphQLHandlerPreservesHTTPStatusAfterRetryExhaustion(t *testing.T) {
+	server := apitest.NewRecordingServer(apitest.WithHandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"errors":[{"message":"temporarily unavailable"}]}`))
+		},
+	))
+	defer server.Close()
+	client := api.NewClient(api.ClientOptions{RetryMax: 1})
+	handler := wbapi.NewGraphQLHandler(graphql.NewClient(
+		server.URL, api.AsStandardClient(client),
+	))
+
+	response := handler.HandleRequest(t.Context(), &spb.GraphQLRequest{
+		Query: "query LaunchAgent { launchAgent(id: \"test\") { stopPolling } }",
+	})
+
+	require.Len(t, server.Requests(), 2)
+	require.NotNil(t, response.GetApiErrorResponse())
+	assert.Equal(t,
+		int32(http.StatusServiceUnavailable),
+		response.GetApiErrorResponse().GetHttpStatus(),
+	)
+	assert.Contains(t, response.GetApiErrorResponse().GetMessage(), "temporarily unavailable")
+}
+
+func TestGraphQLHandlerLeavesHTTPStatusZeroAfterTransportRetryExhaustion(t *testing.T) {
+	server := apitest.NewRecordingServer(apitest.WithHandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			connection, _, err := http.NewResponseController(w).Hijack()
+			if assert.NoError(t, err) {
+				_ = connection.Close()
+			}
+		},
+	))
+	defer server.Close()
+	client := api.NewClient(api.ClientOptions{RetryMax: 1})
+	handler := wbapi.NewGraphQLHandler(graphql.NewClient(
+		server.URL, api.AsStandardClient(client),
+	))
+
+	response := handler.HandleRequest(t.Context(), &spb.GraphQLRequest{
+		Query: "query LaunchAgent { launchAgent(id: \"test\") { stopPolling } }",
+	})
+
+	require.Len(t, server.Requests(), 2)
+	require.NotNil(t, response.GetApiErrorResponse())
+	assert.Zero(t, response.GetApiErrorResponse().GetHttpStatus())
 }

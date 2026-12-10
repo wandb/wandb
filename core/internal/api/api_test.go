@@ -91,4 +91,5 @@ func TestRetryTimeout(t *testing.T) {
 	require.ErrorAs(t, err, &retryError)
 	assert.ErrorIs(t, retryError.Inner, context.DeadlineExceeded)
 	assert.Equal(t, "HTTP 500: test error", retryError.LastStatus)
+	assert.Equal(t, http.StatusInternalServerError, retryError.LastHTTPStatus)
 }

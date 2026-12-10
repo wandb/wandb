@@ -100,6 +100,9 @@ func apiErrorResponse(message string, httpStatus int32) *spb.ApiResponse {
 func graphqlErrorInfo(err error) (string, int32) {
 	httpError, ok := errors.AsType[*graphql.HTTPError](err)
 	if !ok {
+		if retryError, ok := errors.AsType[*api.RetryError](err); ok {
+			return err.Error(), int32(retryError.LastHTTPStatus)
+		}
 		return err.Error(), 0
 	}
 
