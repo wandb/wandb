@@ -359,7 +359,7 @@ var leetCommands = []*leetCommand{
 		args:      "[<wandb-directory>]",
 		short:     "List the runs of a wandb directory as JSON",
 		mode:      "runs",
-		script:    true,
+		isScript:  true,
 		bindFlags: bindLeetRunsFlags,
 		validate:  validateLeetQuerySource,
 		run:       runLeetRuns,
