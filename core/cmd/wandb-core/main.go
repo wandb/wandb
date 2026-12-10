@@ -418,7 +418,7 @@ var leetCommands = []*leetCommand{
 		args:        "<wandb-directory>",
 		short:       "Send a request to the LEET showing a wandb directory",
 		mode:        "session",
-		script:      true,
+		isScript:    true,
 		noTelemetry: true,
 		bindFlags:   bindLeetSessionFlags,
 		validate:    validateLeetSessionOptions,
