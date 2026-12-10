@@ -1,0 +1,138 @@
+package leet_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wandb/wandb/core/internal/leet"
+	txnlogtest "github.com/wandb/wandb/core/internal/transactionlogtest"
+	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
+)
+
+func historyRecord(step int64, items ...*spb.HistoryItem) *spb.Record {
+	return &spb.Record{RecordType: &spb.Record_History{History: &spb.HistoryRecord{
+		Step: &spb.HistoryStep{Num: step},
+		Item: items,
+	}}}
+}
+
+func item(key, valueJSON string) *spb.HistoryItem {
+	return &spb.HistoryItem{Key: key, ValueJson: valueJSON}
+}
+
+func queryHistory(t *testing.T, path string, q leet.HistoryQuery) map[string]any {
+	t.Helper()
+	var out bytes.Buffer
+	require.NoError(t, leet.QueryHistory("", path, "", q, &out))
+	var obj map[string]any
+	require.NoError(t, json.Unmarshal(out.Bytes(), &obj), out.String())
+	return obj
+}
+
+func TestQueryHistory_NaNValues(t *testing.T) {
+	path := txnlogtest.WandbFile(t,
+		historyRecord(0, item("loss", "1")),
+		historyRecord(1, item("loss", "NaN")),
+		historyRecord(2, item("loss", "3")),
+	)
+
+	rows := queryHistory(t, path, leet.HistoryQuery{Keys: []string{"loss"}})
+	assert.Equal(t, []any{
+		map[string]any{"_step": 0.0, "loss": 1.0},
+		map[string]any{"_step": 1.0, "loss": "NaN"},
+		map[string]any{"_step": 2.0, "loss": 3.0},
+	}, rows["rows"])
+}
+
+func TestQueryHistory_CustomAxisSurvivesCursor(t *testing.T) {
+	path := txnlogtest.WandbFile(
+		t,
+		&spb.Record{RecordType: &spb.Record_Metric{Metric: &spb.MetricRecord{
+			GlobName: "train/*", StepMetric: "train/step",
+		}}},
+		historyRecord(0, item("train/step", "100"), item("train/loss", "0.5")),
+		historyRecord(
+			1,
+			item("train/step", "200"),
+			item("train/loss", "0.4"),
+			item("train/acc", "0.9"),
+		),
+	)
+	keys := []string{"train/loss", "train/acc"}
+
+	first := queryHistory(t, path, leet.HistoryQuery{Keys: keys, Limit: 1})
+	assert.Equal(t, map[string]any{"train/loss": "train/step"}, first["axes"])
+	assert.Equal(t, []any{
+		map[string]any{"_step": 0.0, "train/loss": 0.5, "train/step": 100.0},
+	}, first["rows"])
+	assert.Equal(t, true, first["has_more"])
+
+	second := queryHistory(t, path, leet.HistoryQuery{
+		Keys: keys, After: first["next_cursor"].(string),
+	})
+	assert.Equal(t, map[string]any{
+		"train/loss": "train/step", "train/acc": "train/step",
+	}, second["axes"])
+	assert.Equal(t, []any{
+		map[string]any{"_step": 1.0, "train/loss": 0.4, "train/acc": 0.9, "train/step": 200.0},
+	}, second["rows"])
+	assert.Equal(t, false, second["has_more"])
+	assert.EqualValues(t, 1, second["total_steps"])
+}
+
+func TestQueryHistory_NestedMetricNamedLikeAMediaField(t *testing.T) {
+	nested := func(valueJSON string, key ...string) *spb.HistoryItem {
+		return &spb.HistoryItem{NestedKey: key, ValueJson: valueJSON}
+	}
+	path := txnlogtest.WandbFile(t, historyRecord(0,
+		nested("3", "stats", "count"),
+		nested(`"images/separated"`, "img", "_type"),
+		nested("2", "img", "count"),
+	))
+
+	out := queryHistory(t, path, leet.HistoryQuery{Keys: []string{"*"}})
+	assert.Equal(t, []any{"stats.count"}, out["keys"])
+}
+
+func TestQueryHistory_ExitRecordBeyondTheFirstPage(t *testing.T) {
+	records := []*spb.Record{
+		{RecordType: &spb.Record_Run{Run: &spb.RunRecord{RunId: "long"}}},
+	}
+	pad := `"` + strings.Repeat("x", 512) + `"`
+	for step := range int64(300) {
+		records = append(records, historyRecord(step, item("loss", "1"), item("pad", pad)))
+	}
+	records = append(records, &spb.Record{
+		RecordType: &spb.Record_Exit{Exit: &spb.RunExitRecord{ExitCode: 3}},
+	})
+	path := txnlogtest.WandbFile(t, records...)
+
+	out := queryHistory(t, path, leet.HistoryQuery{Keys: []string{"loss"}, Limit: 1})
+	assert.Equal(t, "failed", out["state"])
+	assert.EqualValues(t, 3, out["exit_code"])
+	assert.Equal(t, true, out["has_more"])
+	assert.NotNil(t, out["next_cursor"])
+}
+
+func TestQueryHistory_GlobsSkipInternalKeysAndCrossSlashes(t *testing.T) {
+	path := txnlogtest.WandbFile(t, historyRecord(3,
+		item("_runtime", "1.5"), item("a/b/c", "1"), item("a/x", "2"), item("ab", "3"),
+		item("a/note", `"text"`),
+	))
+
+	glob := queryHistory(t, path, leet.HistoryQuery{Keys: []string{"a/*"}})
+	assert.Equal(t, []any{"a/b/c", "a/x"}, glob["keys"])
+	assert.Equal(t, map[string]any{"a/note": "non_numeric"}, glob["skipped_keys"])
+
+	all := queryHistory(t, path, leet.HistoryQuery{Keys: []string{"*", "_runtime"}})
+	assert.Equal(t, []any{"_runtime", "a/b/c", "a/x", "ab"}, all["keys"])
+
+	none := queryHistory(t, path, leet.HistoryQuery{Keys: []string{"A/*", "b/c"}})
+	assert.Equal(t, []any{}, none["keys"])
+	assert.Equal(t, []any{`no key matches "A/*"`, `no key matches "b/c"`}, none["warnings"])
+}
