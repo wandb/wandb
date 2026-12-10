@@ -402,7 +402,7 @@ var leetCommands = []*leetCommand{
 		args:      "[<wandb-directory>]",
 		short:     "Print the system metrics of a run as JSON",
 		mode:      "system",
-		script:    true,
+		isScript:  true,
 		bindFlags: bindLeetSystemFlags,
 		validate:  validateLeetQuerySource,
 		run:       runLeetSystem,
