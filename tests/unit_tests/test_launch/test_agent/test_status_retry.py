@@ -1,0 +1,263 @@
+import asyncio
+import threading
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from wandb.analytics import TelemetryRecorder
+from wandb.apis.normalize import normalize_exceptions
+from wandb.errors import AuthenticationError, CommError
+from wandb.proto.wandb_api_pb2 import ApiErrorResponse
+from wandb.sdk.launch.agent.agent import (
+    AGENT_POLLING_INTERVAL,
+    AGENT_STATUS_MAX_RETRY_INTERVAL,
+    LaunchAgent,
+)
+from wandb.sdk.lib.service.service_connection import WandbApiFailedError
+from wandb.sdk.mailbox import HandleAbandonedError
+
+
+def _service_error(cause):
+    wait = MagicMock(side_effect=cause)
+
+    @normalize_exceptions
+    def request():
+        try:
+            wait()
+        except (TimeoutError, HandleAbandonedError):
+            raise WandbApiFailedError("service request failed") from None
+
+    with pytest.raises(CommError) as error:
+        request()
+    return error.value
+
+
+def _service_timeout():
+    return _service_error(TimeoutError("service wait timed out"))
+
+
+def _http_error(status):
+    return CommError(
+        "status request failed",
+        WandbApiFailedError(
+            "status request failed",
+            ApiErrorResponse(message="status request failed", http_status=status),
+        ),
+    )
+
+
+@pytest.fixture
+def agent(mocker):
+    mocker.patch.object(LaunchAgent, "_instance", None)
+    mocker.patch.object(LaunchAgent, "_init_agent_run")
+    api = MagicMock()
+    api.settings = {"base_url": "https://invalid"}
+    api.create_launch_agent.return_value = {"launchAgentId": "test-agent"}
+    api.entity_is_team.return_value = False
+    api.get_launch_agent.return_value = {"name": "test-agent", "stopPolling": False}
+    api.update_launch_agent_status.return_value = {"success": True}
+    result = LaunchAgent(api, {"entity": "test-entity"}, TelemetryRecorder())
+    result._wandb_run = MagicMock()
+    result._internal_logger = MagicMock()
+    result.print_status = MagicMock()
+    api.get_launch_agent.reset_mock()
+    return result
+
+
+async def test_loop_recovers_before_dispatching_job_once(mocker, agent):
+    agent._api.get_launch_agent.side_effect = [
+        _service_timeout(),
+        {"stopPolling": False},
+        {"stopPolling": True},
+    ]
+    agent._max_jobs = 2
+    existing_job = MagicMock(is_scheduler=False)
+    agent._jobs["existing-job"] = existing_job
+    agent.get_job_and_queue = AsyncMock(
+        return_value=MagicMock(
+            job={"runQueueItemId": "new-job", "runSpec": {}}, queue="q"
+        )
+    )
+    agent.run_job = AsyncMock()
+    mocker.patch("wandb.sdk.launch.agent.agent.RunQueueItemFileSaver")
+    sleep_calls = []
+
+    async def sleep(delay):
+        if not sleep_calls:
+            assert agent._jobs_event.is_set()
+            assert agent._jobs["existing-job"] is existing_job
+            agent.get_job_and_queue.assert_not_awaited()
+            agent.run_job.assert_not_awaited()
+        sleep_calls.append(delay)
+
+    mocker.patch("wandb.sdk.launch.agent.agent.asyncio.sleep", side_effect=sleep)
+
+    await agent.loop()
+
+    assert agent._api.get_launch_agent.call_count == 3
+    agent.get_job_and_queue.assert_awaited_once()
+    agent.run_job.assert_awaited_once()
+    assert sleep_calls[0] == AGENT_POLLING_INTERVAL
+    agent._api.update_launch_agent_status.assert_called_once_with(agent._id, "KILLED")
+    assert not agent._jobs_event.is_set()
+
+
+async def test_status_backoff_is_capped_and_resets_after_recovery(mocker, agent):
+    agent._api.get_launch_agent.side_effect = [
+        *[_service_timeout() for _ in range(10)],
+        {"stopPolling": False},
+        _service_timeout(),
+        {"stopPolling": True},
+    ]
+    mocker.patch("wandb.sdk.lib.retry._random.random", return_value=0.5)
+    sleep = mocker.patch(
+        "wandb.sdk.launch.agent.agent.asyncio.sleep", new_callable=AsyncMock
+    )
+
+    assert await agent._get_agent_status() == {"stopPolling": False}
+    assert await agent._get_agent_status() == {"stopPolling": True}
+
+    delays = [call.args[0] for call in sleep.await_args_list]
+    assert delays[0] == AGENT_POLLING_INTERVAL
+    assert delays[-2] == AGENT_STATUS_MAX_RETRY_INTERVAL
+    assert all(0 < delay <= AGENT_STATUS_MAX_RETRY_INTERVAL for delay in delays)
+    assert delays[:10] == sorted(delays[:10])
+    assert delays[-1] == AGENT_POLLING_INTERVAL
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        CommError("timeout", TimeoutError()),
+        *[_http_error(status) for status in (408, 429, 500, 502, 503, 504)],
+    ],
+)
+async def test_status_read_retries_known_transient_errors(mocker, agent, error):
+    agent._api.get_launch_agent.side_effect = [error, {"stopPolling": False}]
+    sleep = mocker.patch(
+        "wandb.sdk.launch.agent.agent.asyncio.sleep", new_callable=AsyncMock
+    )
+
+    assert await agent._get_agent_status() == {"stopPolling": False}
+
+    assert agent._api.get_launch_agent.call_count == 2
+    sleep.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        AuthenticationError("authentication failed", TimeoutError()),
+        *[_http_error(status) for status in (0, 400, 401, 403, 404, 501)],
+        CommError("unknown failure"),
+        CommError("bad response", ValueError()),
+        CommError("service socket reset", ConnectionResetError()),
+        CommError("service socket closed", BrokenPipeError()),
+        CommError("service stopped", HandleAbandonedError()),
+        _service_error(HandleAbandonedError()),
+        CommError("service stopped", WandbApiFailedError("service is not running")),
+        ValueError("bad response"),
+    ],
+)
+async def test_loop_preserves_permanent_and_unknown_errors(mocker, agent, error):
+    agent._api.get_launch_agent.side_effect = error
+    agent.get_job_and_queue = AsyncMock()
+    sleep = mocker.patch(
+        "wandb.sdk.launch.agent.agent.asyncio.sleep", new_callable=AsyncMock
+    )
+
+    with pytest.raises(type(error)) as raised:
+        await agent.loop()
+
+    assert raised.value is error
+    agent.get_job_and_queue.assert_not_awaited()
+    sleep.assert_not_awaited()
+    assert not agent._jobs_event.is_set()
+
+
+async def test_status_read_leaves_event_loop_available(agent):
+    started = threading.Event()
+    release = threading.Event()
+
+    def get_status(agent_id):
+        started.set()
+        assert release.wait(timeout=2), "status read blocked the event loop"
+        return {"stopPolling": False}
+
+    agent._api.get_launch_agent.side_effect = get_status
+
+    async def monitor_job():
+        while not started.is_set():
+            await asyncio.sleep(0)
+        release.set()
+
+    status, _ = await asyncio.gather(agent._get_agent_status(), monitor_job())
+
+    assert status == {"stopPolling": False}
+
+
+async def test_status_retry_can_be_cancelled(mocker, agent):
+    agent._api.get_launch_agent.side_effect = _service_timeout()
+    mocker.patch(
+        "wandb.sdk.launch.agent.agent.asyncio.sleep", side_effect=asyncio.CancelledError
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        await agent.loop()
+
+    assert agent._api.get_launch_agent.call_count == 1
+    assert not agent._jobs_event.is_set()
+
+
+async def test_loop_survives_heartbeat_timeout(mocker, agent):
+    agent._api.get_launch_agent.side_effect = [
+        {"stopPolling": False},
+        {"stopPolling": False},
+        {"stopPolling": True},
+    ]
+    agent.get_job_and_queue = AsyncMock(return_value=None)
+    agent._api.update_launch_agent_status.side_effect = [
+        _service_timeout(),
+        {"success": True},
+    ]
+    mocker.patch("wandb.sdk.launch.agent.agent.asyncio.sleep", new_callable=AsyncMock)
+
+    await agent.loop()
+
+    assert agent._api.get_launch_agent.call_count == 3
+    assert [
+        call.args[1] for call in agent._api.update_launch_agent_status.call_args_list
+    ] == [
+        "POLLING",
+        "KILLED",
+    ]
+
+
+@pytest.mark.parametrize("status", ["POLLING", "RUNNING", "KILLED"])
+async def test_status_write_timeout_is_best_effort(agent, status):
+    agent._api.update_launch_agent_status.side_effect = _service_timeout()
+
+    await agent.update_status(status)
+
+    assert agent._jobs_event.is_set()
+    agent._internal_logger.warn.assert_called_once()
+
+
+async def test_stop_response_shuts_down_when_status_write_times_out(agent):
+    agent._api.get_launch_agent.return_value = {"stopPolling": True}
+    agent._api.update_launch_agent_status.side_effect = _service_timeout()
+    agent.get_job_and_queue = AsyncMock()
+
+    await agent.loop()
+
+    agent.get_job_and_queue.assert_not_awaited()
+    assert not agent._jobs_event.is_set()
+
+
+async def test_status_write_preserves_permanent_error(agent):
+    error = _http_error(403)
+    agent._api.update_launch_agent_status.side_effect = error
+
+    with pytest.raises(CommError) as raised:
+        await agent.update_status("RUNNING")
+
+    assert raised.value is error

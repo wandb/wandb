@@ -11,18 +11,21 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass
+from datetime import timedelta
 from multiprocessing import Event
 from typing import TYPE_CHECKING, Any
 
 import wandb
 from wandb.analytics import TelemetryRecorder
-from wandb.errors import CommError
+from wandb.errors import AuthenticationError, CommError
 from wandb.sdk.launch._launch_add import launch_add
 from wandb.sdk.launch.runner.local_container import LocalSubmittedRun
 from wandb.sdk.launch.runner.local_process import LocalProcessRunner
 from wandb.sdk.launch.sweeps.scheduler import Scheduler
 from wandb.sdk.launch.utils import LAUNCH_CONFIG_FILE, resolve_build_and_registry_config
 from wandb.sdk.lib import runid
+from wandb.sdk.lib.retry import ExponentialBackoff
+from wandb.sdk.lib.service.service_connection import WandbApiFailedError
 
 from .. import loader
 from .._project_spec import LaunchProject
@@ -41,6 +44,7 @@ if TYPE_CHECKING:
     from wandb.sdk.launch.api import LaunchApi
 
 AGENT_POLLING_INTERVAL = 10
+AGENT_STATUS_MAX_RETRY_INTERVAL = 60
 RECEIVED_JOB_POLLING_INTERVAL = 0.0  # more frequent when we know we have jobs
 
 AGENT_POLLING = "POLLING"
@@ -72,6 +76,22 @@ else:
     RUN_START_TIMEOUT = 60 * 30  # default 30 minutes
 
 _logger = logging.getLogger(__name__)
+
+
+def _is_transient_comm_error(error: CommError) -> bool:
+    """Recognize transient failures of Launch status requests."""
+    if isinstance(error, AuthenticationError):
+        return False
+
+    cause: BaseException | None = error.exc
+    if isinstance(cause, WandbApiFailedError):
+        if cause.response is not None:
+            return cause.response.http_status in (408, 429, 500, 502, 503, 504)
+        # The service suppresses the timeout's display with `from None`, but
+        # retains it as the exception context. A dead service has a different
+        # context and must still fail rather than retry forever.
+        cause = cause.__context__
+    return isinstance(cause, TimeoutError)
 
 
 @dataclass
@@ -401,9 +421,36 @@ class LaunchAgent:
             status: Status to update the agent to.
         """
         _update_status = event_loop_thread_exec(self._api.update_launch_agent_status)
-        update_ret = await _update_status(self._id, status)
+        try:
+            update_ret = await _update_status(self._id, status)
+        except CommError as e:
+            if not _is_transient_comm_error(e):
+                raise
+            self._internal_logger.warn(
+                f"Failed to update agent status to {status}: {e}"
+            )
+            return
         if not update_ret["success"]:
             wandb.termerror(f"{LOG_PREFIX}Failed to update agent status to {status}")
+
+    async def _get_agent_status(self) -> dict[str, Any]:
+        """Read the stop flag, keeping job monitoring alive during transient failures."""
+        get_status = event_loop_thread_exec(self._api.get_launch_agent)
+        backoff = ExponentialBackoff(
+            initial_sleep=timedelta(seconds=AGENT_POLLING_INTERVAL),
+            max_sleep=timedelta(seconds=AGENT_STATUS_MAX_RETRY_INTERVAL),
+        )
+        while True:
+            try:
+                return await get_status(self._id)
+            except CommError as e:
+                if not _is_transient_comm_error(e):
+                    raise
+                delay = backoff.next_sleep_or_reraise(e).total_seconds()
+                self._internal_logger.warn(
+                    f"Failed to read agent status: {e}. Retrying in {delay:.1f} seconds."
+                )
+                await asyncio.sleep(delay)
 
     def _check_run_exists_and_inited(
         self, entity: str, project: str, run_id: str, rqi_id: str
@@ -605,7 +652,7 @@ class LaunchAgent:
             while True:
                 job = None
                 self._ticks += 1
-                agent_response = self._api.get_launch_agent(self._id)
+                agent_response = await self._get_agent_status()
                 if agent_response["stopPolling"]:
                     # shutdown process and all jobs if requested from ui
                     raise KeyboardInterrupt  # noqa: TRY301
