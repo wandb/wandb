@@ -38,86 +38,33 @@ func (rs *RunSummary) Remove(path pathtree.TreePath) {
 
 // UpdateSummaries updates metric summaries based on their new values
 // and returns the updates made.
-//
-// The list of updates may be non-empty even on error. An error state
-// may leave the run summary partially updated.
 func (rs *RunSummary) UpdateSummaries(
 	history *runhistory.RunHistory,
-) ([]*spb.SummaryItem, error) {
-	var updates []*spb.SummaryItem
-	var errs []error
+) *Updates {
+	updates := NoUpdates()
 
 	history.ForEach(
 		func(path pathtree.TreePath, value float64) bool {
-			update, err := rs.updateFromHistory(path, func(ms *metricSummary) {
-				ms.UpdateFloat(value)
-			})
-
-			if err != nil {
-				errs = append(errs, err)
-			}
-			if update != nil {
-				updates = append(updates, update)
-			}
-
+			summary := rs.getOrMakeSummary(path)
+			summary.UpdateFloat(value)
+			summary.SetIn(updates, path)
 			return true
 		},
 		func(path pathtree.TreePath, value int64) bool {
-			update, err := rs.updateFromHistory(path, func(ms *metricSummary) {
-				ms.UpdateInt(value)
-			})
-
-			if err != nil {
-				errs = append(errs, err)
-			}
-			if update != nil {
-				updates = append(updates, update)
-			}
-
+			summary := rs.getOrMakeSummary(path)
+			summary.UpdateInt(value)
+			summary.SetIn(updates, path)
 			return true
 		},
 		func(path pathtree.TreePath, value any) bool {
-			update, err := rs.updateFromHistory(path, func(ms *metricSummary) {
-				ms.UpdateOther(value)
-			})
-
-			if err != nil {
-				errs = append(errs, err)
-			}
-			if update != nil {
-				updates = append(updates, update)
-			}
-
+			summary := rs.getOrMakeSummary(path)
+			summary.UpdateOther(value)
+			summary.SetIn(updates, path)
 			return true
 		},
 	)
 
-	return updates, errors.Join(errs...)
-}
-
-func (rs *RunSummary) updateFromHistory(
-	path pathtree.TreePath,
-	update func(*metricSummary),
-) (*spb.SummaryItem, error) {
-	summary := rs.getOrMakeSummary(path)
-
-	update(summary)
-	json, err := summary.ToExtendedJSON()
-
-	switch {
-	case err != nil:
-		return nil, err
-
-	case json != "":
-		return &spb.SummaryItem{
-			NestedKey:         path.Labels(),
-			ValueJson:         json,
-			LatestFromHistory: summary.track.IsEmpty(),
-		}, nil
-
-	default:
-		return nil, nil
-	}
+	return updates
 }
 
 // ConfigureMetric sets the values to track for a metric.
