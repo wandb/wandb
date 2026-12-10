@@ -95,13 +95,6 @@ type ErrorMsg struct {
 	Err error
 }
 
-// runOwnedMsg is the message of a command that a run view started, for
-// that run view only: a run view opened in its place drops it.
-type runOwnedMsg struct {
-	run *Run
-	msg tea.Msg
-}
-
 // InitMsg contains the initialized history source.
 type InitMsg struct {
 	Source HistorySource
