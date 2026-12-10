@@ -22,18 +22,41 @@ env:
   MIN_SERVER_IMAGE: us-central1-docker.pkg.dev/wandb-client-cicd/images/local-testcontainer:0.70.0
 
 jobs:
-  build-wheel:
-    name: Build wheel · ${{ matrix.os }}
-    runs-on: ${{ matrix.runs-on }}
+  scope:
+    name: Select SDK checks
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      run_sdk: ${{ steps.scope.outputs.run_sdk }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/scripts/sdk-ci-scope*.sh
+      - run: .github/scripts/sdk-ci-scope-test.sh
+      - id: scope
+        run: .github/scripts/sdk-ci-scope.sh
+
+  build-wheel-linux:
+    name: Build wheel · Linux
+    needs: scope
+    if: needs.scope.outputs.run_sdk == 'true'
+    runs-on: ubuntu-latest-8-cores
     timeout-minutes: 20
-    strategy:
-      matrix:
-        os: [Linux, macOS]
-        include:
-          - os: Linux
-            runs-on: ubuntu-latest-8-cores
-          - os: macOS
-            runs-on: macos-15-xlarge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-wheel
+
+  build-wheel-macos:
+    name: Build wheel · macOS
+    needs: scope
+    if: needs.scope.outputs.run_sdk == 'true'
+    runs-on: macos-15-xlarge
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -42,20 +65,22 @@ jobs:
 
   unit-tests-linux:
     name: Unit tests · Linux
-    needs: build-wheel
+    needs: build-wheel-linux
     uses: ./.github/workflows/sdk-unit-tests.yml
     with:
       runs-on: ubuntu-latest-8-cores
 
   unit-tests-macos:
     name: Unit tests · macOS
-    needs: build-wheel
+    needs: build-wheel-macos
     uses: ./.github/workflows/sdk-unit-tests.yml
     with:
       runs-on: macos-15-xlarge
 
   unit-tests-go:
     name: Unit tests · Go
+    needs: scope
+    if: needs.scope.outputs.run_sdk == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -79,6 +104,8 @@ jobs:
 
   unit-tests-rust:
     name: Unit tests · Rust
+    needs: scope
+    if: needs.scope.outputs.run_sdk == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -105,6 +132,8 @@ jobs:
 
   code-check:
     name: Code checks
+    needs: scope
+    if: needs.scope.outputs.run_sdk == 'true'
     runs-on: ubuntu-latest-8-cores
     timeout-minutes: 30
     steps:
@@ -154,7 +183,7 @@ jobs:
       · Python ${{ matrix.python }}
       · Server ${{ matrix.server }}
       · ${{ matrix.group }} of 8
-    needs: build-wheel
+    needs: build-wheel-linux
     # Pulling the private server image needs this repository's GCP identity.
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: ubuntu-latest-8-cores
@@ -190,7 +219,7 @@ jobs:
 
   extra-tests:
     name: ${{ matrix.name }} · Python ${{ matrix.python }}
-    needs: build-wheel
+    needs: build-wheel-linux
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: ubuntu-latest-8-cores
     timeout-minutes: 30
@@ -223,14 +252,15 @@ jobs:
   coverage:
     name: Upload coverage · ${{ matrix.flags }}
     needs:
-      - build-wheel
+      - build-wheel-linux
+      - build-wheel-macos
       - unit-tests-linux
       - unit-tests-macos
       - unit-tests-go
       - system-tests
       - extra-tests
     # Uploads the reports of every test job that ran, passed or failed. Forks cannot read the Datadog key.
-    if: ${{ !cancelled() && needs.build-wheel.result == 'success' && !github.event.pull_request.head.repo.fork }}
+    if: ${{ !cancelled() && needs.build-wheel-linux.result == 'success' && !github.event.pull_request.head.repo.fork }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -255,7 +285,9 @@ jobs:
     name: SDK CI
     if: ${{ !cancelled() }}
     needs:
-      - build-wheel
+      - scope
+      - build-wheel-linux
+      - build-wheel-macos
       - unit-tests-linux
       - unit-tests-macos
       - unit-tests-go
