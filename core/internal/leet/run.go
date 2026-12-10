@@ -215,19 +215,9 @@ func (r *Run) Init() tea.Cmd {
 	}
 
 	return tea.Batch(
-		r.own(source),
+		source,
 		r.mediaPane.Init(),
 	)
-}
-
-// own returns cmd with its message addressed to this run view.
-func (r *Run) own(cmd tea.Cmd) tea.Cmd {
-	return func() tea.Msg {
-		if msg := cmd(); msg != nil {
-			return runOwnedMsg{run: r, msg: msg}
-		}
-		return nil
-	}
 }
 
 // Update handles incoming events and updates the model accordingly.
@@ -280,10 +270,6 @@ func (r *Run) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.WindowSizeMsg:
 		r.handleWindowResize(t)
-		return r, tea.Batch(cmds...)
-
-	case runOwnedMsg:
-		cmds = append(cmds, r.dispatchOwned(t)...)
 		return r, tea.Batch(cmds...)
 
 	default:
@@ -341,15 +327,6 @@ func isUIMsg(msg tea.Msg) bool {
 	default:
 		return false
 	}
-}
-
-// dispatchOwned routes the message of a command this run view started and
-// drops the message of another run view's.
-func (r *Run) dispatchOwned(owned runOwnedMsg) []tea.Cmd {
-	if owned.run != r {
-		return nil
-	}
-	return r.dispatch(owned.msg)
 }
 
 // dispatch routes message types to appropriate handlers.
