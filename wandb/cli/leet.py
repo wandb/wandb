@@ -686,7 +686,11 @@ def mcp() -> None:
     the configuration that adds it to a host.
     """
     if os.isatty(0):
-        server = {"command": sys.executable, "args": ["-m", "wandb", "leet", "mcp"]}
+        safe_path = ["-P"] if sys.version_info >= (3, 11) else []
+        server = {
+            "command": sys.executable,
+            "args": [*safe_path, "-m", "wandb", "leet", "mcp"],
+        }
         click.echo(
             "wandb leet mcp is an MCP server: an MCP host starts it and talks to"
             " it over stdin and stdout.\nTo add it to a host, put this in the"

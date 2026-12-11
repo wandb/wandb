@@ -157,9 +157,10 @@ def test_mcp_on_a_terminal_prints_its_configuration(runner, core_calls, monkeypa
     assert result.exit_code == 0
     assert core_calls == []
     config = json.loads(result.stdout[result.stdout.index("{") :])
+    safe_path = ["-P"] if leet.sys.version_info >= (3, 11) else []
     assert config["mcpServers"]["wandb-leet"] == {
         "command": leet.sys.executable,
-        "args": ["-m", "wandb", "leet", "mcp"],
+        "args": [*safe_path, "-m", "wandb", "leet", "mcp"],
     }
 
 
