@@ -45,6 +45,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 - Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - Fixed `run.log()` modifying dicts nested in the logged dict: nested media and DataFrames were replaced with their serialized form, and nested custom charts were removed (@dmitryduev in https://github.com/wandb/wandb/pull/13517)
 - `key in run.summary` and `for key in run.summary` no longer raise `KeyError` (@dmitryduev in https://github.com/wandb/wandb/pull/13547)
+- `wandb.Settings` now checks the run ID against `fork_from` and `resume_from` in either assignment order and preserves the previous settings if skipping the offline transaction log is rejected (@dmitryduev in https://github.com/wandb/wandb/pull/13640)
 - `Registry.save()` no longer saves other staged changes when a rename is rejected, such as when the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
 - `wandb init` no longer crashes when it asks which project to use (@dmitryduev in https://github.com/wandb/wandb/pull/13577)
 - A `wandb.Api()` object no longer leaves an open connection to the W&B server and its memory behind after it is garbage collected. Connections now close after 90 seconds without use (@dmitryduev in https://github.com/wandb/wandb/pull/13615)
