@@ -153,6 +153,56 @@ func Test_Read_SkipsCorruptData(t *testing.T) {
 	assert.EqualValues(t, 31, record3.GetNum())
 }
 
+func Test_Read_MissingLastChunk(t *testing.T) {
+	const blockSize = 32 * 1024
+	output := func(num int64, uuid, line string) *spb.Record {
+		return &spb.Record{
+			Num:        num,
+			Uuid:       uuid,
+			RecordType: &spb.Record_Output{Output: &spb.OutputRecord{Line: line}},
+		}
+	}
+
+	for name, size := range map[string]int{"FULL": 4, "FIRST": blockSize} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "run.wandb")
+			writer, err := transactionlog.OpenWriter(path, 0)
+			require.NoError(t, err)
+
+			// Leave 20 bytes for the next chunk header (7), Num (2), and UUID (11).
+			// The second block then holds just record 2's output.
+			require.NoError(t, writer.Write(output(1, "", strings.Repeat("a", 32724))))
+			require.NoError(t, writer.Write(output(2, "abcd1234", strings.Repeat("b", 32753))))
+			line := strings.Repeat("c", size)
+			require.NoError(t, writer.Write(output(3, "", line)))
+			require.NoError(t, writer.Close())
+
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			// Drop block 2. Every remaining chunk still passes its own checksum.
+			data = append(data[:blockSize], data[2*blockSize:]...)
+			reader, err := transactionlog.NewReader(io.NopCloser(bytes.NewReader(data)),
+				observabilitytest.NewTestLogger(t))
+			require.NoError(t, err)
+			defer reader.Close()
+
+			_, err = reader.Read()
+			require.NoError(t, err)
+			_, err = reader.Read()
+			require.ErrorContains(t, err, "missing continuation")
+			require.EqualValues(t, blockSize, reader.NextRecordOffset())
+
+			got, err := reader.Read()
+			require.NoError(t, err)
+			assert.EqualValues(t, 3, got.Num)
+			assert.Empty(t, got.Uuid)
+			assert.Equal(t, line, got.GetOutput().GetLine())
+			_, err = reader.Read()
+			assert.ErrorIs(t, err, io.EOF)
+		})
+	}
+}
+
 func Test_ResetLastRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "run.wandb")
 

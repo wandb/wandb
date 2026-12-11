@@ -44,6 +44,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 - Fixed `run.log()` modifying dicts nested in the logged dict: nested media and DataFrames were replaced with their serialized form, and nested custom charts were removed (@dmitryduev in https://github.com/wandb/wandb/pull/13517)
 - `key in run.summary` and `for key in run.summary` no longer raise `KeyError` (@dmitryduev in https://github.com/wandb/wandb/pull/13547)
 - `Registry.save()` no longer saves other staged changes when a rename is rejected, such as when the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
+- The SDK detects missing record continuations in damaged `.wandb` files and reads the next intact record separately (@dmitryduev in https://github.com/wandb/wandb/pull/13594)
 - `wandb init` no longer crashes when it asks which project to use (@dmitryduev in https://github.com/wandb/wandb/pull/13577)
 - A live run keeps attempting to upload run data during temporary W&B server outages. This feature requires server version >=0.88.0 (@guanw in https://github.com/wandb/wandb/pull/13461)
 - `Run.scan_history()` and `wandb leet <run-url>` no longer read a partly downloaded run history file after a download was interrupted or while another process is downloading it (@dmitryduev in https://github.com/wandb/wandb/pull/13554)
