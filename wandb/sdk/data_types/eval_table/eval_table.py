@@ -45,6 +45,11 @@ class EvalTable(Table):
     When logged via run.log(), an EvalTable writes to its selected evaluation
     backend instead of being uploaded as a regular wandb Table artifact.
 
+    CES input and output columns accept lists of up to 128 `wandb.Image`
+    values and preserve their order and duplicates. A column whose cells are
+    all empty lists or missing values needs an explicit dtype, such as
+    `dtype=[[wandb.Image]]` for a table with one column.
+
     Note: EvalTable is currently in PREVIEW and still a work-in-progress.
     """
 
@@ -409,6 +414,7 @@ class EvalTable(Table):
         return self._writer.write(
             name=self._run_log_key,
             rows=rows,
+            column_types=self._column_types.params["type_map"],
             ncols=len(self.columns),
             log_mode=self.log_mode,
         )

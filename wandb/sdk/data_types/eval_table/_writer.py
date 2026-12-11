@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from wandb.sdk.data_types import _dtypes
     from wandb.sdk.data_types.table import ColumnKey, LogMode
     from wandb.sdk.wandb_run import Run as LocalRun
 
@@ -47,6 +48,7 @@ class EvalTableWriter(Protocol):
         *,
         name: str,
         rows: Sequence[WriteRow],
+        column_types: Mapping[ColumnKey, _dtypes.Type],
         ncols: int,
         log_mode: LogMode,
     ) -> WriteResult:
@@ -57,7 +59,9 @@ class EvalTableWriter(Protocol):
 
         Row mappings retain the Table's original string or integer column keys.
         The backend converts those keys to its wire format while retaining the
-        originals for validation errors. `ncols` is the total Table column count,
+        originals for validation errors. `column_types` carries the resolved
+        Table dtypes for cells whose values alone cannot identify the column type.
+        `ncols` is the total Table column count,
         including columns that may not appear in a particular role mapping.
         """
         ...
