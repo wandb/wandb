@@ -459,7 +459,7 @@ type Settings struct {
 	XHistoryValueEncodingJson *wrapperspb.BoolValue `protobuf:"bytes,216,opt,name=x_history_value_encoding_json,json=xHistoryValueEncodingJson,proto3" json:"x_history_value_encoding_json,omitempty"`
 	// Whether to delete local media after a successful file transfer.
 	//
-	// Applies to SDK NOW files marked cleanup_eligible. It has no effect in
+	// Applies to SDK NOW files marked delete_after_upload. It has no effect in
 	// offline mode.
 	DeleteMediaAfterUpload *wrapperspb.BoolValue `protobuf:"bytes,213,opt,name=delete_media_after_upload,json=deleteMediaAfterUpload,proto3" json:"delete_media_after_upload,omitempty"`
 	// Maximum number of retries for file upload/download operations.

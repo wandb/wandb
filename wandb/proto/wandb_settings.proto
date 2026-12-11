@@ -189,7 +189,7 @@ message Settings {
 
   // Whether to delete local media after a successful file transfer.
   //
-  // Applies to SDK NOW files marked cleanup_eligible. It has no effect in
+  // Applies to SDK NOW files marked delete_after_upload. It has no effect in
   // offline mode.
   google.protobuf.BoolValue delete_media_after_upload = 213;
 

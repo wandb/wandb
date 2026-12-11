@@ -2257,7 +2257,7 @@ pub struct FilesItem {
     pub r#type: i32,
     /// Core may discard the run-local file after a successful transfer.
     #[prost(bool, tag = "4")]
-    pub cleanup_eligible: bool,
+    pub delete_after_upload: bool,
 }
 /// Nested message and enum types in `FilesItem`.
 pub mod files_item {
