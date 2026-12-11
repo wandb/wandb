@@ -692,8 +692,8 @@ def mcp() -> None:
     args = _base_args("mcp")
     if "--base-url" not in args:
         args.extend(["--base-url", settings.base_url])
-    if app_urls := _app_urls(settings.base_url):
-        args.extend(["--app-urls", ",".join(app_urls)])
+    app_urls = _app_urls(settings.base_url, settings.app_url)
+    args.extend(["--app-urls", ",".join(app_urls)])
 
     # wandb-core gets an API key only when authentication accepts one for
     # the server.
@@ -1022,17 +1022,20 @@ def _create_remote_launch_config(
     return RemoteLaunchConfig(remote_url=remote_url, api_key=auth.api_key)
 
 
-def _app_urls(base_url: str) -> list[str]:
-    """The W&B app URL prefixes whose pages name the API server at base_url."""
-    prefixes = []
+def _app_urls(base_url: str, app_url: str) -> list[str]:
+    """The URL prefixes whose pages name the API server at base_url.
+
+    They are the server's app URL, which starts the links the SDK prints,
+    and the other addresses of a W&B deployment behind CoreWeave Forge.
+    """
+    prefixes = [app_url.rstrip("/")]
     if base_url in (urls.DEFAULT_BASE_URL, "https://api.wandb.ai"):
         prefixes.append("https://wandb.ai")
-    for host, api in urls.FORGE_HOSTS.items():
-        if base_url == f"https://api.{host}":
-            paths = (urls.FORGE_API_PATH, urls.FORGE_APP_PATH, "")
-            prefixes.extend(f"https://{host}{p}" for p in paths)
-            prefixes.append(f"https://{api}")
-    return prefixes
+    if host := urls.forge_host(base_url):
+        paths = (urls.FORGE_API_PATH, urls.FORGE_APP_PATH, "")
+        prefixes.extend(f"https://{host}{p}" for p in paths)
+        prefixes.extend((f"https://api.{host}", f"https://{urls.FORGE_HOSTS[host]}"))
+    return list(dict.fromkeys(prefixes))
 
 
 def _parse_remote_url(path: str) -> tuple[str, str]:
