@@ -1511,8 +1511,6 @@ impl AcceleratorType {
 pub struct UploadEvalTableRequest {
     #[prost(message, optional, tag = "1")]
     pub table: ::core::option::Option<EvalTableData>,
-    #[prost(message, optional, tag = "200")]
-    pub info: ::core::option::Option<RequestInfo>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

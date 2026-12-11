@@ -5,17 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/wandb/wandb/core/internal/evaltables/media"
-	"github.com/wandb/wandb/core/internal/runbranch"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
 // rowColumn is a column of an EvalTable row's input, output, or scores.
 type rowColumn struct {
-	name string
-
+	name      string
 	valueType spb.EvalTableValueType
 
 	// mediaType is the column's W&B media type, or empty if it isn't a
@@ -36,42 +35,10 @@ type rowEncoder struct {
 //
 // Input and Output are null if the row doesn't set them.
 type cesRow struct {
-	Input      map[string]json.RawMessage `json:"input"`
-	Output     map[string]json.RawMessage `json:"output"`
-	Scores     map[string]json.RawMessage `json:"scores"`
-	ExampleKey string                     `json:"example_key,omitempty"`
-}
-
-// The table's columns must have passed validateColumns.
-func newRowEncoder(
-	data *spb.EvalTableData,
-	runPath runbranch.RunPath,
-) *rowEncoder {
-	e := &rowEncoder{mediaConverter: &media.Converter{RunPath: runPath}}
-
-	for _, field := range data.GetDatasetFields() {
-		column := rowColumn{
-			name:      field.GetName(),
-			valueType: field.GetValueType(),
-			mediaType: field.GetWandbMediaType(),
-		}
-
-		switch field.GetSource() {
-		case spb.EvalTableField_SOURCE_INPUT:
-			e.inputs = append(e.inputs, column)
-		case spb.EvalTableField_SOURCE_OUTPUT:
-			e.outputs = append(e.outputs, column)
-		}
-	}
-
-	for _, scorer := range data.GetScorers() {
-		e.scores = append(e.scores, rowColumn{
-			name:      scorer.GetName(),
-			valueType: scorer.GetValueType(),
-		})
-	}
-
-	return e
+	Input      map[string]any `json:"input"`
+	Output     map[string]any `json:"output"`
+	Scores     map[string]any `json:"scores"`
+	ExampleKey string         `json:"example_key,omitempty"`
 }
 
 func (e *rowEncoder) encodeRows(rows []*spb.EvalTableRow) ([][]byte, error) {
@@ -127,58 +94,61 @@ func (e *rowEncoder) encodePart(
 	part string,
 	columns []rowColumn,
 	values *spb.EvalTableRowValues,
-) (map[string]json.RawMessage, error) {
+) (map[string]any, error) {
 	if values == nil {
 		return nil, nil
 	}
 	return e.encodeValues(part, columns, values.GetValues())
 }
 
-// encodeValues maps each column's name to the JSON of the value at the
-// same position in values.
+// encodeValues maps each column's name to the value at the same position
+// in values.
 //
 // part names the values in errors.
 func (e *rowEncoder) encodeValues(
 	part string,
 	columns []rowColumn,
 	values []*spb.EvalTableValue,
-) (map[string]json.RawMessage, error) {
+) (map[string]any, error) {
 	if len(values) != len(columns) {
 		return nil, fmt.Errorf(
 			"row has %d %s values, expected %d",
 			len(values), part, len(columns))
 	}
 
-	encoded := make(map[string]json.RawMessage, len(values))
+	encoded := make(map[string]any, len(values))
 	for i, value := range values {
-		valueJSON, err := e.encodeValue(columns[i], value)
+		v, err := e.encodeValue(columns[i], value)
 		if err != nil {
 			return nil, fmt.Errorf("field %q: %v", columns[i].name, err)
 		}
-		encoded[columns[i].name] = valueJSON
+		encoded[columns[i].name] = v
 	}
 	return encoded, nil
 }
 
-// encodeValue returns a value as JSON, checking that it fits its column.
+// encodeValue returns a value as a Go value that encodes to its JSON,
+// checking that it fits its column and can be encoded.
 func (e *rowEncoder) encodeValue(
 	column rowColumn,
 	value *spb.EvalTableValue,
-) (json.RawMessage, error) {
+) (any, error) {
 	if !column.fits(value) {
 		return nil, fmt.Errorf("%s in %s", valueKind(value), columnKind(column))
 	}
 
-	var v any
 	switch value := value.GetValue().(type) {
 	case *spb.EvalTableValue_BoolValue:
-		v = value.BoolValue
+		return value.BoolValue, nil
 	case *spb.EvalTableValue_IntValue:
-		v = value.IntValue
+		return value.IntValue, nil
 	case *spb.EvalTableValue_NumberValue:
-		v = value.NumberValue
+		if math.IsNaN(value.NumberValue) || math.IsInf(value.NumberValue, 0) {
+			return nil, fmt.Errorf("unsupported number %v", value.NumberValue)
+		}
+		return value.NumberValue, nil
 	case *spb.EvalTableValue_StringValue:
-		v = value.StringValue
+		return value.StringValue, nil
 	case *spb.EvalTableValue_JsonValue:
 		if !json.Valid([]byte(value.JsonValue)) {
 			return nil, errors.New("invalid JSON")
@@ -189,8 +159,9 @@ func (e *rowEncoder) encodeValue(
 			json.RawMessage(value.WandbMediaJson),
 			column.mediaType,
 		)
+	default:
+		return nil, nil
 	}
-	return marshalJSON(v)
 }
 
 // fits reports whether a value can be in the column.
