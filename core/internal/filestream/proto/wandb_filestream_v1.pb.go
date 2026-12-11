@@ -115,14 +115,14 @@ type FileStreamUpload struct {
 	Complete *bool `protobuf:"varint,5,opt,name=complete,proto3,oneof" json:"complete,omitempty"`
 	// The exit code of the run's source script. Only meaningful when `complete` is set.
 	ExitCode *int32 `protobuf:"varint,6,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	// The summary in `files` is partial: a key it leaves out keeps its value,
+	// or takes its latest history value. If unset, it is the full summary.
+	SummaryDelta *bool `protobuf:"varint,7,opt,name=summary_delta,json=summaryDelta,proto3,oneof" json:"summary_delta,omitempty"`
 	// Typed system metrics samples. Replaces the "wandb-events.jsonl" entry in
 	// `files`. If `system_metrics` is set and `files` contains
 	// "wandb-events.jsonl", the server rejects the request with a bad request
 	// (400) error.
-	SystemMetrics *SystemMetricsChunk `protobuf:"bytes,7,opt,name=system_metrics,json=systemMetrics,proto3" json:"system_metrics,omitempty"`
-	// The summary line in `files` holds only the keys that changed since the
-	// previous one. Same as `summary_delta` in the JSON body.
-	SummaryDelta  bool `protobuf:"varint,8,opt,name=summary_delta,json=summaryDelta,proto3" json:"summary_delta,omitempty"`
+	SystemMetrics *SystemMetricsChunk `protobuf:"bytes,8,opt,name=system_metrics,json=systemMetrics,proto3" json:"system_metrics,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -199,18 +199,18 @@ func (x *FileStreamUpload) GetExitCode() int32 {
 	return 0
 }
 
+func (x *FileStreamUpload) GetSummaryDelta() bool {
+	if x != nil && x.SummaryDelta != nil {
+		return *x.SummaryDelta
+	}
+	return false
+}
+
 func (x *FileStreamUpload) GetSystemMetrics() *SystemMetricsChunk {
 	if x != nil {
 		return x.SystemMetrics
 	}
 	return nil
-}
-
-func (x *FileStreamUpload) GetSummaryDelta() bool {
-	if x != nil {
-		return x.SummaryDelta
-	}
-	return false
 }
 
 // A range of system metrics samples.
@@ -630,7 +630,7 @@ var File_core_internal_filestream_proto_wandb_filestream_v1_proto protoreflect.F
 
 const file_core_internal_filestream_proto_wandb_filestream_v1_proto_rawDesc = "" +
 	"\n" +
-	"8core/internal/filestream/proto/wandb_filestream_v1.proto\x12\x13wandb.filestream.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a&wandb/proto/wandb_system_metrics.proto\"\xb3\x03\n" +
+	"8core/internal/filestream/proto/wandb_filestream_v1.proto\x12\x13wandb.filestream.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a&wandb/proto/wandb_system_metrics.proto\"\xca\x03\n" +
 	"\x10FileStreamUpload\x12:\n" +
 	"\x05files\x18\x01 \x03(\v2$.wandb.filestream.v1.FileStreamChunkR\x05files\x12@\n" +
 	"\ahistory\x18\x02 \x01(\v2&.wandb.filestream.v1.MetricsBatchChunkR\ahistory\x12\x1a\n" +
@@ -639,13 +639,14 @@ const file_core_internal_filestream_proto_wandb_filestream_v1_proto_rawDesc = ""
 	"preempting\x18\x04 \x01(\bH\x00R\n" +
 	"preempting\x88\x01\x01\x12\x1f\n" +
 	"\bcomplete\x18\x05 \x01(\bH\x01R\bcomplete\x88\x01\x01\x12 \n" +
-	"\texit_code\x18\x06 \x01(\x05H\x02R\bexitCode\x88\x01\x01\x12N\n" +
-	"\x0esystem_metrics\x18\a \x01(\v2'.wandb.filestream.v1.SystemMetricsChunkR\rsystemMetrics\x12#\n" +
-	"\rsummary_delta\x18\b \x01(\bR\fsummaryDeltaB\r\n" +
+	"\texit_code\x18\x06 \x01(\x05H\x02R\bexitCode\x88\x01\x01\x12(\n" +
+	"\rsummary_delta\x18\a \x01(\bH\x03R\fsummaryDelta\x88\x01\x01\x12N\n" +
+	"\x0esystem_metrics\x18\b \x01(\v2'.wandb.filestream.v1.SystemMetricsChunkR\rsystemMetricsB\r\n" +
 	"\v_preemptingB\v\n" +
 	"\t_completeB\f\n" +
 	"\n" +
-	"_exit_code\"\x96\x02\n" +
+	"_exit_codeB\x10\n" +
+	"\x0e_summary_delta\"\x96\x02\n" +
 	"\x12SystemMetricsChunk\x12\x16\n" +
 	"\x06offset\x18\x01 \x01(\x03R\x06offset\x122\n" +
 	"\x06writer\x18\x02 \x01(\v2\x1a.wandb_internal.WriterInfoR\x06writer\x123\n" +
