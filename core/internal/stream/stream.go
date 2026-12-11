@@ -2,6 +2,7 @@ package stream
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -70,8 +71,9 @@ type Stream struct {
 	// wg is the WaitGroup for the stream
 	wg sync.WaitGroup
 
-	// started closes after the stream startup has finished
-	started chan struct{}
+	// started closes once startErr and transactionLogReady are set.
+	started  chan struct{}
+	startErr error
 
 	// settings is the settings for the stream
 	settings *settings.Settings
@@ -161,17 +163,27 @@ func (s *Stream) GetSettings() *settings.Settings {
 	return s.settings
 }
 
-// Start begins processing the stream's input records and producing outputs.
-func (s *Stream) Start() {
-	defer close(s.started)
+// start begins processing the stream's input records and producing outputs.
+func (s *Stream) start() error {
+	if s.settings.IsOffline() && s.settings.IsSkipTransactionLog() {
+		return errors.New("cannot skip the transaction log for an offline run")
+	}
+
+	maybeSavedWork, err := s.maybeSavingToTransactionLog(s.handler.OutChan())
+	if err != nil {
+		// Offline runs have no other destination for their records.
+		if s.settings.IsOffline() {
+			return fmt.Errorf("could not open transaction log for offline run: %w", err)
+		}
+		s.logger.Error("stream: could not open transaction log", "error", err)
+		maybeSavedWork = s.handler.OutChan()
+	}
 
 	s.wg.Add(1)
 	go func() {
 		s.handler.Do(s.runWork.Chan())
 		s.wg.Done()
 	}()
-
-	maybeSavedWork := s.maybeSavingToTransactionLog(s.handler.OutChan())
 
 	s.wg.Add(1)
 	go func() {
@@ -180,6 +192,19 @@ func (s *Stream) Start() {
 	}()
 
 	s.logger.Info("stream: started")
+	return nil
+}
+
+// abortStart releases resources acquired during construction. No handler
+// will process an exit record to stop the monitor.
+func (s *Stream) abortStart(err error) {
+	s.startErr = err
+	close(s.started)
+	s.handler.systemMonitor.Finish()
+	s.Close()
+	if s.loggerFile != nil {
+		_ = s.loggerFile.Close()
+	}
 }
 
 // maybeSavingToTransactionLog saves work from the channel into a transaction
@@ -188,10 +213,10 @@ func (s *Stream) Start() {
 // The output is work that has been saved.
 func (s *Stream) maybeSavingToTransactionLog(
 	work <-chan runwork.Work,
-) <-chan runwork.Work {
+) (<-chan runwork.Work, error) {
 	if s.settings.IsSkipTransactionLog() {
 		s.logger.Info("stream: skipping transaction log due to settings")
-		return work
+		return work, nil
 	}
 
 	w, err := transactionlog.OpenWriter(
@@ -199,9 +224,7 @@ func (s *Stream) maybeSavingToTransactionLog(
 		transactionlog.VersionForSettings(s.settings),
 	)
 	if err != nil {
-		s.logger.Error(fmt.Sprintf(
-			"stream: error opening transaction log for writing: %v", err))
-		return work
+		return nil, err
 	}
 
 	r, err := transactionlog.OpenReader(
@@ -209,6 +232,7 @@ func (s *Stream) maybeSavingToTransactionLog(
 		s.logger,
 	)
 	if err != nil {
+		_ = w.Close()
 		// Capture the error because if we can open for writing,
 		// why can't we open for reading?
 		s.logger.CaptureError(
@@ -218,7 +242,7 @@ func (s *Stream) maybeSavingToTransactionLog(
 				err,
 			),
 		)
-		return work
+		return nil, err
 	}
 
 	writer := s.writerFactory.New(w)
@@ -243,7 +267,7 @@ func (s *Stream) maybeSavingToTransactionLog(
 	}()
 
 	s.transactionLogReady = writer.ExitFlushDone()
-	return flowControl.Chan()
+	return flowControl.Chan(), nil
 }
 
 // HandleRecord ingests a record from the client.
@@ -318,12 +342,12 @@ func (s *Stream) notifyAfterExit(request *runwork.Request) {
 //
 // Any incoming requests after this will immediately error out.
 //
-// This assumes that an exit record has been or will be pushed,
-// or else this blocks indefinitely.
+// After successful startup this assumes that an exit record has been
+// or will be pushed, or else this blocks indefinitely.
 func (s *Stream) Close() {
 	s.logger.Info("stream: finishing up")
 	s.runWork.Close()
-	<-s.started // block in case Start() runs concurrently with Close()
+	<-s.started
 	s.wg.Wait()
 	s.logger.Info("stream: all finished")
 

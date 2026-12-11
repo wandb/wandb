@@ -20,6 +20,7 @@ import (
 	"github.com/wandb/wandb/core/internal/monitor"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runsync"
+	"github.com/wandb/wandb/core/internal/runupserter"
 	"github.com/wandb/wandb/core/internal/runwork"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/stream"
@@ -451,7 +452,6 @@ func (nc *Connection) handleInformInit(
 			},
 		})
 	} else {
-		strm.Start()
 		slog.Info(
 			"handleInformInit: stream started",
 			"streamId", streamId,
@@ -596,6 +596,13 @@ func (nc *Connection) handleInformRecord(requestID string, msg *spb.Record) {
 		slog.Error(
 			"handleInformRecord: error getting stream",
 			"err", err, "id", nc.id)
+		// Some clients send InformInit without waiting for its response.
+		// Their first opportunity to learn of a failure is the run record.
+		if requestID != "" && msg.GetRun() != nil {
+			response := runupserter.RunInitErrorResponse(err)
+			response.RequestId = requestID
+			nc.Respond(response)
+		}
 		return
 	}
 

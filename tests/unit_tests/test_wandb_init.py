@@ -78,6 +78,22 @@ def test_avoids_sync_dir_conflict(mocker):
     assert run3.sync_dir == run1.sync_dir + "-2"
 
 
+def test_offline_init_fails_if_transaction_log_exists(tmp_path, monkeypatch):
+    # A concurrent run can create the file after we select the sync directory.
+    occupied = tmp_path / "run-collision.wandb"
+    occupied.write_bytes(b"other run")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(wandb.Settings, "sync_file", str(occupied))
+        with pytest.raises(match="could not open transaction log"):
+            wandb.init(mode="offline", id="collision")
+
+    assert occupied.read_bytes() == b"other run"
+    # Failed initialization must release the run ID for a retry.
+    with wandb.init(mode="offline", id="collision") as run:
+        run.log({"test": 1})
+
+
 def test_init_with_previous_run_config():
     with wandb.init(mode="offline", config={"lr": 0.1}) as prev:
         pass
