@@ -69,7 +69,7 @@ def test_ignores_unix_token_if_not_supported(
 
 def test_reads_tcp_token(tmp_path, running_process):
     port_file = tmp_path / "ports"
-    port_file.write_text("sock=123\nEOF")
+    port_file.write_text("sock=123\nsecret=abc\nEOF")
 
     token = service_port_file.poll_for_token(
         port_file,
@@ -79,6 +79,7 @@ def test_reads_tcp_token(tmp_path, running_process):
 
     assert isinstance(token, service_token.TCPServiceToken)
     assert token._port == 123
+    assert token._secret == "abc"
 
 
 def test_fails_if_process_dies(tmp_path, finished_process):

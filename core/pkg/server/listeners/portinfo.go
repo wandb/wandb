@@ -16,6 +16,9 @@ type PortInfo struct {
 	//
 	// The zero value means localhost cannot be used to connect.
 	LocalhostPort int
+
+	// LocalhostSecret must be sent first on every localhost connection.
+	LocalhostSecret string
 }
 
 // WriteToFile saves the port information to the file at the given path.
@@ -59,6 +62,9 @@ func (info PortInfo) writeToNewFile(path string) (err error) {
 	if info.LocalhostPort != 0 {
 		if _, err = fmt.Fprintf(f, "sock=%d\n", info.LocalhostPort); err != nil {
 			return fmt.Errorf("server/listeners: write port to port file: %v", err)
+		}
+		if _, err = fmt.Fprintf(f, "secret=%s\n", info.LocalhostSecret); err != nil {
+			return fmt.Errorf("server/listeners: write secret to port file: %v", err)
 		}
 	}
 
