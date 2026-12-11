@@ -77,6 +77,7 @@ const PALETTE = ["#4c78a8", "#f58518", "#e45756", "#72b7b2", "#54a24b",
   "#eeca3b", "#b279a2", "#ff9da6", "#9d755d", "#bab0ac"];
 const MARGIN = {left: 48, right: 10, top: 8, bottom: 20};
 const REFRESH_MS = 15000;
+const REQUEST_MS = 120000;
 
 const runsEl = document.getElementById("runs");
 const chartsEl = document.getElementById("charts");
@@ -103,6 +104,10 @@ function request(method, params) {
     const id = nextId++;
     pending.set(id, {resolve, reject});
     post({id, method, params});
+    // A request the host does not answer fails.
+    setTimeout(() => {
+      if (pending.delete(id)) reject(new Error("no reply from the host"));
+    }, REQUEST_MS);
   });
 }
 
