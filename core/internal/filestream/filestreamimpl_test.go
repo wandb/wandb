@@ -274,6 +274,7 @@ func TestSendProtobufHistory(t *testing.T) {
 				SummaryFileName: {Offset: 1, Content: []string{`{"accuracy":1}`}},
 			}
 			data.Uploaded = []string{"model.bin"}
+			data.SummaryDelta = true
 			data.Preempting = proto.Bool(false)
 			data.Complete = proto.Bool(true)
 			data.ExitCode = proto.Int32(0)
@@ -305,6 +306,7 @@ func TestSendProtobufHistory(t *testing.T) {
 				assert.Equal(t, data.Preempting, upload.Preempting)
 				assert.Equal(t, data.Complete, upload.Complete)
 				assert.Equal(t, data.ExitCode, upload.ExitCode)
+				assert.Equal(t, proto.Bool(true), upload.SummaryDelta)
 			}
 		})
 	}
