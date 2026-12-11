@@ -531,7 +531,7 @@ message FilesItem {
   FileType type = 3;
 
   // Core may discard the run-local file after a successful transfer.
-  bool cleanup_eligible = 4;
+  bool delete_after_upload = 4;
 }
 
 message FilesResult {}
