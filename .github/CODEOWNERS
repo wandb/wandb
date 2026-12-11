@@ -9,7 +9,7 @@
 /tests/conftest.py @wandb/sdk-team
 
 /tests/system_tests/backend_fixtures.py @wandb/sdk-team
-/tests/system_tests/wandb_backend_spy/ @wandb/sdk-team
+/tests/fixtures/wandb_backend_spy/ @wandb/sdk-team
 /tests/system_tests/conftest.py @wandb/sdk-team
 
 /tests/unit_tests/conftest.py @wandb/sdk-team

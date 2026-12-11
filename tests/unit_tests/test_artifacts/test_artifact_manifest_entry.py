@@ -57,11 +57,15 @@ def test_manifest_download(mocker: MockerFixture, tmp_path: Path, cache_path: Pa
     # FIXME: Find a way to set up this test without setting private attributes directly
     entry._parent_artifact = artifact
 
+    # With skip_cache, the storage policy downloads straight to the destination.
+    dest_path = tmp_path / cache_path
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    dest_path.write_text("")
     mocker.patch.object(
-        artifact.manifest.storage_policy, "load_reference", return_value=cache_path
+        artifact.manifest.storage_policy, "load_reference", return_value=dest_path
     )
     mocker.patch.object(
-        artifact.manifest.storage_policy, "load_file", return_value=cache_path
+        artifact.manifest.storage_policy, "load_file", return_value=dest_path
     )
 
     entry.path = cache_path

@@ -193,6 +193,7 @@ def verify_signatures(wandb_root: Path, generated_stub: str, template: str) -> i
 
         if source_func is None:
             print(f"Error: Could not find function '{func_name}' in {source_file}")
+            exit_code = 1
             continue
 
         # Extract signature from output file
@@ -204,6 +205,7 @@ def verify_signatures(wandb_root: Path, generated_stub: str, template: str) -> i
 
         if output_func is None:
             print(f"Error: Could not find function '{func_name}' in {generated_stub}")
+            exit_code = 1
             continue
 
         # Compare signatures
