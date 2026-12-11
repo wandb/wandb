@@ -26,6 +26,10 @@ env:
   # Pinned for reproducible release artifacts. Keep at or above the largest
   # rust-version in the locked Cargo graphs (symon/Cargo.lock requires 1.88).
   RUST_TOOLCHAIN: "1.88.0"
+  # cibuildwheel installs the repaired wheel in a clean environment before upload.
+  CIBW_TEST_COMMAND: >-
+    python -I -c "import wandb; run = wandb.init(mode='offline');
+    run.log(dict(smoke=1)); run.finish()"
 
 jobs:
   prepare-release:
@@ -156,7 +160,9 @@ jobs:
             rust_target: x86_64-pc-windows-msvc
           - os: windows-11-arm
             arch: ARM64
-            build: cp310-win_arm64
+            # PyYAML has no cp310-win_arm64 wheel. cibuildwheel reuses the
+            # py3-none wheel built on 3.10 for the smoke test on 3.13.
+            build: cp310-win_arm64 cp313-win_arm64
             rust_target: aarch64-pc-windows-msvc
           - os: macos-latest-xlarge
             arch: x86_64
@@ -201,6 +207,7 @@ jobs:
         env:
           CIBW_ARCHS: ${{ matrix.arch }}
           CIBW_BUILD: ${{ matrix.build }}
+          CIBW_TEST_SKIP: cp310-win_arm64
           # cibuildwheel 4 defaults to delvewheel on Windows; keep the previous
           # no-op repair behavior for wandb-core's custom DLL lookup.
           CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: ""
@@ -398,7 +405,7 @@ jobs:
   pypi-publish:
     if: ${{ inputs.mode != 'test-release' }}
     name: Publish to PyPI
-    needs: [verify-test-pypi]
+    needs: [build-linux-wheels, build-platform-wheels, verify-test-pypi]
     runs-on: ubuntu-latest
     environment:
       name: release
