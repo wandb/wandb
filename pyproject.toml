@@ -373,6 +373,13 @@ invalid-type-form = "ignore"
 invalid-key = "ignore"
 call-top-callable = "ignore"
 
+[[tool.ty.overrides]]
+include = ["wandb/sdk/mailbox/**"]
+
+[tool.ty.overrides.rules]
+invalid-assignment = "error"
+invalid-argument-type = "error"
+
 [tool.basedpyright]
 pythonVersion = "3.10"
 pythonPlatform = "All"
