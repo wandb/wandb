@@ -37,7 +37,7 @@ func TestHistoryUpdatePreparesTypedRow(t *testing.T) {
 	rh.SetString(pathtree.PathOf("valid"), "changed")
 	b := metricsbatch.NewHistoryAccumulator(1024)
 	b.Append(requests[0].typedHistoryRows[0])
-	rows := b.Pop()
+	rows, _ := b.Pop()
 	require.NotNil(t, rows)
 	batch := metricsbatch.Build(rows)
 	require.Equal(t, []string{"valid"}, batch.Keys)
