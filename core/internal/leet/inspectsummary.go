@@ -31,6 +31,11 @@ const (
 	// query selects keys.
 	summaryMaxKeys = 100
 
+	// summaryValueBytes caps each string in the summary, config and
+	// history keys of QuerySummary, so that one long value, such as a
+	// prompt in the config, does not flood the object.
+	summaryValueBytes = 2048
+
 	// summaryKeyWidth caps the key column width in PrintSummary's text
 	// output, so one long key does not push every value off screen.
 	summaryKeyWidth = 40
@@ -373,11 +378,46 @@ func (d *runDigest) writeQueryJSON(w io.Writer, keys []string) error {
 	out["console"] = console
 	out["console_lines"] = total
 	out["truncated"] = len(keys) == 0 && len(warnings) > 0
-	out["warnings"] = append(warnings, d.warnings...)
+	out["warnings"] = append(append(warnings, d.warnings...), capSummaryStrings(out)...)
 	out["has_more"] = false
 	out["next_cursor"] = nil
 
 	return encodeJSON(w, out, "")
+}
+
+// capSummaryStrings cuts the strings in the summary, config and history
+// keys of a leet.summary/1 object to summaryValueBytes, each ending with
+// its full size, and returns the warning that says so.
+func capSummaryStrings(out map[string]any) []string {
+	cut := 0
+	var walk func(v any) any
+	walk = func(v any) any {
+		switch v := v.(type) {
+		case string:
+			if len(v) > summaryValueBytes {
+				cut++
+				return strings.ToValidUTF8(v[:summaryValueBytes], "") +
+					fmt.Sprintf("... (%d bytes)", len(v))
+			}
+		case map[string]any:
+			for key, e := range v {
+				v[key] = walk(e)
+			}
+		case []any:
+			for i, e := range v {
+				v[i] = walk(e)
+			}
+		}
+		return v
+	}
+	for _, field := range []string{"summary", "config", "history_keys"} {
+		out[field] = walk(out[field])
+	}
+	if cut == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf(
+		"strings cut to their first %d bytes: %d", summaryValueBytes, cut)}
 }
 
 // historyKeysJSON returns the count, last value and last step of every
