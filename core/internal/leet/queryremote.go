@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
@@ -22,10 +23,34 @@ import (
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
+// sharedClients are the clients of the queries of this process by base URL.
+var sharedClients = struct {
+	sync.Mutex
+	byURL map[string]*remoteClients
+}{byURL: map[string]*remoteClients{}}
+
+// queryClients returns the clients of one query on baseURL. Queries share
+// their connections to the W&B server: a process that answers many of
+// them would otherwise leave one open per query.
+func queryClients(baseURL string) (*remoteClients, error) {
+	sharedClients.Lock()
+	defer sharedClients.Unlock()
+	c := sharedClients.byURL[baseURL]
+	if c == nil {
+		var err error
+		c, err = newRemoteClients(baseURL, observability.NewNoOpLogger())
+		if err != nil {
+			return nil, err
+		}
+		sharedClients.byURL[baseURL] = c
+	}
+	return &remoteClients{graphql: c.graphql, http: c.http}, nil
+}
+
 // ListRemoteRuns writes the runs of the W&B project params names, newest
 // first, as the leet.runs/1 object of ListRuns read from the W&B server.
 func ListRemoteRuns(params *RemoteRunParams, q RunsQuery, w io.Writer) error {
-	clients, err := newRemoteClients(params.BaseURL, observability.NewNoOpLogger())
+	clients, err := queryClients(params.BaseURL)
 	if err != nil {
 		return err
 	}
@@ -35,7 +60,7 @@ func ListRemoteRuns(params *RemoteRunParams, q RunsQuery, w io.Writer) error {
 // QueryRemoteSummary writes the leet.summary/1 object of QuerySummary for
 // the W&B run params names, read from the W&B server.
 func QueryRemoteSummary(params *RemoteRunParams, q SummaryQuery, w io.Writer) error {
-	clients, err := newRemoteClients(params.BaseURL, observability.NewNoOpLogger())
+	clients, err := queryClients(params.BaseURL)
 	if err != nil {
 		return err
 	}
@@ -45,7 +70,7 @@ func QueryRemoteSummary(params *RemoteRunParams, q SummaryQuery, w io.Writer) er
 // QueryRemoteConsole writes the leet.console/1 object of QueryConsole for
 // the W&B run params names, read from the W&B server.
 func QueryRemoteConsole(params *RemoteRunParams, q ConsoleQuery, w io.Writer) error {
-	clients, err := newRemoteClients(params.BaseURL, observability.NewNoOpLogger())
+	clients, err := queryClients(params.BaseURL)
 	if err != nil {
 		return err
 	}
