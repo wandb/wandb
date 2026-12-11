@@ -35,6 +35,10 @@ type tool struct {
 	// annotation.
 	readOnly bool
 
+	// ui is the URI of the MCP App that renders the tool's result, named
+	// in _meta.ui for a client that renders apps.
+	ui string
+
 	// run writes the tool's JSON object to w, or returns the error to
 	// report as a leet.error/1 object.
 	run func(s *server, args json.RawMessage, w io.Writer) error
@@ -105,6 +109,17 @@ var tools = []tool{
 		run:      perRun(leet.QuerySystem, leet.QueryRemoteSystem),
 	},
 	{
+		name: "leet_view",
+		description: "Show the user LEET charts: opens the LEET panel with the runs of a" +
+			" local wandb directory and one chart per key for the selected runs, else the" +
+			" newest three, which the user can toggle; the panel refreshes running runs" +
+			" every 15 s. Returns the runs as leet_runs lists them with the view shown.",
+		options:  viewOptions{},
+		readOnly: true,
+		ui:       panelURI,
+		run:      runView,
+	},
+	{
 		name: "leet_session",
 		description: "Steer the LEET a user has open on a wandb directory: select, pin or" +
 			" open runs, set a filter, focus a chart, put the crosshair on a step, press a" +
@@ -133,6 +148,13 @@ type controlMethod string
 type sessionOptions struct {
 	Method controlMethod   `json:"method" doc:"What LEET should do or report."`
 	Params json.RawMessage `json:"params" doc:"The parameters of the method as an object, e.g. {\"filter\": \"cfg.lr>=0.001\"} for runs.select."`
+}
+
+// viewOptions are the inputs of leet_view besides path.
+type viewOptions struct {
+	Filter string   `json:"filter" doc:"List only the runs matching this filter, in the language of the LEET runs sidebar, e.g. 'name:resnet cfg.lr>=0.001'."`
+	Glob   bool     `json:"glob"   doc:"Match the patterns of the filter as globs instead of regexes."`
+	Keys   []string `json:"keys"   doc:"Metric keys or globs with * and ? to chart, e.g. train/loss or train/*. Empty or a glob charts the first three matching keys of the first charted run."`
 }
 
 // source is the run a tool call reads: the path of its wandb directory, run
@@ -349,10 +371,43 @@ func runSession(_ *server, args json.RawMessage, w io.Writer) error {
 	return err
 }
 
-// listTools returns the result of tools/list.
-func listTools() map[string]any {
+// runView writes the leet.view/1 object: the view the LEET panel shows and
+// the runs of the path as leet_runs lists them.
+func runView(_ *server, args json.RawMessage, w io.Writer) error {
+	var o viewOptions
+	src, err := decodeArguments(args, &o, false)
+	if err != nil {
+		return err
+	}
+	if src.url != "" {
+		return &leet.QueryError{Code: "not_available", Message: "the panel shows local runs"}
+	}
+	var runs bytes.Buffer
+	err = leet.ListRuns(src.path, "", leet.RunsQuery{Filter: o.Filter, Glob: o.Glob}, &runs)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, map[string]any{
+		"schema": "leet.view/1",
+		"view": map[string]any{
+			"filter": o.Filter,
+			"glob":   o.Glob,
+			"keys":   append([]string{}, o.Keys...),
+			"x_axis": "_step",
+		},
+		"runs": json.RawMessage(runs.Bytes()),
+	})
+}
+
+// listTools returns the result of tools/list. A tool whose result an app
+// renders is listed for a client that renders apps only, with the app in
+// its _meta.ui.
+func listTools(apps bool) map[string]any {
 	list := make([]any, 0, len(tools))
 	for _, t := range tools {
+		if t.ui != "" && !apps {
+			continue
+		}
 		entry := map[string]any{
 			"name":        t.name,
 			"description": t.description,
@@ -362,6 +417,9 @@ func listTools() map[string]any {
 				"destructiveHint": false,
 				"openWorldHint":   false,
 			},
+		}
+		if t.ui != "" {
+			entry["_meta"] = map[string]any{"ui": map[string]any{"resourceUri": t.ui}}
 		}
 		list = append(list, entry)
 	}
