@@ -2061,6 +2061,7 @@ class Settings(BaseModel, validate_assignment=True):
             env.USER_EMAIL: "email",
         }
 
+        updates = {}
         for setting, value in environ.items():
             if not setting.startswith(env_prefix):
                 continue
@@ -2079,10 +2080,9 @@ class Settings(BaseModel, validate_assignment=True):
             if key in ("ignore_globs", "run_tags"):
                 value = value.split(",")
 
-            if value is None:
-                continue
+            updates[key] = value
 
-            setattr(self, key, value)
+        self.update_from_dict(updates)
 
     def update_from_system_environment(self):
         """Update settings from the system environment.
@@ -2173,9 +2173,17 @@ class Settings(BaseModel, validate_assignment=True):
 
         <!-- lazydoc-ignore -->
         """
-        for key, value in dict(settings).items():
-            if value is not None:
-                setattr(self, key, value)
+        updates = {k: v for k, v in settings.items() if v is not None}
+        if not updates:
+            return
+        updates = self.catch_private_settings(updates)
+
+        # A new run_id and resume_from can be valid together even when neither
+        # can be assigned first. With revalidate_instances="always", model_validate
+        # checks the whole copy before we commit any of the updated fields.
+        candidate = type(self).model_validate(self.model_copy(update=updates))
+        self.__dict__.update({k: getattr(candidate, k) for k in updates})
+        self.model_fields_set.update(updates)
 
     def update_from_settings(self, settings: Settings) -> None:
         """Update settings from another instance of `Settings`.
