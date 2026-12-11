@@ -26,6 +26,8 @@ class WandbBackendSpy:
         self._ces_requests: list[CESRequest] = []
         # The evaluation_version_id of the latest CES create request.
         self._ces_evaluation_version_id: str | None = None
+        # HTTP statuses to fail CES requests with, by path suffix.
+        self._ces_failures: dict[str, int] = {}
 
         # The operation names and headers of all GraphQL requests.
         #
@@ -106,6 +108,14 @@ class WandbBackendSpy:
             self._filestream_stubs.extend(
                 [_FileStreamResponse(status=status, body=body)] * n_times
             )
+
+    def fail_ces(self, path_suffix: str, *, status: int) -> None:
+        """Fail every CES request whose path ends with `path_suffix`.
+
+        Failed requests are still recorded.
+        """
+        with self._lock:
+            self._ces_failures[path_suffix] = status
 
     def intercept_graphql(self, request_raw: bytes) -> fastapi.Response | None:
         """Intercept a GraphQL request to produce a fake response."""
@@ -283,7 +293,8 @@ class WandbBackendSpy:
         """Record a CES request and respond like CES.
 
         Responses have fixed IDs, except that a version gets the
-        evaluation_version_id of the latest create request.
+        evaluation_version_id of the latest create request. Requests
+        matching `fail_ces` fail instead.
         """
         body = json.loads(request_raw) if request_raw else None
         with self._lock:
@@ -295,6 +306,10 @@ class WandbBackendSpy:
                     body=body,
                 )
             )
+
+            for suffix, status in self._ces_failures.items():
+                if path.endswith(suffix):
+                    return fastapi.Response(status_code=status)
 
             if path.endswith("/eval-tables"):
                 self._ces_evaluation_version_id = body["evaluation_version_id"]
