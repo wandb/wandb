@@ -89,6 +89,11 @@ func (s *Settings) IsSharedMode() bool {
 	return s.Proto.XShared.GetValue()
 }
 
+// IsFileStreamHistoryProtoV1 reports whether filestream history uses the proto+v1 encoding.
+func (s *Settings) IsFileStreamHistoryProtoV1() bool {
+	return s.Proto.GetXFileStreamHistoryEncoding().GetValue() == "proto+v1"
+}
+
 // IsHistoryValueEncodingTyped reports whether history records include typed values.
 func (s *Settings) IsHistoryValueEncodingTyped() bool {
 	return s.Proto.GetXHistoryValueEncodingTyped().GetValue()
