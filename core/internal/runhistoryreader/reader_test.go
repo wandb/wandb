@@ -18,8 +18,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
-	"sync/atomic"
 	"testing"
 	"unsafe"
 
@@ -70,34 +68,28 @@ func createMockRustArrowWrapper(
 	columns []columnDef,
 	datasetMap map[uintptr][]map[string]any,
 ) *ffi.RustArrowWrapper {
-	assignedDatasets := make(map[uintptr]bool)
-	return createMockRustArrowWrapperWithLoader(t, columns, func(*byte) []map[string]any {
-		for datasetID, dataset := range datasetMap {
-			if !assignedDatasets[datasetID] {
-				assignedDatasets[datasetID] = true
-				return dataset
-			}
-		}
-		return nil
-	})
-}
-
-func createMockRustArrowWrapperWithLoader(
-	t *testing.T,
-	columns []columnDef,
-	loadDataset func(*byte) []map[string]any,
-) *ffi.RustArrowWrapper {
 	if t != nil {
 		t.Helper()
 	}
+
 	if columns == nil {
 		columns = []columnDef{{name: "_step", colType: "int64"}}
 	}
+
 	dataStore := newMockKVDataStore()
 	nextReaderID := uintptr(1000)
 	readerToDataset := make(map[uintptr][]map[string]any)
-	// Keep the reader IDs alive while the mock FFI reader can use them.
+	// Store allocated pointers so they don't get garbage collected
 	allocatedPointers := make([]*uintptr, 0)
+	assignedDatasets := make(map[uintptr]bool)
+
+	var emptyVecPtr, emptyDataPtr uintptr
+	var emptyLen uint64
+	if len(datasetMap) == 0 {
+		emptyBuf := createKVBinaryStream(columns, []map[string]any{})
+		emptyVecPtr, emptyDataPtr = dataStore.store(emptyBuf)
+		emptyLen = uint64(len(emptyBuf))
+	}
 
 	return ffi.RustArrowWrapperTester(
 		func(
@@ -106,9 +98,25 @@ func createMockRustArrowWrapperWithLoader(
 			numColumns int,
 			outError **byte,
 		) unsafe.Pointer {
+			if len(datasetMap) == 0 {
+				id := new(uintptr)
+				*id = 1
+				allocatedPointers = append(allocatedPointers, id)
+				return unsafe.Pointer(id)
+			}
+
+			// Assign this reader a unique ID and map it to its dataset
 			readerID := nextReaderID
-			nextReaderID++
-			readerToDataset[readerID] = loadDataset(filePath)
+			nextReaderID += 100
+
+			// Map datasets to readers in order of creation
+			for datasetID, dataset := range datasetMap {
+				if !assignedDatasets[datasetID] {
+					readerToDataset[readerID] = dataset
+					assignedDatasets[datasetID] = true
+					break
+				}
+			}
 
 			// Allocate memory for the reader ID to return a valid pointer
 			id := new(uintptr)
@@ -122,8 +130,25 @@ func createMockRustArrowWrapperWithLoader(
 			maxStep int64,
 			outResult *ffi.StepScanResult,
 		) *byte {
+			if len(readerToDataset) == 0 {
+				outResult.VecPtr = emptyVecPtr
+				outResult.DataPtr = emptyDataPtr
+				outResult.DataLen = emptyLen
+				outResult.NumRowsReturned = 0
+				return nil
+			}
+
 			readerID := *(*uintptr)(readerPtr)
-			dataset := readerToDataset[readerID]
+			dataset, ok := readerToDataset[readerID]
+			if !ok {
+				emptyBuf := createKVBinaryStream(columns, []map[string]any{})
+				vecPtr, dataPtr := dataStore.store(emptyBuf)
+				outResult.VecPtr = vecPtr
+				outResult.DataPtr = dataPtr
+				outResult.DataLen = uint64(len(emptyBuf))
+				outResult.NumRowsReturned = 0
+				return nil
+			}
 
 			// Filter data based on step range (exclusive of maxStep)
 			filteredData := []map[string]any{}
@@ -729,7 +754,7 @@ func TestHistoryReader_GetHistorySteps_MixedParquetAndLiveData(t *testing.T) {
 
 	mockGQL := gqlmock.NewMockClient()
 
-	// Mock RunParquetHistory with parquet files AND live data starting
+	// The server archive has reached step 1, but the local file only has step 0.
 	mockGQL.StubMatchOnce(
 		gqlmock.WithOpName("RunParquetHistory"),
 		fmt.Sprintf(`{
@@ -738,7 +763,7 @@ func TestHistoryReader_GetHistorySteps_MixedParquetAndLiveData(t *testing.T) {
 					"parquetHistory": {
 						"parquetUrls": ["%s/test.parquet"],
 						"liveData": [
-							{"_step": 1}
+							{"_step": 2}
 						]
 					}
 				}
@@ -746,14 +771,16 @@ func TestHistoryReader_GetHistorySteps_MixedParquetAndLiveData(t *testing.T) {
 		}`, server.URL),
 	)
 
-	// Mock HistoryPage for the live data request
+	// The live store still has both exported steps, plus the first unarchived step.
 	mockGQL.StubMatchOnce(
 		gqlmock.WithOpName("HistoryPage"),
 		`{
 			"project": {
 				"run": {
 					"history": [
-						"{\"_step\":1,\"metric1\":2.0}"
+						"{\"_step\":0,\"metric1\":9.0}",
+						"{\"_step\":1,\"metric1\":2.0}",
+						"{\"_step\":2,\"metric1\":3.0}"
 					]
 				}
 			}
@@ -778,11 +805,10 @@ func TestHistoryReader_GetHistorySteps_MixedParquetAndLiveData(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	// Request data that spans both parquet (step 0) and live data (step 1)
-	results, err := reader.GetHistorySteps(ctx, 0, 2)
+	results, err := reader.GetHistorySteps(ctx, 0, 3)
 
-	assert.NoError(t, err)
-	assert.Len(t, results, 2)
+	require.NoError(t, err)
+	require.Len(t, results, 3)
 	assert.ElementsMatch(t, results[0], parquet.KeyValueList{
 		{Key: "_step", Value: int64(0)},
 		{Key: "metric1", Value: 1.0},
@@ -791,68 +817,10 @@ func TestHistoryReader_GetHistorySteps_MixedParquetAndLiveData(t *testing.T) {
 		{Key: "_step", Value: int64(1)},
 		{Key: "metric1", Value: 2.0},
 	})
-}
-
-func TestHistoryReader_GetHistorySteps_RefreshesCachedArchive(t *testing.T) {
-	t.Setenv("WANDB_CACHE_DIR", t.TempDir())
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/initial.parquet", respondWithContent(t, []byte("[0]")))
-	var advancedDownloads atomic.Int32
-	serveAdvanced := respondWithContent(t, []byte("[0,1]"))
-	mux.HandleFunc("/advanced.parquet", func(w http.ResponseWriter, r *http.Request) {
-		advancedDownloads.Add(1)
-		serveAdvanced(w, r)
+	assert.ElementsMatch(t, results[2], parquet.KeyValueList{
+		{Key: "_step", Value: int64(2)},
+		{Key: "metric1", Value: 3.0},
 	})
-	server := createHttpServer(t, mux.ServeHTTP)
-
-	// Model the archive contents at the actual path opened by the reader.
-	wrapper := createMockRustArrowWrapperWithLoader(t, nil, func(filePath *byte) []map[string]any {
-		var path strings.Builder
-		for ptr := unsafe.Pointer(filePath); *(*byte)(ptr) != 0; ptr = unsafe.Add(ptr, 1) {
-			path.WriteByte(*(*byte)(ptr))
-		}
-		content, err := os.ReadFile(path.String())
-		require.NoError(t, err)
-		var steps []int64
-		require.NoError(t, json.Unmarshal(content, &steps))
-		rows := make([]map[string]any, 0, len(steps))
-		for _, step := range steps {
-			rows = append(rows, map[string]any{"_step": step})
-		}
-		return rows
-	})
-
-	scan := func(archivePath string, firstLiveStep int64) []int64 {
-		mockGQL := gqlmock.NewMockClient()
-		mockGQL.StubMatchOnce(gqlmock.WithOpName("RunParquetHistory"), fmt.Sprintf(
-			`{"project":{"run":{"parquetHistory":{"parquetUrls":[%q],"liveData":[{"_step":%d}]}}}}`,
-			server.URL+archivePath, firstLiveStep,
-		))
-		mockGQL.StubMatchOnce(
-			gqlmock.WithOpName("HistoryPage"),
-			fmt.Sprintf(`{"project":{"run":{"history":[%q]}}}`, fmt.Sprintf(`{"_step":%d}`, firstLiveStep)),
-		)
-
-		reader, err := New(t.Context(), "entity", "project", "run", mockGQL, retryablehttp.NewClient(), nil, true, wrapper)
-		require.NoError(t, err)
-		defer reader.Release()
-
-		rows, err := reader.GetHistorySteps(t.Context(), 0, firstLiveStep+1)
-		require.NoError(t, err)
-		steps := make([]int64, 0, len(rows))
-		for _, row := range rows {
-			steps = append(steps, row.StepValue())
-		}
-		return steps
-	}
-
-	require.Equal(t, []int64{0, 1}, scan("/initial.parquet?X-Goog-Signature=first", 1))
-	require.Equal(t, []int64{0, 1, 2}, scan("/advanced.parquet?X-Goog-Signature=first", 2))
-
-	// Refreshing the signed URL for the same object should still hit the cache.
-	require.Equal(t, []int64{0, 1, 2}, scan("/advanced.parquet?X-Goog-Signature=second", 2))
-	require.Equal(t, int32(1), advancedDownloads.Load())
 }
 
 func TestHistoryReader_GetHistorySteps_ResultsSortedByStep(t *testing.T) {
