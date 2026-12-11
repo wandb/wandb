@@ -203,7 +203,10 @@ func (s *server) handle(req *request) (map[string]any, *rpcError) {
 	}
 
 	modern := p.Meta.ProtocolVersion != ""
-	apps := s.apps.Load() || rendersApps(p.Meta.ClientCapabilities)
+	apps := s.apps.Load()
+	if modern {
+		apps = rendersApps(p.Meta.ClientCapabilities)
+	}
 	var result map[string]any
 	switch req.Method {
 	case "initialize":
