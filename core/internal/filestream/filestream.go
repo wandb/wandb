@@ -295,8 +295,7 @@ func (fs *fileStream) Start(
 	)
 
 	state := fs.fetchInitialState(entity, project, offsetMap)
-	encoding := fs.settings.FileStreamHistoryEncoding(fs.logger.Logger)
-	fs.typedHistoryEnabled = encoding == "proto+v1" &&
+	fs.typedHistoryEnabled = fs.settings.IsFileStreamHistoryProtoV1() &&
 		fs.featureProvider.Enabled(
 			fs.beforeRunEndCtx, spb.ServerFeature_FILESTREAM_PROTO_V1,
 		)
