@@ -84,40 +84,64 @@ func TestUpdates_Merge_NilMakesNoChanges(t *testing.T) {
 	assert.True(t, u.IsEmpty())
 }
 
-func TestUpdates_FromProto(t *testing.T) {
+func TestUpdates_ToAndFromProto(t *testing.T) {
+	updates := runsummary.NoUpdates()
+	updates.Remove(pathtree.PathOf("to-be-removed"))
+	updates.Set(pathtree.PathOf("explicit"), 1)
+	updates.Set(pathtree.PathOf("nested", "key"), 2)
+	updates.SetFromHistory(pathtree.PathOf("latest-from-history"), 9.5)
+
+	updatesRecord, err := updates.ToProto()
+	require.NoError(t, err)
+	updatesFromRecord, err := runsummary.FromProto(updatesRecord)
+	require.NoError(t, err)
+
 	rs := runsummary.New()
 	rs.Set(pathtree.PathOf("to-be-removed"), 99)
+	rsNoHistory := runsummary.New()
+	rsNoHistory.Set(pathtree.PathOf("to-be-removed"), 99)
+	updatesFromRecord.Apply(rs)
+	updatesFromRecord.ApplyWithoutHistory(rsNoHistory)
 
+	assert.Equal(t, map[string]any{
+		"explicit":            int64(1),
+		"nested":              map[string]any{"key": int64(2)},
+		"latest-from-history": float64(9.5),
+	}, rs.ToNestedMaps())
+
+	assert.Equal(t, map[string]any{
+		"explicit": int64(1),
+		"nested":   map[string]any{"key": int64(2)},
+	}, rsNoHistory.ToNestedMaps())
+}
+
+func TestUpdates_FromProto_Error(t *testing.T) {
 	updates, err := runsummary.FromProto(&spb.SummaryRecord{
 		Update: []*spb.SummaryItem{
-			{Key: "invalid", ValueJson: "Ã"},
-			{NestedKey: []string{"good", "key"}, ValueJson: "123"},
-			{Key: "logged", ValueJson: "4", LatestFromHistory: true},
-		},
-		Remove: []*spb.SummaryItem{
-			{Key: "to-be-removed"},
+			{NestedKey: []string{"invalid", "key"}, ValueJson: "Ã"},
+			{Key: "good", ValueJson: "1"},
 		},
 	})
-	withoutHistory := runsummary.New()
-	updates.Apply(rs)
-	updates.ApplyWithoutHistory(withoutHistory)
 
+	rs := runsummary.New()
+	updates.Apply(rs)
+
+	assert.ErrorContains(t, err, "invalid.key")
 	assert.ErrorContains(t, err, "Ã") // error only includes 1 character
-	assert.Equal(t,
-		map[string]any{
-			"good": map[string]any{
-				"key": int64(123),
-			},
-			"logged": int64(4),
-		},
-		rs.ToNestedMaps())
-	assert.Equal(t,
-		map[string]any{
-			"good": map[string]any{
-				"key": int64(123),
-			},
-		},
-		withoutHistory.ToNestedMaps())
+	assert.Equal(t, map[string]any{"good": int64(1)}, rs.ToNestedMaps())
+}
+
+func TestUpdates_ToProto_Error(t *testing.T) {
+	updates := runsummary.NoUpdates()
+	updates.Set(pathtree.PathOf("good"), 1)
+	updates.Set(pathtree.PathOf("bad", "key"), struct{}{})
+
+	record, err := updates.ToProto()
+
+	assert.ErrorContains(t, err, "bad.key")
+	assert.Len(t, record.Update, 1)
+	assert.Equal(t, record.Update[0].NestedKey, []string{"good"})
+	assert.Equal(t, record.Update[0].ValueJson, "1")
 }
 
 func TestUpdates_Set(t *testing.T) {
