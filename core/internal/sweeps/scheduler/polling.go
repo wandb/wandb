@@ -326,6 +326,14 @@ func (s *Scheduler) generationStep(
 	if snapshot.sweepState == sweepStatePaused {
 		return s.generationTask(nil, nil, 0)
 	}
+	if snapshot.sweepState == sweepStateStopping {
+		// Keep reporting runs so the optimizer can still prune, but ask
+		// for nothing. The run cap and exhaustion do not apply: the
+		// backend rejects finishing a STOPPING sweep and finishes it
+		// itself once its runs end.
+		updates, candidates := s.buildUpdates(ctx, snapshot)
+		return s.generationTask(updates, candidates, 0)
+	}
 
 	if s.runCap > 0 && s.finishedRunCount >= s.runCap {
 		return s.finishRunCap(ctx)
@@ -585,8 +593,9 @@ func (s *Scheduler) enqueueSuggestions(
 				"enqueueing", "error", err)
 	case sweepIsDone(facts.State):
 		return s.doneForSweepState(facts.State)
-	case facts.State == sweepStatePaused:
-		// Pausing is not terminal, but new runs must not start; the
+	case facts.State == sweepStatePaused,
+		facts.State == sweepStateStopping:
+		// Neither state is terminal, but new runs must not start; the
 		// optimizer gets these back as discards.
 		s.discardAll(suggestions)
 		return nil
@@ -703,6 +712,10 @@ func wrapFlatConfig(flatJSON string) (string, error) {
 const (
 	// sweepStatePaused keeps running runs alive but starts no new ones.
 	sweepStatePaused = "PAUSED"
+
+	// sweepStateStopping met a stop condition and waits for its runs to
+	// end; no new ones start. The backend moves it to FINISHED.
+	sweepStateStopping = "STOPPING"
 
 	// sweepStateFinished lets running runs finish; no new ones start.
 	sweepStateFinished = "FINISHED"

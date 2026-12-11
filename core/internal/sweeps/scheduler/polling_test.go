@@ -731,25 +731,68 @@ func TestSuggestionWithAnIdInUseIsDroppedWithoutDiscarding(t *testing.T) {
 	assert.Equal(t, "opt-1", generation.Updates[0].Run.OptimizerRunId)
 }
 
-// A sweep paused while the optimizer was thinking is not over, so the
-// loop carries on — which is exactly why its batch has to go back: the
-// optimizer would otherwise hold those slots against every later ask.
-func TestSuggestionsDiscardedWhenSweepPaused(t *testing.T) {
-	fixture := newLoopFixture(t, scheduler.SchedulerParams{BatchSize: 2})
-	fixture.warmTo(t)
-	fixture.stubIdlePoll("RUNNING")
-	fixture.step(t, warmResult(nil))
+// A sweep paused or stopping while the optimizer was thinking is not
+// over, so the loop carries on — which is exactly why its batch has to
+// go back: the optimizer would otherwise hold those slots against every
+// later ask.
+func TestSuggestionsDiscardedWhenSweepStartsNoRuns(t *testing.T) {
+	for _, state := range []string{"PAUSED", "STOPPING"} {
+		t.Run(state, func(t *testing.T) {
+			fixture := newLoopFixture(t, scheduler.SchedulerParams{BatchSize: 2})
+			fixture.warmTo(t)
+			fixture.stubIdlePoll("RUNNING")
+			fixture.step(t, warmResult(nil))
 
-	// No enqueue stub: a paused sweep starts no new runs.
-	fixture.stubSweepConfig("PAUSED")
-	fixture.stubIdlePoll("PAUSED")
-	task := fixture.step(t, generationResult(suggest("opt-a", "opt-b")))
+			// No enqueue stub: the sweep starts no new runs.
+			fixture.stubSweepConfig(state)
+			fixture.stubIdlePoll(state)
+			task := fixture.step(t, generationResult(suggest("opt-a", "opt-b")))
+
+			generation := task.GetGeneration()
+			require.NotNil(t, generation, "%s is not terminal", state)
+			assert.Equal(t,
+				[]string{"opt-a", "opt-b"}, generation.DiscardedOptimizerRunIds)
+			assert.Zero(t, generation.AskUpTo)
+			assert.Empty(t, fixture.requestsFor("EnqueueSweepRun"))
+			assert.Empty(t, fixture.requestsFor("UpsertSweepState"))
+		})
+	}
+}
+
+// A STOPPING sweep still reports its runs to the optimizer, even past
+// the run cap, and leaves finishing to the backend: it rejects a finish
+// while runs drain. The loop ends when a poll sees FINISHED.
+func TestStoppingSweepReportsRunsUntilTheBackendFinishesIt(t *testing.T) {
+	fixture := newLoopFixture(t, scheduler.SchedulerParams{RunCap: 1})
+	fixture.stubWarmStart(warmJSON("STOPPING", false, "",
+		testRun{name: "old", state: "finished", summary: `{"loss": 1}`},
+		testRun{name: "run-1", state: "running"},
+	))
+	fixture.step(t, nil)
+
+	// The cap is already met, and run-1 finishes during this poll.
+	fixture.stubPoll(pollJSON("STOPPING", false, "",
+		testRun{name: "run-1", state: "finished", summary: `{"loss": 2}`},
+	))
+	task := fixture.step(t, warmResult(map[string]string{"run-1": "opt-1"}))
 
 	generation := task.GetGeneration()
-	require.NotNil(t, generation, "pausing is not terminal")
+	require.NotNil(t, generation, "a STOPPING sweep is not done")
+	assert.Zero(t, generation.AskUpTo)
+	require.Len(t, generation.Updates, 1)
+	assert.Equal(t, "opt-1", generation.Updates[0].Run.OptimizerRunId)
 	assert.Equal(t,
-		[]string{"opt-a", "opt-b"}, generation.DiscardedOptimizerRunIds)
-	assert.Empty(t, fixture.requestsFor("EnqueueSweepRun"))
+		spb.SweepRunState_SWEEP_RUN_STATE_FINISHED,
+		generation.Updates[0].Run.State)
+
+	fixture.stubIdlePoll("FINISHED")
+	done := fixture.step(t, emptyIterResult())
+
+	require.NotNil(t, done.GetDone())
+	assert.Equal(t,
+		spb.SweepSchedulerServerDoneTask_REASON_SWEEP_FINISHED,
+		done.GetDone().Reason)
+	assert.Empty(t, fixture.requestsFor("UpsertSweepState"))
 }
 
 // A prune stops a run the optimizer gave up on, and only ever one it
