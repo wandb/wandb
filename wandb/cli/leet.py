@@ -676,15 +676,36 @@ def config() -> None:
 @leet.command()
 @click.help_option("-h", "--help")
 def mcp() -> None:
-    """Serve local W&B runs to an MCP client over stdio.
+    """Serve W&B runs to an MCP client over stdio.
 
-    The tools are the `wandb leet` query commands with the same JSON.
+    The tools are the `wandb leet` query commands with the same JSON, for
+    local runs and for the runs of the configured W&B server when you are
+    logged in.
 
     \b
     Example client configuration:
         {"mcpServers": {"wandb-leet": {"command": "wandb", "args": ["leet", "mcp"]}}}
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap the example.
-    _run_core(_base_args("mcp"))
+    settings = wandb_setup.singleton().settings
+    args = _base_args("mcp")
+    if "--base-url" not in args:
+        args.extend(["--base-url", settings.base_url])
+    if app_urls := _app_urls(settings.base_url):
+        args.extend(["--app-urls", ",".join(app_urls)])
+
+    env = os.environ.copy()
+    try:
+        auth = wbauth.authenticate_session(
+            host=settings.base_url,
+            source="wandb leet mcp",
+            prompt=False,
+            update_session=False,
+        )
+    except AuthenticationError:
+        auth = None
+    if isinstance(auth, wbauth.AuthApiKey):
+        env["WANDB_API_KEY"] = auth.api_key
+    _run_core(args, env)
 
 
 class LaunchConfig:
@@ -994,6 +1015,19 @@ def _create_remote_launch_config(
         raise UsageError("LEET remote runs require API key authentication.")
 
     return RemoteLaunchConfig(remote_url=remote_url, api_key=auth.api_key)
+
+
+def _app_urls(base_url: str) -> list[str]:
+    """The W&B app URL prefixes whose pages name the API server at base_url."""
+    prefixes = []
+    if base_url in (urls.DEFAULT_BASE_URL, "https://api.wandb.ai"):
+        prefixes.append("https://wandb.ai")
+    for host, api in urls.FORGE_HOSTS.items():
+        if base_url == f"https://api.{host}":
+            paths = (urls.FORGE_API_PATH, urls.FORGE_APP_PATH, "")
+            prefixes.extend(f"https://{host}{p}" for p in paths)
+            prefixes.append(f"https://{api}")
+    return prefixes
 
 
 def _parse_remote_url(path: str) -> tuple[str, str]:

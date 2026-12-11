@@ -1,7 +1,7 @@
 // Command wandb-core provides the W&B SDK core service, the "leet" terminal UI
 // and the "mcp" server in a single binary. The default mode runs the core
 // service; the `leet` subcommand launches the local TUI for inspecting a run
-// and the `mcp` subcommand serves local runs to an MCP client over stdio.
+// and the `mcp` subcommand serves runs to an MCP client over stdio.
 //
 // Usage:
 //
@@ -305,8 +305,13 @@ func mcpMain(args []string) int {
 	opts := &leetOptions{}
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	bindLeetCommonFlags(fs, opts)
+	var appURLs []string
+	fs.Func("app-urls",
+		"URL prefixes of the W&B app pages of the server at --base-url, which its"+
+			" URLs may start with, e.g. https://wandb.ai. Comma-separated.",
+		appendKeys(&appURLs))
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), "Serve local W&B runs to an MCP client over stdio.\n\n"+
+		fmt.Fprint(fs.Output(), "Serve W&B runs to an MCP client over stdio.\n\n"+
 			"Usage:\n  wandb-core mcp [flags]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
@@ -347,7 +352,8 @@ func mcpMain(args []string) int {
 	slog.SetDefault(logger.Logger)
 	logger.RecordTelemetry("leet_launch", nil)
 
-	if err := leetmcp.Serve(os.Stdin, os.Stdout, os.Stderr); err != nil {
+	err = leetmcp.Serve(os.Stdin, os.Stdout, os.Stderr, opts.baseURL, appURLs)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		return exitCodeErrorInternal
 	}
@@ -609,8 +615,8 @@ func bindLeetCommonFlags(fs *flag.FlagSet, opts *leetOptions) {
 		&opts.baseURL,
 		"base-url",
 		"",
-		"URL of the W&B server to upload telemetry to."+
-			" Defaults to the public W&B API.",
+		"URL of the W&B server to upload telemetry to; wandb-core mcp also reads"+
+			" the W&B URLs of this server. Defaults to the public W&B API.",
 	)
 	fs.StringVar(
 		&opts.pprofAddr,

@@ -12,6 +12,9 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/wandb/wandb/core/internal/leet"
 	"github.com/wandb/wandb/core/internal/version"
@@ -39,6 +42,17 @@ var (
 	capabilities = map[string]any{"tools": map[string]any{}}
 	serverInfo   = map[string]any{"name": "wandb-leet", "version": version.Version}
 )
+
+// server answers the requests of one client.
+type server struct {
+	// baseURL is the URL of the W&B server whose URLs the tools read, or
+	// "" when they read local runs only.
+	baseURL string
+
+	// appURLs are the URL prefixes of the W&B app pages of that server,
+	// such as https://wandb.ai, which name it too.
+	appURLs []string
+}
 
 type request struct {
 	ID     json.RawMessage `json:"id"`
@@ -69,26 +83,49 @@ type rpcError struct {
 	Data    any    `json:"data,omitempty"`
 }
 
+// maxToolCalls is how many tool calls the server runs at a time.
+const maxToolCalls = 8
+
 // Serve answers the requests read from stdin on stdout until stdin ends,
-// noting protocol errors on stderr.
-func Serve(stdin io.Reader, stdout, stderr io.Writer) error {
+// noting protocol errors on stderr. A tool call is answered when it is
+// done, so that a slow one holds up no other request. The tools read the
+// W&B URLs of the server at baseURL and of its app pages under the appURLs
+// prefixes, or none when baseURL is empty.
+func Serve(stdin io.Reader, stdout, stderr io.Writer, baseURL string, appURLs []string) error {
+	slices.SortFunc(appURLs, func(a, b string) int { return len(b) - len(a) })
+	s := &server{baseURL: strings.TrimSuffix(baseURL, "/"), appURLs: appURLs}
+
+	var mu sync.Mutex
+	write := func(resp *response) error {
+		if resp == nil {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if resp.Error != nil {
+			fmt.Fprintf(stderr, "wandb leet mcp: %s\n", resp.Error.Message)
+		}
+		return writeJSON(stdout, resp)
+	}
+	var calls errgroup.Group
+	calls.SetLimit(maxToolCalls)
+
 	reader := bufio.NewReader(stdin)
 	for {
 		line, err := reader.ReadBytes('\n')
 		req, resp := parseRequest(line)
-		if req != nil {
-			resp = respond(req)
+		switch {
+		case req == nil:
+		case req.Method == "tools/call":
+			calls.Go(func() error { return write(s.respond(req)) })
+		default:
+			resp = s.respond(req)
 		}
-		if resp != nil {
-			if resp.Error != nil {
-				fmt.Fprintf(stderr, "wandb leet mcp: %s\n", resp.Error.Message)
-			}
-			if err := writeJSON(stdout, resp); err != nil {
-				return err
-			}
+		if err := write(resp); err != nil {
+			return err
 		}
 		if errors.Is(err, io.EOF) {
-			return nil
+			return calls.Wait()
 		}
 		if err != nil {
 			return err
@@ -114,10 +151,10 @@ func parseRequest(line []byte) (*request, *response) {
 }
 
 // respond returns the response to a request.
-func respond(req *request) *response {
+func (s *server) respond(req *request) *response {
 	slog.Debug("mcp: request", "method", req.Method, "id", string(req.ID))
 	resp := &response{JSONRPC: "2.0", ID: req.ID}
-	result, rpcErr := handle(req)
+	result, rpcErr := s.handle(req)
 	if rpcErr != nil {
 		resp.Error = rpcErr
 	} else {
@@ -133,7 +170,7 @@ func invalid(code int, message string) *response {
 
 // handle answers one request. A request carrying the protocol version of
 // the 2026-07-28 revision in its _meta gets that revision's result fields.
-func handle(req *request) (map[string]any, *rpcError) {
+func (s *server) handle(req *request) (map[string]any, *rpcError) {
 	p, rpcErr := parseParams(req.Params)
 	if rpcErr != nil {
 		return nil, rpcErr
@@ -163,7 +200,7 @@ func handle(req *request) (map[string]any, *rpcError) {
 	case "tools/list":
 		result = listTools()
 	case "tools/call":
-		if result, rpcErr = callTool(p.Name, p.Arguments); rpcErr != nil {
+		if result, rpcErr = s.callTool(p.Name, p.Arguments); rpcErr != nil {
 			return nil, rpcErr
 		}
 	default:
@@ -202,14 +239,14 @@ func parseParams(raw json.RawMessage) (params, *rpcError) {
 
 // callTool runs a tool and returns its result: the tool's JSON object as
 // text and as structuredContent, or with isError the leet.error/1 object.
-func callTool(name string, args json.RawMessage) (map[string]any, *rpcError) {
+func (s *server) callTool(name string, args json.RawMessage) (map[string]any, *rpcError) {
 	i := slices.IndexFunc(tools, func(t tool) bool { return t.name == name })
 	if i < 0 {
 		return nil, &rpcError{Code: errInvalidParams, Message: fmt.Sprintf("unknown tool %q", name)}
 	}
 
 	var out bytes.Buffer
-	err := tools[i].run(args, &out)
+	err := tools[i].run(s, args, &out)
 	if err != nil {
 		out.Reset()
 		leet.WriteQueryError(&out, err)
