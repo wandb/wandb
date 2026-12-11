@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Khan/genqlient/graphql"
@@ -14,6 +16,7 @@ import (
 	"github.com/wandb/wandb/core/internal/filetransfer"
 	"github.com/wandb/wandb/core/internal/filetransfertest"
 	"github.com/wandb/wandb/core/internal/gqlmock"
+	"github.com/wandb/wandb/core/internal/hashencode"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 )
 
@@ -25,12 +28,12 @@ var fakeManifest = Manifest{
 	StoragePolicyConfig: StoragePolicyConfig{StorageLayout: "V1"},
 	Contents: map[string]ManifestEntry{
 		"file1": {
-			Digest:          "digest1",
+			Digest:          hashencode.ComputeB64MD5([]byte("x")),
 			Size:            1,
 			BirthArtifactID: &fakeArtifactID,
 		},
 		"file2": {
-			Digest:          "digest2",
+			Digest:          hashencode.ComputeB64MD5([]byte("x")),
 			Size:            1,
 			BirthArtifactID: &fakeArtifactID,
 		},
@@ -116,7 +119,10 @@ func TestDownload(t *testing.T) {
 
 	ftm := filetransfertest.NewFakeFileTransferManager()
 	ftm.ShouldCompleteImmediately = true
-	downloader := getFakeArtifactDownloader(t, mockGQL, ftm)
+	downloader := getFakeArtifactDownloader(t, mockGQL, writingFileTransferManager{ftm, "x"})
+	downloader.FileCache = NewHashOnlyCache()
+	root := t.TempDir()
+	downloader.DownloadRoot = root
 
 	err := downloader.downloadFiles(fakeArtifactID, fakeManifest)
 
@@ -129,13 +135,151 @@ func TestDownload(t *testing.T) {
 	assert.Contains(
 		t,
 		addedTasksInfo,
-		`DefaultDownloadTask{FileKind: 2, Path: file1, Name: , Url: url1, Size: 1}`,
+		fmt.Sprintf(
+			`DefaultDownloadTask{FileKind: 2, Path: %s, Name: , Url: url1, Size: 1}`,
+			filepath.Join(root, "file1"),
+		),
 	)
 	assert.Contains(
 		t,
 		addedTasksInfo,
-		`DefaultDownloadTask{FileKind: 2, Path: file2, Name: , Url: url2, Size: 1}`,
+		fmt.Sprintf(
+			`DefaultDownloadTask{FileKind: 2, Path: %s, Name: , Url: url2, Size: 1}`,
+			filepath.Join(root, "file2"),
+		),
 	)
+}
+
+func TestDownload_PathOutsideRoot(t *testing.T) {
+	mockGQL := gqlmock.NewMockClient()
+	mockGQL.StubMatchOnce(
+		gqlmock.WithOpName("ArtifactFileURLsByManifestEntries"),
+		`{"artifact": {"filesByManifestEntries": {"edges": [
+			{"node": {"name": "../outside", "directUrl": "url"}}
+		]}}}`,
+	)
+	ftm := filetransfertest.NewFakeFileTransferManager()
+	ftm.ShouldCompleteImmediately = true
+	downloader := getFakeArtifactDownloader(t, mockGQL, ftm)
+	downloader.DownloadRoot = t.TempDir()
+	manifest := Manifest{
+		Version:             1,
+		StoragePolicyConfig: StoragePolicyConfig{StorageLayout: "V1"},
+		Contents:            map[string]ManifestEntry{"../outside": {Digest: "digest", Size: 1}},
+	}
+
+	err := downloader.downloadFiles(fakeArtifactID, manifest)
+
+	assert.ErrorContains(t, err, "outside the download root")
+	assert.Empty(t, ftm.Tasks())
+}
+
+func TestDownload_DigestMismatch(t *testing.T) {
+	mockGQL := gqlmock.NewMockClient()
+	mockGQL.StubMatchOnce(
+		gqlmock.WithOpName("ArtifactFileURLsByManifestEntries"),
+		filesByManifestEntriesResult,
+	)
+	ftm := filetransfertest.NewFakeFileTransferManager()
+	ftm.ShouldCompleteImmediately = true
+	downloader := getFakeArtifactDownloader(t, mockGQL, ftm)
+	downloader.FileCache = NewHashOnlyCache()
+	downloader.DownloadRoot = t.TempDir()
+	// The fake transfer manager writes nothing, so these are the "downloaded" bytes.
+	for _, name := range []string{"file1", "file2"} {
+		path := filepath.Join(downloader.DownloadRoot, name)
+		require.NoError(t, os.WriteFile(path, []byte("y"), 0o644))
+	}
+
+	err := downloader.downloadFiles(fakeArtifactID, fakeManifest)
+
+	assert.ErrorContains(t, err, "file hash mismatch")
+}
+
+// writingFileTransferManager completes downloads by writing fixed contents.
+type writingFileTransferManager struct {
+	*filetransfertest.FakeFileTransferManager
+	contents string
+}
+
+func (m writingFileTransferManager) AddTask(task filetransfer.Task) {
+	if download, ok := task.(*filetransfer.DefaultDownloadTask); ok {
+		_ = os.WriteFile(download.Path, []byte(m.contents), 0o644)
+	}
+	m.FakeFileTransferManager.AddTask(task)
+}
+
+func TestDownload_XXH128(t *testing.T) {
+	for _, skipCache := range []bool{false, true} {
+		t.Run(fmt.Sprintf("skipCache=%v", skipCache), func(t *testing.T) {
+			t.Setenv("WANDB_CACHE_DIR", t.TempDir())
+			mockGQL := gqlmock.NewMockClient()
+			mockGQL.StubMatchOnce(
+				gqlmock.WithOpName("ArtifactFileURLsByManifestEntries"),
+				`{"artifact": {"filesByManifestEntries": {"edges": [
+					{"node": {"name": "file", "directUrl": "url"}}
+				]}}}`,
+			)
+			ftm := filetransfertest.NewFakeFileTransferManager()
+			ftm.ShouldCompleteImmediately = true
+			downloader := NewArtifactDownloader(
+				context.Background(),
+				mockGQL,
+				writingFileTransferManager{ftm, "contents"},
+				observabilitytest.NewTestLogger(t),
+				http.Header{},
+				fakeArtifactID,
+				t.TempDir(),
+				false,
+				skipCache,
+				"",
+			)
+			manifest := Manifest{
+				Version:             1,
+				StoragePolicyConfig: StoragePolicyConfig{StorageLayout: "V1"},
+				Contents: map[string]ManifestEntry{"file": {
+					Digest: hashencode.ComputeB64XXH128([]byte("contents")),
+					Size:   8,
+					Extra:  map[string]any{digestAlgorithmExtraKey: "XXH128"},
+				}},
+			}
+
+			err := downloader.downloadFiles(fakeArtifactID, manifest)
+
+			require.NoError(t, err)
+			assert.Len(t, ftm.Tasks(), 1)
+		})
+	}
+}
+
+func TestDownload_CacheWriteFails(t *testing.T) {
+	// A file where the cache directory should be makes every cache write fail.
+	notADir := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(notADir, nil, 0o644))
+	t.Setenv("WANDB_CACHE_DIR", notADir)
+	mockGQL := gqlmock.NewMockClient()
+	mockGQL.StubMatchOnce(
+		gqlmock.WithOpName("ArtifactFileURLsByManifestEntries"),
+		`{"artifact": {"filesByManifestEntries": {"edges": [
+			{"node": {"name": "file", "directUrl": "url"}}
+		]}}}`,
+	)
+	ftm := filetransfertest.NewFakeFileTransferManager()
+	ftm.ShouldCompleteImmediately = true
+	downloader := getFakeArtifactDownloader(t, mockGQL, writingFileTransferManager{ftm, "contents"})
+	downloader.DownloadRoot = t.TempDir()
+	manifest := Manifest{
+		Version:             1,
+		StoragePolicyConfig: StoragePolicyConfig{StorageLayout: "V1"},
+		Contents: map[string]ManifestEntry{"file": {
+			Digest: hashencode.ComputeB64MD5([]byte("contents")),
+			Size:   8,
+		}},
+	}
+
+	err := downloader.downloadFiles(fakeArtifactID, manifest)
+
+	require.NoError(t, err)
 }
 
 // verifyHeadersInRequest checks that all expected headers are present in the request

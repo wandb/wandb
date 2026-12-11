@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"net/http"
 	"path/filepath"
@@ -182,6 +181,9 @@ func (ad *ArtifactDownloader) getBatchEntriesWithFileUrls(
 	}
 	for _, edge := range response.GetArtifact().GetFilesByManifestEntries().Edges {
 		filePath := edge.GetNode().Name
+		if !filepath.IsLocal(filePath) {
+			return nil, fmt.Errorf("artifact file path %q is outside the download root", filePath)
+		}
 		entry, err := manifest.GetManifestEntryFromArtifactFilePath(filePath)
 		if err != nil {
 			return nil, err
@@ -297,7 +299,8 @@ func (ad *ArtifactDownloader) downloadFiles(artifactID string, manifest Manifest
 					downloadLocalPath := filepath.Join(ad.DownloadRoot, *entry.LocalPath)
 					// If we're skipping the cache, the HashOnlyCache still checks the destination
 					// and returns true if the file is there and has the correct hash.
-					if success := ad.FileCache.RestoreTo(entry, downloadLocalPath); success {
+					if success := ad.FileCache.WithDigestAlgorithm(digestAlgorithmOf(entry)).
+						RestoreTo(entry, downloadLocalPath); success {
 						numDone++
 						continue
 					}
@@ -351,15 +354,39 @@ func (ad *ArtifactDownloader) downloadFiles(artifactID string, manifest Manifest
 					continue
 				}
 				numDone++
-				digest := manifest.Contents[result.Name].Digest
-				go func() {
-					err := ad.FileCache.AddFileAndCheckDigest(result.Path, digest)
-					if err != nil {
-						slog.Error("Error adding file to cache", "err", err)
-					}
-				}()
+				entry := manifest.Contents[result.Name]
+				if err := ad.checkDownload(entry, result.Path); err != nil {
+					return err
+				}
 			}
 		}
+	}
+	return nil
+}
+
+// digestAlgorithmOf returns the algorithm of the entry's digest.
+func digestAlgorithmOf(entry ManifestEntry) gql.ArtifactDigestAlgorithm {
+	if entry.Extra[digestAlgorithmExtraKey] == "XXH128" {
+		return gql.ArtifactDigestAlgorithmManifestXxh128
+	}
+	return gql.ArtifactDigestAlgorithmManifestMd5
+}
+
+// checkDownload adds a downloaded file to the cache and checks its digest.
+//
+// Failing to add the file to the cache is logged but is not an error.
+func (ad *ArtifactDownloader) checkDownload(entry ManifestEntry, path string) error {
+	algorithm := digestAlgorithmOf(entry)
+	digest, err := ad.FileCache.WithDigestAlgorithm(algorithm).AddFile(path)
+	if err != nil {
+		ad.logger.Error("artifacts: failed to add file to cache", "path", path, "error", err)
+		digest, err = NewHashOnlyCache().WithDigestAlgorithm(algorithm).AddFile(path)
+	}
+	if err != nil {
+		return err
+	}
+	if digest != entry.Digest {
+		return fmt.Errorf("file hash mismatch: expected %s, actual %s", entry.Digest, digest)
 	}
 	return nil
 }
