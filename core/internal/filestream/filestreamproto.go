@@ -46,6 +46,9 @@ func (r *FileStreamRequestJSON) toProto() *filestreamv1.FileStreamUpload {
 		Complete:   r.Complete,
 		ExitCode:   r.ExitCode,
 	}
+	if r.SummaryDelta {
+		upload.SummaryDelta = proto.Bool(true)
+	}
 	if r.TypedHistory != nil {
 		upload.History = &filestreamv1.MetricsBatchChunk{
 			Offset:   r.TypedHistory.Offset,
