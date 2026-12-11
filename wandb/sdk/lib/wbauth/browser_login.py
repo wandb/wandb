@@ -479,6 +479,13 @@ class _CallbackServer(socketserver.TCPServer):
         # When the login gives up; set by _wait_for_login.
         self.deadline = float("inf")
 
+    @override
+    def server_bind(self) -> None:
+        # HTTPServer's version calls socket.getfqdn(), a reverse DNS lookup
+        # that can take 30 s on macOS.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
     def remaining(self) -> float:
         """Returns the seconds left before the deadline."""
         return self.deadline - time.monotonic()
