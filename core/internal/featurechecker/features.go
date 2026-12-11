@@ -71,13 +71,18 @@ func NewPreloaded(features map[spb.ServerFeature]bool) *FeatureProvider {
 	return sf
 }
 
-// lockedLoadFeatures queries and returns features.
-func (fp *FeatureProvider) lockedLoadFeatures(ctx context.Context) {
+// lockedFeatures returns the cached features or loads them from the server.
+// A partial response can answer this lookup, but only a complete list is cached.
+func (fp *FeatureProvider) lockedFeatures(ctx context.Context) map[spb.ServerFeature]bool {
+	if fp.boolFeatures != nil {
+		return fp.boolFeatures
+	}
+
 	if fp.graphqlClient == nil {
 		fp.logger.Warn(
 			"featurechecker: GraphQL client is nil, skipping feature loading",
 		)
-		return
+		return nil
 	}
 
 	// Record whether the server marked this response with its origin header.
@@ -92,20 +97,20 @@ func (fp *FeatureProvider) lockedLoadFeatures(ctx context.Context) {
 		fp.logger.Error(
 			"featurechecker: failed to load features, all will be disabled",
 			"error", err)
-		return
+		return nil
 	}
 
 	if resp.ServerInfo == nil {
 		fp.logger.Error("featurechecker: response serverInfo nil")
-		return
+		return nil
 	}
 
-	fp.boolFeatures = make(map[spb.ServerFeature]bool)
+	features := make(map[spb.ServerFeature]bool)
 
 	for _, f := range resp.ServerInfo.Features {
 		if f == nil {
 			fp.logger.Error("featurechecker: nil feature in response")
-			return
+			return features
 		}
 
 		// Unrecognized names map to SERVER_FEATURE_UNSPECIFIED.
@@ -119,8 +124,11 @@ func (fp *FeatureProvider) lockedLoadFeatures(ctx context.Context) {
 			enabled = fp.verifyResponseOriginHeader(
 				enabled, featuresResponseMarked)
 		}
-		fp.boolFeatures[feature] = enabled
+		features[feature] = enabled
 	}
+
+	fp.boolFeatures = features
+	return features
 }
 
 // verifyResponseOriginHeader returns false for RESPONSE_ORIGIN_HEADER if the
@@ -160,10 +168,7 @@ func (fp *FeatureProvider) Load(ctx context.Context) bool {
 		defer func() { <-fp.mu }()
 	}
 
-	if fp.boolFeatures == nil {
-		fp.lockedLoadFeatures(ctx)
-	}
-
+	fp.lockedFeatures(ctx)
 	return fp.boolFeatures != nil
 }
 
@@ -187,11 +192,7 @@ func (fp *FeatureProvider) Enabled(
 		defer func() { <-fp.mu }()
 	}
 
-	if fp.boolFeatures == nil {
-		fp.lockedLoadFeatures(ctx)
-	}
-
-	return fp.boolFeatures[feature]
+	return fp.lockedFeatures(ctx)[feature]
 }
 
 // OrgFeatures returns requested feature values that exist for an organization.

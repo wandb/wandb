@@ -138,6 +138,23 @@ func TestInvalidResponse_NilFeature(t *testing.T) {
 	assert.Contains(t, logs.String(), "nil feature in response")
 }
 
+func TestLoad_RetriesAfterPartialResponse(t *testing.T) {
+	mockGQL := gqlmock.NewMockClient()
+	mockGQL.StubAnyOnce(`{
+		"serverInfo": {"features": [{"name": "ARTIFACT_TAGS", "isEnabled": true}, null]}
+	}`)
+	featureProvider := featurechecker.New(
+		mockGQL,
+		observabilitytest.NewTestLogger(t),
+	)
+
+	assert.False(t, featureProvider.Load(t.Context()))
+	stubServerFeaturesQuery(mockGQL)
+	assert.True(t, featureProvider.Enabled(t.Context(), spb.ServerFeature_CLIENT_IDS))
+	assert.False(t, featureProvider.Enabled(t.Context(), spb.ServerFeature_ARTIFACT_TAGS))
+	assert.Len(t, mockGQL.AllRequests(), 2)
+}
+
 func TestLoad_CachesFeatures(t *testing.T) {
 	mockGQL := gqlmock.NewMockClient()
 	stubServerFeaturesQuery(mockGQL)
