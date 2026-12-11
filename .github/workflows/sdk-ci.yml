@@ -94,14 +94,23 @@ jobs:
             parquet-rust-wrapper
             symon
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check Symon formatting
+        working-directory: symon
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal --component rustfmt --no-self-update
+          cargo +1.88.0 fmt --check
       - name: Test parquet-rust-wrapper
         working-directory: parquet-rust-wrapper
         run: cargo test --verbose
       - name: Test wandb-symon
         working-directory: symon
+        run: cargo test --verbose
+      - name: Check generated Symon protobuf bindings
         run: |
-          cargo test --verbose
-          cargo check --features build-proto --bin build_proto
+          ./core/api/proto/install-protoc.sh 34.1
+          PROTOC="$HOME/.local/bin/protoc" ./symon/tools/generate-proto.sh
+          git add --intent-to-add symon/src
+          git diff --exit-code -- symon/src
 
   code-check:
     name: Code checks
