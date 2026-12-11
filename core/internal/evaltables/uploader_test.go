@@ -286,7 +286,17 @@ func TestEncode_RejectsRowsThatDontFitColumns(t *testing.T) {
 				ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_NUMBER,
 			},
 			row:     &spb.EvalTableRow{Input: values(numberValue(math.NaN()))},
-			wantErr: `field "a": json: unsupported value: NaN`,
+			wantErr: `field "a": unsupported number NaN`,
+		},
+		{
+			name: "infinity",
+			field: &spb.EvalTableField{
+				Source:    spb.EvalTableField_SOURCE_INPUT,
+				Name:      "a",
+				ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_NUMBER,
+			},
+			row:     &spb.EvalTableRow{Input: values(numberValue(math.Inf(1)))},
+			wantErr: `field "a": unsupported number +Inf`,
 		},
 	}
 
