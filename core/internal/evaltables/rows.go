@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/wandb/wandb/core/internal/evaltables/media"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -15,10 +16,16 @@ import (
 type rowColumn struct {
 	name      string
 	valueType spb.EvalTableValueType
+
+	// mediaType is the column's W&B media type, or empty if it isn't a
+	// media column.
+	mediaType string
 }
 
 // rowEncoder writes the CES row JSON of an EvalTable's typed rows.
 type rowEncoder struct {
+	mediaConverter *media.Converter
+
 	inputs  []rowColumn
 	outputs []rowColumn
 	scores  []rowColumn
@@ -147,6 +154,11 @@ func (e *rowEncoder) encodeValue(
 			return nil, errors.New("invalid JSON")
 		}
 		return json.RawMessage(value.JsonValue), nil
+	case *spb.EvalTableValue_WandbMediaJson:
+		return e.mediaConverter.Convert(
+			json.RawMessage(value.WandbMediaJson),
+			column.mediaType,
+		)
 	default:
 		return nil, nil
 	}
@@ -156,6 +168,15 @@ func (e *rowEncoder) encodeValue(
 //
 // Null fits any column, and integers fit "number" columns too.
 func (c rowColumn) fits(value *spb.EvalTableValue) bool {
+	if c.mediaType != "" {
+		switch value.GetValue().(type) {
+		case nil, *spb.EvalTableValue_WandbMediaJson:
+			return true
+		default:
+			return false
+		}
+	}
+
 	switch value.GetValue().(type) {
 	case nil:
 		return true
@@ -195,6 +216,9 @@ func valueKind(value *spb.EvalTableValue) string {
 }
 
 func columnKind(column rowColumn) string {
+	if column.mediaType != "" {
+		return column.mediaType + " column"
+	}
 	name := strings.TrimPrefix(column.valueType.String(), "EVAL_TABLE_VALUE_TYPE_")
 	return fmt.Sprintf("%q column", strings.ToLower(name))
 }
