@@ -356,6 +356,23 @@ def test_image_seq_to_json_after_local_file_removed(mock_run):
     }
 
 
+def test_image_seq_to_json_reads_dimensions_when_cache_is_incomplete(
+    mock_run, monkeypatch, caplog
+):
+    run = mock_run()
+    first = wandb.Image(np.ones((2, 3)))
+    second = wandb.Image(np.ones((2, 3)))
+    first.bind_to_run(run, "test", 0, 0)
+    second.bind_to_run(run, "test", 0, 1)
+    monkeypatch.setattr(first, "_width", None)
+    monkeypatch.setattr(second, "_height", None)
+
+    metadata = wandb.Image.seq_to_json([first, second], run, "test", 0)
+
+    assert (metadata["width"], metadata["height"]) == (3, 2)
+    assert "Images sizes do not match" not in caplog.text
+
+
 def test_max_images(mock_run):
     run = mock_run()
     large_image = np.random.randint(255, size=(10, 10))

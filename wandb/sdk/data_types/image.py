@@ -532,6 +532,16 @@ class Image(BatchableMedia):
                 f"Un-supported shape for image conversion {list(data.shape)}"
             )
 
+    def _dimensions(self) -> tuple[int | None, int | None]:
+        # A published image may no longer have a local file to reopen.
+        if self._width is not None and self._height is not None:
+            return self._width, self._height
+
+        image = self.image
+        if image is not None:
+            return image.size
+        return self._width, self._height
+
     @classmethod
     def seq_to_json(
         cls: type[Image],
@@ -561,10 +571,10 @@ class Image(BatchableMedia):
                 )
 
         num_images_to_log = len(seq)
-        width, height = seq[0]._width, seq[0]._height
+        width, height = seq[0]._dimensions()
         format = jsons[0]["format"]
 
-        if any(img._width != width or img._height != height for img in seq):
+        if any(img._dimensions() != (width, height) for img in seq):
             logging.warning(
                 "Images sizes do not match. This will causes images to be display incorrectly in the UI."
             )
