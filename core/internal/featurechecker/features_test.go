@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/stretchr/testify/assert"
@@ -138,6 +139,72 @@ func TestInvalidResponse_NilFeature(t *testing.T) {
 	assert.Contains(t, logs.String(), "nil feature in response")
 }
 
+func TestLoad_RetriesAfterPartialResponse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mockGQL := gqlmock.NewMockClient()
+		mockGQL.StubAnyOnce(`{"serverInfo": {"features": [
+			{"name": "ARTIFACT_TAGS", "isEnabled": true}, null,
+			{"name": "LARGE_FILENAMES", "isEnabled": true}
+		]}}`)
+		fp := featurechecker.New(mockGQL, observabilitytest.NewTestLogger(t))
+		assert.False(t, fp.Load(t.Context()))
+
+		for range 5 {
+			assert.True(t, fp.Enabled(t.Context(), spb.ServerFeature_ARTIFACT_TAGS))
+			assert.True(t, fp.Enabled(t.Context(), spb.ServerFeature_LARGE_FILENAMES))
+			assert.False(t, fp.Enabled(t.Context(), spb.ServerFeature_CLIENT_IDS))
+		}
+		assert.Len(t, mockGQL.AllRequests(), 1)
+
+		time.Sleep(time.Minute)
+		mockGQL.StubAnyOnce(`{"serverInfo": {"features": null}}`)
+		assert.False(t, fp.Load(t.Context()))
+		assert.True(t, fp.Enabled(t.Context(), spb.ServerFeature_ARTIFACT_TAGS))
+		assert.Len(t, mockGQL.AllRequests(), 2)
+
+		time.Sleep(time.Minute)
+		stubServerFeaturesQuery(mockGQL)
+		assert.True(t, fp.Enabled(t.Context(), spb.ServerFeature_CLIENT_IDS))
+		assert.False(t, fp.Enabled(t.Context(), spb.ServerFeature_ARTIFACT_TAGS))
+		assert.False(t, fp.Enabled(t.Context(), spb.ServerFeature_LARGE_FILENAMES))
+		assert.Len(t, mockGQL.AllRequests(), 3)
+	})
+}
+
+func TestEnabled_CachedFeatureDuringRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mockGQL := gqlmock.NewMockClient()
+		mockGQL.StubAnyOnce(`{"serverInfo": {"features": [
+			{"name": "CLIENT_IDS", "isEnabled": true}, null
+		]}}`)
+		fp := featurechecker.New(mockGQL, observabilitytest.NewTestLogger(t))
+		assert.False(t, fp.Load(t.Context()))
+
+		time.Sleep(time.Minute)
+		mockGQL.StubAnyHang()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		go fp.Load(ctx)
+		synctest.Wait()
+		assert.Len(t, mockGQL.AllRequests(), 2)
+		assert.True(t, fp.Enabled(t.Context(), spb.ServerFeature_CLIENT_IDS))
+		assert.NoError(t, ctx.Err(), "known flag should be available while refreshing")
+		cancel()
+		synctest.Wait()
+		assert.False(t, fp.Load(t.Context()))
+		assert.Len(t, mockGQL.AllRequests(), 2, "allow time for GraphQL to recover")
+	})
+}
+
+func TestLoad_CachesEmptyList(t *testing.T) {
+	mockGQL := gqlmock.NewMockClient()
+	mockGQL.StubAnyOnce(`{"serverInfo": {"features": []}}`)
+	fp := featurechecker.New(mockGQL, observabilitytest.NewTestLogger(t))
+	assert.True(t, fp.Load(t.Context()))
+	assert.False(t, fp.Enabled(t.Context(), spb.ServerFeature_CLIENT_IDS))
+	assert.Len(t, mockGQL.AllRequests(), 1)
+}
+
 func TestLoad_CachesFeatures(t *testing.T) {
 	mockGQL := gqlmock.NewMockClient()
 	stubServerFeaturesQuery(mockGQL)
@@ -220,7 +287,7 @@ func TestResponseOriginHeader(t *testing.T) {
 	const notListed = `[
 		{"name": "FILESTREAM_GZIP", "isEnabled": true}
 	]`
-	// A null entry stops reading the list but keeps the features before it.
+	// A null entry leaves the other features usable.
 	const cutShort = `[
 		{"name": "FILESTREAM_GZIP", "isEnabled": true},
 		{"name": "RESPONSE_ORIGIN_HEADER", "isEnabled": true},

@@ -412,13 +412,20 @@ type featuresTestServer struct {
 
 	requests int
 
-	server *httptest.Server
+	server   *httptest.Server
+	features string
 }
 
 func newFeaturesTestServer(t *testing.T) *featuresTestServer {
 	t.Helper()
+	return newFeaturesTestServerWithList(t,
+		`[{"name": "RESPONSE_ORIGIN_HEADER", "isEnabled": true}]`)
+}
 
-	s := &featuresTestServer{}
+func newFeaturesTestServerWithList(t *testing.T, features string) *featuresTestServer {
+	t.Helper()
+
+	s := &featuresTestServer{features: features}
 	s.server = httptest.NewServer(http.HandlerFunc(s.handle))
 	t.Cleanup(s.server.Close)
 	return s
@@ -440,8 +447,7 @@ func (s *featuresTestServer) handle(w http.ResponseWriter, _ *http.Request) {
 
 	w.Header().Set(api.ServerHeader, api.ServerHeaderValue)
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(`{"data": {"serverInfo": {"features": [` +
-		`{"name": "RESPONSE_ORIGIN_HEADER", "isEnabled": true}]}}}`))
+	_, _ = w.Write([]byte(`{"data": {"serverInfo": {"features": ` + s.features + `}}}`))
 }
 
 // setFailStatus makes later requests fail with the status, or succeed if it
@@ -854,8 +860,16 @@ func TestResponseOrigin_FeaturesLoadedBeforeOutage(t *testing.T) {
 // first upload, and nothing queries GraphQL again. A later outage is still
 // retried.
 func TestResponseOrigin_FeaturesLoadedAtStart(t *testing.T) {
+	testFeaturesLoadedAtStart(t, newFeaturesTestServer(t))
+}
+
+func TestResponseOrigin_PartialFeaturesLoadedAtStart(t *testing.T) {
+	testFeaturesLoadedAtStart(t, newFeaturesTestServerWithList(t,
+		`[{"name": "RESPONSE_ORIGIN_HEADER", "isEnabled": true}, null]`))
+}
+
+func testFeaturesLoadedAtStart(t *testing.T, features *featuresTestServer) {
 	s := newOriginTestServer(t, markedOK)
-	features := newFeaturesTestServer(t)
 	opts := defaultOriginOptions()
 	opts.featureProvider = features.provider(t)
 	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
