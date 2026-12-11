@@ -133,26 +133,43 @@ func TestResultOnFirstPollEndsSessionWithFatalDone(t *testing.T) {
 }
 
 func TestRepeatedResultEndsSessionWithFatalDone(t *testing.T) {
-	resolver := newTestResolver(t)
-	gomock.InOrder(
-		resolver.EXPECT().
-			Step(gomock.Any(), gomock.Nil()).
-			Return(generationTask()),
-		resolver.EXPECT().
-			Step(gomock.Any(), answering(1)).
-			Return(generationTask()),
-	)
-	machine := newTestStateMachine(t, resolver)
-	first := machine.NextTask(context.Background(), nil)
-	machine.NextTask(context.Background(), resultForSeq(first.TaskSeq))
+	for _, abandonAt := range []string{"before result", "before duplicate", "after terminal"} {
+		t.Run(abandonAt, func(t *testing.T) {
+			resolver := newTestResolver(t)
+			gomock.InOrder(
+				resolver.EXPECT().Step(gomock.Any(), gomock.Nil()).Return(generationTask()),
+				resolver.EXPECT().Step(gomock.Any(), answering(1)).Return(generationTask()),
+			)
+			machine := newTestStateMachine(t, resolver)
+			first := machine.NextTask(t.Context(), nil)
+			result := resultForSeq(first.TaskSeq)
 
-	// Reporting the same result twice would double-apply it.
-	response := machine.NextTask(context.Background(), resultForSeq(first.TaskSeq))
+			// Insert an abandoned delivery at one point in the same sequence.
+			cancelled, cancel := context.WithCancel(t.Context())
+			cancel()
+			abandon := func(at string, want *spb.SweepSchedulerServerNextTaskResponse) {
+				t.Helper()
+				if at == abandonAt {
+					require.Same(t, want, machine.NextTask(cancelled, result))
+				}
+			}
 
-	done := response.GetDone()
-	require.NotNil(t, done)
-	assert.Equal(t,
-		spb.SweepSchedulerServerDoneTask_REASON_FATAL_ERROR, done.Reason)
+			abandon("before result", nil)
+			require.NotNil(t, machine.NextTask(t.Context(), result).GetGeneration())
+
+			abandon("before duplicate", nil)
+			fatal := machine.NextTask(t.Context(), result)
+			require.NotNil(t, fatal.GetDone())
+			require.Equal(
+				t,
+				spb.SweepSchedulerServerDoneTask_REASON_FATAL_ERROR,
+				fatal.GetDone().Reason,
+			)
+
+			abandon("after terminal", fatal)
+			assert.Same(t, fatal, machine.NextTask(t.Context(), result))
+		})
+	}
 }
 
 func TestFatalDoneIsCachedForLaterPolls(t *testing.T) {
