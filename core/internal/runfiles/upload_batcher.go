@@ -1,15 +1,14 @@
 package runfiles
 
 import (
+	"maps"
 	"sync"
 	"time"
 
 	"github.com/wandb/wandb/core/internal/paths"
 )
 
-// uploadBatch maps each path to the cleanup version reserved for that upload.
-// Zero means no version was reserved; savedFile tracks whether to keep the file.
-type uploadBatch map[paths.RelativePath]uint64
+type uploadBatch map[paths.RelativePath]*savedFile
 
 // uploadBatcher helps batch many simultaneous upload operations.
 type uploadBatcher struct {
@@ -33,13 +32,13 @@ type uploadBatcher struct {
 	// How long to wait to collect a batch before sending it.
 	delay time.Duration
 
-	// Callback to upload a list of files with their publication versions.
-	upload func([]paths.RelativePath, uploadBatch)
+	// Callback to upload a batch of files.
+	upload func(uploadBatch)
 }
 
 func newUploadBatcher(
 	delay time.Duration,
-	upload func([]paths.RelativePath, uploadBatch),
+	upload func(uploadBatch),
 ) *uploadBatcher {
 	return &uploadBatcher{
 		done:     make(chan struct{}),
@@ -57,16 +56,14 @@ func (b *uploadBatcher) Add(runPaths uploadBatch) {
 		return
 	}
 	if b.delay == 0 {
-		b.send(runPaths)
+		b.upload(runPaths)
 		return
 	}
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	for path, version := range runPaths {
-		b.runPaths[path] = version
-	}
+	maps.Copy(b.runPaths, runPaths)
 
 	if !b.isQueued {
 		b.isQueued = true
@@ -109,13 +106,5 @@ func (b *uploadBatcher) uploadBatch() {
 	b.runPaths = make(uploadBatch)
 	b.mu.Unlock()
 
-	b.send(batch)
-}
-
-func (b *uploadBatcher) send(batch uploadBatch) {
-	runPaths := make([]paths.RelativePath, 0, len(batch))
-	for runPath := range batch {
-		runPaths = append(runPaths, runPath)
-	}
-	b.upload(runPaths, batch)
+	b.upload(batch)
 }
