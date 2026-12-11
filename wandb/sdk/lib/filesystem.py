@@ -190,7 +190,11 @@ def copy_or_overwrite_changed(source_path: StrPath, target_path: StrPath) -> Str
 
 @contextlib.contextmanager
 def safe_open(
-    path: StrPath, mode: str = "r", *args: Any, **kwargs: Any
+    path: StrPath,
+    mode: str = "r",
+    *args: Any,
+    permissions: int | None = None,
+    **kwargs: Any,
 ) -> Generator[IO, None, None]:
     """Open a file, ensuring any changes only apply atomically after close.
 
@@ -202,6 +206,8 @@ def safe_open(
         - It creates any parent directories that don't exist, rather than raising.
         - In 'x' mode, it checks at the beginning AND end of the write and fails if the
             file exists either time.
+        - If `permissions` is provided (e.g. `0o600`), sets those permissions on the
+            temporary file before moving it into place.
     """
     path = Path(path).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -210,6 +216,8 @@ def safe_open(
         raise FileExistsError(f"{path!s} already exists")
 
     if "r" in mode and "+" not in mode:
+        if permissions is not None:
+            raise ValueError("permissions cannot be set when opening read-only")
         # This is read-only, so we can just open the original file.
         # TODO (hugh): create a reflink and read from that.
         with path.open(mode, *args, **kwargs) as f:
@@ -228,6 +236,9 @@ def safe_open(
             yield f
             f.flush()
             os.fsync(f.fileno())
+
+        if permissions is not None:
+            tmp_path.chmod(permissions)
 
         if "x" in mode:
             # Ensure that if another process has beaten us to writing the file we raise
