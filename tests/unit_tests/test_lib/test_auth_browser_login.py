@@ -26,6 +26,14 @@ from wandb import util
 from wandb.errors import AuthenticationError
 from wandb.sdk.lib import ipython
 from wandb.sdk.lib.wbauth import browser_login
+from wandb.sdk.lib.wbauth.browser_login import browser as browser_mod
+from wandb.sdk.lib.wbauth.browser_login import callback_server
+from wandb.sdk.lib.wbauth.browser_login.login import (
+    _REQUEST_TIMEOUT_SECONDS,
+    CLI_CLIENT_ID,
+    _authorize_url,
+    _exchange_code,
+)
 from wandb.sdk.lib.wbauth.host_url import HostUrl
 
 HOST = HostUrl("https://test-host")
@@ -190,7 +198,7 @@ class FakeBrowser:
 @pytest.fixture
 def browser(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeBrowser]:
     fake = FakeBrowser()
-    monkeypatch.setattr(browser_login, "_open_browser", fake.open)
+    monkeypatch.setattr(browser_mod, "_open_browser", fake.open)
 
     yield fake
 
@@ -207,7 +215,7 @@ def make_token_set(refresh_token: str = "wb_rt_stored") -> browser_login.TokenSe
 
 
 def exchange_code(host: HostUrl, verify: bool | str = True) -> browser_login.TokenSet:
-    return browser_login._exchange_code(
+    return _exchange_code(
         host,
         code="auth-code",
         redirect_uri="http://127.0.0.1/callback",
@@ -233,7 +241,7 @@ def test_login_exchanges_the_code_for_tokens(
     assert sent["path"] == "/oidc/token"
     assert sent["grant_type"] == "authorization_code"
     assert sent["code"] == "auth-code"
-    assert sent["client_id"] == browser_login.CLI_CLIENT_ID
+    assert sent["client_id"] == CLI_CLIENT_ID
 
 
 def test_loopback_hands_the_tab_off_to_the_success_page(
@@ -302,14 +310,14 @@ def test_login_pages_are_served_from_the_host_root(
 ):
     host = HostUrl("https://test-host", app_url=app_url)
 
-    authorize_url = browser_login._authorize_url(
+    authorize_url = _authorize_url(
         host, redirect_uri="http://127.0.0.1/callback", state="s", challenge="c"
     )
-    with browser_login._CallbackServer(
+    with callback_server._CallbackServer(
         host,
         "s",
         _unused_exchange,
-        request_timeout=browser_login._REQUEST_TIMEOUT_SECONDS,
+        request_timeout=_REQUEST_TIMEOUT_SECONDS,
     ) as server:
         assert server.success_url == f"{root}/cli-login-success"
         assert server.cancelled_url == f"{root}/cli-login-cancelled"
@@ -324,11 +332,11 @@ def test_callback_server_does_not_look_up_its_hostname(
 
     monkeypatch.setattr(socket, "getfqdn", getfqdn)
 
-    with browser_login._CallbackServer(
+    with callback_server._CallbackServer(
         HOST,
         "s",
         _unused_exchange,
-        request_timeout=browser_login._REQUEST_TIMEOUT_SECONDS,
+        request_timeout=_REQUEST_TIMEOUT_SECONDS,
     ) as server:
         assert server.redirect_uri.startswith("http://127.0.0.1:")
 
@@ -370,7 +378,7 @@ def test_callback_server_is_not_stalled_by_an_idle_connection():
     def exchange(params: dict[str, list[str]]) -> browser_login.TokenSet:
         return make_token_set()
 
-    with browser_login._CallbackServer(
+    with callback_server._CallbackServer(
         HOST, "s", exchange, request_timeout=0.1
     ) as server:
         with (
@@ -382,7 +390,7 @@ def test_callback_server_is_not_stalled_by_an_idle_connection():
                 )
             ),
         ):
-            tokens = browser_login._wait_for_login(server, timeout=10)
+            tokens = callback_server._wait_for_login(server, timeout=10)
 
     assert tokens == make_token_set()
 
@@ -391,16 +399,16 @@ def test_callback_server_is_not_stalled_by_an_idle_connection():
 # if the login's deadline did not bound it.
 @pytest.mark.timeout(10)
 def test_login_deadline_bounds_an_idle_connection():
-    with browser_login._CallbackServer(
+    with callback_server._CallbackServer(
         HOST, "s", _unused_exchange, request_timeout=600
     ) as server:
         with socket.create_connection(server.server_address):
             with pytest.raises(TimeoutError):
-                browser_login._wait_for_login(server, timeout=0.3)
+                callback_server._wait_for_login(server, timeout=0.3)
 
 
 def test_login_times_out_waiting_for_the_browser(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(browser_login, "_open_browser", lambda url: True)
+    monkeypatch.setattr(browser_mod, "_open_browser", lambda url: True)
 
     with pytest.raises(TimeoutError):
         browser_login.login(host=HOST, timeout=0.1)
@@ -456,7 +464,7 @@ def test_revoke_sends_the_refresh_token(oauth_server: FakeOAuthBackend):
 
     [sent] = oauth_server.received
     assert sent["path"] == "/oidc/revoke"
-    assert sent["client_id"] == browser_login.CLI_CLIENT_ID
+    assert sent["client_id"] == CLI_CLIENT_ID
     assert sent["token"] == "wb_rt_stored"
     assert sent["token_type_hint"] == "refresh_token"
 
@@ -668,9 +676,9 @@ def browser_available(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     monkeypatch.setattr(ipython, "in_jupyter", lambda: False)
     monkeypatch.setattr(util, "_is_databricks", lambda: False)
-    monkeypatch.setattr(browser_login.webbrowser, "get", lambda: object())
+    monkeypatch.setattr(browser_mod.webbrowser, "get", lambda: object())
     monkeypatch.setattr(
-        browser_login,
+        browser_mod,
         "sys",
         types.SimpleNamespace(
             platform="linux",
@@ -709,32 +717,32 @@ def test_can_open_browser_when_nothing_prevents_it(browser_available: None):
             id="databricks",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys.stdin, "isatty", lambda: False),
+            lambda mp: mp.setattr(browser_mod.sys.stdin, "isatty", lambda: False),
             id="stdin-not-a-tty",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys.stderr, "isatty", lambda: False),
+            lambda mp: mp.setattr(browser_mod.sys.stderr, "isatty", lambda: False),
             id="stderr-not-a-tty",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys, "stdin", None),
+            lambda mp: mp.setattr(browser_mod.sys, "stdin", None),
             id="stdin-is-none",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys, "stderr", None),
+            lambda mp: mp.setattr(browser_mod.sys, "stderr", None),
             id="stderr-is-none",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys.stdin, "isatty", _closed_isatty),
+            lambda mp: mp.setattr(browser_mod.sys.stdin, "isatty", _closed_isatty),
             id="stdin-is-closed",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys.stderr, "isatty", _closed_isatty),
+            lambda mp: mp.setattr(browser_mod.sys.stderr, "isatty", _closed_isatty),
             id="stderr-is-closed",
         ),
         pytest.param(lambda mp: mp.delenv("DISPLAY"), id="no-display"),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.webbrowser, "get", _no_browser),
+            lambda mp: mp.setattr(browser_mod.webbrowser, "get", _no_browser),
             id="no-browser",
         ),
     ],
