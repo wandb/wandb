@@ -17,7 +17,7 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote
 
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int32Value, StringValue
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo
 from typing_extensions import Self, override
 
 import wandb
@@ -92,6 +92,8 @@ This is used for types that can't be deep-copied safely and aren't obviously
 immutable. For example, `deepcopy(threading.Event().set)` raises an error,
 so a Callable can't be deep-copied.
 """
+
+_BRANCHING_SETTINGS = ("fork_from", "resume", "resume_from")
 
 
 class Settings(BaseModel, validate_assignment=True):
@@ -1128,21 +1130,25 @@ class Settings(BaseModel, validate_assignment=True):
                 new_values[key] = values[key]
         return new_values
 
-    @model_validator(mode="after")
-    def validate_mutual_exclusion_of_branching_args(self) -> Self:
-        """Check if `fork_from`, `resume`, and `resume_from` are mutually exclusive.
+    @field_validator(*_BRANCHING_SETTINGS, mode="after")
+    @classmethod
+    def validate_mutual_exclusion_of_branching_args(
+        cls, value: RunMoment | str | None, info: ValidationInfo
+    ) -> RunMoment | str | None:
+        """Reject conflicting branch settings before committing a field assignment.
 
         <!-- lazydoc-ignore -->
         """
-        if (
-            sum(o is not None for o in [self.fork_from, self.resume, self.resume_from])
-            > 1
+        if value is not None and any(
+            info.data.get(field) is not None
+            for field in _BRANCHING_SETTINGS
+            if field != info.field_name
         ):
             raise ValueError(
                 "`fork_from`, `resume`, or `resume_from` are mutually exclusive. "
                 "Please specify only one of them."
             )
-        return self
+        return value
 
     @model_validator(mode="after")
     def validate_skip_transaction_log(self):
