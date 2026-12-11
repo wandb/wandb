@@ -567,7 +567,7 @@ func validateLeetArgs(fs *flag.FlagSet, cmd *leetCommand, opts *leetOptions) err
 		return fmt.Errorf("unexpected argument %q", fs.Arg(maxArgs))
 	}
 
-	opts.wandbDir = fs.Arg(0)
+	opts.wandbDir = leet.WandbDir(fs.Arg(0))
 	if cmd.validate == nil {
 		return nil
 	}
