@@ -576,6 +576,7 @@ func TestGenerationFollowsTheSweepStateWithoutWritingItBack(t *testing.T) {
 	for state, reason := range map[string]*spb.SweepSchedulerServerDoneTask_Reason{
 		"RUNNING":  nil,
 		"PAUSED":   nil,
+		"STOPPING": nil,
 		"PENDING":  nil,
 		"GARBLED":  nil, // a state this build does not know
 		"FINISHED": done(spb.SweepSchedulerServerDoneTask_REASON_SWEEP_FINISHED),
@@ -595,7 +596,7 @@ func TestGenerationFollowsTheSweepStateWithoutWritingItBack(t *testing.T) {
 				generation := task.GetGeneration()
 				require.NotNil(t, generation,
 					"the loop must keep scheduling under %q", state)
-				if state == "PAUSED" {
+				if state == "PAUSED" || state == "STOPPING" {
 					// Running runs stay alive, but nothing new starts.
 					assert.Zero(t, generation.AskUpTo)
 				} else {
