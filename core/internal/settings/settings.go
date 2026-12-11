@@ -3,11 +3,9 @@ package settings
 
 import (
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/wandb/wandb/core/internal/clients"
@@ -91,18 +89,9 @@ func (s *Settings) IsSharedMode() bool {
 	return s.Proto.XShared.GetValue()
 }
 
-// FileStreamHistoryEncoding returns the normalized history upload encoding.
-func (s *Settings) FileStreamHistoryEncoding(logger *slog.Logger) string {
-	switch strings.ToLower(strings.TrimSpace(s.Proto.GetXFileStreamHistoryEncoding().GetValue())) {
-	case "proto+v1":
-		return "proto+v1"
-	case "jsonl":
-	default:
-		if s.Proto.GetXFileStreamHistoryEncoding() != nil {
-			logger.Warn("Ignoring unsupported x_file_stream_history_encoding. Using 'jsonl'.")
-		}
-	}
-	return "jsonl"
+// IsFileStreamHistoryProtoV1 reports whether filestream history uses the proto+v1 encoding.
+func (s *Settings) IsFileStreamHistoryProtoV1() bool {
+	return s.Proto.GetXFileStreamHistoryEncoding().GetValue() == "proto+v1"
 }
 
 // IsHistoryValueEncodingTyped reports whether history records include typed values.
