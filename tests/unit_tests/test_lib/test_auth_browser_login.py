@@ -305,7 +305,12 @@ def test_login_pages_are_served_from_the_host_root(
     authorize_url = browser_login._authorize_url(
         host, redirect_uri="http://127.0.0.1/callback", state="s", challenge="c"
     )
-    with browser_login._CallbackServer(host, "s", _unused_exchange) as server:
+    with browser_login._CallbackServer(
+        host,
+        "s",
+        _unused_exchange,
+        request_timeout=browser_login._REQUEST_TIMEOUT_SECONDS,
+    ) as server:
         assert server.success_url == f"{root}/cli-login-success"
         assert server.cancelled_url == f"{root}/cli-login-cancelled"
     assert authorize_url.startswith(f"{consent}?")
@@ -319,7 +324,12 @@ def test_callback_server_does_not_look_up_its_hostname(
 
     monkeypatch.setattr(socket, "getfqdn", getfqdn)
 
-    with browser_login._CallbackServer(HOST, "s", _unused_exchange) as server:
+    with browser_login._CallbackServer(
+        HOST,
+        "s",
+        _unused_exchange,
+        request_timeout=browser_login._REQUEST_TIMEOUT_SECONDS,
+    ) as server:
         assert server.redirect_uri.startswith("http://127.0.0.1:")
 
 

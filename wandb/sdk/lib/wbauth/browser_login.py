@@ -105,7 +105,9 @@ def login(
             verify=verify,
         )
 
-    with _CallbackServer(host, state, exchange) as server:
+    with _CallbackServer(
+        host, state, exchange, request_timeout=_REQUEST_TIMEOUT_SECONDS
+    ) as server:
         authorize_url = _authorize_url(
             host,
             redirect_uri=server.redirect_uri,
@@ -460,7 +462,7 @@ class _CallbackServer(socketserver.TCPServer):
         state: str,
         exchange: Callable[[dict[str, list[str]]], TokenSet],
         *,
-        request_timeout: float = _REQUEST_TIMEOUT_SECONDS,
+        request_timeout: float,
     ) -> None:
         super().__init__(("127.0.0.1", 0), _CallbackHandler)
         self.state = state
