@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/wandb/simplejsonext"
+	"google.golang.org/protobuf/proto"
 
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -16,6 +17,31 @@ type StatsUpdate struct {
 }
 
 func (u *StatsUpdate) Apply(ctx UpdateContext) error {
+	// Override the default max line length if the user has set a custom value.
+	maxLineBytes := ctx.Settings.GetFileStreamMaxLineBytes()
+	if maxLineBytes == 0 {
+		maxLineBytes = defaultMaxFileLineBytes
+	}
+
+	if sample := u.Record.GetSample(); sample != nil && ctx.UseProto() {
+		// A typed sample takes the place of one events line, so it has
+		// the same size limit.
+		if size := proto.Size(sample); size > int(maxLineBytes) {
+			ctx.Logger.CaptureWarn(
+				"filestream: system metrics sample too large, skipping",
+				"len", size,
+				"max", maxLineBytes,
+			)
+		} else {
+			ctx.MakeRequest(&FileStreamRequest{
+				SystemMetrics:          []*spb.SystemMetricsSample{sample},
+				SystemMetricsSizeBytes: size,
+				SystemMetricsStartTime: u.StartTime,
+			})
+		}
+		return nil
+	}
+
 	row := make(map[string]interface{})
 
 	row["_wandb"] = true
@@ -39,12 +65,6 @@ func (u *StatsUpdate) Apply(ctx UpdateContext) error {
 	}
 
 	line, err := simplejsonext.Marshal(row)
-
-	// Override the default max line length if the user has set a custom value.
-	maxLineBytes := ctx.Settings.GetFileStreamMaxLineBytes()
-	if maxLineBytes == 0 {
-		maxLineBytes = defaultMaxFileLineBytes
-	}
 
 	switch {
 	case err != nil:

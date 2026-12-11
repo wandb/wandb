@@ -19,6 +19,7 @@ import (
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/wboperation"
+	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
 const (
@@ -133,6 +134,9 @@ type fileStream struct {
 	// featureProvider indicates which features the server supports.
 	featureProvider *featurechecker.FeatureProvider
 
+	// useProto checks support for typed system metrics once per stream.
+	useProto func() bool
+
 	// graphqlClient is used to ask whether the backend accepts
 	// incremental summaries.
 	graphqlClient graphql.Client
@@ -244,17 +248,22 @@ func (f *FileStreamFactory) New(
 		beforeRunEndCtx: beforeRunEndCtx,
 		settings:        f.Settings,
 		featureProvider: f.FeatureProvider,
-		graphqlClient:   f.GraphqlClient,
-		logger:          f.Logger,
-		operations:      f.Operations,
-		printer:         f.Printer,
-		apiClient:       apiClient,
-		baseURL:         f.BaseURL,
-		processChan:     make(chan Update, BufferSize),
-		feedbackWait:    &sync.WaitGroup{},
-		deadChanOnce:    &sync.Once{},
-		deadChan:        make(chan struct{}),
-		stats:           f.Stats,
+		useProto: sync.OnceValue(func() bool {
+			ctx, cancel := context.WithTimeout(beforeRunEndCtx, defaultFeatureLookupTimeout)
+			defer cancel()
+			return f.FeatureProvider.Enabled(ctx, spb.ServerFeature_TYPED_SYSTEM_METRICS)
+		}),
+		graphqlClient: f.GraphqlClient,
+		logger:        f.Logger,
+		operations:    f.Operations,
+		printer:       f.Printer,
+		apiClient:     apiClient,
+		baseURL:       f.BaseURL,
+		processChan:   make(chan Update, BufferSize),
+		feedbackWait:  &sync.WaitGroup{},
+		deadChanOnce:  &sync.Once{},
+		deadChan:      make(chan struct{}),
+		stats:         f.Stats,
 
 		unmarked404RetryDeadline: DefaultUnmarked404RetryDeadline,
 		featurePrefetchTimeout:   defaultFeaturePrefetchTimeout,
