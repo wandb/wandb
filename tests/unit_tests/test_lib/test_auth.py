@@ -224,6 +224,16 @@ def test_settings_credentials_are_scoped_to_host():
         authenticate_session(host="https://other.invalid", source="test")
 
 
+def test_session_credentials_are_scoped_to_host():
+    use_explicit_auth(
+        AuthApiKey(host="https://test", api_key="test" * 10),
+        source="test",
+    )
+
+    with pytest.raises(UsageError, match="No API key configured"):
+        authenticate_session(host="https://other.invalid", source="test")
+
+
 def test_jwt_bypasses_validation():
     """Internal client JWTs (3 dot-separated segments) bypass legacy API key validation."""
     jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.HMAC_SIGNATURE_HERE"
