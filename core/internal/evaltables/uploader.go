@@ -44,12 +44,12 @@ func Encode(
 	data *spb.EvalTableData,
 	runPath runbranch.RunPath,
 ) (*EncodedTable, error) {
-	columns, rows, err := encodeColumns(data, runPath)
+	columns, encoder, err := encodeColumns(data, runPath)
 	if err != nil {
 		return nil, usageError{err}
 	}
 
-	cesRows, err := rows.encodeRows(data.GetRows())
+	cesRows, err := encoder.encodeRows(data.GetRows())
 	if err != nil {
 		return nil, usageError{err}
 	}
@@ -72,7 +72,7 @@ func encodeColumns(
 	data *spb.EvalTableData,
 	runPath runbranch.RunPath,
 ) (ces.EvalTableColumnNewParams, *rowEncoder, error) {
-	rows := &rowEncoder{mediaConverter: &media.Converter{RunPath: runPath}}
+	encoder := &rowEncoder{mediaConverter: &media.Converter{RunPath: runPath}}
 
 	type fieldKey struct {
 		source spb.EvalTableField_Source
@@ -131,9 +131,9 @@ func encodeColumns(
 			mediaType: mediaType,
 		}
 		if field.GetSource() == spb.EvalTableField_SOURCE_INPUT {
-			rows.inputs = append(rows.inputs, column)
+			encoder.inputs = append(encoder.inputs, column)
 		} else {
-			rows.outputs = append(rows.outputs, column)
+			encoder.outputs = append(encoder.outputs, column)
 		}
 	}
 
@@ -159,7 +159,7 @@ func encodeColumns(
 			Name:      ces.F(scorer.GetName()),
 			ValueType: ces.F(valueType),
 		})
-		rows.scores = append(rows.scores, rowColumn{
+		encoder.scores = append(encoder.scores, rowColumn{
 			name:      scorer.GetName(),
 			valueType: scorer.GetValueType(),
 		})
@@ -181,5 +181,5 @@ func encodeColumns(
 			len(body), maxRequestBodyBytes)
 	}
 
-	return columns, rows, nil
+	return columns, encoder, nil
 }
