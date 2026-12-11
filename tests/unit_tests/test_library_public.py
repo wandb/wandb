@@ -9,6 +9,8 @@ Todo:
 """
 
 import inspect
+import subprocess
+import sys
 
 import wandb
 
@@ -163,6 +165,27 @@ def test_library_root():
         - SYMBOLS_ANALYTICS
     )
     assert symbol_unknown == set()
+
+
+def test_required_public_api():
+    # Teardown rebinds wandb.log between tests. Check what a fresh import exposes.
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            inspect.cleandoc("""
+                import wandb
+                from wandb.apis.public import Api
+
+                assert wandb.Api is Api
+                assert callable(wandb.log)
+                assert callable(wandb.finish)
+                assert callable(wandb.Run.log)
+                assert callable(wandb.Run.finish)
+            """),
+        ],
+        check=True,
+    )
 
 
 # normal run symbols
