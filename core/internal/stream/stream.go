@@ -2,6 +2,7 @@ package stream
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -164,6 +165,10 @@ func (s *Stream) GetSettings() *settings.Settings {
 
 // start begins processing the stream's input records and producing outputs.
 func (s *Stream) start() error {
+	if s.settings.IsOffline() && s.settings.IsSkipTransactionLog() {
+		return errors.New("cannot skip the transaction log for an offline run")
+	}
+
 	maybeSavedWork, err := s.maybeSavingToTransactionLog(s.handler.OutChan())
 	if err != nil {
 		// Offline runs have no other destination for their records.
