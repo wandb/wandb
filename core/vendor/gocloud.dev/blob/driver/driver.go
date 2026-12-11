@@ -84,6 +84,10 @@ type WriterOptions struct {
 	BufferSize int
 	// MaxConcurrency changes the default concurrency for uploading parts.
 	MaxConcurrency int
+	// SizeHint, if positive, is an upper bound on the number of bytes that
+	// will be written. Drivers may use it to avoid allocating buffers larger
+	// than the blob. Bucket.WriteAll sets it.
+	SizeHint int
 	// CacheControl specifies caching attributes that services may use
 	// when serving the blob.
 	// https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control
@@ -415,9 +419,23 @@ type prefixedBucket struct {
 }
 
 // NewPrefixedBucket returns a Bucket based on b with all keys modified to have
-// prefix.
+// prefix. If b implements DownloaderAt, so does the returned Bucket.
 func NewPrefixedBucket(b Bucket, prefix string) Bucket {
-	return &prefixedBucket{base: b, prefix: prefix}
+	pb := &prefixedBucket{base: b, prefix: prefix}
+	if d, ok := b.(DownloaderAt); ok {
+		return &prefixedDownloaderAtBucket{prefixedBucket: pb, d: d}
+	}
+	return pb
+}
+
+// prefixedDownloaderAtBucket is a prefixedBucket whose base implements DownloaderAt.
+type prefixedDownloaderAtBucket struct {
+	*prefixedBucket
+	d DownloaderAt
+}
+
+func (b *prefixedDownloaderAtBucket) DownloadAt(ctx context.Context, key string, w io.WriterAt, opts *ReaderOptions) error {
+	return b.d.DownloadAt(ctx, b.prefix+key, w, opts)
 }
 
 func (b *prefixedBucket) ErrorCode(err error) gcerrors.ErrorCode { return b.base.ErrorCode(err) }
@@ -474,8 +492,23 @@ type singleKeyBucket struct {
 }
 
 // NewSingleKeyBucket returns a Bucket based on b that always references key.
+// If b implements DownloaderAt, so does the returned Bucket.
 func NewSingleKeyBucket(b Bucket, key string) Bucket {
-	return &singleKeyBucket{base: b, key: key}
+	sb := &singleKeyBucket{base: b, key: key}
+	if d, ok := b.(DownloaderAt); ok {
+		return &singleKeyDownloaderAtBucket{singleKeyBucket: sb, d: d}
+	}
+	return sb
+}
+
+// singleKeyDownloaderAtBucket is a singleKeyBucket whose base implements DownloaderAt.
+type singleKeyDownloaderAtBucket struct {
+	*singleKeyBucket
+	d DownloaderAt
+}
+
+func (b *singleKeyDownloaderAtBucket) DownloadAt(ctx context.Context, _ string, w io.WriterAt, opts *ReaderOptions) error {
+	return b.d.DownloadAt(ctx, b.key, w, opts)
 }
 
 func (b *singleKeyBucket) ErrorCode(err error) gcerrors.ErrorCode { return b.base.ErrorCode(err) }

@@ -13,9 +13,6 @@ body:
         see if an issue [already exists](https://github.com/wandb/wandb/issues?q=is%3Aissue+sort%3Acreated-desc+) for
         your feature.
 
-        We are also happy to accept contributions from our users. For more details see
-        [here](https://github.com/wandb/wandb/blob/master/CONTRIBUTING.md).
-
   - type: textarea
     attributes:
       label: Description

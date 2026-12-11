@@ -544,11 +544,8 @@ class OpenTelemetryProxy:
         Args:
             settings: The settings to use to configure the proxy.
         """
-        import requests
-
         self._pid = pid or os.getpid()
         self._settings = settings
-        self._session = requests.Session()
 
         # Counters are cached by name so the same instrument is reused across
         # calls, avoiding duplicate-instrument warnings from the SDK.
@@ -567,6 +564,17 @@ class OpenTelemetryProxy:
         # Whether the server exposes the proxy API, or None until the first
         # export probes it.
         self._server_supports_proxy: bool | None = None
+
+    @functools.cached_property
+    def _session(self) -> requests.Session:
+        """The HTTP session for exports.
+
+        Created on the first export, so that building the proxy does not
+        import `requests`.
+        """
+        import requests
+
+        return requests.Session()
 
     def _server_supported(self) -> bool:
         """Return whether the server supports the proxy API, probing on first use.

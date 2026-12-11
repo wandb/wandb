@@ -1214,7 +1214,7 @@ func (b *Bucket) WriteAll(ctx context.Context, key string, p []byte, opts *Write
 		sum := md5.Sum(p)
 		optsToUse.ContentMD5 = sum[:]
 	}
-	w, err := b.NewWriter(ctx, key, &optsToUse)
+	w, err := b.newWriter(ctx, key, &optsToUse, max(len(p), 1))
 	if err != nil {
 		return err
 	}
@@ -1255,6 +1255,11 @@ func (b *Bucket) Upload(ctx context.Context, key string, r io.Reader, opts *Writ
 // The caller must call Close on the returned Writer, even if the write is
 // aborted.
 func (b *Bucket) NewWriter(ctx context.Context, key string, opts *WriterOptions) (_ *Writer, err error) {
+	return b.newWriter(ctx, key, opts, 0)
+}
+
+// newWriter is NewWriter with a driver.WriterOptions.SizeHint.
+func (b *Bucket) newWriter(ctx context.Context, key string, opts *WriterOptions, sizeHint int) (_ *Writer, err error) {
 	if !utf8.ValidString(key) {
 		return nil, gcerr.Newf(gcerr.InvalidArgument, nil, "blob: NewWriter key must be a valid UTF-8 string: %q", key)
 	}
@@ -1269,6 +1274,7 @@ func (b *Bucket) NewWriter(ctx context.Context, key string, opts *WriterOptions)
 		ContentMD5:                  opts.ContentMD5,
 		BufferSize:                  opts.BufferSize,
 		MaxConcurrency:              opts.MaxConcurrency,
+		SizeHint:                    sizeHint,
 		BeforeWrite:                 opts.BeforeWrite,
 		DisableContentTypeDetection: opts.DisableContentTypeDetection,
 		IfNotExist:                  opts.IfNotExist,
@@ -1340,7 +1346,7 @@ func (b *Bucket) NewWriter(ctx context.Context, key string, opts *WriterOptions)
 		w.opts = dopts
 		w.buf = bytes.NewBuffer([]byte{})
 	}
-	_, file, lineno, ok := runtime.Caller(1)
+	_, file, lineno, ok := runtime.Caller(2)
 	runtime.SetFinalizer(w, func(w *Writer) {
 		if !w.closed {
 			var caller string
@@ -1675,6 +1681,83 @@ type BucketURLOpener interface {
 // The zero value is a multiplexer with no registered schemes.
 type URLMux struct {
 	schemes openurl.SchemeMap
+
+	mu      sync.Mutex
+	options *URLOpenerOptions // set by SetOptions; nil means the zero value
+}
+
+// URLOpenerOptions holds options that a URLMux passes to the URL openers it
+// calls. Drivers read them with GetURLOpenerOptions.
+type URLOpenerOptions struct {
+	// ConfigureHTTPTransport, if non-nil, is called by drivers that use HTTP
+	// with the scheme of the URL being opened (for example, "s3", "gs" or
+	// "azblob") and the *http.Transport they will use, which holds the
+	// driver's defaults. It should change only the fields it needs, for
+	// example MaxIdleConnsPerHost or MaxConnsPerHost to size the connection
+	// pool. Use the scheme to configure each driver differently.
+	//
+	// See each driver's package documentation for which transport it passes,
+	// and which buckets share it.
+	ConfigureHTTPTransport func(scheme string, t *http.Transport)
+}
+
+// SetOptions sets the options that mux passes to the URL openers it calls
+// from OpenBucket and OpenBucketURL. opts is copied; nil resets them to the
+// zero value.
+//
+// To set options for blob.OpenBucket, call it on DefaultURLMux, before
+// opening any bucket:
+//
+//	blob.DefaultURLMux().SetOptions(&blob.URLOpenerOptions{
+//		ConfigureHTTPTransport: func(scheme string, t *http.Transport) {
+//			t.MaxIdleConnsPerHost = 64
+//		},
+//	})
+//
+// The options are passed to the URL opener each time a bucket is opened.
+// Buckets that are already open are never affected. Some URL openers build a
+// client the first time they open a bucket, and reuse it for every bucket
+// they open after that; for those openers, options set after their first
+// bucket was opened have no effect, even on buckets opened later. To make
+// sure the options apply to every bucket, call SetOptions before opening any.
+// Each driver's package documentation says whether its URL opener reuses a
+// client.
+func (mux *URLMux) SetOptions(opts *URLOpenerOptions) {
+	var o *URLOpenerOptions
+	if opts != nil {
+		c := *opts
+		o = &c
+	}
+	mux.mu.Lock()
+	mux.options = o
+	mux.mu.Unlock()
+}
+
+// optionsKey is the context key for the URLOpenerOptions.
+type optionsKey struct{}
+
+// open returns a copy of ctx carrying mux's options, for the URL opener.
+func (mux *URLMux) open(ctx context.Context) context.Context {
+	mux.mu.Lock()
+	opts := mux.options
+	mux.mu.Unlock()
+	if opts == nil {
+		opts = &URLOpenerOptions{}
+	}
+	return context.WithValue(ctx, optionsKey{}, opts)
+}
+
+// GetURLOpenerOptions returns the options that the URLMux calling a URL
+// opener set with SetOptions. It never returns nil: if ctx has no options,
+// for example because the opener was called directly rather than by a
+// URLMux, it returns the zero value. The result must not be modified.
+//
+// It is intended for driver packages, which call it from OpenBucketURL.
+func GetURLOpenerOptions(ctx context.Context) *URLOpenerOptions {
+	if opts, ok := ctx.Value(optionsKey{}).(*URLOpenerOptions); ok {
+		return opts
+	}
+	return &URLOpenerOptions{}
 }
 
 // BucketSchemes returns a sorted slice of the registered Bucket schemes.
@@ -1692,6 +1775,7 @@ func (mux *URLMux) RegisterBucket(scheme string, opener BucketURLOpener) {
 // OpenBucket calls OpenBucketURL with the URL parsed from urlstr.
 // OpenBucket is safe to call from multiple goroutines.
 func (mux *URLMux) OpenBucket(ctx context.Context, urlstr string) (*Bucket, error) {
+	ctx = mux.open(ctx)
 	opener, u, err := mux.schemes.FromString("Bucket", urlstr)
 	if err != nil {
 		return nil, err
@@ -1702,6 +1786,7 @@ func (mux *URLMux) OpenBucket(ctx context.Context, urlstr string) (*Bucket, erro
 // OpenBucketURL dispatches the URL to the opener that is registered with the
 // URL's scheme. OpenBucketURL is safe to call from multiple goroutines.
 func (mux *URLMux) OpenBucketURL(ctx context.Context, u *url.URL) (*Bucket, error) {
+	ctx = mux.open(ctx)
 	opener, err := mux.schemes.FromURL("Bucket", u)
 	if err != nil {
 		return nil, err
@@ -1792,7 +1877,8 @@ func PrefixedBucket(bucket *Bucket, prefix string) *Bucket {
 	return NewBucket(driver.NewPrefixedBucket(bucket.b, prefix))
 }
 
-// SingleKeyBucket returns a *Bucket based on b that always references singleKey.
+// SingleKeyBucket returns a *Bucket based on b that always references singleKey;
+// The key parameter to bucket functions is ignored.
 // List methods will not work.
 // singleKey acts as srcKey for Copy.
 //

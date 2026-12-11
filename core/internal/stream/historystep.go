@@ -4,7 +4,6 @@ import (
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/runhistory"
-	"github.com/wandb/wandb/core/internal/runupserter"
 )
 
 var stepKey = pathtree.PathOf("_step")
@@ -29,10 +28,10 @@ func NewHistoryStepTracker(
 // ApplyHistoryStep ensures there is a valid "_step" metric, at least one
 // larger than for the previous row.
 func (t *HistoryStepTracker) ApplyHistoryStep(
-	upserter *runupserter.RunUpserter,
+	startingStep int64,
 	history *runhistory.RunHistory,
 ) int64 {
-	t.maybeInit(upserter)
+	t.maybeInit(startingStep)
 
 	step, exists := history.GetInt(stepKey)
 
@@ -59,12 +58,12 @@ func (t *HistoryStepTracker) clampStep(step int64) int64 {
 	return t.nextStep
 }
 
-func (t *HistoryStepTracker) maybeInit(upserter *runupserter.RunUpserter) {
+func (t *HistoryStepTracker) maybeInit(startingStep int64) {
 	if t.initialized {
 		return
 	}
 
-	t.nextStep = upserter.StartingStep()
+	t.nextStep = startingStep
 	t.initialized = true
 }
 

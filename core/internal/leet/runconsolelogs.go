@@ -31,6 +31,10 @@ type ConsoleLogLine struct {
 	Timestamp time.Time
 	Content   string
 	IsStderr  bool
+
+	// Logger marks a line written with run.write_logs or by a captured
+	// logger, which is complete once written.
+	Logger bool
 }
 
 // RunConsoleLogs assembles raw output_raw records into display-ready lines.
@@ -94,6 +98,23 @@ func (cl *RunConsoleLogs) ProcessRaw(text string, isStderr bool, ts time.Time) {
 		cl.stderrTerm.Write(text)
 	} else {
 		cl.stdoutTerm.Write(text)
+	}
+}
+
+// Process assembles the text of a console message into lines: terminal
+// output through the emulator of its stream, logger lines as they are.
+// A logger line has no time of its own and takes that of the output
+// before it.
+func (cl *RunConsoleLogs) Process(msg ConsoleLogMsg) {
+	if !msg.Logger {
+		cl.ProcessRaw(msg.Text, msg.IsStderr, msg.Time)
+		return
+	}
+	for line := range strings.SplitSeq(strings.TrimSuffix(msg.Text, "\n"), "\n") {
+		content := []rune(line)
+		idx := cl.appendLine(false)
+		cl.lines[idx].Logger = true
+		cl.onLineChanged(idx, content[:min(len(content), maxConsoleLineLength)])
 	}
 }
 
