@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 
@@ -15,6 +16,15 @@ import (
 	"github.com/wandb/wandb/core/internal/wboperation"
 )
 
+type cleanupPolicy uint8
+
+const (
+	cleanupUndecided cleanupPolicy = iota
+	awaitingUploadURL
+	cleanupAfterUpload
+	keepPermanently
+)
+
 // savedFile is a file in the run's files directory.
 type savedFile struct {
 	sync.Mutex
@@ -24,6 +34,9 @@ type savedFile struct {
 	ftm             filetransfer.FileTransferManager
 	logger          *observability.CoreLogger
 	operations      *wboperation.WandbOperations
+
+	// The run's files directory, used to confine deletion.
+	filesDir string
 
 	// The path to the actual file.
 	realPath string
@@ -39,6 +52,10 @@ type savedFile struct {
 
 	// Whether Finish() has been called.
 	isFinished bool
+
+	// Whether a successful upload may remove the local file.
+	// Once a path is marked keep-local, it stays protected for the rest of the run.
+	cleanupPolicy cleanupPolicy
 
 	// Whether an upload of the file is currently in-flight.
 	isUploading bool
@@ -63,7 +80,7 @@ func newSavedFile(
 	ftm filetransfer.FileTransferManager,
 	logger *observability.CoreLogger,
 	operations *wboperation.WandbOperations,
-	realPath string,
+	filesDir string,
 	runPath paths.RelativePath,
 ) *savedFile {
 	return &savedFile{
@@ -72,7 +89,8 @@ func newSavedFile(
 		ftm:             ftm,
 		logger:          logger,
 		operations:      operations,
-		realPath:        realPath,
+		filesDir:        filesDir,
+		realPath:        filepath.Join(filesDir, string(runPath)),
 		runPath:         runPath,
 
 		wg: &sync.WaitGroup{},
@@ -85,20 +103,52 @@ func (f *savedFile) SetCategory(category filetransfer.RunFileKind) {
 	f.category = category
 }
 
+// queueForCleanup coalesces immutable media publications before requesting an upload URL.
+func (f *savedFile) queueForCleanup() bool {
+	f.Lock()
+	defer f.Unlock()
+
+	if f.cleanupPolicy == awaitingUploadURL ||
+		(f.cleanupPolicy == cleanupAfterUpload && f.reuploadScheduled) {
+		return false
+	}
+	if f.cleanupPolicy != keepPermanently {
+		f.cleanupPolicy = awaitingUploadURL
+	}
+
+	return true
+}
+
+// A failed or filtered URL request leaves the file available for a later publication.
+func (f *savedFile) cancelUploadURL() {
+	f.Lock()
+	defer f.Unlock()
+	if f.cleanupPolicy == awaitingUploadURL {
+		f.cleanupPolicy = cleanupUndecided
+	}
+}
+
+func (f *savedFile) keepLocal() {
+	f.Lock()
+	defer f.Unlock()
+
+	f.cleanupPolicy = keepPermanently
+}
+
 // Upload schedules an upload of savedFile.
 //
 // If there is an ongoing upload operation for the file, the new upload
-// is scheduled to happen after the previous one completes, and only if
-// the file bytes differ from the last successful upload.
-func (f *savedFile) Upload(
-	url string,
-	headers http.Header,
-) {
+// is scheduled to happen after the previous one completes. Files kept locally
+// are only reuploaded if their bytes differ from the last upload.
+func (f *savedFile) Upload(url string, headers http.Header) {
 	f.Lock()
 	defer f.Unlock()
 
 	if f.isFinished {
 		return
+	}
+	if f.cleanupPolicy == awaitingUploadURL {
+		f.cleanupPolicy = cleanupAfterUpload
 	}
 
 	if f.isUploading {
@@ -118,11 +168,24 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 	// Mark as uploading first so concurrent f.Upload calls defer and queue.
 	f.isUploading = true
 
-	// Check if the file bytes differ from the last successful upload.
-	currentB64MD5, isUnchanged := f.checkContentB64MD5()
-	if isUnchanged {
-		f.maybeReupload()
-		return
+	var source cleanupSource
+	var currentB64MD5 string
+	// For deletion, remember the entry the transfer is about to read.
+	if f.cleanupPolicy == cleanupAfterUpload {
+		var err error
+		source.entry, err = os.Lstat(f.realPath)
+		if source.entry != nil && source.entry.Mode()&os.ModeSymlink != 0 {
+			// A leaf symlink may refer to a source outside the run directory.
+			source.target, err = os.Stat(f.realPath)
+		}
+		f.warnCleanup(err)
+	} else {
+		var isUnchanged bool
+		currentB64MD5, isUnchanged = f.checkContentB64MD5()
+		if isUnchanged && f.cleanupPolicy != cleanupAfterUpload {
+			f.maybeReupload()
+			return
+		}
 	}
 
 	op := f.operations.New(fmt.Sprintf("uploading %s", string(f.runPath)))
@@ -139,7 +202,7 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 	f.wg.Add(1)
 	task.OnComplete = func() {
 		op.Finish()
-		f.onFinishUpload(task, currentB64MD5)
+		f.onFinishUpload(task, currentB64MD5, source)
 	}
 
 	// Temporarily unlock while we run arbitrary code.
@@ -176,25 +239,88 @@ func (f *savedFile) maybeReupload() {
 }
 
 // onFinishUpload marks an upload completed and triggers another if scheduled.
+//
+// On success, it removes eligible files and reports the upload to filestream.
 func (f *savedFile) onFinishUpload(
 	task *filetransfer.DefaultUploadTask,
-	uploadedB64MD5 string,
+	preflightB64MD5 string,
+	source cleanupSource,
 ) {
+	defer f.wg.Done()
+
 	if task.Err == nil {
 		f.fs.StreamUpdate(&filestream.FilesUploadedUpdate{
 			// Convert backslashes to forward slashes in the file path.
 			// Since the backend API requires forward slashes.
 			RelativePath: filepath.ToSlash(string(f.runPath)),
 		})
-		// Record what we believe the server now has.
-		f.lastUploadedB64MD5 = uploadedB64MD5
 	}
 
 	f.Lock()
+	if task.Err == nil {
+		f.lastUploadedB64MD5 = preflightB64MD5
+		if f.cleanupPolicy == cleanupAfterUpload && !f.reuploadScheduled {
+			f.removeLocalFile(source)
+		}
+	}
 	f.maybeReupload()
 	f.Unlock()
+}
 
-	f.wg.Done()
+type cleanupSource struct {
+	entry  os.FileInfo
+	target os.FileInfo // only set for a symlink
+}
+
+// removeLocalFile unlinks only the entry seen before transfer, within the run root.
+// The caller holds the file lock to exclude newer publications.
+func (f *savedFile) removeLocalFile(source cleanupSource) {
+	if source.entry == nil {
+		return
+	}
+	root, err := os.OpenRoot(f.filesDir)
+	if err != nil {
+		f.warnCleanup(err)
+		return
+	}
+	defer root.Close()
+	path := string(f.runPath)
+	current, err := root.Lstat(path)
+	if err != nil {
+		f.warnCleanup(err)
+		return
+	}
+	if !sameFileVersion(source.entry, current) {
+		return
+	}
+	if current.Mode()&os.ModeSymlink != 0 {
+		current, err = os.Stat(f.realPath)
+		if err != nil || source.target == nil || !sameFileVersion(source.target, current) {
+			return
+		}
+	}
+	if !current.Mode().IsRegular() {
+		return
+	}
+	// shortcut: a concurrent replacement can race unlink; claim by rename if concurrent writers must be supported.
+	// shortcut: other upload paths may depend on this entry; track symlink chains if cross-path retention is needed.
+	f.warnCleanup(root.Remove(path))
+}
+
+func (f *savedFile) warnCleanup(err error) {
+	if err != nil && !os.IsNotExist(err) {
+		f.logger.Warn(
+			"runfiles: failed to delete file after upload",
+			"path",
+			f.realPath,
+			"error",
+			err,
+		)
+	}
+}
+
+func sameFileVersion(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
 // Finish waits for all scheduled uploads of the file to complete.

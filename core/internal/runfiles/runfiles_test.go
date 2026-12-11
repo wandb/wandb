@@ -88,6 +88,7 @@ func TestUploader(t *testing.T) {
 
 	// The _offline mode to set on Settings.
 	var isOffline bool
+	var deleteAfterUpload bool
 
 	// Resets test objects and runs a given test.
 	runTest := func(
@@ -100,6 +101,7 @@ func TestUploader(t *testing.T) {
 		syncDir = t.TempDir()
 		ignoreGlobs = []string{}
 		isOffline = false
+		deleteAfterUpload = false
 		configure()
 
 		fakeFileStream = filestreamtest.NewFakeFileStream()
@@ -112,9 +114,10 @@ func TestUploader(t *testing.T) {
 		fakeFileWatcher = watchertest.NewFakeWatcher()
 
 		settings := settings.From(&spb.Settings{
-			SyncDir:     &wrapperspb.StringValue{Value: syncDir},
-			IgnoreGlobs: &spb.ListStringValue{Value: ignoreGlobs},
-			XOffline:    &wrapperspb.BoolValue{Value: isOffline},
+			SyncDir:                &wrapperspb.StringValue{Value: syncDir},
+			IgnoreGlobs:            &spb.ListStringValue{Value: ignoreGlobs},
+			XOffline:               &wrapperspb.BoolValue{Value: isOffline},
+			DeleteMediaAfterUpload: wrapperspb.Bool(deleteAfterUpload),
 		})
 		filesDir = settings.GetFilesDir()
 
@@ -130,6 +133,85 @@ func TestUploader(t *testing.T) {
 		)
 
 		t.Run(name, test)
+	}
+
+	runTest("repeated media share a pending URL request",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			const name = "image.png"
+			path := filepath.Join(filesDir, name)
+			writeEmptyFile(t, path)
+			record := &spb.FilesRecord{Files: []*spb.FilesItem{{Path: name, DeleteAfterUpload: true}}}
+			requested, release := make(chan struct{}), make(chan struct{})
+			mockGQLClient.StubMatchOnce(gomock.Cond(func(any) bool {
+				close(requested)
+				<-release
+				return true
+			}), `{"createRunFiles":{"files":[{"name":"image.png","uploadUrl":"url"}]}}`)
+			uploader.Process(record)
+			<-requested
+			uploader.Process(record)
+			close(release)
+			uploader.Finish()
+
+			assert.Len(t, mockGQLClient.AllRequests(), 1)
+			assert.Len(t, fakeFileTransfer.Tasks(), 1)
+			assert.NoFileExists(t, path)
+		})
+
+	runTest("failed media transfer leaves the source for a queued retry",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			const name = "image.png"
+			path := filepath.Join(filesDir, name)
+			writeEmptyFile(t, path)
+			fakeFileTransfer.ShouldCompleteImmediately = false
+			for range 2 {
+				stubCreateRunFilesOneFile(mockGQLClient, name)
+				uploader.Process(&spb.FilesRecord{Files: []*spb.FilesItem{{Path: name, DeleteAfterUpload: true}}})
+				uploader.(UploaderTesting).FlushSchedulingForTest()
+			}
+			require.Len(t, fakeFileTransfer.Tasks(), 1)
+			first := fakeFileTransfer.Tasks()[0].(*filetransfer.DefaultUploadTask)
+			first.SetError(os.ErrPermission)
+			first.Complete(nil)
+			require.FileExists(t, path)
+			require.Len(t, fakeFileTransfer.Tasks(), 2)
+			fakeFileTransfer.Tasks()[1].Complete(nil)
+			uploader.Finish()
+			assert.NoFileExists(t, path)
+		})
+
+	for _, kind := range []string{"file", "symlink target"} {
+		runTest("cleanup preserves an atomically replaced "+kind,
+			func() { deleteAfterUpload = true },
+			func(t *testing.T) {
+				const name = "image.png"
+				path := filepath.Join(filesDir, name)
+				target := path
+				require.NoError(t, os.MkdirAll(filesDir, 0o755))
+				if kind == "symlink target" {
+					target = filepath.Join(t.TempDir(), name)
+					require.NoError(t, os.Symlink(target, path))
+				}
+				require.NoError(t, os.WriteFile(target, []byte("old"), 0o600))
+				fakeFileTransfer.ShouldCompleteImmediately = false
+				stubCreateRunFilesOneFile(mockGQLClient, name)
+				uploader.Process(&spb.FilesRecord{
+					Files: []*spb.FilesItem{{Path: name, Policy: spb.FilesItem_NOW, DeleteAfterUpload: true}},
+				})
+				uploader.(UploaderTesting).FlushSchedulingForTest()
+				require.Len(t, fakeFileTransfer.Tasks(), 1)
+
+				require.NoError(t, os.WriteFile(target+".tmp", []byte("new"), 0o600))
+				require.NoError(t, os.Rename(target+".tmp", target))
+				fakeFileTransfer.Tasks()[0].Complete(nil)
+				uploader.Finish()
+
+				body, err := os.ReadFile(path)
+				require.NoError(t, err)
+				assert.Equal(t, "new", string(body))
+			})
 	}
 
 	policiesUploadImmediately := []spb.FilesItem_PolicyType{

@@ -207,6 +207,11 @@ func (w *outputFileWriter) createNewChunk() error {
 		return err
 	}
 
+	if w.uploaderOrNil != nil {
+		// A client can publish the chunk as soon as it exists.
+		w.uploaderOrNil.KeepLocal(*p)
+	}
+
 	// 6 = read, write permissions for the user.
 	// 4 = read-only for "group" and "other".
 	chunk, err := CreateLineFile(fullPath, 0o644)

@@ -43,6 +43,10 @@ type Uploader interface {
 	// The path is relative to the run's file directory.
 	UploadAtEnd(path paths.RelativePath, category filetransfer.RunFileKind)
 
+	// KeepLocal exempts a run-relative path from after-upload cleanup without
+	// scheduling an upload.
+	KeepLocal(path paths.RelativePath)
+
 	// UploadRemaining asynchronously uploads all files that should be
 	// uploaded at the end of the run.
 	UploadRemaining()
