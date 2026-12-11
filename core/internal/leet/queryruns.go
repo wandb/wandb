@@ -63,14 +63,14 @@ func (q RunsQuery) lists(state string) bool {
 // with q.SummaryKeys, latest summary values from the last records. states
 // counts the runs q.Filter matches by state, and q.State keeps the runs in
 // the states it names. The one
-// run that queryRunFile names from runFile and wandbDir is listed alone.
+// run that QueryRunFile names from runFile and wandbDir is listed alone.
 func ListRuns(wandbDir, runFile string, q RunsQuery, w io.Writer) error {
 	if err := q.validate(); err != nil {
 		return err
 	}
 	limit := cmp.Or(q.Limit, defaultRunsLimit)
 
-	file := queryRunFile(wandbDir, runFile)
+	file := QueryRunFile(wandbDir, runFile)
 	path, err := filepath.Abs(cmp.Or(file, wandbDir))
 	if err != nil {
 		return err
