@@ -13,8 +13,6 @@ option go_package = "core/pkg/service_go_proto";
  */
 message UploadEvalTableRequest {
   EvalTableData table = 1;
-
-  _RequestInfo _info = 200;
 }
 
 message UploadEvalTableResponse {
