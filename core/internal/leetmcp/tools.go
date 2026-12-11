@@ -292,6 +292,10 @@ func (src *source) findDefault() error {
 	if err != nil {
 		return err
 	}
+	// The search does not enter a root that is a symlink.
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
 	if src.path = leet.WandbDir(root); src.path != root {
 		return nil
 	}
@@ -305,9 +309,12 @@ func (src *source) findDefault() error {
 		src.path = found[0]
 		return nil
 	case len(found) == 0:
+		reason := "no wandb directory with runs in"
+		if !all {
+			reason = "too many files to search for a wandb directory in"
+		}
 		return &leet.QueryError{Code: "path_not_found", Message: fmt.Sprintf(
-			"no wandb directory with runs in %s: pass path, a project directory or its"+
-				" wandb directory", root)}
+			"%s %s: pass path, a project directory or its wandb directory", reason, root)}
 	}
 	return badRequest("pass path, one of the wandb directories under %s: %s",
 		root, strings.Join(found[:min(len(found), 10)], ", "))

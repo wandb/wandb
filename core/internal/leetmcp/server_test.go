@@ -240,6 +240,12 @@ func TestServe_FindsTheWandbDirectory(t *testing.T) {
 	assert.Equal(t, a, path(runs(map[string]any{})))
 	assert.Equal(t, a, path(runs(map[string]any{"path": filepath.Dir(a)})))
 
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(root, link))
+	t.Setenv("WANDB_DIR", link)
+	assert.Equal(t, a, path(runs(map[string]any{})))
+	t.Setenv("WANDB_DIR", "")
+
 	b := filepath.Join(root, "exp", "b", "wandb")
 	require.NoError(t, os.MkdirAll(filepath.Join(b, "offline-run-20250101_000000-b"), 0o755))
 	res := runs(map[string]any{})
