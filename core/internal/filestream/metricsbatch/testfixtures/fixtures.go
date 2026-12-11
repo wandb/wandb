@@ -1,4 +1,4 @@
-package metricsbatch
+package testfixtures
 
 import (
 	"math"
@@ -9,23 +9,25 @@ import (
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
-// A fixture declares one test value with its expected wire kind and
+// A Fixture declares one test value with its expected wire kind and
 // extended JSON text, independent of the implementation.
 //
 // For KIND_JSON, json holds the value that the builder emits. The test
 // decodes both sides before comparing, so object key order does not
 // matter. A nested float with no fractional part is emitted as an
 // integer: 1.0 is 1.
-type fixture struct {
+type Fixture struct {
 	name string
-	item *spb.HistoryItem
-	kind filestreamv1.MetricsBatch_Kind
-	json string
+	Item *spb.HistoryItem
+	Kind filestreamv1.MetricsBatch_Kind
+	JSON string
 
-	// absent is true when RunHistory stores nothing for the value,
+	// Absent is true when RunHistory stores nothing for the value,
 	// so the row has no cell.
-	absent bool
+	Absent bool
 }
+
+func (f Fixture) Name() string { return f.name }
 
 const (
 	kNull   = filestreamv1.MetricsBatch_KIND_NULL
@@ -41,8 +43,8 @@ func fx(
 	item *spb.HistoryItem,
 	kind filestreamv1.MetricsBatch_Kind,
 	json string,
-) fixture {
-	return fixture{name: name, item: item, kind: kind, json: json}
+) Fixture {
+	return Fixture{name: name, Item: item, Kind: kind, JSON: json}
 }
 
 func jsonv(s string) *spb.HistoryItem {
@@ -69,7 +71,7 @@ func text(s string) *spb.HistoryItem {
 	return &spb.HistoryItem{Value: &spb.HistoryItem_Text{Text: s}}
 }
 
-var fixtures = []fixture{
+var Fixtures = []Fixture{
 	fx("json/negative integer zero", jsonv(`-0`), kInt, `0`),
 	fx("json/nested",
 		jsonv(`{"b":1.0,"a":[1.0,-0.0,NaN,{"z":9007199254740993,"y":"x\ud800"}],"c":{}}`),
@@ -119,7 +121,7 @@ var fixtures = []fixture{
 
 	fx("json/object", jsonv(`{"a": 1, "b": "x"}`), kJSON, `{"a":1,"b":"x"}`),
 	fx("json/array", jsonv(`[1, 2.5, "three", null]`), kJSON, `[1,2.5,"three",null]`),
-	{name: "json/empty object", item: jsonv(`{}`), absent: true},
+	{name: "json/empty object", Item: jsonv(`{}`), Absent: true},
 	fx("json/empty array", jsonv(`[]`), kJSON, `[]`),
 	fx("json/scalar text", jsonv(`"scalar"`), kString, `"scalar"`),
 	fx("json/whitespace", jsonv("  {  \"a\" :\n\t [ 1 , 2 ] }  "), kJSON, `{"a":[1,2]}`),
