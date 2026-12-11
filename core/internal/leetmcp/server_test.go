@@ -3,7 +3,6 @@ package leetmcp_test
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -71,53 +70,74 @@ func TestServe_LegacyHandshake(t *testing.T) {
 		}
 	}
 
-	props := byName["leet_runs"]["inputSchema"].(map[string]any)["properties"].(map[string]any)
-	assert.Equal(t, "string", props["path"].(map[string]any)["type"])
-	assert.Equal(t, "array", props["state"].(map[string]any)["type"])
-	assert.Equal(t, map[string]any{"type": "string"}, props["state"].(map[string]any)["items"])
-	assert.Equal(t, "integer", props["limit"].(map[string]any)["type"])
-	assert.Equal(t, "boolean", props["glob"].(map[string]any)["type"])
+	history := byName["leet_history"]["inputSchema"].(map[string]any)
+	props := history["properties"].(map[string]any)
+	assert.Equal(t, "array", props["keys"].(map[string]any)["type"])
+	assert.Equal(t, map[string]any{"type": "string"}, props["keys"].(map[string]any)["items"])
+	assert.Equal(t, "integer", props["bins"].(map[string]any)["type"])
+	assert.Equal(t, "integer", props["min_step"].(map[string]any)["type"])
+	assert.Contains(t, props, "run")
+	assert.NotContains(t, props, "follow")
+	assert.Equal(t, []any{"keys"}, history["required"])
 	assert.Equal(t, map[string]any{
 		"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false,
-	}, byName["leet_runs"]["annotations"])
+	}, byName["leet_history"]["annotations"])
+
+	runs := byName["leet_runs"]["inputSchema"].(map[string]any)
+	assert.NotContains(t, runs["properties"], "run")
+	assert.NotContains(t, runs, "required")
 }
 
 func TestServe_ToolsCall(t *testing.T) {
-	wandbDir := t.TempDir()
-	dir := filepath.Join(wandbDir, "run-20250101_000000-abc")
-	require.NoError(t, os.MkdirAll(dir, 0o755))
-	w, err := transactionlog.OpenWriter(filepath.Join(dir, "run-abc.wandb"), 0)
+	path := filepath.Join(t.TempDir(), "run-abc.wandb")
+	w, err := transactionlog.OpenWriter(path, 0)
 	require.NoError(t, err)
-	require.NoError(t, w.Write(&spb.Record{RecordType: &spb.Record_Run{
-		Run: &spb.RunRecord{RunId: "abc", DisplayName: "first"},
-	}}))
+	for step := range int64(3) {
+		require.NoError(t, w.Write(&spb.Record{RecordType: &spb.Record_History{
+			History: &spb.HistoryRecord{
+				Step: &spb.HistoryStep{Num: step},
+				Item: []*spb.HistoryItem{
+					{Key: "loss", ValueJson: "1.5"},
+					{Key: "acc", ValueJson: "0.5"},
+				},
+			},
+		}}))
+	}
 	require.NoError(t, w.Close())
 
 	call := func(arguments map[string]any) map[string]any {
-		arguments["path"] = wandbDir
+		if _, ok := arguments["path"]; !ok {
+			arguments["path"] = path
+		}
 		args, _ := json.Marshal(arguments)
 		resps := serve(t, `{"jsonrpc":"2.0","id":1,"method":"tools/call",`+
-			`"params":{"name":"leet_runs","arguments":`+string(args)+`}}`)
+			`"params":{"name":"leet_history","arguments":`+string(args)+`}}`)
 		require.Len(t, resps, 1)
 		return result(t, resps[0])
 	}
 
-	res := call(map[string]any{})
+	res := call(map[string]any{"keys": []string{"loss", "acc"}})
 	assert.Equal(t, false, res["isError"])
 	content := res["structuredContent"].(map[string]any)
-	assert.Equal(t, "leet.runs/1", content["schema"])
-	assert.Equal(t, "first", content["runs"].([]any)[0].(map[string]any)["name"])
+	assert.Equal(t, "leet.history/1", content["schema"])
+	assert.Equal(t, []any{"acc", "loss"}, content["keys"])
+	assert.Len(t, content["rows"], 3)
 	text := res["content"].([]any)[0].(map[string]any)["text"].(string)
-	assert.Contains(t, text, `"schema":"leet.runs/1"`)
+	assert.Contains(t, text, `"schema":"leet.history/1"`)
 
-	for _, bad := range []map[string]any{{"limit": -1}, {"limitz": 1}} {
+	for _, bad := range []map[string]any{
+		{"keys": []string{"loss"}, "bins": 2, "last": 1},
+		{"keyz": []string{"loss"}},
+		{"keys": []string{"loss"}, "follow": true},
+		{"keys": []string{"loss"}, "Follow": true},
+	} {
 		res := call(bad)
 		assert.Equal(t, true, res["isError"])
 		assert.Equal(t, "bad_request", res["structuredContent"].(map[string]any)["error"])
 	}
 
-	content = call(map[string]any{"limit": "1"})["structuredContent"].(map[string]any)
-	assert.Equal(t, "limit has the wrong type", content["message"])
+	res = call(map[string]any{"keys": "loss"})
+	assert.Equal(t, "keys has the wrong type", res["structuredContent"].(map[string]any)["message"])
 }
 
 func TestServe_ParseErrorThenContinues(t *testing.T) {

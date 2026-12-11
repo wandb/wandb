@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/wandb/wandb/core/internal/leet"
@@ -21,8 +22,14 @@ type tool struct {
 	description string
 
 	// options is the zero value of the verb's options struct, whose fields
-	// are the tool's inputs besides path.
+	// are the tool's inputs besides path and run.
 	options any
+
+	// perRun is whether the tool reads one run and takes the run input.
+	perRun bool
+
+	// required names the inputs a call must give.
+	required []string
 
 	// readOnly is whether the tool changes nothing, for the readOnlyHint
 	// annotation.
@@ -45,45 +52,118 @@ var tools = []tool{
 		readOnly: true,
 		run: func(args json.RawMessage, w io.Writer) error {
 			var q leet.RunsQuery
-			path, err := decodeArguments(args, &q)
+			src, err := decodeArguments(args, &q, false)
 			if err != nil {
 				return err
 			}
-			return leet.ListRuns(path, "", q, w)
+			return leet.ListRuns(src.path, "", q, w)
 		},
 	},
+	{
+		name: "leet_history",
+		description: "The metric series of a run from its local .wandb file as JSON: the" +
+			" logged rows of the selected keys, or with bins their min, max, average and" +
+			" last value per equal-width bin. When more rows exist than one call returns," +
+			" pass next_cursor back as after.",
+		options:  leet.HistoryQuery{},
+		perRun:   true,
+		required: []string{"keys"},
+		readOnly: true,
+		run:      perRun(leet.QueryHistory),
+	},
+	{
+		name: "leet_summary",
+		description: "A run's state, exit code, last step, latest metrics, config, the keys" +
+			" it logged with their count, last value and last step, and its last 50" +
+			" console lines as JSON.",
+		options:  leet.SummaryQuery{},
+		perRun:   true,
+		readOnly: true,
+		run:      perRun(leet.QuerySummary),
+	},
+	{
+		name: "leet_console",
+		description: "The console output of a run as JSON with ANSI escapes stripped: grep" +
+			" and since select lines, last keeps the last N of them, and limit with after" +
+			" pages through them from the start.",
+		options:  leet.ConsoleQuery{},
+		perRun:   true,
+		readOnly: true,
+		run:      perRun(leet.QueryConsole),
+	},
+	{
+		name: "leet_system",
+		description: "The system metrics of a run (CPU, memory, GPU, disk, network) as" +
+			" JSON: samples over time, or with bins their min, max, average and last value" +
+			" per bin with each metric's title and unit. Keys carry the system. prefix.",
+		options:  leet.SystemQuery{},
+		perRun:   true,
+		readOnly: true,
+		run:      perRun(leet.QuerySystem),
+	},
 }
+
+// followInputs are the options of the follow mode of a verb, which a tool
+// never uses: a result is one object.
+var followInputs = []string{"follow", "idle_timeout"}
 
 // pathDoc documents the path input of every tool.
 const pathDoc = "A wandb directory, run directory or .wandb file. Defaults to the wandb" +
 	" directory under $WANDB_DIR or the working directory."
 
-// decodeArguments decodes the arguments of a tool call into the options
-// struct options points to and returns the path input, rejecting inputs
-// the tool does not take.
-func decodeArguments(args json.RawMessage, options any) (string, error) {
+// source is the run a tool call reads: the path of its wandb directory, run
+// directory or .wandb file, and the run selected within a directory.
+type source struct{ path, run string }
+
+// decodeArguments splits the arguments of a tool call into the source and
+// the options struct options points to, rejecting inputs the tool does not
+// take.
+func decodeArguments(args json.RawMessage, options any, perRun bool) (source, error) {
+	var src source
 	fields := make(map[string]json.RawMessage)
 	if len(args) > 0 && json.Unmarshal(args, &fields) != nil {
-		return "", badRequest("arguments must be an object")
+		return src, badRequest("arguments must be an object")
 	}
-	var path string
-	if raw, ok := fields["path"]; ok {
-		if json.Unmarshal(raw, &path) != nil {
-			return "", badRequest("path has the wrong type")
-		}
-		delete(fields, "path")
+	if err := src.take(fields, perRun); err != nil {
+		return src, err
 	}
 	if err := decodeOptions(fields, options); err != nil {
-		return "", err
+		return src, err
 	}
 
-	if path == "" {
-		path = defaultPath()
+	if src.path == "" {
+		src.path = defaultPath()
 	}
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		path = resolved
+	if path, err := filepath.EvalSymlinks(src.path); err == nil {
+		src.path = path
 	}
-	return path, nil
+	return src, nil
+}
+
+// take moves the path input and, with perRun, the run input from fields
+// into the source, and rejects the inputs that follow a run.
+func (src *source) take(fields map[string]json.RawMessage, perRun bool) error {
+	inputs := map[string]*string{"path": &src.path}
+	if perRun {
+		inputs["run"] = &src.run
+	}
+	for name, dst := range inputs {
+		if raw, ok := fields[name]; ok {
+			if json.Unmarshal(raw, dst) != nil {
+				return badRequest("%s has the wrong type", name)
+			}
+			delete(fields, name)
+		}
+	}
+	// JSON decoding matches field names in any case, so the check does too.
+	for key := range fields {
+		for _, name := range followInputs {
+			if strings.EqualFold(key, name) {
+				return badRequest("%s is not available to a tool: call again for new rows", name)
+			}
+		}
+	}
+	return nil
 }
 
 // decodeOptions decodes the inputs in fields into the options struct
@@ -116,6 +196,20 @@ func badRequest(format string, args ...any) error {
 	return &leet.QueryError{Code: "bad_request", Message: fmt.Sprintf(format, args...)}
 }
 
+// perRun adapts the query of one run to a tool's run function.
+func perRun[Q any](
+	query func(wandbDir, runFile, run string, q Q, w io.Writer) error,
+) func(json.RawMessage, io.Writer) error {
+	return func(args json.RawMessage, w io.Writer) error {
+		var q Q
+		src, err := decodeArguments(args, &q, true)
+		if err != nil {
+			return err
+		}
+		return query(src.path, "", src.run, q, w)
+	}
+}
+
 // listTools returns the result of tools/list.
 func listTools() map[string]any {
 	list := make([]any, 0, len(tools))
@@ -135,17 +229,26 @@ func listTools() map[string]any {
 	return map[string]any{"tools": list}
 }
 
-// inputSchema is the JSON schema of a tool's arguments: path and the
-// fields of its options under their json names.
+// inputSchema is the JSON schema of a tool's arguments: path, run for a
+// tool of one run, and the fields of its options under their json names.
 func inputSchema(t tool) map[string]any {
 	props := map[string]any{"path": map[string]any{"type": "string", "description": pathDoc}}
+	if t.perRun {
+		props["run"] = map[string]any{"type": "string", "description": leet.RunDoc}
+	}
 	options := reflect.TypeOf(t.options)
 	for i := range options.NumField() {
 		f := options.Field(i)
 		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-		props[name] = property(f)
+		if !slices.Contains(followInputs, name) {
+			props[name] = property(f)
+		}
 	}
-	return map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if t.required != nil {
+		schema["required"] = t.required
+	}
+	return schema
 }
 
 // property is the JSON schema of one field of an options struct.
@@ -154,7 +257,7 @@ func property(f reflect.StructField) map[string]any {
 	switch f.Type {
 	case reflect.TypeFor[string]():
 		p["type"] = "string"
-	case reflect.TypeFor[int]():
+	case reflect.TypeFor[int](), reflect.TypeFor[int64](), reflect.TypeFor[*int64]():
 		p["type"] = "integer"
 	case reflect.TypeFor[bool]():
 		p["type"] = "boolean"
