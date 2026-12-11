@@ -72,79 +72,14 @@ func encodeColumns(
 ) (ces.EvalTableColumnNewParams, *rowEncoder, error) {
 	encoder := &rowEncoder{}
 
-	type fieldKey struct {
-		source spb.EvalTableField_Source
-		name   string
-	}
-	fieldKeys := make(map[fieldKey]bool)
-	fields := make(
-		[]ces.EvalTableColumnNewParamsDatasetField, 0,
-		len(data.GetDatasetFields()))
-	for _, field := range data.GetDatasetFields() {
-		key := fieldKey{field.GetSource(), field.GetName()}
-		source, sourceOK := cesFieldSources[field.GetSource()]
-		valueType, valueTypeOK := cesFieldValueTypes[field.GetValueType()]
-		mediaType := field.GetWandbMediaType()
-
-		switch {
-		case !sourceOK:
-			return ces.EvalTableColumnNewParams{}, nil, fmt.Errorf(
-				"field %q has unknown source %v",
-				field.GetName(), field.GetSource())
-		case !valueTypeOK:
-			return ces.EvalTableColumnNewParams{}, nil, fmt.Errorf(
-				"field %q has unknown value type %v",
-				field.GetName(), field.GetValueType())
-		case mediaType != "":
-			return ces.EvalTableColumnNewParams{}, nil, fmt.Errorf(
-				"field %q has unknown media type %q",
-				field.GetName(), mediaType)
-		case fieldKeys[key]:
-			return ces.EvalTableColumnNewParams{}, nil, fmt.Errorf(
-				"duplicate %s field %q", source, field.GetName())
-		}
-		fieldKeys[key] = true
-
-		fields = append(fields, ces.EvalTableColumnNewParamsDatasetField{
-			Name:      ces.F(field.GetName()),
-			Source:    ces.F(source),
-			ValueType: ces.F(valueType),
-		})
-
-		column := rowColumn{name: field.GetName(), valueType: field.GetValueType()}
-		if field.GetSource() == spb.EvalTableField_SOURCE_INPUT {
-			encoder.inputs = append(encoder.inputs, column)
-		} else {
-			encoder.outputs = append(encoder.outputs, column)
-		}
+	fields, err := encodeFields(encoder, data.GetDatasetFields())
+	if err != nil {
+		return ces.EvalTableColumnNewParams{}, nil, err
 	}
 
-	scorerNames := make(map[string]bool)
-	scorers := make(
-		[]ces.EvalTableColumnNewParamsScorer, 0,
-		len(data.GetScorers()))
-	for _, scorer := range data.GetScorers() {
-		valueType, valueTypeOK := cesScorerValueTypes[scorer.GetValueType()]
-
-		switch {
-		case !valueTypeOK:
-			return ces.EvalTableColumnNewParams{}, nil, fmt.Errorf(
-				"scorer %q has unsupported value type %v",
-				scorer.GetName(), scorer.GetValueType())
-		case scorerNames[scorer.GetName()]:
-			return ces.EvalTableColumnNewParams{}, nil, fmt.Errorf(
-				"duplicate scorer %q", scorer.GetName())
-		}
-		scorerNames[scorer.GetName()] = true
-
-		scorers = append(scorers, ces.EvalTableColumnNewParamsScorer{
-			Name:      ces.F(scorer.GetName()),
-			ValueType: ces.F(valueType),
-		})
-		encoder.scores = append(encoder.scores, rowColumn{
-			name:      scorer.GetName(),
-			valueType: scorer.GetValueType(),
-		})
+	scorers, err := encodeScorers(encoder, data.GetScorers())
+	if err != nil {
+		return ces.EvalTableColumnNewParams{}, nil, err
 	}
 
 	columns := ces.EvalTableColumnNewParams{
@@ -164,4 +99,93 @@ func encodeColumns(
 	}
 
 	return columns, encoder, nil
+}
+
+// encodeFields checks the table's dataset fields, adds their input and
+// output columns to encoder, and returns their CES declarations.
+func encodeFields(
+	encoder *rowEncoder,
+	fields []*spb.EvalTableField,
+) ([]ces.EvalTableColumnNewParamsDatasetField, error) {
+	type fieldKey struct {
+		source spb.EvalTableField_Source
+		name   string
+	}
+	fieldKeys := make(map[fieldKey]bool)
+	params := make([]ces.EvalTableColumnNewParamsDatasetField, 0, len(fields))
+
+	for _, field := range fields {
+		key := fieldKey{field.GetSource(), field.GetName()}
+		source, sourceOK := cesFieldSources[field.GetSource()]
+		valueType, valueTypeOK := cesFieldValueTypes[field.GetValueType()]
+		mediaType := field.GetWandbMediaType()
+
+		switch {
+		case !sourceOK:
+			return nil, fmt.Errorf(
+				"field %q has unknown source %v",
+				field.GetName(), field.GetSource())
+		case !valueTypeOK:
+			return nil, fmt.Errorf(
+				"field %q has unknown value type %v",
+				field.GetName(), field.GetValueType())
+		case mediaType != "":
+			return nil, fmt.Errorf(
+				"field %q has unknown media type %q",
+				field.GetName(), mediaType)
+		case fieldKeys[key]:
+			return nil, fmt.Errorf("duplicate %s field %q", source, field.GetName())
+		}
+		fieldKeys[key] = true
+
+		params = append(params, ces.EvalTableColumnNewParamsDatasetField{
+			Name:      ces.F(field.GetName()),
+			Source:    ces.F(source),
+			ValueType: ces.F(valueType),
+		})
+
+		column := rowColumn{name: field.GetName(), valueType: field.GetValueType()}
+		if field.GetSource() == spb.EvalTableField_SOURCE_INPUT {
+			encoder.inputs = append(encoder.inputs, column)
+		} else {
+			encoder.outputs = append(encoder.outputs, column)
+		}
+	}
+
+	return params, nil
+}
+
+// encodeScorers checks the table's scorers, adds their score columns to
+// encoder, and returns their CES declarations.
+func encodeScorers(
+	encoder *rowEncoder,
+	scorers []*spb.EvalTableScorer,
+) ([]ces.EvalTableColumnNewParamsScorer, error) {
+	names := make(map[string]bool)
+	params := make([]ces.EvalTableColumnNewParamsScorer, 0, len(scorers))
+
+	for _, scorer := range scorers {
+		valueType, valueTypeOK := cesScorerValueTypes[scorer.GetValueType()]
+
+		switch {
+		case !valueTypeOK:
+			return nil, fmt.Errorf(
+				"scorer %q has unsupported value type %v",
+				scorer.GetName(), scorer.GetValueType())
+		case names[scorer.GetName()]:
+			return nil, fmt.Errorf("duplicate scorer %q", scorer.GetName())
+		}
+		names[scorer.GetName()] = true
+
+		params = append(params, ces.EvalTableColumnNewParamsScorer{
+			Name:      ces.F(scorer.GetName()),
+			ValueType: ces.F(valueType),
+		})
+		encoder.scores = append(encoder.scores, rowColumn{
+			name:      scorer.GetName(),
+			valueType: scorer.GetValueType(),
+		})
+	}
+
+	return params, nil
 }
