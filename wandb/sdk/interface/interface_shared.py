@@ -6,6 +6,7 @@ from typing import Any, cast
 
 from typing_extensions import override
 
+from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.proto import wandb_telemetry_pb2 as tpb
 from wandb.sdk.mailbox import MailboxHandle
@@ -399,6 +400,18 @@ class InterfaceShared(InterfaceBase, abc.ABC):
     ) -> MailboxHandle[pb.Result]:
         rec = self._make_request(link_artifact=link_artifact)
         return self._deliver(rec)
+
+    @override
+    def _deliver_upload_eval_table(
+        self,
+        upload_eval_table: etpb.UploadEvalTableRequest,
+    ) -> MailboxHandle[pb.Result]:
+        # Build the record directly, since _make_request and _make_record
+        # would copy the possibly large table twice.
+        record = pb.Record()
+        record.request.upload_eval_table.CopyFrom(upload_eval_table)
+        record.control.local = True
+        return self._deliver(record)
 
     def _publish_artifact(self, proto_artifact: pb.ArtifactRecord) -> None:
         rec = self._make_record(artifact=proto_artifact)
