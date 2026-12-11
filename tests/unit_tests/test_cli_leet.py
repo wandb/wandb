@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+from unittest import mock
 
 import pytest
 from wandb.cli import cli, leet
@@ -146,6 +147,15 @@ def test_mcp_passes_the_api_key_only_when_found(runner, core_calls, monkeypatch)
     )
     assert envs[0]["WANDB_API_KEY"] == key
     assert "WANDB_API_KEY" not in envs[1]
+
+    monkeypatch.setenv("WANDB_API_KEY", "rejected")
+    monkeypatch.setattr(
+        leet.wbauth,
+        "authenticate_session",
+        mock.Mock(side_effect=leet.AuthenticationError("rejected")),
+    )
+    assert runner.invoke(cli.cli, ["leet", "mcp"]).exit_code == 0
+    assert "WANDB_API_KEY" not in envs[2]
 
 
 def test_leet_summary_hands_a_url_to_core(runner, core_calls, monkeypatch):

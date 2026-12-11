@@ -680,7 +680,9 @@ def mcp() -> None:
 
     The tools are the `wandb leet` query commands with the same JSON, for
     local runs and for the runs of the configured W&B server when you are
-    logged in.
+    logged in. The server is the one `wandb` uses in the working directory
+    (WANDB_BASE_URL, then the settings files), so a client configuration
+    that sets WANDB_API_KEY should set WANDB_BASE_URL too.
 
     \b
     Example client configuration:
@@ -693,7 +695,10 @@ def mcp() -> None:
     if app_urls := _app_urls(settings.base_url):
         args.extend(["--app-urls", ",".join(app_urls)])
 
+    # wandb-core gets an API key only when authentication accepts one for
+    # the server.
     env = os.environ.copy()
+    env.pop("WANDB_API_KEY", None)
     try:
         auth = wbauth.authenticate_session(
             host=settings.base_url,

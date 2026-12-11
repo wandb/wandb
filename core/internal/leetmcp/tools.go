@@ -76,7 +76,8 @@ var tools = []tool{
 		name: "leet_summary",
 		description: "A run's state, exit code, last step, latest metrics, config, the keys" +
 			" it logged with their count, last value and last step, and its last 50" +
-			" console lines as JSON, from a local file or a W&B run URL.",
+			" console lines as JSON, from a local file or a W&B run URL. For a URL," +
+			" exit_code and history_keys are null.",
 		options:  leet.SummaryQuery{},
 		perRun:   true,
 		readOnly: true,
