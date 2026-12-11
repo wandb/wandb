@@ -1,8 +1,6 @@
 package metricsbatch
 
 import (
-	"slices"
-
 	"google.golang.org/protobuf/proto"
 
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
@@ -94,7 +92,6 @@ func Build(rows []*Row) *filestreamv1.MetricsBatch {
 	}
 	ids := make(map[string]uint32)
 	for _, row := range rows {
-		reserve(batch, row)
 		for i := range row.cells {
 			c := &row.cells[i]
 			id, ok := ids[c.key]
@@ -123,14 +120,4 @@ func Build(rows []*Row) *filestreamv1.MetricsBatch {
 		batch.HasSeq = append(batch.HasSeq, row.hasStep)
 	}
 	return batch
-}
-
-func reserve(batch *filestreamv1.MetricsBatch, row *Row) {
-	batch.CellKeys = slices.Grow(batch.CellKeys, len(row.cells))
-	batch.CellKinds = slices.Grow(batch.CellKinds, len(row.cells))
-	batch.Floats = slices.Grow(batch.Floats, row.counts[filestreamv1.MetricsBatch_KIND_FLOAT])
-	batch.Ints = slices.Grow(batch.Ints, row.counts[filestreamv1.MetricsBatch_KIND_INT])
-	batch.Bools = slices.Grow(batch.Bools, row.counts[filestreamv1.MetricsBatch_KIND_BOOL])
-	batch.Strings = slices.Grow(batch.Strings, row.counts[filestreamv1.MetricsBatch_KIND_STRING])
-	batch.Jsons = slices.Grow(batch.Jsons, row.counts[filestreamv1.MetricsBatch_KIND_JSON])
 }
