@@ -18,16 +18,21 @@ import (
 )
 
 // supportedVersions are the MCP protocol versions the server speaks,
-// newest first. The server answers initialize with the client's version
-// when it is one of them and with the newest of them otherwise.
-var supportedVersions = []string{"2025-11-25", "2025-06-18"}
+// newest first.
+var supportedVersions = []string{"2026-07-28", "2025-11-25", "2025-06-18"}
+
+// legacyVersions are the supported versions with an initialize handshake.
+// The server answers initialize with the client's version when it is one
+// of them and with the newest of them otherwise.
+var legacyVersions = supportedVersions[1:]
 
 // The JSON-RPC error codes the server replies with.
 const (
-	errParse          = -32700
-	errInvalidRequest = -32600
-	errMethodNotFound = -32601
-	errInvalidParams  = -32602
+	errParse              = -32700
+	errInvalidRequest     = -32600
+	errMethodNotFound     = -32601
+	errInvalidParams      = -32602
+	errUnsupportedVersion = -32022
 )
 
 var (
@@ -43,6 +48,9 @@ type request struct {
 
 // params are the fields of a request's params the server reads.
 type params struct {
+	Meta struct {
+		ProtocolVersion string `json:"io.modelcontextprotocol/protocolVersion"`
+	} `json:"_meta"`
 	ProtocolVersion string          `json:"protocolVersion"`
 	Name            string          `json:"name"`
 	Arguments       json.RawMessage `json:"arguments"`
@@ -58,6 +66,7 @@ type response struct {
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 // Serve answers the requests read from stdin on stdout until stdin ends,
@@ -122,18 +131,20 @@ func invalid(code int, message string) *response {
 	return &response{JSONRPC: "2.0", Error: &rpcError{Code: code, Message: message}}
 }
 
-// handle answers one request.
+// handle answers one request. A request carrying the protocol version of
+// the 2026-07-28 revision in its _meta gets that revision's result fields.
 func handle(req *request) (map[string]any, *rpcError) {
-	var p params
-	if len(req.Params) > 0 && json.Unmarshal(req.Params, &p) != nil {
-		return nil, &rpcError{Code: errInvalidParams, Message: "invalid params"}
+	p, rpcErr := parseParams(req.Params)
+	if rpcErr != nil {
+		return nil, rpcErr
 	}
 
+	modern := p.Meta.ProtocolVersion != ""
 	var result map[string]any
 	switch req.Method {
 	case "initialize":
-		protocolVersion := supportedVersions[0]
-		if slices.Contains(supportedVersions, p.ProtocolVersion) {
+		protocolVersion := legacyVersions[0]
+		if slices.Contains(legacyVersions, p.ProtocolVersion) {
 			protocolVersion = p.ProtocolVersion
 		}
 		result = map[string]any{
@@ -141,19 +152,52 @@ func handle(req *request) (map[string]any, *rpcError) {
 			"capabilities":    capabilities,
 			"serverInfo":      serverInfo,
 		}
+	case "server/discover":
+		result = map[string]any{
+			"supportedVersions": supportedVersions,
+			"capabilities":      capabilities,
+		}
+		modern = true
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
 		result = listTools()
 	case "tools/call":
-		return callTool(p.Name, p.Arguments)
+		if result, rpcErr = callTool(p.Name, p.Arguments); rpcErr != nil {
+			return nil, rpcErr
+		}
 	default:
 		return nil, &rpcError{
 			Code:    errMethodNotFound,
 			Message: fmt.Sprintf("unknown method %q", req.Method),
 		}
 	}
+	if modern {
+		result["resultType"] = "complete"
+		result["_meta"] = map[string]any{"io.modelcontextprotocol/serverInfo": serverInfo}
+		// Every result but a tool's must say how long a client may cache it.
+		if req.Method != "tools/call" {
+			result["ttlMs"], result["cacheScope"] = 0, "private"
+		}
+	}
 	return result, nil
+}
+
+// parseParams decodes a request's params. A request that carries a
+// protocol version in its _meta must carry one the server speaks.
+func parseParams(raw json.RawMessage) (params, *rpcError) {
+	var p params
+	if len(raw) > 0 && json.Unmarshal(raw, &p) != nil {
+		return p, &rpcError{Code: errInvalidParams, Message: "invalid params"}
+	}
+	if v := p.Meta.ProtocolVersion; v != "" && !slices.Contains(supportedVersions, v) {
+		return p, &rpcError{
+			Code:    errUnsupportedVersion,
+			Message: "unsupported protocol version",
+			Data:    map[string]any{"supported": supportedVersions, "requested": v},
+		}
+	}
+	return p, nil
 }
 
 // callTool runs a tool and returns its result: the tool's JSON object as
