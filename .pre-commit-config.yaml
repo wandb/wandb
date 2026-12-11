@@ -140,6 +140,17 @@ repos:
         description: "Runs `go test`"
         require_serial: true
 
+      - id: symon-rustfmt
+        name: Check Symon formatting
+        entry: >-
+          bash -ec 'version=1.88.0;
+          rustup which --toolchain "$version" rustfmt >/dev/null 2>&1 ||
+          rustup toolchain install "$version" --profile minimal --component rustfmt --no-self-update;
+          cargo "+$version" fmt --manifest-path symon/Cargo.toml --check'
+        language: system
+        files: '^symon/.*\.rs$'
+        pass_filenames: false
+
       - id: rust-unit-tests
         name: rust-unit-tests
         entry: core/scripts/pre-commit-hooks/run-rust-unit-tests.sh
