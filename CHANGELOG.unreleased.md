@@ -53,3 +53,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `Run.scan_history()` and `wandb leet <run-url>` no longer read a partly downloaded run history file after a download was interrupted or while another process is downloading it (@dmitryduev in https://github.com/wandb/wandb/pull/13554)
 - LEET no longer leaves out metrics logged as nested values named `count`, `size`, `width`, `height`, `path`, `format` or `caption`, which it took for the fields of a media value (@dmitryduev in https://github.com/wandb/wandb/pull/13566)
 - Attempting to perform an invalid state change on sweeps (`wandb sweep --pause` on a PENDING sweep, for example), no longer produces an error with a noisy stack trace (@nathancy-wandb in https://github.com/wandb/wandb/pull/13351)
+- Fixed corrupted videos and GIF encoding errors when logging single-channel grayscale arrays or tensors with `wandb.Video` (@mottopanikeiku in https://github.com/wandb/wandb/pull/13123)
