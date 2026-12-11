@@ -332,6 +332,41 @@ def test_copy():
     assert s2.base_url == "https://changed.local"
 
 
+def test_settings_update_validates_the_final_pair():
+    settings = Settings(run_id="old", resume_from="old?_step=1")
+    settings.update_from_settings(Settings(run_id="new", resume_from="new?_step=2"))
+    assert settings.run_id == "new"
+    assert settings.resume_from == RunMoment(run="new", value=2)
+    assert settings.model_fields_set == {"run_id", "resume_from"}
+
+
+def test_env_overrides_related_settings_together():
+    settings = Settings(x_skip_transaction_log=True)
+    settings.update_from_env_vars(
+        {"WANDB_MODE": "offline", "WANDB__SKIP_TRANSACTION_LOG": "false"}
+    )
+    assert settings.mode == "offline"
+    assert not settings.x_skip_transaction_log
+    assert settings.model_fields_set == {"mode", "x_skip_transaction_log"}
+
+
+def test_settings_update_tracks_canonical_fields_only():
+    settings = Settings(project="old")
+    settings.update_from_dict({"project": None, "_service_wait": "42"})
+    assert settings.project == "old"
+    assert settings.x_service_wait == 42
+    assert settings.model_fields_set == {"project", "x_service_wait"}
+
+
+def test_invalid_settings_update_preserves_all_fields():
+    settings = Settings(mode="offline")
+    with pytest.raises(ValueError, match="Cannot skip transaction log"):
+        settings.update_from_dict({"project": "new", "x_skip_transaction_log": True})
+    assert settings.project is None
+    assert not settings.x_skip_transaction_log
+    assert settings.model_fields_set == {"mode"}
+
+
 def test_update_linked_properties():
     s = Settings()
     # sync_dir depends, among other things, on run_mode
@@ -620,11 +655,48 @@ def test_mutual_exclusion_of_branching_args():
         Settings(run_id=run_id, resume_from=f"{run_id}?_step=10", resume="allow")
 
 
-def test_resume_from_with_mismatched_run_id():
-    settings = Settings(run_id="other")
+@pytest.mark.parametrize(
+    ("field", "bad_id", "good_id", "message"),
+    [
+        ("resume_from", "other", "parent", "different ids"),
+        ("fork_from", "parent", "other", "same as the run"),
+    ],
+)
+def test_branch_run_id_validation(field, bad_id, good_id, message):
+    moment = "parent?_step=10"
+    with pytest.raises(ValueError, match=message):
+        Settings(run_id=bad_id, **{field: moment})
 
-    with pytest.raises(ValueError, match="different ids"):
-        settings.resume_from = "test?_step=10"
+    settings = Settings(run_id=bad_id)
+    with pytest.raises(ValueError, match=message):
+        setattr(settings, field, moment)
+    assert getattr(settings, field) is None
+
+    settings = Settings(**{field: moment})
+    with pytest.raises(ValueError, match=message):
+        settings.run_id = bad_id
+    assert settings.run_id is None
+    assert settings.model_fields_set == {field}
+    settings.run_id = good_id
+    assert settings.run_id == good_id
+
+
+@pytest.mark.parametrize("mode", ["offline", "dryrun"])
+def test_offline_requires_transaction_log(mode):
+    with pytest.raises(ValueError, match="Cannot skip transaction log"):
+        Settings(mode=mode, x_skip_transaction_log=True)
+
+    settings = Settings(mode=mode)
+    with pytest.raises(ValueError, match="Cannot skip transaction log"):
+        settings.x_skip_transaction_log = True
+    assert not settings.x_skip_transaction_log
+    assert settings.model_fields_set == {"mode"}
+
+    settings = Settings(x_skip_transaction_log=True)
+    with pytest.raises(ValueError, match="Cannot skip transaction log"):
+        settings.mode = mode
+    assert settings.mode == "online"
+    assert settings.model_fields_set == {"x_skip_transaction_log"}
 
 
 def test_resume_from_with_matching_run_id():

@@ -1435,8 +1435,6 @@ def init(  # noqa: C901
         init_settings.anonymous = anonymous
     if mode is not None:
         init_settings.mode = mode  # type: ignore
-    if resume is not None:
-        init_settings.resume = resume  # type: ignore
     if force is not None:
         init_settings.force = force
     # TODO: deprecate "tensorboard" in favor of "sync_tensorboard"
@@ -1446,12 +1444,14 @@ def init(  # noqa: C901
         init_settings.sync_tensorboard = sync_tensorboard
     if save_code is not None:
         init_settings.save_code = save_code
-    if id is not None:
-        init_settings.run_id = id
-    if fork_from is not None:
-        init_settings.fork_from = fork_from  # type: ignore
-    if resume_from is not None:
-        init_settings.resume_from = resume_from  # type: ignore
+    init_settings.update_from_dict(
+        {
+            "run_id": id,
+            "resume": resume,
+            "fork_from": fork_from,
+            "resume_from": resume_from,
+        }
+    )
 
     if config is not None:
         init_telemetry.feature.set_init_config = True
