@@ -18,6 +18,7 @@ import (
 	"github.com/wandb/wandb/core/internal/httplayers"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/settings"
+	"github.com/wandb/wandb/core/pkg/artifacts"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -38,6 +39,7 @@ type WandbAPI struct {
 
 	settings *settings.Settings
 
+	artifactHandler      *ArtifactHandler
 	authHandler          *AuthHandler
 	customChartHandler   *CustomChartHandler
 	featuresHandler      *FeaturesHandler
@@ -105,6 +107,24 @@ func New(s *settings.Settings, serviceName string) (*WandbAPI, error) {
 		},
 	)
 	featureProvider := featurechecker.New(graphqlClient, logger)
+	artifactSaver := artifacts.NewArtifactSaveManager(
+		logger,
+		observability.NewPrinter(32),
+		graphqlClient,
+		fileTransferManager,
+		func() bool {
+			return featureProvider.Enabled(
+				context.Background(),
+				spb.ServerFeature_USE_ARTIFACT_WITH_ENTITY_AND_PROJECT_INFORMATION,
+			)
+		},
+		func() bool {
+			return featureProvider.Enabled(
+				context.Background(),
+				spb.ServerFeature_ARTIFACT_DIGEST_ALGORITHM,
+			)
+		},
+	)
 
 	return &WandbAPI{
 		semaphore:      make(chan struct{}, maxConcurrency),
@@ -112,6 +132,7 @@ func New(s *settings.Settings, serviceName string) (*WandbAPI, error) {
 		logger:         logger,
 		settings:       s,
 
+		artifactHandler:      NewArtifactHandler(artifactSaver),
 		authHandler:          NewAuthHandler(graphqlClient, credentialProvider),
 		featuresHandler:      NewFeaturesHandler(featureProvider),
 		fileTransferHandler:  NewFileTransferHandler(fileTransferManager),
@@ -182,6 +203,11 @@ func (p *WandbAPI) HandleRequest(
 ) *spb.ApiResponse {
 	if err := ctx.Err(); err != nil {
 		return apiErrorResponse(err.Error(), 0)
+	}
+
+	// A save lasts as long as its uploads, so it must not hold a request slot.
+	if req, ok := request.Request.(*spb.ApiRequest_SaveArtifactRequest); ok {
+		return p.artifactHandler.HandleSaveArtifact(ctx, req.SaveArtifactRequest)
 	}
 
 	// Block until we are able to process more requests, unless the client is

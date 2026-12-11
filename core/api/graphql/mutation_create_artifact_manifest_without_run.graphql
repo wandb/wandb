@@ -1,0 +1,30 @@
+mutation CreateArtifactManifestWithoutRun(
+    $artifactID: ID!,
+    $baseArtifactID: ID,
+    $name: String!,
+    $digest: String!,
+    $entityName: String!,
+    $projectName: String!,
+    $includeUpload: Boolean!,
+) {
+    createArtifactManifest(input: {
+        artifactID: $artifactID,
+        baseArtifactID: $baseArtifactID,
+        name: $name,
+        digest: $digest,
+        entityName: $entityName,
+        projectName: $projectName,
+        runName: "",
+        runless: true,
+        type: FULL,
+    }) {
+        artifactManifest {
+            id
+            file {
+                id
+                uploadUrl @include(if: $includeUpload)
+                uploadHeaders @include(if: $includeUpload)
+            }
+        }
+    }
+}

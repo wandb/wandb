@@ -427,7 +427,8 @@ class InterfaceBase(abc.ABC):
     ) -> None:
         raise NotImplementedError
 
-    def _make_artifact(self, artifact: Artifact) -> pb.ArtifactRecord:
+    @classmethod
+    def _make_artifact(cls, artifact: Artifact) -> pb.ArtifactRecord:
         proto_artifact = pb.ArtifactRecord()
         proto_artifact.type = artifact.type
         proto_artifact.name = artifact.name
@@ -448,11 +449,12 @@ class InterfaceBase(abc.ABC):
         if ttl_duration_input:
             proto_artifact.ttl_duration_seconds = ttl_duration_input
         proto_artifact.incremental_beta1 = artifact.incremental
-        self._make_artifact_manifest(artifact.manifest, obj=proto_artifact.manifest)
+        cls._make_artifact_manifest(artifact.manifest, obj=proto_artifact.manifest)
         return proto_artifact
 
+    @classmethod
     def _make_artifact_manifest(
-        self,
+        cls,
         artifact_manifest: ArtifactManifest,
         obj: pb.ArtifactManifest | None = None,
     ) -> pb.ArtifactManifest:
@@ -462,7 +464,7 @@ class InterfaceBase(abc.ABC):
 
         # Very large manifests need to be written to file to avoid protobuf size limits.
         if len(artifact_manifest) > MANIFEST_FILE_SIZE_THRESHOLD:
-            path = self._write_artifact_manifest_file(artifact_manifest)
+            path = cls._write_artifact_manifest_file(artifact_manifest)
             proto_manifest.manifest_file_path = path
             return proto_manifest
 
@@ -494,7 +496,8 @@ class InterfaceBase(abc.ABC):
                 proto_extra.value_json = json.dumps(v)
         return proto_manifest
 
-    def _write_artifact_manifest_file(self, manifest: ArtifactManifest) -> str:
+    @staticmethod
+    def _write_artifact_manifest_file(manifest: ArtifactManifest) -> str:
         from wandb.sdk.artifacts.staging import get_staging_dir
 
         manifest_dir = Path(get_staging_dir()) / "artifact_manifests"

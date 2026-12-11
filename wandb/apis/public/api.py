@@ -1700,6 +1700,56 @@ class Api:
     def _set_artifact_save_handle(self, artifact: Artifact, handle: Any) -> None:
         artifact._set_save_handle(handle, self._service_api)
 
+    def _save_artifact_without_run(
+        self,
+        artifact: Artifact,
+        *,
+        project: str | None,
+    ) -> None:
+        from wandb.sdk.artifacts._save_without_run import save_without_run
+
+        if not artifact.is_draft():
+            raise ValueError(f"Artifact {artifact.name} is already saved")
+        if artifact.incremental:
+            raise ValueError("An incremental artifact needs a run")
+        if artifact.distributed_id:
+            raise ValueError("A distributed artifact needs a run")
+
+        entity = (
+            artifact._source_entity or self.settings["entity"] or self.default_entity
+        )
+        project = project or artifact._source_project or self.settings["project"]
+        if not project:
+            raise ValueError("A project is required to save an artifact")
+
+        try:
+            expected_type = self._expected_artifact_type(
+                entity=entity, project=project, name=artifact.name
+            )
+        except WandbApiFailedError:
+            expected_type = None
+        if expected_type is not None and artifact.type != expected_type:
+            raise ValueError(
+                f"Artifact {artifact.name} already exists with type '{expected_type}'; "
+                f"cannot create another with type '{artifact.type}'"
+            )
+
+        # wandb.init() creates a missing project; with no run, do it here.
+        # A user without permission to create projects can still save to an existing one.
+        try:
+            self.create_project(project, entity)
+        except Exception:
+            logger.debug("could not upsert project %s/%s", entity, project)
+
+        artifact_id = save_without_run(
+            self._service_api,
+            artifact,
+            entity=entity,
+            project=project,
+        )
+        artifact._service_api = self._service_api
+        artifact._populate_after_save(artifact_id)
+
     def _expected_artifact_type(
         self,
         *,
