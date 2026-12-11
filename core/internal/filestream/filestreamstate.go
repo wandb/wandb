@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
-	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/nullify"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runsummary"
@@ -159,17 +158,15 @@ func (s *FileStreamState) popTypedHistory(
 	request *FileStreamRequest,
 ) {
 	history := request.typedHistory
-	batch, sizeBytes := history.Pop()
-	rowCount := len(batch.RowEnds)
-	builder.TypedHistory = &filestreamv1.MetricsBatchChunk{
-		Offset:   int64(s.HistoryLineNum),
-		RowCount: int64(rowCount),
-		Batch:    batch,
+	rows, sizeBytes := history.Pop()
+	builder.TypedHistory = &TypedHistoryChunk{
+		Offset: int64(s.HistoryLineNum),
+		Rows:   rows,
 	}
 	// History goes first, so an oversized singleton still makes progress.
 	builder.ApproxSizeBytes = sizeBytes
 	builder.HasMore = history.HasMore() || len(request.HistoryLines) > 0
-	s.HistoryLineNum += rowCount
+	s.HistoryLineNum += len(rows)
 }
 
 func (s *FileStreamState) popHistory(
@@ -368,7 +365,7 @@ type requestJSONBuilder struct {
 	HasMore                       bool
 
 	HistoryChunk      OffsetAndContent
-	TypedHistory      *filestreamv1.MetricsBatchChunk
+	TypedHistory      *TypedHistoryChunk
 	EventsChunk       OffsetAndContent
 	SummaryChunk      OffsetAndContent
 	ConsoleLinesChunk OffsetAndContent

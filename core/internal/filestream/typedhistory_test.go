@@ -110,11 +110,17 @@ func TestTypedHistoryPopSharesBudget(t *testing.T) {
 	require.Equal(t, OffsetAndContent{Offset: 2, Content: []string{"a"}},
 		first.Files[OutputFileName])
 	require.EqualValues(t, 127, first.TypedHistory.Offset)
-	require.EqualValues(t, 2, first.TypedHistory.RowCount)
-	require.Equal(t, []bool{false, true}, first.TypedHistory.Batch.HasSeq)
+	require.Len(t, first.TypedHistory.Rows, 2)
+	batch := metricsbatch.Build(first.TypedHistory.Rows)
+	require.Equal(t, []bool{false, true}, batch.HasSeq)
 	require.Equal(t, 129, state.HistoryLineNum)
-	require.Less(t, proto.Size(&filestreamv1.FileStreamUpload{History: first.TypedHistory}),
-		historyBytes)
+	require.Less(t, proto.Size(&filestreamv1.FileStreamUpload{
+		History: &filestreamv1.MetricsBatchChunk{
+			Offset:   first.TypedHistory.Offset,
+			RowCount: int64(len(first.TypedHistory.Rows)),
+			Batch:    batch,
+		},
+	}), historyBytes)
 
 	last, more := popTypedHistoryForTest(state, buffer)
 	require.False(t, more)
@@ -144,16 +150,16 @@ func TestTypedHistoryPopOversizedAndSeparateFromJSONL(t *testing.T) {
 	require.True(t, more)
 	require.NotContains(t, first.Files, HistoryFileName)
 	require.EqualValues(t, 5, first.TypedHistory.Offset)
-	require.EqualValues(t, 1, first.TypedHistory.RowCount)
-	require.Equal(t, []int64{1}, first.TypedHistory.Batch.Seqs)
+	require.Len(t, first.TypedHistory.Rows, 1)
+	require.Equal(t, []int64{1}, metricsbatch.Build(first.TypedHistory.Rows).Seqs)
 
 	buffer.EventsLines = []string{"after oversized"}
 	second, more := popTypedHistoryForTest(state, buffer)
 	require.True(t, more)
 	require.Empty(t, second.Files)
 	require.EqualValues(t, 6, second.TypedHistory.Offset)
-	require.EqualValues(t, 1, second.TypedHistory.RowCount)
-	require.Equal(t, []int64{2}, second.TypedHistory.Batch.Seqs)
+	require.Len(t, second.TypedHistory.Rows, 1)
+	require.Equal(t, []int64{2}, metricsbatch.Build(second.TypedHistory.Rows).Seqs)
 	require.False(t, second.IsHeartbeat())
 	wire, err := json.Marshal(second)
 	require.NoError(t, err)
@@ -197,7 +203,7 @@ func TestCollectLoopTypedHistoryFlush(t *testing.T) {
 			first, ok := output.NextRequest(time.After(5 * time.Second))
 			require.True(t, ok)
 			require.NotNil(t, first.TypedHistory)
-			require.Equal(t, []int64{1}, first.TypedHistory.Batch.Seqs)
+			require.Equal(t, []int64{1}, metricsbatch.Build(first.TypedHistory.Rows).Seqs)
 			if flush == "preemption" {
 				require.NotNil(t, first.Preempting)
 				require.True(t, *first.Preempting)
@@ -207,7 +213,7 @@ func TestCollectLoopTypedHistoryFlush(t *testing.T) {
 				require.True(t, ok)
 				require.NotNil(t, second.TypedHistory)
 				require.EqualValues(t, 1, second.TypedHistory.Offset)
-				require.Equal(t, []int64{2}, second.TypedHistory.Batch.Seqs)
+				require.Equal(t, []int64{2}, metricsbatch.Build(second.TypedHistory.Rows).Seqs)
 			}
 		})
 	}

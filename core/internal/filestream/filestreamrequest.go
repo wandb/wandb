@@ -4,7 +4,6 @@ import (
 	"maps"
 
 	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
-	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/runsummary"
 	"github.com/wandb/wandb/core/internal/sparselist"
 )
@@ -112,7 +111,14 @@ type FileStreamRequestJSON struct {
 	Complete *bool  `json:"complete,omitempty"`
 	ExitCode *int32 `json:"exitcode,omitempty"`
 
-	TypedHistory *filestreamv1.MetricsBatchChunk `json:"-"`
+	TypedHistory *TypedHistoryChunk `json:"-"`
+}
+
+// TypedHistoryChunk is a contiguous run of prepared history rows ready to be
+// packed into a protobuf MetricsBatch or rendered to JSONL on downgrade.
+type TypedHistoryChunk struct {
+	Offset int64
+	Rows   []*metricsbatch.Row
 }
 
 // IsHeartbeat is true if this is a "heartbeat" request containing no data.
