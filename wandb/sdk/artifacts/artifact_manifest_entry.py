@@ -239,10 +239,8 @@ class ArtifactManifestEntry(ArtifactsBase):
                 artifact, self, dest_path=override_cache_path, executor=executor
             )
 
-        # Determine the final path
-        final_path = FilePathStr(
-            override_cache_path or copy_or_overwrite_changed(cache_path, dest_path)
-        )
+        # Copy into place unless the file was already downloaded to `dest_path`.
+        final_path = FilePathStr(copy_or_overwrite_changed(cache_path, dest_path))
 
         # Cache the checksum for future downloads
         _write_cached_checksum(final_path, self.digest)
