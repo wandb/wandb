@@ -1038,9 +1038,9 @@ func TestEncode_RejectsInvalidMedia(t *testing.T) {
 		{
 			name:      "unknown media type",
 			valueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON,
-			mediaType: "html-file",
-			media:     `{"_type":"html-file","path":"a.html","sha256":"a","size":1}`,
-			wantErr:   `field "media" has unknown media type "html-file"`,
+			mediaType: "histogram",
+			media:     `{"_type":"histogram"}`,
+			wantErr:   `field "media" has unknown media type "histogram"`,
 		},
 		{
 			name:      "non-JSON media column",

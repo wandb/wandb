@@ -789,20 +789,3 @@ def test_retry_after_failed_upload_resends_placed_media(
     )
     assert len(first.upload_media_paths) == 1
     assert retry.upload_media_paths == first.upload_media_paths
-
-
-def test_image_score_is_rejected_as_non_primitive(run_factory, tmp_path):
-    run = run_factory("run-one")
-    image = wandb.Image(_png(tmp_path))
-    writer = _writer_ces.CESWriter()
-    writer.bind_to_run(run, "eval")
-    rows = [
-        _writer.WriteRow(
-            inputs={"value": "x"},
-            output=None,
-            scores={"image": image},
-        )
-    ]
-
-    with pytest.raises(UsageError, match="only primitive values"):
-        writer._build_write_payloads(name="eval", rows=rows)

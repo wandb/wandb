@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import gzip
+import io
 import json
 import logging
 import os
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from pathlib import Path
 from typing import Any
 from unittest.mock import DEFAULT, MagicMock
 
 import numpy as np
 import pytest
 import wandb
+from bokeh.plotting import figure
 from google.protobuf.descriptor import FieldDescriptor
 from google.protobuf.message import Message
 from wandb.errors import Error, UnsupportedError, UsageError
@@ -20,6 +23,7 @@ from wandb.proto import wandb_base_pb2 as bpb
 from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk.data_types._dtypes import AnyType
+from wandb.sdk.data_types.base_types.media import Media
 from wandb.sdk.data_types.eval_table import _writer_ces as ces
 
 
@@ -942,3 +946,106 @@ def test_ces_eval_table_rejects_mixed_type_mode():
             allow_mixed_types=True,
             backend="ces",
         )
+
+
+def _bokeh_plot() -> wandb.data_types.Bokeh:
+    plot = figure()
+    plot.line([1, 2], [3, 4])
+    return wandb.data_types.Bokeh(plot)
+
+
+@pytest.mark.parametrize(
+    ("make_media", "wandb_type"),
+    [
+        pytest.param(lambda: wandb.Html("<p>Result</p>"), "html-file", id="html"),
+        pytest.param(_bokeh_plot, "bokeh-file", id="bokeh"),
+        pytest.param(
+            lambda: wandb.Object3D(np.array([[0, 1, 2], [3, 4, 5]])),
+            "object3D-file",
+            id="point-cloud",
+        ),
+        pytest.param(
+            lambda: wandb.Molecule(io.StringIO("END"), file_type="pdb"),
+            "molecule-file",
+            id="pdb",
+        ),
+        pytest.param(
+            lambda: wandb.Molecule(io.StringIO("data_x"), file_type="cif"),
+            "molecule-file",
+            id="cif",
+        ),
+    ],
+)
+def test_ces_eval_table_sends_rich_media(
+    deliver_upload_eval_table: MagicMock,
+    run: wandb.Run,
+    make_media: Callable[[], Media],
+    wandb_type: str,
+) -> None:
+    table = wandb.EvalTable(columns=["media"], data=[[make_media()]], backend="ces")
+
+    run.log({"media_eval": table})
+
+    [request] = _sent(deliver_upload_eval_table)
+    [field] = request.dataset_fields
+    assert (field.name, field.value_type, field.wandb_media_type) == (
+        "media",
+        etpb.EVAL_TABLE_VALUE_TYPE_JSON,
+        wandb_type,
+    )
+    [row] = _rows(request)
+    value = row["output"]["media"]
+    assert value["_type"] == wandb_type
+    assert list(request.upload_media_paths) == [value["path"]]
+
+
+@pytest.mark.parametrize(
+    "make_score",
+    [
+        pytest.param(lambda: wandb.Histogram([1, 2, 3]), id="histogram"),
+        pytest.param(
+            lambda: wandb.Image(np.zeros((2, 2, 3), dtype=np.uint8)), id="image"
+        ),
+    ],
+)
+def test_ces_eval_table_rejects_non_primitive_score(
+    deliver_upload_eval_table: MagicMock, run: wandb.Run, make_score: Callable[[], Any]
+) -> None:
+    table = wandb.EvalTable(
+        output_columns=["answer"],
+        score_columns=["feedback"],
+        data=[["answer", make_score()]],
+        backend="ces",
+    )
+
+    with pytest.raises(UsageError, match="score column 'feedback'.*only primitive"):
+        run.log({"eval": table})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("suffix", "constructor"),
+    [(".obj", wandb.Object3D), (".sdf", wandb.Molecule)],
+    ids=["obj", "sdf"],
+)
+def test_ces_eval_table_rejects_unsupported_media_formats_in_raise_mode(
+    deliver_upload_eval_table: MagicMock,
+    run: wandb.Run,
+    tmp_path: Path,
+    suffix: str,
+    constructor: type[Media],
+) -> None:
+    path = tmp_path / f"sample{suffix}"
+    path.write_text("sample")
+    table = wandb.EvalTable(
+        columns=["media"],
+        data=[[constructor(str(path))]],
+        backend="ces",
+        unsupported_media_mode="raise",
+    )
+
+    with pytest.raises(TypeError, match="EvalTable supports only"):
+        run.log({"eval": table})
+
+    deliver_upload_eval_table.assert_not_called()
