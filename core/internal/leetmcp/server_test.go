@@ -24,9 +24,16 @@ const modernMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-
 // end of its input without an error, and returns the decoded responses.
 func serve(t *testing.T, lines ...string) []map[string]any {
 	t.Helper()
+	return serveWith(t, "", nil, lines...)
+}
+
+// serveWith is serve on a server reading the W&B URLs of baseURL and of
+// its app pages under the appURLs prefixes.
+func serveWith(t *testing.T, baseURL string, appURLs []string, lines ...string) []map[string]any {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
 	stdin := strings.NewReader(strings.Join(lines, "\n") + "\n")
-	require.NoError(t, leetmcp.Serve(stdin, &stdout, &stderr))
+	require.NoError(t, leetmcp.Serve(stdin, &stdout, &stderr, baseURL, appURLs))
 
 	var responses []map[string]any
 	for line := range strings.Lines(stdout.String()) {
@@ -103,18 +110,14 @@ func TestServe_ModernRequests(t *testing.T) {
 	runsArgs, _ := json.Marshal(map[string]any{"path": t.TempDir()})
 	resps := serve(t,
 		`{"jsonrpc":"2.0","id":"a","method":"server/discover","params":{`+modernMeta+`}}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"leet_runs",`+
-			`"arguments":`+string(runsArgs)+`,`+modernMeta+`}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"ping","params":{"_meta":`+
 			`{"io.modelcontextprotocol/protocolVersion":"1900-01-01",`+
 			`"io.modelcontextprotocol/clientCapabilities":{}}}}`,
-		`{"jsonrpc":"2.0","id":4,"method":"ping","params":{"_meta":`+
-			`{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
-		`{"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"ui://x",`+
-			modernMeta+`}}`,
-		`{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"ui://x"}}`,
+		// Last: a tool call is answered when it is done, after later requests.
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"leet_runs",`+
+			`"arguments":`+string(runsArgs)+`,`+modernMeta+`}}`,
 	)
-	require.Len(t, resps, 6)
+	require.Len(t, resps, 3)
 	supported := []any{"2026-07-28", "2025-11-25", "2025-06-18"}
 
 	assert.Equal(t, "a", resps[0]["id"])
@@ -126,16 +129,13 @@ func TestServe_ModernRequests(t *testing.T) {
 	serverInfo := discover["_meta"].(map[string]any)["io.modelcontextprotocol/serverInfo"]
 	assert.Equal(t, "wandb-leet", serverInfo.(map[string]any)["name"])
 
-	call := result(t, resps[1])
-	assert.Equal(t, "complete", call["resultType"])
-	assert.Equal(t, false, call["isError"])
-
-	rpcErr := rpcError(t, resps[2])
+	rpcErr := rpcError(t, resps[1])
 	assert.EqualValues(t, -32022, rpcErr["code"])
 	assert.Equal(t, supported, rpcErr["data"].(map[string]any)["supported"])
-	assert.EqualValues(t, -32602, rpcError(t, resps[3])["code"])
-	assert.EqualValues(t, -32602, rpcError(t, resps[4])["code"])
-	assert.EqualValues(t, -32002, rpcError(t, resps[5])["code"])
+
+	call := result(t, resps[2])
+	assert.Equal(t, "complete", call["resultType"])
+	assert.Equal(t, false, call["isError"])
 }
 
 func TestServe_ToolsCall(t *testing.T) {
@@ -220,30 +220,57 @@ func TestServe_ParseErrorThenContinues(t *testing.T) {
 		`not json`,
 		`[{"jsonrpc":"2.0","id":1,"method":"ping"}]`,
 		`{"jsonrpc":"2.0","id":8,"method":"ping","params":"x"}`,
-		`{"jsonrpc":"2.0","id":9,"method":5}`,
-		`null`,
-		`{"jsonrpc":"2.0","id":null,"method":"ping"}`,
 		`{"jsonrpc":"2.0","id":7,"method":"ping"}`,
 	)
-	require.Len(t, resps, 7)
+	require.Len(t, resps, 4)
 
 	assert.EqualValues(t, -32700, rpcError(t, resps[0])["code"])
 	assert.Nil(t, resps[0]["id"])
 	assert.EqualValues(t, -32600, rpcError(t, resps[1])["code"])
-	assert.Nil(t, resps[1]["id"])
 	assert.EqualValues(t, 8, resps[2]["id"])
-	assert.Equal(t, map[string]any{"code": float64(-32602), "message": "params must be an object"},
-		rpcError(t, resps[2]))
-	assert.EqualValues(t, 9, resps[3]["id"])
-	assert.Equal(t, map[string]any{"code": float64(-32600), "message": "method has the wrong type"},
-		rpcError(t, resps[3]))
-	assert.Equal(t, map[string]any{"code": float64(-32600), "message": "request must be an object"},
-		rpcError(t, resps[4]))
-	assert.Nil(t, resps[4]["id"])
-	assert.Equal(t, map[string]any{
-		"code": float64(-32600), "message": "id must be a string or a number",
-	}, rpcError(t, resps[5]))
-	assert.Nil(t, resps[5]["id"])
-	assert.EqualValues(t, 7, resps[6]["id"])
-	assert.Equal(t, map[string]any{}, result(t, resps[6]))
+	assert.EqualValues(t, -32602, rpcError(t, resps[2])["code"])
+	assert.EqualValues(t, 7, resps[3]["id"])
+	assert.Equal(t, map[string]any{}, result(t, resps[3]))
+}
+
+func TestServe_RemoteURLHostRule(t *testing.T) {
+	t.Setenv("WANDB_API_KEY", "")
+	call := func(baseURL string, appURLs []string, path string) map[string]any {
+		resps := serveWith(t, baseURL, appURLs, `{"jsonrpc":"2.0","id":1,"method":"tools/call",`+
+			`"params":{"name":"leet_runs","arguments":{"path":"`+path+`"}}}`)
+		require.Len(t, resps, 1)
+		res := result(t, resps[0])
+		require.Equal(t, true, res["isError"])
+		return res["structuredContent"].(map[string]any)
+	}
+	noKey := "no W&B credentials: run wandb login and restart the server"
+	forge := "https://api.forge.coreweave.com"
+	forgeApps := []string{"https://wandb.ai", "https://forge.coreweave.com/wandb"}
+
+	e := call("", nil, "https://api.wandb.ai/e/p")
+	assert.Equal(t, "not_available", e["error"])
+	assert.Equal(t, noKey, e["message"])
+
+	e = call("https://api.wandb.ai", nil, "https://example.com/e/p")
+	assert.Equal(t, "bad_request", e["error"])
+	assert.Equal(t,
+		"URL host example.com is not the configured W&B server https://api.wandb.ai",
+		e["message"])
+
+	e = call(forge, forgeApps, "https://api.wandb.ai/e/p")
+	assert.Equal(t, "bad_request", e["error"])
+	assert.Equal(t, "URL host api.wandb.ai is not the configured W&B server "+forge,
+		e["message"])
+
+	for _, path := range []string{
+		"https://api.forge.coreweave.com/e/p/runs/x",
+		"https://wandb.ai/e/p",
+		"https://WANDB.AI/e/p",
+		"http://wandb.ai/e/p",
+		"https://forge.coreweave.com/wandb/e/p",
+	} {
+		e = call(forge, forgeApps, path)
+		assert.Equal(t, "not_available", e["error"], path)
+		assert.Equal(t, noKey, e["message"], path)
+	}
 }

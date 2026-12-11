@@ -180,7 +180,6 @@ function onToolResult(result) {
   view.filter = typeof v.filter === "string" ? v.filter : "";
   view.glob = Boolean(v.glob);
   view.keys = Array.isArray(v.keys) ? v.keys.filter((k) => typeof k === "string") : [];
-  view.bins = typeof v.bins === "number" && v.bins > 0 ? v.bins : 200;
   view.truncated = Boolean(runsObject.truncated);
   runs = Array.isArray(runsObject.runs) ? runsObject.runs.filter((r) => r && typeof r.run_key === "string") : [];
   charted.clear();
