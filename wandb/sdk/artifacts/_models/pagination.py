@@ -15,7 +15,7 @@ from .._generated.fragments import (
 )
 
 ArtifactTypeConnection = Connection[ArtifactTypeFragment]
-ArtifactCollectionConnection = ConnectionWithTotal[ArtifactCollectionFragment]
+ArtifactCollectionConnection = Connection[ArtifactCollectionFragment]
 ProjectArtifactCollectionConnection = Connection[ArtifactCollectionFragment]
 ArtifactMembershipConnection = Connection[ArtifactMembershipFragment]
 ArtifactAliasConnection = Connection[ArtifactAliasFragment]
@@ -26,4 +26,4 @@ ArtifactFileConnection = Connection[FileFragment]
 RunArtifactConnection = ConnectionWithTotal[ArtifactFragment]
 
 RegistryConnection = Connection[RegistryFragment]
-RegistryCollectionConnection = ConnectionWithTotal[RegistryCollectionFragment]
+RegistryCollectionConnection = Connection[RegistryCollectionFragment]
