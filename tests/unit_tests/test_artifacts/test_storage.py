@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
+import responses
 import wandb
 from pydantic import ValidationError
 from pyfakefs.fake_filesystem import FakeFilesystem
@@ -385,6 +386,22 @@ def test_wandb_storage_policy_load_file_dest_path_is_per_call(
 
     assert policy.load_file(artifact, entry, dest_path=str(dest_path)) == str(dest_path)
     assert policy.load_file(artifact, entry) == cache_path
+
+
+@responses.activate()
+def test_wandb_storage_policy_load_file_rejects_digest_mismatch(artifact_file_cache):
+    responses.get("https://storage.test/file", body=b"jello")
+    digest = md5_string("hello")
+    entry = ArtifactManifestEntry(path="file.txt", digest=digest, size=5)
+    entry._download_url = "https://storage.test/file"
+
+    policy = WandbStoragePolicy(cache=artifact_file_cache)
+    with raises(ValueError, match="Digest mismatch"):
+        policy.load_file(Artifact("test", type="dataset"), entry)
+
+    _, hit, _ = artifact_file_cache.check_digest_obj_path(digest, 5)
+    assert not hit
+    assert not any(artifact_file_cache._temp_dir.iterdir())
 
 
 def test_wandb_storage_policy_load_file_uses_cache_xxh128(

@@ -235,6 +235,7 @@ class ArtifactFileCache:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(temp_file.name, path)
             except Exception:
+                temp_file.close()  # Windows can't remove a file that is still open.
                 os.remove(temp_file.name)
                 raise
 
