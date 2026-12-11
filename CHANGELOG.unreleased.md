@@ -30,6 +30,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - `Artifact.link()` now defers fetching the linked artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13250)
 - `Artifact.save()` now defers fetching the updated artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13258)
+- `ArtifactType.collections()`, `Project.artifact_collections()` and `Registries.collections()` now ask the server for the total collection count on the first page only, instead of on every page (@ibindlish in https://github.com/wandb/wandb/pull/13612)
 
 ### Deprecated
 
