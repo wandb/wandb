@@ -79,6 +79,30 @@ func TestSaveGraphQLRequest(t *testing.T) {
 		gqlmock.GQLVar("input.entityName", gomock.Eq("test-entity")))
 }
 
+func TestCreateManifestWithoutRunGraphQLRequest(t *testing.T) {
+	mockGQL := gqlmock.NewMockClient()
+	mockGQL.StubMatchOnce(
+		gqlmock.WithOpName("CreateArtifactManifestWithoutRun"),
+		`{"createArtifactManifest":{"artifactManifest":{"id":"manifest-id"}}}`,
+	)
+	saver := &ArtifactSaver{
+		ctx:           context.Background(),
+		graphqlClient: mockGQL,
+		artifact:      &spb.ArtifactRecord{Entity: "test-entity", Project: "test-project"},
+		withoutRun:    true,
+	}
+
+	manifest, err := saver.createManifest("artifact-id", nil, "digest", true)
+	require.NoError(t, err)
+	assert.Equal(t, "manifest-id", manifest.Id)
+	requests := mockGQL.AllRequests()
+	require.Len(t, requests, 1)
+	assert.Contains(t, requests[0].Query, `runName:""`)
+	assert.Contains(t, requests[0].Query, "runless:true")
+	assert.Contains(t, requests[0].Query, "type:FULL")
+	assert.NotContains(t, requests[0].Query, "withoutRun:")
+}
+
 // TestSave_CleansUpManifestFileInStagingDir verifies that the manifest temp
 // file written into the staging dir during Save is removed afterwards, leaving
 // the staging dir clean (the SDK relies on this — staged files must not linger).

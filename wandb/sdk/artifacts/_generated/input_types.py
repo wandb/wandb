@@ -113,9 +113,9 @@ class RateLimitsInput(GQLInput):
         alias="filestreamPerRunCount", default=None
     )
     filestream_size: int | None = Field(alias="filestreamSize", default=None)
-    graphql: int | None = None
+    graphql: float | None = None
     run_update_count: float | None = Field(alias="runUpdateCount", default=None)
-    sdk_graphql: int | None = Field(alias="sdkGraphql", default=None)
+    sdk_graphql: float | None = Field(alias="sdkGraphql", default=None)
     sdk_graphql_query_seconds: float | None = Field(
         alias="sdkGraphqlQuerySeconds", default=None
     )

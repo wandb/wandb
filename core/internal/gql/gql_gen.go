@@ -759,6 +759,64 @@ func (v *CreateArtifactManifestResponse) GetCreateArtifactManifest() *CreateArti
 	return v.CreateArtifactManifest
 }
 
+// CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayload includes the requested fields of the GraphQL type CreateArtifactManifestPayload.
+type CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayload struct {
+	ArtifactManifest CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifest `json:"artifactManifest"`
+}
+
+// GetArtifactManifest returns CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayload.ArtifactManifest, and is useful for accessing the field via an interface.
+func (v *CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayload) GetArtifactManifest() CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifest {
+	return v.ArtifactManifest
+}
+
+// CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifest includes the requested fields of the GraphQL type ArtifactManifest.
+type CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifest struct {
+	Id   string                                                                                                  `json:"id"`
+	File CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifestFile `json:"file"`
+}
+
+// GetId returns CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifest.Id, and is useful for accessing the field via an interface.
+func (v *CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifest) GetId() string {
+	return v.Id
+}
+
+// GetFile returns CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifest.File, and is useful for accessing the field via an interface.
+func (v *CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifest) GetFile() CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifestFile {
+	return v.File
+}
+
+// CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifestFile includes the requested fields of the GraphQL type File.
+type CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifestFile struct {
+	Id            string   `json:"id"`
+	UploadUrl     *string  `json:"uploadUrl"`
+	UploadHeaders []string `json:"uploadHeaders"`
+}
+
+// GetId returns CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifestFile.Id, and is useful for accessing the field via an interface.
+func (v *CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifestFile) GetId() string {
+	return v.Id
+}
+
+// GetUploadUrl returns CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifestFile.UploadUrl, and is useful for accessing the field via an interface.
+func (v *CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifestFile) GetUploadUrl() *string {
+	return v.UploadUrl
+}
+
+// GetUploadHeaders returns CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifestFile.UploadHeaders, and is useful for accessing the field via an interface.
+func (v *CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayloadArtifactManifestFile) GetUploadHeaders() []string {
+	return v.UploadHeaders
+}
+
+// CreateArtifactManifestWithoutRunResponse is returned by CreateArtifactManifestWithoutRun on success.
+type CreateArtifactManifestWithoutRunResponse struct {
+	CreateArtifactManifest *CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayload `json:"createArtifactManifest"`
+}
+
+// GetCreateArtifactManifest returns CreateArtifactManifestWithoutRunResponse.CreateArtifactManifest, and is useful for accessing the field via an interface.
+func (v *CreateArtifactManifestWithoutRunResponse) GetCreateArtifactManifest() *CreateArtifactManifestWithoutRunCreateArtifactManifestCreateArtifactManifestPayload {
+	return v.CreateArtifactManifest
+}
+
 // CreateArtifactResponse is returned by CreateArtifact on success.
 type CreateArtifactResponse struct {
 	CreateArtifact *CreateArtifactCreateArtifactCreateArtifactPayload `json:"createArtifact"`
@@ -3130,6 +3188,40 @@ func (v *__CreateArtifactManifestInput) GetManifestType() ArtifactManifestType {
 // GetIncludeUpload returns __CreateArtifactManifestInput.IncludeUpload, and is useful for accessing the field via an interface.
 func (v *__CreateArtifactManifestInput) GetIncludeUpload() bool { return v.IncludeUpload }
 
+// __CreateArtifactManifestWithoutRunInput is used internally by genqlient
+type __CreateArtifactManifestWithoutRunInput struct {
+	ArtifactID     string  `json:"artifactID"`
+	BaseArtifactID *string `json:"baseArtifactID"`
+	Name           string  `json:"name"`
+	Digest         string  `json:"digest"`
+	EntityName     string  `json:"entityName"`
+	ProjectName    string  `json:"projectName"`
+	IncludeUpload  bool    `json:"includeUpload"`
+}
+
+// GetArtifactID returns __CreateArtifactManifestWithoutRunInput.ArtifactID, and is useful for accessing the field via an interface.
+func (v *__CreateArtifactManifestWithoutRunInput) GetArtifactID() string { return v.ArtifactID }
+
+// GetBaseArtifactID returns __CreateArtifactManifestWithoutRunInput.BaseArtifactID, and is useful for accessing the field via an interface.
+func (v *__CreateArtifactManifestWithoutRunInput) GetBaseArtifactID() *string {
+	return v.BaseArtifactID
+}
+
+// GetName returns __CreateArtifactManifestWithoutRunInput.Name, and is useful for accessing the field via an interface.
+func (v *__CreateArtifactManifestWithoutRunInput) GetName() string { return v.Name }
+
+// GetDigest returns __CreateArtifactManifestWithoutRunInput.Digest, and is useful for accessing the field via an interface.
+func (v *__CreateArtifactManifestWithoutRunInput) GetDigest() string { return v.Digest }
+
+// GetEntityName returns __CreateArtifactManifestWithoutRunInput.EntityName, and is useful for accessing the field via an interface.
+func (v *__CreateArtifactManifestWithoutRunInput) GetEntityName() string { return v.EntityName }
+
+// GetProjectName returns __CreateArtifactManifestWithoutRunInput.ProjectName, and is useful for accessing the field via an interface.
+func (v *__CreateArtifactManifestWithoutRunInput) GetProjectName() string { return v.ProjectName }
+
+// GetIncludeUpload returns __CreateArtifactManifestWithoutRunInput.IncludeUpload, and is useful for accessing the field via an interface.
+func (v *__CreateArtifactManifestWithoutRunInput) GetIncludeUpload() bool { return v.IncludeUpload }
+
 // __CreateCustomChartInput is used internally by genqlient
 type __CreateCustomChartInput struct {
 	Entity      string `json:"entity"`
@@ -4295,6 +4387,59 @@ func CreateArtifactManifest(
 	}
 
 	data_ = &CreateArtifactManifestResponse{}
+	resp_ := &graphql.Response{Data: data_}
+
+	err_ = client_.MakeRequest(
+		ctx_,
+		req_,
+		resp_,
+	)
+
+	return data_, err_
+}
+
+// The mutation executed by CreateArtifactManifestWithoutRun.
+const CreateArtifactManifestWithoutRun_Operation = `
+mutation CreateArtifactManifestWithoutRun ($artifactID: ID!, $baseArtifactID: ID, $name: String!, $digest: String!, $entityName: String!, $projectName: String!, $includeUpload: Boolean!) {
+	createArtifactManifest(input: {artifactID:$artifactID,baseArtifactID:$baseArtifactID,name:$name,digest:$digest,entityName:$entityName,projectName:$projectName,runName:"",runless:true,type:FULL}) {
+		artifactManifest {
+			id
+			file {
+				id
+				uploadUrl @include(if: $includeUpload)
+				uploadHeaders @include(if: $includeUpload)
+			}
+		}
+	}
+}
+`
+
+func CreateArtifactManifestWithoutRun(
+	ctx_ context.Context,
+	client_ graphql.Client,
+	artifactID string,
+	baseArtifactID *string,
+	name string,
+	digest string,
+	entityName string,
+	projectName string,
+	includeUpload bool,
+) (data_ *CreateArtifactManifestWithoutRunResponse, err_ error) {
+	req_ := &graphql.Request{
+		OpName: "CreateArtifactManifestWithoutRun",
+		Query:  CreateArtifactManifestWithoutRun_Operation,
+		Variables: &__CreateArtifactManifestWithoutRunInput{
+			ArtifactID:     artifactID,
+			BaseArtifactID: baseArtifactID,
+			Name:           name,
+			Digest:         digest,
+			EntityName:     entityName,
+			ProjectName:    projectName,
+			IncludeUpload:  includeUpload,
+		},
+	}
+
+	data_ = &CreateArtifactManifestWithoutRunResponse{}
 	resp_ := &graphql.Response{Data: data_}
 
 	err_ = client_.MakeRequest(

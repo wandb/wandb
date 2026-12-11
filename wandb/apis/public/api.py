@@ -1700,6 +1700,61 @@ class Api:
     def _set_artifact_save_handle(self, artifact: Artifact, handle: Any) -> None:
         artifact._set_save_handle(handle, self._service_api)
 
+    def _save_artifact_without_run(
+        self,
+        artifact: Artifact,
+        *,
+        project: str | None,
+    ) -> None:
+        from wandb.sdk.artifacts.staging import get_staging_dir
+        from wandb.sdk.interface.interface import InterfaceBase
+
+        if not artifact.is_draft():
+            raise ValueError(f"Artifact {artifact.name} is already saved")
+
+        entity = (
+            artifact._source_entity or self.settings["entity"] or self.default_entity
+        )
+        project = project or artifact._source_project or self.settings["project"]
+        if not project:
+            raise ValueError("A project is required to save an artifact")
+
+        try:
+            expected_type = self._expected_artifact_type(
+                entity=entity, project=project, name=artifact.name
+            )
+        except WandbApiFailedError:
+            expected_type = None
+        if expected_type is not None and artifact.type != expected_type:
+            raise ValueError(
+                f"Artifact {artifact.name} already exists with type '{expected_type}'; "
+                f"cannot create another with type '{artifact.type}'"
+            )
+
+        # wandb.init() creates a missing project; with no run, do it here.
+        # A user without permission to create projects can still save to an existing one.
+        try:
+            self.create_project(project, entity)
+        except Exception:
+            logger.debug("could not upsert project %s/%s", entity, project)
+
+        record = InterfaceBase._make_artifact(artifact)
+        record.entity = entity
+        record.project = project
+        record.user_created = True
+        record.finalize = True
+        record.aliases.append("latest")
+
+        request = apb.ApiRequest(
+            save_artifact_request=apb.SaveArtifactRequest(
+                artifact=record,
+                staging_dir=get_staging_dir(),
+            )
+        )
+        response = self._service_api.send_api_request(request, timeout=None)
+        artifact._service_api = self._service_api
+        artifact._populate_after_save(response.save_artifact_response.artifact_id)
+
     def _expected_artifact_type(
         self,
         *,

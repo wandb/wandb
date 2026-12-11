@@ -1333,20 +1333,34 @@ class Artifact:
         self,
         project: str | None = None,
         settings: wandb.Settings | None = None,
+        *,
+        without_run: bool = False,
     ) -> None:
         """Persist any changes made to the artifact.
 
-        If currently in a run, that run will log this artifact. If not currently in a
-        run, a run of type "auto" is created to track this artifact.
+        By default, an active run logs the artifact. If there is no active run,
+        a run of type "auto" is created to track it. Pass `without_run=True` to
+        save a new artifact or draft under your account, even while a run is active.
 
         Args:
             project: A project to use for the artifact in the case that a run is not
                 already in context.
             settings: A settings object to use when initializing an automatic run. Most
                 commonly used in testing harness.
+            without_run: Save without a run. Incremental and distributed artifact
+                saves still require a run. The server must enable run-less saves for
+                the destination entity.
         """
         if self._state is not ArtifactState.PENDING:
             return self._update()
+
+        if without_run:
+            if settings is not None:
+                raise ValueError(
+                    "settings is for the automatic run; without_run=True opens none"
+                )
+            self._save_without_run(project)
+            return
 
         if self._incremental:
             with telemetry.context() as tel:
@@ -1370,6 +1384,29 @@ class Artifact:
                     with telemetry.context(run=run) as tel:
                         tel.feature.artifact_incremental = True
                 run.log_artifact(self)
+
+    def _save_without_run(self, project: str | None) -> None:
+        from wandb.apis.public import Api
+        from wandb.sdk.lib.service.service_connection import WandbApiFailedError
+
+        if self.incremental:
+            raise ValueError(
+                "An incremental artifact needs a run. Use run.log_artifact()."
+            )
+        if self.distributed_id:
+            raise ValueError(
+                "A distributed artifact needs a run. Use run.upsert_artifact() "
+                "and run.finish_artifact()."
+            )
+
+        try:
+            api = Api()
+            if self._service_api is not None:
+                # A draft keeps the client it came from.
+                api._service_api = self._service_api
+            api._save_artifact_without_run(self, project=project)
+        except WandbApiFailedError as exc:
+            raise CommError(str(exc), exc) from exc
 
     def _set_save_handle(
         self,

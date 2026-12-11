@@ -44,6 +44,7 @@ message ApiRequest {
     RunQueueOperationRequest run_queue_operation_request = 11;
     OpenTelemetryRequest open_telemetry_request = 12;
     ReadRunConsoleLogsRequest read_run_console_logs_request = 13;
+    SaveArtifactRequest save_artifact_request = 14;
   }
 }
 
@@ -60,6 +61,7 @@ message ApiResponse {
     CreateCustomChartResponse create_custom_chart_response = 10;
     RunQueueOperationResponse run_queue_operation_response = 11;
     ReadRunConsoleLogsResponse read_run_console_logs_response = 12;
+    SaveArtifactResponse save_artifact_response = 13;
 
     ApiErrorResponse api_error_response = 2;
   }
@@ -637,4 +639,16 @@ message DownloadRunHistoryStatus {
 message DownloadRunHistoryStatusResponse {
   // Operation stats for progress display.
   wandb_internal.OperationStats operation_stats = 1;
+}
+
+// Save an artifact with no run. Its creator is the authenticated user.
+message SaveArtifactRequest {
+  ArtifactRecord artifact = 1;
+
+  // A directory for temporary files, such as the manifest.
+  string staging_dir = 2;
+}
+
+message SaveArtifactResponse {
+  string artifact_id = 1;
 }

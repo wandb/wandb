@@ -117,6 +117,28 @@ func (as *ArtifactSaveManager) Save(
 	historyStep int64,
 	stagingDir string,
 ) <-chan ArtifactSaveResult {
+	return as.save(ctx, artifact, historyStep, stagingDir, false /* withoutRun */)
+}
+
+// SaveWithoutRun is like Save for an artifact that no run creates.
+//
+// The artifact's creator is the authenticated user, and its manifest is
+// stored with the artifact's files.
+func (as *ArtifactSaveManager) SaveWithoutRun(
+	ctx context.Context,
+	artifact *spb.ArtifactRecord,
+	stagingDir string,
+) <-chan ArtifactSaveResult {
+	return as.save(ctx, artifact, 0, stagingDir, true /* withoutRun */)
+}
+
+func (as *ArtifactSaveManager) save(
+	ctx context.Context,
+	artifact *spb.ArtifactRecord,
+	historyStep int64,
+	stagingDir string,
+	withoutRun bool,
+) <-chan ArtifactSaveResult {
 	resultChan := make(chan ArtifactSaveResult, 1)
 
 	as.uploadsByName.Go(
@@ -131,6 +153,7 @@ func (as *ArtifactSaveManager) Save(
 			artifact:            artifact,
 			historyStep:         historyStep,
 			stagingDir:          stagingDir,
+			withoutRun:          withoutRun,
 			maxActiveBatches:    maxActiveBatches,
 			resultChan:          resultChan,
 			// these are functions so that we can resolve server flags lazily
@@ -157,6 +180,7 @@ type ArtifactSaver struct {
 	artifact                              *spb.ArtifactRecord
 	historyStep                           int64
 	stagingDir                            string
+	withoutRun                            bool
 	maxActiveBatches                      int
 	numTotal                              int
 	numDone                               int
@@ -356,6 +380,32 @@ func (as *ArtifactSaver) createManifest(
 	} else if as.artifact.DistributedId != "" {
 		manifestType = gql.ArtifactManifestTypePatch
 		manifestFilename = "wandb_manifest.patch.json"
+	}
+
+	if as.withoutRun {
+		response, err := gql.CreateArtifactManifestWithoutRun(
+			as.ctx,
+			as.graphqlClient,
+			artifactId,
+			baseArtifactId,
+			manifestFilename,
+			manifestDigest,
+			as.artifact.Entity,
+			as.artifact.Project,
+			includeUpload,
+		)
+		if err != nil {
+			return createArtifactManifest{}, err
+		}
+		if response.GetCreateArtifactManifest() == nil {
+			return createArtifactManifest{}, errors.New("nil createArtifactManifest")
+		}
+		manifest := response.GetCreateArtifactManifest().ArtifactManifest
+		attrs.Id = manifest.Id
+		attrs.File.Id = manifest.File.Id
+		attrs.File.UploadUrl = manifest.File.UploadUrl
+		attrs.File.UploadHeaders = manifest.File.UploadHeaders
+		return attrs, nil
 	}
 
 	response, err := gql.CreateArtifactManifest(
