@@ -75,6 +75,11 @@ func (h *HistoryReader) getLiveData(
 		return []parquet.KeyValueList{}, nil
 	}
 
+	if hasExportedData {
+		// Exported steps can still be present in live storage until cleanup.
+		minStep = max(minStep, h.minLiveStep)
+	}
+
 	return h.liveDataReader.GetHistorySteps(ctx, minStep, maxStep)
 }
 
