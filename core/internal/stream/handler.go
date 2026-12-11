@@ -99,6 +99,9 @@ type Handler struct {
 	// when not running in shared mode.
 	partialHistoryStep int64
 
+	// lastHistoryStep is nil until a committed step is known.
+	lastHistoryStep *int64
+
 	// pollExitLogRateLimit limits log messages when handling PollExit requests
 	pollExitLogRateLimit *rate.Limiter
 
@@ -264,6 +267,15 @@ func (h *Handler) handleRecord(record *spb.Record, request *runwork.Request) {
 	case *spb.Record_Environment:
 	// The above are no-ops in the handler.
 
+	case *spb.Record_Event:
+		if x.Event != nil && x.Event.Anchor == nil && !h.settings.IsSharedMode() {
+			if h.partialHistory == nil {
+				h.initializePartialHistory()
+			}
+			if h.lastHistoryStep != nil {
+				x.Event.Anchor = &spb.EventRecord_Step{Step: *h.lastHistoryStep}
+			}
+		}
 	case *spb.Record_Exit:
 		h.handleExit(record, x.Exit, request)
 	case *spb.Record_Header:
@@ -1026,24 +1038,7 @@ func (h *Handler) handlePartialHistoryAsync(request *spb.PartialHistoryRequest) 
 // for setting step numbers.
 func (h *Handler) handlePartialHistorySync(request *spb.PartialHistoryRequest) {
 	if h.partialHistory == nil {
-		h.partialHistory = runhistory.New()
-
-		// TODO: Remove this when we don't need steps in the transaction log.
-		//
-		// This sets up the initial step for resumed/forked/rewound runs.
-		// It assumes that no records are sent until the initial RunRecord
-		// gets a response. This is true for now, but will be false when
-		// `wandb.init()` becomes async.
-		upserter, err := h.runHandle.Upserter()
-		if err != nil {
-			h.logger.CaptureError(
-				"stream",
-				fmt.Errorf("handler: got history before run initialized"),
-			)
-			h.partialHistoryStep = 0
-		} else {
-			h.partialHistoryStep = upserter.StartingStep()
-		}
+		h.initializePartialHistory()
 	}
 
 	if request.GetStep() != nil {
@@ -1108,6 +1103,28 @@ func (h *Handler) handlePartialHistorySync(request *spb.PartialHistoryRequest) {
 	}
 
 	h.flushPartialHistory(true, h.partialHistoryStep+1)
+}
+
+func (h *Handler) initializePartialHistory() {
+	h.partialHistory = runhistory.New()
+
+	// TODO: Remove this when we don't need steps in the transaction log.
+	//
+	// This sets up the initial step for resumed/forked/rewound runs.
+	// It assumes that no records are sent until the initial RunRecord
+	// gets a response. This is true for now, but will be false when
+	// `wandb.init()` becomes async.
+	upserter, err := h.runHandle.Upserter()
+	if err != nil {
+		h.logger.CaptureError("stream", errors.New("handler: got history before run initialized"))
+		h.partialHistoryStep = 0
+		return
+	}
+	h.partialHistoryStep = upserter.StartingStep()
+	if h.partialHistoryStep > 0 {
+		lastStep := h.partialHistoryStep - 1
+		h.lastHistoryStep = &lastStep
+	}
 }
 
 // flushPartialHistory finalizes and resets the accumulated run history.
@@ -1193,6 +1210,7 @@ func (h *Handler) flushPartialHistory(useStep bool, nextStep int64) {
 	}
 	if useStep {
 		historyRecord.Step = &spb.HistoryStep{Num: currentStep}
+		h.lastHistoryStep = &currentStep
 	}
 	h.fwdRecord(&spb.Record{
 		RecordType: &spb.Record_History{

@@ -81,6 +81,7 @@ class NoopRun(wandb_run.Run):
         "link_model",
         "use_artifact",
         "log_code",
+        "log_event",
         "log_model",
         "use_model",
         "mark_preempting",

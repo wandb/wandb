@@ -394,6 +394,18 @@ func (fs *fileStream) prepareRequest(
 	data *FileStreamRequestJSON,
 	report *filestreamstats.RequestReport,
 ) (*retryablehttp.Request, error) {
+	if len(data.RunEvents) > 0 &&
+		!fs.featureProvider.Enabled(ctx, spb.ServerFeature_RUN_EVENTS) {
+		data.RunEvents = nil
+		fs.warnRunEvents.Do(func() {
+			warning := "Run events will not be uploaded to this W&B server"
+			if !fs.settings.IsSkipTransactionLog() {
+				warning += "; they remain in the run's transaction log (local run files)"
+			}
+			fs.printer.Warnf("%s.", warning)
+		})
+	}
+
 	jsonData, err := fs.jsonMarshalTimed(data)
 	if err != nil {
 		return nil, fmt.Errorf(

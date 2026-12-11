@@ -4,7 +4,8 @@ import abc
 import gzip
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from datetime import datetime
 from pathlib import Path
 from secrets import token_hex
 from typing import TYPE_CHECKING, Any
@@ -934,6 +935,52 @@ class InterfaceBase(abc.ABC):
 
     @abc.abstractmethod
     def _publish_alert(self, alert: pb.AlertRecord) -> None:
+        raise NotImplementedError
+
+    def publish_event(
+        self,
+        *,
+        event_id: str,
+        logged_at_ns: int,
+        name: str,
+        message: str | None,
+        level: str,
+        attributes: Mapping[str, str | int | float | bool] | None,
+        at: datetime | Mapping[str, int | float] | None,
+    ) -> None:
+        event = pb.EventRecord(
+            event_id=event_id,
+            name=name,
+            message=message,
+            level=pb.EventLevel.Value("EVENT_LEVEL_" + level),
+        )
+        event.logged_at.FromNanoseconds(logged_at_ns)
+        if isinstance(at, datetime):
+            event.time.FromDatetime(
+                at if at.utcoffset() is not None else at.astimezone()
+            )
+        elif at is not None:
+            metric, value = next(iter(at.items()))
+            if metric == "_step":
+                event.step = int(value)
+            else:
+                event.metric.name = metric
+                event.metric.value = value
+        for key, value in (attributes or {}).items():
+            attribute = event.attributes[key]
+            match value:
+                case bool():
+                    attribute.boolean = value
+                case int():
+                    attribute.integer = value
+                case float():
+                    attribute.number = value
+                case str():
+                    attribute.text = value
+        self._publish_event(event)
+
+    @abc.abstractmethod
+    def _publish_event(self, event: pb.EventRecord) -> None:
         raise NotImplementedError
 
     def _make_exit(self, exit_code: int | None) -> pb.RunExitRecord:

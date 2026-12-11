@@ -3,6 +3,8 @@ package stream_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -15,7 +17,6 @@ import (
 
 	"github.com/wandb/wandb/core/internal/featurechecker"
 	"github.com/wandb/wandb/core/internal/filestream"
-	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/filestreamtest"
 	"github.com/wandb/wandb/core/internal/filetransfer"
 	"github.com/wandb/wandb/core/internal/gqlmock"
@@ -55,10 +56,11 @@ func makeSenderWithFileStream(
 	t *testing.T,
 	client graphql.Client,
 	fileStream filestream.FileStream,
-	stats ...*filestreamstats.Stats,
+	configure ...func(*stream.SenderFactory),
 ) testFixtures {
 	t.Helper()
 	runWork := runworktest.New()
+	t.Cleanup(runWork.Abort)
 	logger, logs := observabilitytest.NewRecordingTestLogger(t)
 	settings := wbsettings.From(&spb.Settings{
 		RunId:    &wrapperspb.StringValue{Value: "run1"},
@@ -121,8 +123,8 @@ func makeSenderWithFileStream(
 		FeatureProvider:         featurechecker.New(nil, logger),
 		RunHandle:               runHandle,
 	}
-	if len(stats) > 0 {
-		senderFactory.Stats = stats[0]
+	for _, apply := range configure {
+		apply(&senderFactory)
 	}
 	var sender *stream.Sender
 	if fileStream != nil {
@@ -137,6 +139,58 @@ func makeSenderWithFileStream(
 		Logger:    logger,
 		Logs:      logs,
 	}
+}
+
+func TestSendEventImmediately(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shared=%v", shared), func(t *testing.T) {
+			client := gqlmock.NewMockClient()
+			fileStream := filestreamtest.NewFakeFileStream()
+			x := makeSenderWithFileStream(t, client, fileStream,
+				func(factory *stream.SenderFactory) {
+					factory.Settings.Proto.XShared = wrapperspb.Bool(shared)
+					factory.FeatureProvider = featurechecker.New(client, factory.Logger)
+				})
+
+			for i, id := range []string{"first", "second"} {
+				x.Sender.SendRecord(&spb.Record{
+					RecordType: &spb.Record_Event{Event: &spb.EventRecord{EventId: id}},
+				}, nil)
+				updates := fileStream.GetUpdates()
+				require.Len(t, updates, i+1)
+				event, ok := updates[i].(filestream.RunEventUpdate)
+				require.True(t, ok)
+				var body struct {
+					EventID string `json:"event_id"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(event), &body))
+				assert.Equal(t, id, body.EventID)
+			}
+			assert.Empty(t, client.AllRequests())
+		})
+	}
+}
+
+func TestSendEventAfterExit(t *testing.T) {
+	fileStream := filestreamtest.NewFakeFileStream()
+	x := makeSenderWithFileStream(t, gqlmock.NewMockClient(), fileStream,
+		func(factory *stream.SenderFactory) {
+			factory.RunHandle = runhandle.New()
+		})
+	request, responses := runworktest.SimpleRequest(t, "exit")
+	x.Sender.SendRecord(&spb.Record{
+		RecordType: &spb.Record_Exit{Exit: &spb.RunExitRecord{}},
+	}, request)
+	select {
+	case <-responses:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not finish")
+	}
+	x.Sender.SendRecord(&spb.Record{
+		RecordType: &spb.Record_Event{Event: &spb.EventRecord{EventId: "late"}},
+	}, nil)
+
+	assert.Empty(t, fileStream.GetUpdates())
 }
 
 func TestSendExitBeforeRunInitialization(t *testing.T) {
