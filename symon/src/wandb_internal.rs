@@ -1511,8 +1511,6 @@ impl AcceleratorType {
 pub struct UploadEvalTableRequest {
     #[prost(message, optional, tag = "1")]
     pub table: ::core::option::Option<EvalTableData>,
-    #[prost(message, optional, tag = "200")]
-    pub info: ::core::option::Option<RequestInfo>,
 }
 /// In offline mode, where the table isn't uploaded until `wandb sync`, only
 /// evaluation_version_id is set.
