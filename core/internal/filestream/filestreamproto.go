@@ -1,6 +1,7 @@
 package filestream
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -56,8 +57,14 @@ func forEachDowngradedJSONL(
 	chunkOffset := int(data.TypedHistory.Offset)
 	var chunk []string
 	chunkBytes := 0
+	var buf bytes.Buffer
 
-	err := metricsbatch.ForEachJSONL(data.TypedHistory.Batch, func(line string) error {
+	for _, row := range data.TypedHistory.Rows {
+		buf.Reset()
+		if err := row.AppendJSON(&buf); err != nil {
+			return err
+		}
+		line := buf.String()
 		if len(chunk) > 0 && chunkBytes+len(line) > maxBytes {
 			err := emit(&FileStreamRequestJSON{
 				Files: map[string]OffsetAndContent{
@@ -73,10 +80,6 @@ func forEachDowngradedJSONL(
 		}
 		chunk = append(chunk, line)
 		chunkBytes += len(line)
-		return nil
-	})
-	if err != nil {
-		return err
 	}
 
 	return emitDowngradedTail(data, chunkOffset, chunk, chunkBytes, otherBytes, maxBytes, emit)
