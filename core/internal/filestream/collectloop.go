@@ -44,7 +44,7 @@ func (cl CollectLoop) Start(
 			for {
 				cl.waitForRateLimit(state, buffer, requests)
 				hasMore = cl.transmit(state, buffer, requests, output)
-				if !buffer.typedHistory.HasMore() {
+				if !hasMore {
 					break
 				}
 			}

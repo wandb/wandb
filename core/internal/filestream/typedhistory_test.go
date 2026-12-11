@@ -219,6 +219,33 @@ func TestCollectLoopTypedHistoryFlush(t *testing.T) {
 	}
 }
 
+func TestCollectLoopSendsJSONLHistoryAfterTypedHistory(t *testing.T) {
+	loop := CollectLoop{
+		Logger:            observability.NewNoOpLogger(),
+		Printer:           observability.NewPrinter(0),
+		TransmitRateLimit: rate.NewLimiter(rate.Inf, 1),
+	}
+	requests := make(chan *FileStreamRequest, 1)
+	defer close(requests)
+	mixed := typedHistoryUpdate(historyRow(t, 1, "small", "first"))
+	mixed.HistoryLines = []string{"legacy"}
+	requests <- mixed
+	output := loop.Start(&FileStreamState{MaxRequestSizeBytes: 99999}, requests)
+	defer output.IgnoreFutureRequests()
+
+	first, ok := output.NextRequest(time.After(5 * time.Second))
+	require.True(t, ok)
+	require.NotNil(t, first.TypedHistory)
+	require.Empty(t, first.Files)
+
+	// No further input arrives; the JSONL row must not wait for any.
+	second, ok := output.NextRequest(time.After(5 * time.Second))
+	require.True(t, ok)
+	require.Nil(t, second.TypedHistory)
+	require.Equal(t, OffsetAndContent{Offset: 1, Content: []string{"legacy"}},
+		second.Files[HistoryFileName])
+}
+
 func historyRow(t *testing.T, step int64, key, value string) *metricsbatch.Row {
 	t.Helper()
 	rh := runhistory.New()
