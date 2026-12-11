@@ -43,6 +43,7 @@ def poll_for_token(
             occurs, or there's an issue reading the port file.
     """
     end_time = _MONOTONIC() + timeout
+    delay = 0.01
 
     while _MONOTONIC() < end_time:
         if (code := proc.poll()) is not None:
@@ -58,7 +59,8 @@ def poll_for_token(
         if token := _poll_once(file):
             return token
 
-        _SLEEP(max(0, min(0.2, end_time - _MONOTONIC())))
+        _SLEEP(max(0, min(delay, end_time - _MONOTONIC())))
+        delay = min(1.5 * delay, 0.2)
 
     raise ServicePollForTokenError(
         f"Failed to read port info after {timeout} seconds"

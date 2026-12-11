@@ -9,7 +9,7 @@ option go_package = "core/internal/filestream/proto;filestreamv1";
 // Wire schema for typed filestream uploads.
 //
 // The SDK sends a FileStreamUpload as the body of `POST .../file_stream`
-// with the content type `application/vnd.wandb.filestream.v1+protobuf`.
+// with the content type `application/vnd.wandb.filestream.proto+v1`.
 //
 // The legacy JSON body is also supported on the same route, with
 // content type `application/json`. See `FileStreamRequestJSON` for the
@@ -36,6 +36,10 @@ message FileStreamUpload {
 
   // The exit code of the run's source script. Only meaningful when `complete` is set.
   optional int32 exit_code = 6;
+
+  // The summary in `files` is partial: a key it leaves out keeps its value,
+  // or takes its latest history value. If unset, it is the full summary.
+  optional bool summary_delta = 7;
 }
 
 // A range of lines to write to a filestream file.
@@ -106,6 +110,7 @@ message MetricsBatchChunk {
 //   - `keys` are unique and non-empty, and no row repeats a key.
 //   - `seqs` and `has_seq` are both empty, or both have one entry per row.
 //   - `seq_key` is non-empty and a key the route supports.
+//   - Each entry in `jsons` is single-line JSON (contains no raw `\n` or `\r`).
 // The cell count is the length of `cell_kinds`.
 message MetricsBatch {
   // Kind is the type tag of one cell. It selects the payload array.
@@ -117,9 +122,8 @@ message MetricsBatch {
     KIND_BOOL = 4;
     KIND_STRING = 5;
 
-    // Anything not representable in the other five kinds, kept as JSON text.
-    // Nested values are represented as `KIND_JSON` cells under their
-    // top-level key.
+    // An object or array, kept as single-line JSON text (no raw `\n` or `\r`)
+    // under its top-level key. The server rejects a scalar or raw line breaks.
     KIND_JSON = 6;
   }
 

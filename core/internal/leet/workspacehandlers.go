@@ -763,7 +763,7 @@ func (w *Workspace) handleWorkspaceRecord(run *WorkspaceRun, msg tea.Msg) {
 		w.getOrCreateRunOverview(run.Key).ProcessSummaryMsg(m.Summary)
 
 	case ConsoleLogMsg:
-		w.getOrCreateConsoleLogs(run.Key).ProcessRaw(m.Text, m.IsStderr, m.Time)
+		w.getOrCreateConsoleLogs(run.Key).Process(m)
 
 	case FileCompleteMsg:
 		run.state = runStateForExitCode(m.ExitCode)
@@ -1008,6 +1008,13 @@ func (w *Workspace) handleCycleFocusedChartMode(tea.KeyPressMsg) tea.Cmd {
 		if g := w.activeSystemMetricsGrid(); g != nil {
 			g.cycleFocusedChartMode()
 		}
+	}
+	return nil
+}
+
+func (w *Workspace) handleScrollFocusedChartRows(msg tea.KeyPressMsg) tea.Cmd {
+	if g := w.activeSystemMetricsGrid(); g != nil && w.focus.Type == FocusSystemChart {
+		g.scrollFocusedChartRows(chartRowScrollDelta(msg))
 	}
 	return nil
 }

@@ -1393,7 +1393,7 @@ class Run(Attrs):
             raise ValueError("keys argument must be a list of strings")
 
         if self._service_api is None:
-            settings = wandb_setup.singleton().settings.model_copy()
+            settings = wandb_setup.singleton().settings.clone()
             self._service_api = ServiceApi(settings=settings)
 
         last_step = self.lastHistoryStep

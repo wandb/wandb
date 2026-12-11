@@ -3,9 +3,11 @@ package featurechecker
 import (
 	"context"
 	"errors"
+	"net/http"
 
 	"github.com/Khan/genqlient/graphql"
 
+	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/gql"
 	"github.com/wandb/wandb/core/internal/observability"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
@@ -78,6 +80,13 @@ func (fp *FeatureProvider) lockedLoadFeatures(ctx context.Context) {
 		return
 	}
 
+	// Record whether the server marked this response with its origin header.
+	// See verifyResponseOriginHeader.
+	featuresResponseMarked := false
+	ctx = api.WithResponseObserver(ctx, func(resp *http.Response) {
+		featuresResponseMarked = api.HasServerHeader(resp)
+	})
+
 	resp, err := gql.ServerFeaturesQuery(ctx, fp.graphqlClient)
 	if err != nil {
 		fp.logger.Error(
@@ -92,6 +101,7 @@ func (fp *FeatureProvider) lockedLoadFeatures(ctx context.Context) {
 	}
 
 	fp.boolFeatures = make(map[spb.ServerFeature]bool)
+
 	for _, f := range resp.ServerInfo.Features {
 		if f == nil {
 			fp.logger.Error("featurechecker: nil feature in response")
@@ -100,10 +110,61 @@ func (fp *FeatureProvider) lockedLoadFeatures(ctx context.Context) {
 
 		// Unrecognized names map to SERVER_FEATURE_UNSPECIFIED.
 		feature := spb.ServerFeature(spb.ServerFeature_value[f.Name])
-		if feature != spb.ServerFeature_SERVER_FEATURE_UNSPECIFIED {
-			fp.boolFeatures[feature] = f.IsEnabled
+		if feature == spb.ServerFeature_SERVER_FEATURE_UNSPECIFIED {
+			continue
 		}
+
+		enabled := f.IsEnabled
+		if feature == spb.ServerFeature_RESPONSE_ORIGIN_HEADER {
+			enabled = fp.verifyResponseOriginHeader(
+				enabled, featuresResponseMarked)
+		}
+		fp.boolFeatures[feature] = enabled
 	}
+}
+
+// verifyResponseOriginHeader returns false for RESPONSE_ORIGIN_HEADER if the
+// server says it marks every response, but the features response itself
+// arrived without the mark.
+//
+// That happens when something between the client and the server, like a
+// proxy, strips the header. Trusting the feature then would make every
+// server response look like it came from in front of the server, so that
+// a 404 for a deleted run would be retried as if the server were unreachable.
+func (fp *FeatureProvider) verifyResponseOriginHeader(
+	enabled, featuresResponseMarked bool,
+) bool {
+	if !enabled || featuresResponseMarked {
+		return enabled
+	}
+
+	fp.logger.Warn(
+		"featurechecker: server lists RESPONSE_ORIGIN_HEADER but its"+
+			" response lacked the header; treating the feature as off",
+		"header", api.ServerHeader,
+	)
+	return false
+}
+
+// Load loads the features unless they are cached, and reports whether they
+// are cached afterward.
+//
+// It lets a caller load the features ahead of time, so that later lookups
+// don't need GraphQL.
+func (fp *FeatureProvider) Load(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+
+	case fp.mu <- struct{}{}:
+		defer func() { <-fp.mu }()
+	}
+
+	if fp.boolFeatures == nil {
+		fp.lockedLoadFeatures(ctx)
+	}
+
+	return fp.boolFeatures != nil
 }
 
 // Enabled returns whether a named feature is enabled.

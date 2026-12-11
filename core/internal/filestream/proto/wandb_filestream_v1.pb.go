@@ -31,9 +31,8 @@ const (
 	MetricsBatch_KIND_INT         MetricsBatch_Kind = 3
 	MetricsBatch_KIND_BOOL        MetricsBatch_Kind = 4
 	MetricsBatch_KIND_STRING      MetricsBatch_Kind = 5
-	// Anything not representable in the other five kinds, kept as JSON text.
-	// Nested values are represented as `KIND_JSON` cells under their
-	// top-level key.
+	// An object or array, kept as single-line JSON text (no raw `\n` or `\r`)
+	// under its top-level key. The server rejects a scalar or raw line breaks.
 	MetricsBatch_KIND_JSON MetricsBatch_Kind = 6
 )
 
@@ -91,7 +90,7 @@ func (MetricsBatch_Kind) EnumDescriptor() ([]byte, []int) {
 // Wire schema for typed filestream uploads.
 //
 // The SDK sends a FileStreamUpload as the body of `POST .../file_stream`
-// with the content type `application/vnd.wandb.filestream.v1+protobuf`.
+// with the content type `application/vnd.wandb.filestream.proto+v1`.
 //
 // The legacy JSON body is also supported on the same route, with
 // content type `application/json`. See `FileStreamRequestJSON` for the
@@ -113,7 +112,10 @@ type FileStreamUpload struct {
 	// The run finished.
 	Complete *bool `protobuf:"varint,5,opt,name=complete,proto3,oneof" json:"complete,omitempty"`
 	// The exit code of the run's source script. Only meaningful when `complete` is set.
-	ExitCode      *int32 `protobuf:"varint,6,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	ExitCode *int32 `protobuf:"varint,6,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	// The summary in `files` is partial: a key it leaves out keeps its value,
+	// or takes its latest history value. If unset, it is the full summary.
+	SummaryDelta  *bool `protobuf:"varint,7,opt,name=summary_delta,json=summaryDelta,proto3,oneof" json:"summary_delta,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -188,6 +190,13 @@ func (x *FileStreamUpload) GetExitCode() int32 {
 		return *x.ExitCode
 	}
 	return 0
+}
+
+func (x *FileStreamUpload) GetSummaryDelta() bool {
+	if x != nil && x.SummaryDelta != nil {
+		return *x.SummaryDelta
+	}
+	return false
 }
 
 // A range of lines to write to a filestream file.
@@ -362,6 +371,7 @@ func (x *MetricsBatchChunk) GetBatch() *MetricsBatch {
 //   - `keys` are unique and non-empty, and no row repeats a key.
 //   - `seqs` and `has_seq` are both empty, or both have one entry per row.
 //   - `seq_key` is non-empty and a key the route supports.
+//   - Each entry in `jsons` is single-line JSON (contains no raw `\n` or `\r`).
 //
 // The cell count is the length of `cell_kinds`.
 type MetricsBatch struct {
@@ -520,7 +530,7 @@ var File_core_internal_filestream_proto_wandb_filestream_v1_proto protoreflect.F
 
 const file_core_internal_filestream_proto_wandb_filestream_v1_proto_rawDesc = "" +
 	"\n" +
-	"8core/internal/filestream/proto/wandb_filestream_v1.proto\x12\x13wandb.filestream.v1\"\xbe\x02\n" +
+	"8core/internal/filestream/proto/wandb_filestream_v1.proto\x12\x13wandb.filestream.v1\"\xfa\x02\n" +
 	"\x10FileStreamUpload\x12:\n" +
 	"\x05files\x18\x01 \x03(\v2$.wandb.filestream.v1.FileStreamChunkR\x05files\x12@\n" +
 	"\ahistory\x18\x02 \x01(\v2&.wandb.filestream.v1.MetricsBatchChunkR\ahistory\x12\x1a\n" +
@@ -529,11 +539,13 @@ const file_core_internal_filestream_proto_wandb_filestream_v1_proto_rawDesc = ""
 	"preempting\x18\x04 \x01(\bH\x00R\n" +
 	"preempting\x88\x01\x01\x12\x1f\n" +
 	"\bcomplete\x18\x05 \x01(\bH\x01R\bcomplete\x88\x01\x01\x12 \n" +
-	"\texit_code\x18\x06 \x01(\x05H\x02R\bexitCode\x88\x01\x01B\r\n" +
+	"\texit_code\x18\x06 \x01(\x05H\x02R\bexitCode\x88\x01\x01\x12(\n" +
+	"\rsummary_delta\x18\a \x01(\bH\x03R\fsummaryDelta\x88\x01\x01B\r\n" +
 	"\v_preemptingB\v\n" +
 	"\t_completeB\f\n" +
 	"\n" +
-	"_exit_code\"W\n" +
+	"_exit_codeB\x10\n" +
+	"\x0e_summary_delta\"W\n" +
 	"\x0fFileStreamChunk\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x03R\x06offset\x12\x18\n" +

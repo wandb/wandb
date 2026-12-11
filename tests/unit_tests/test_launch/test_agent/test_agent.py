@@ -128,6 +128,19 @@ async def test_loop_capture_stack_trace(mocker, clean_agent):
             id="reject-container-command",
         ),
         pytest.param(
+            {
+                "runSpec": {
+                    "resource_args": {
+                        "kubernetes": {"configFile": "/tmp/job-kubeconfig.yaml"}
+                    }
+                }
+            },
+            ValueError,
+            'This agent is configured to lock "configFile" in resource args '
+            "but the job specification attempts to override it.",
+            id="reject-config-file",
+        ),
+        pytest.param(
             {"runSpec": {"overrides": {"entry_point": ["some", "code"]}}},
             ValueError,
             'This agent is configured to lock the "entrypoint" override '
@@ -670,6 +683,29 @@ async def test_thread_failed_no_run(mocker, clean_agent):
     assert (
         mocker.api.fail_run_queue_item.call_args[0][1]
         == "The submitted run was not successfully started"
+    )
+
+
+@pytest.mark.asyncio
+async def test_thread_finish_frees_slot_when_fail_report_errors(mocker, clean_agent):
+    """A failed failRunQueueItem call must not leave the job holding its slot."""
+    _setup_thread_finish(mocker)
+    mocker.api.fail_run_queue_item = MagicMock(side_effect=CommError("server error"))
+    agent = LaunchAgent(
+        api=mocker.api,
+        config={"entity": "test-entity", "project": "test-project"},
+        telemetry_recorder=TelemetryRecorder(),
+    )
+    job = JobAndRunStatusTracker("run_queue_item_id", "test-queue", MagicMock())
+    agent._jobs = {"thread_1": job}
+
+    await agent.finish_thread_id("thread_1", LaunchError("job failed"))
+
+    mocker.api.fail_run_queue_item.assert_called_once()
+    assert agent.num_running_jobs == 0
+    assert any(
+        "Failed to report failure of run queue item run_queue_item_id" in c.args[0]
+        for c in mocker.termerror.call_args_list
     )
 
 

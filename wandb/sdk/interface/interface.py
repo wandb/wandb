@@ -20,10 +20,6 @@ from wandb.proto import wandb_telemetry_pb2 as tpb
 from wandb.sdk.lib import json_util as json
 from wandb.sdk.lib.filesystem import FilesDict, PolicyName
 from wandb.sdk.mailbox import HandleAbandonedError, MailboxHandle
-from wandb.sdk.wandb_settings import (
-    HISTORY_VALUE_ENCODING_JSON,
-    HISTORY_VALUE_ENCODING_TYPED,
-)
 from wandb.util import (
     WandBJSONEncoderOld,
     get_h5_typename,
@@ -231,8 +227,6 @@ class InterfaceBase(abc.ABC):
             proto_run.tags.extend(run._settings.run_tags)
         if run._start_time is not None:
             proto_run.start_time.FromMicroseconds(int(run._start_time * 1e6))
-        if run._starting_step is not None:
-            proto_run.starting_step = run._starting_step
         if run._settings.git_remote_url is not None:
             proto_run.git.remote_url = run._settings.git_remote_url
         if run._settings.git_commit is not None:
@@ -254,15 +248,11 @@ class InterfaceBase(abc.ABC):
             proto_run.branch_point.run = run_moment.run
             proto_run.branch_point.metric = run_moment.metric
             proto_run.branch_point.value = run_moment.value
-        if run._forked:
-            proto_run.forked = run._forked
         if run._config is not None:
             config_dict = run._config._as_dict()  # type: ignore
             self._make_config(data=config_dict, obj=proto_run.config)
         if run._telemetry_obj:
             proto_run.telemetry.MergeFrom(run._telemetry_obj)
-        if run._start_runtime:
-            proto_run.runtime = run._start_runtime
         return proto_run
 
     def publish_run(self, run: Run) -> None:
@@ -781,9 +771,8 @@ class InterfaceBase(abc.ABC):
         if "_timestamp" not in data:
             data["_timestamp"] = time.time()
 
-        encoding = run._settings.x_history_value_encoding.split(",")
-        json_form = HISTORY_VALUE_ENCODING_JSON in encoding
-        typed_form = HISTORY_VALUE_ENCODING_TYPED in encoding
+        json_form = run._settings.x_history_value_encoding_json
+        typed_form = run._settings.x_history_value_encoding_typed
 
         partial_history = pb.PartialHistoryRequest()
         for k, v in data.items():
@@ -1063,16 +1052,6 @@ class InterfaceBase(abc.ABC):
 
     @abc.abstractmethod
     def _deliver_run(self, run: pb.RunRecord) -> MailboxHandle[pb.Result]:
-        raise NotImplementedError
-
-    def deliver_run_start(self, run: Run) -> MailboxHandle[pb.Result]:
-        run_start = pb.RunStartRequest(run=self._make_run(run))
-        return self._deliver_run_start(run_start)
-
-    @abc.abstractmethod
-    def _deliver_run_start(
-        self, run_start: pb.RunStartRequest
-    ) -> MailboxHandle[pb.Result]:
         raise NotImplementedError
 
     def deliver_attach(self, attach_id: str) -> MailboxHandle[pb.Result]:

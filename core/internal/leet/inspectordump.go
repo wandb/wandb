@@ -93,20 +93,13 @@ func DumpRecords(
 				return nil
 			}
 
-			info, err := os.Stat(path)
+			idle, err := awaitWrite(reader, path, opts.IdleTimeout)
 			if err != nil {
 				return err
 			}
-			idle := time.Since(info.ModTime())
-			if opts.IdleTimeout > 0 && idle > opts.IdleTimeout {
-				return note(fmt.Sprintf(
-					"no writes for %v; the run may have crashed",
-					idle.Round(time.Second)))
+			if idle > 0 {
+				return note(idleWarning(idle) + "; the run may have crashed")
 			}
-			if err := reader.ResetLastRead(); err != nil {
-				return err
-			}
-			time.Sleep(followPollInterval)
 			continue
 
 		case errors.Is(err, errCorruptSkipped):
@@ -136,15 +129,43 @@ func DumpRecords(
 	}
 }
 
+// idleWarning says how long a followed run's file has gone without a
+// write, when that ends the follow.
+func idleWarning(idle time.Duration) string {
+	return fmt.Sprintf("no writes for %v", idle.Round(time.Second))
+}
+
+// awaitWrite, at the end of a live run's file, resets reader to read what
+// the run writes next and waits followPollInterval. When the file has gone
+// longer than idleTimeout (0 waits forever) without a write, it instead
+// returns the time since the last write.
+func awaitWrite(
+	reader *transactionlog.Reader,
+	path string,
+	idleTimeout time.Duration,
+) (time.Duration, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	if idle := time.Since(info.ModTime()); idleTimeout > 0 && idle > idleTimeout {
+		return idle, nil
+	}
+	if err := reader.ResetLastRead(); err != nil {
+		return 0, err
+	}
+	time.Sleep(followPollInterval)
+	return 0, nil
+}
+
 // errCorruptSkipped wraps a read error after which reading continues past
 // the corrupt data.
 var errCorruptSkipped = errors.New("skipped corrupt data")
 
 // readRecord reads the next record.
 //
-// An error wrapping errCorruptSkipped means corrupt data was skipped and
-// reading can go on. Any other error besides EOF would repeat on every
-// call, as for a file that is not a transaction log.
+// An error that wraps errCorruptSkipped means the reader advanced past corrupt
+// data. Other errors require the caller to stop or wait for more data.
 func readRecord(reader *transactionlog.Reader) (*spb.Record, error) {
 	before := reader.NextRecordOffset()
 	record, err := reader.Read()
@@ -152,7 +173,7 @@ func readRecord(reader *transactionlog.Reader) (*spb.Record, error) {
 		!errors.Is(err, io.EOF) &&
 		!errors.Is(err, io.ErrUnexpectedEOF) &&
 		reader.NextRecordOffset() > before {
-		return nil, fmt.Errorf("%w: %v", errCorruptSkipped, err)
+		return nil, fmt.Errorf("%w: %w", errCorruptSkipped, err)
 	}
 	return record, err
 }
@@ -197,8 +218,19 @@ func writeRecordJSON(w io.Writer, num int, record *spb.Record) error {
 		return err
 	}
 	delete(payload, "_info")
+
+	if record.GetHistory() == nil {
+		decodeLoggedItems(payload)
+	}
 	switch rec := record.RecordType.(type) {
 	case *spb.Record_History:
+		items, err := decodeHistoryItems(rec.History.GetItem())
+		if err != nil {
+			return err
+		}
+		if items != nil {
+			payload["item"] = items
+		}
 		if step := rec.History.GetStep(); step != nil {
 			payload["step"] = map[string]any{"num": step.GetNum()}
 		}
@@ -210,7 +242,7 @@ func writeRecordJSON(w io.Writer, num int, record *spb.Record) error {
 
 	var line bytes.Buffer
 	fmt.Fprintf(&line, "{\"num\":%d,\"type\":%q,%q:", num, recordTypeName(record), field.Name())
-	if err := encodeJSON(&line, decodeLoggedItems(payload), ""); err != nil {
+	if err := encodeJSON(&line, payload, ""); err != nil {
 		return err
 	}
 	line.Truncate(line.Len() - 1)
@@ -254,6 +286,27 @@ func jsonValue(v any) any {
 	}
 }
 
+// decodeHistoryItems decodes protobuf history items to preserve type and precision.
+// It returns a map of dotted keys to decoded values or nil if the record has no history.
+func decodeHistoryItems(items []*spb.HistoryItem) (map[string]any, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	decoded := make(map[string]any, len(items))
+	for _, item := range items {
+		key := item.GetKey()
+		if nested := item.GetNestedKey(); len(nested) > 0 {
+			key = strings.Join(nested, ".")
+		}
+		value, err := historyItemValue(item)
+		if err != nil {
+			return nil, fmt.Errorf("history item %q: %w", key, err)
+		}
+		decoded[key] = value
+	}
+	return decoded, nil
+}
+
 // decodeLoggedItems replaces lists of {key|nested_key, value_json} objects
 // in a decoded protojson value with objects mapping keys to decoded values.
 func decodeLoggedItems(v any) any {
@@ -286,8 +339,6 @@ func loggedItems(list []any) (map[string]any, bool) {
 		if !ok {
 			return nil, false
 		}
-		// TODO: also read the typed HistoryItem.value; a writer may set it
-		// instead of value_json, though none does yet.
 		valueJSON, ok := item["value_json"].(string)
 		if !ok {
 			return nil, false

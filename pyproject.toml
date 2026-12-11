@@ -16,13 +16,14 @@ dependencies = [
     "protobuf>=5,!=5.28.0,!=5.29.0,<8",
     "PyYAML",
     "platformdirs",
-    "typing_extensions>=4.8,<5",
+    "typing_extensions>=4.10,<5",
     "pydantic>=2.6,<3",
     "packaging",
     "opentelemetry-api>=1.43.0",
     "opentelemetry-sdk>=1.43.0",
-    "opentelemetry-exporter-otlp-proto-http>=1.43.0",
+    "opentelemetry-exporter-otlp-proto-common>=1.43.0",
     "xxhash>=3.0.0",
+    "cwevals==0.0.1b3",
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -371,6 +372,13 @@ invalid-attribute-override = "ignore"
 invalid-type-form = "ignore"
 invalid-key = "ignore"
 call-top-callable = "ignore"
+
+[[tool.ty.overrides]]
+include = ["wandb/sdk/mailbox/**"]
+
+[tool.ty.overrides.rules]
+invalid-assignment = "error"
+invalid-argument-type = "error"
 
 [tool.basedpyright]
 pythonVersion = "3.10"

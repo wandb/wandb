@@ -42,11 +42,23 @@ func TestParseHistory_StepAndMetrics(t *testing.T) {
 	require.NotContains(t, msg.Metrics, "_runtime")
 }
 
+func TestParseHistory_NestedMetricNamedLikeAMediaField(t *testing.T) {
+	h := &spb.HistoryRecord{Item: []*spb.HistoryItem{
+		{NestedKey: []string{"_step"}, ValueJson: "1"},
+		{NestedKey: []string{"stats", "count"}, ValueJson: "3"},
+		{NestedKey: []string{"img", "_type"}, ValueJson: `"images/separated"`},
+		{NestedKey: []string{"img", "count"}, ValueJson: "2"},
+	}}
+	msg := leet.ParseHistory("/some/run/path", h, runmetric.New()).(leet.HistoryMsg)
+	require.Contains(t, msg.Metrics, "stats.count")
+	require.NotContains(t, msg.Metrics, "img.count")
+}
+
 func TestReadAllRecordsChunked_HistoryThenExit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "chunky.wandb")
 
 	// Write a valid header + two records (history, exit).
-	w, err := transactionlog.OpenWriter(path)
+	w, err := transactionlog.OpenWriter(path, 0)
 	require.NoError(t, err)
 	h := &spb.HistoryRecord{
 		Item: []*spb.HistoryItem{
@@ -81,7 +93,7 @@ func TestReadAllRecordsChunked_HistoryThenExit(t *testing.T) {
 func TestLevelDBHistorySource_CustomXAxis(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "custom-x.wandb")
 
-	w, err := transactionlog.OpenWriter(path)
+	w, err := transactionlog.OpenWriter(path, 0)
 	require.NoError(t, err)
 	// Logged before the definition, so dropped.
 	require.NoError(t, w.Write(&spb.Record{
@@ -141,7 +153,7 @@ func TestLevelDBHistorySource_CustomXAxis(t *testing.T) {
 func TestLevelDBHistorySource_FileCompleteEmittedOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "complete-once.wandb")
 
-	w, err := transactionlog.OpenWriter(path)
+	w, err := transactionlog.OpenWriter(path, 0)
 	require.NoError(t, err)
 	require.NoError(t,
 		w.Write(&spb.Record{
@@ -172,7 +184,7 @@ func TestLevelDBHistorySource_FileCompleteEmittedOnce(t *testing.T) {
 func TestLevelDBHistorySource_UnsupportedRecordsKeepChunking(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "unsupported-then-history.wandb")
 
-	w, err := transactionlog.OpenWriter(path)
+	w, err := transactionlog.OpenWriter(path, 0)
 	require.NoError(t, err)
 	for range 2 {
 		require.NoError(t,
@@ -221,7 +233,7 @@ func TestReadNext_MultipleRecordTypes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "readnext.wandb")
 
 	// Write valid header and various record types
-	w, err := transactionlog.OpenWriter(path)
+	w, err := transactionlog.OpenWriter(path, 0)
 	require.NoError(t, err)
 
 	records := []struct {
@@ -408,7 +420,7 @@ func TestParseStats_ComplexMetrics(t *testing.T) {
 func TestReadAvailableRecords_BatchProcessing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "batch.wandb")
 
-	w, err := transactionlog.OpenWriter(path)
+	w, err := transactionlog.OpenWriter(path, 0)
 	require.NoError(t, err)
 
 	// Write many history records

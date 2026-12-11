@@ -68,7 +68,13 @@ func NewRunOverview() *RunOverview {
 
 // StateString returns a string representation from the data model.
 func (ro *RunOverview) StateString() string {
-	switch ro.State() {
+	return ro.State().String()
+}
+
+// String returns the state's display name: Running, Finished, Failed,
+// Crashed or Unknown.
+func (s RunState) String() string {
+	switch s {
 	case RunStateRunning:
 		return "Running"
 	case RunStateFinished:
@@ -112,7 +118,8 @@ func (ro *RunOverview) ProcessSystemInfoMsg(record *spb.EnvironmentRecord) {
 func (ro *RunOverview) ProcessSummaryMsg(summary []*spb.SummaryRecord) {
 	ro.gen++
 	for _, s := range summary {
-		_ = runsummary.FromProto(s).Apply(ro.runSummary)
+		updates, _ := runsummary.FromProto(s)
+		updates.Apply(ro.runSummary)
 	}
 }
 

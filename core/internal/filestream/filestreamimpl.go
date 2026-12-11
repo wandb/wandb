@@ -14,7 +14,9 @@ import (
 
 	"github.com/hashicorp/go-retryablehttp"
 
+	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/filestreamstats"
+	"github.com/wandb/wandb/core/internal/gql"
 	"github.com/wandb/wandb/core/internal/wboperation"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -59,6 +61,71 @@ func (fs *fileStream) startProcessingUpdates(
 	return requests
 }
 
+// fetchInitialState returns the state for starting to transmit.
+//
+// It asks the backend whether to send incremental summaries.
+func (fs *fileStream) fetchInitialState(
+	entity string,
+	project string,
+	initialOffsets FileStreamOffsetMap,
+) *FileStreamState {
+	state := &FileStreamState{
+		MaxRequestSizeBytes: max(
+			int(fs.settings.GetFileStreamMaxBytes()),
+			defaultMaxRequestSizeBytes,
+		),
+		MaxFileLineSize: max(
+			int(fs.settings.GetFileStreamMaxLineBytes()),
+			defaultMaxFileLineBytes,
+		),
+		IncrementalSummaries: fs.acceptsSummaryDelta(entity, project),
+	}
+
+	if initialOffsets != nil {
+		state.HistoryLineNum = initialOffsets[HistoryChunk]
+		state.EventsLineNum = initialOffsets[EventsChunk]
+		state.SummaryLineNum = initialOffsets[SummaryChunk]
+		state.ConsoleLineOffset = initialOffsets[OutputChunk]
+	}
+
+	return state
+}
+
+// acceptsSummaryDelta returns whether the backend accepts incremental
+// summaries for the project.
+//
+// Returns false if this cannot be determined.
+func (fs *fileStream) acceptsSummaryDelta(entity, project string) bool {
+	// Uploads wait for the answer, so don't let retries hold them up.
+	ctx, cancel := context.WithTimeout(
+		fs.beforeRunEndCtx,
+		summaryDeltaQueryTimeout,
+	)
+	defer cancel()
+
+	if !fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_SUMMARY_DELTA) {
+		return false
+	}
+
+	response, err := gql.ProjectAcceptsSummaryDelta(
+		ctx,
+		fs.graphqlClient,
+		entity,
+		project,
+	)
+	if err != nil {
+		fs.logger.Warn(
+			"filestream: sending full summaries after failing to check"+
+				" for summary deltas",
+			"error", err,
+		)
+		return false
+	}
+
+	return response.GetProject() != nil &&
+		response.GetProject().GetAcceptsSummaryDelta()
+}
+
 // startTransmitting makes requests to the filestream API.
 //
 // It ingests a channel of requests and outputs a channel of API responses.
@@ -69,26 +136,8 @@ func (fs *fileStream) startProcessingUpdates(
 // by `heartbeatStopwatch`.
 func (fs *fileStream) startTransmitting(
 	requests <-chan *FileStreamRequest,
-	initialOffsets FileStreamOffsetMap,
+	state *FileStreamState,
 ) <-chan map[string]any {
-	state := &FileStreamState{
-		MaxRequestSizeBytes: max(
-			int(fs.settings.GetFileStreamMaxBytes()),
-			defaultMaxRequestSizeBytes,
-		),
-		MaxFileLineSize: max(
-			int(fs.settings.GetFileStreamMaxLineBytes()),
-			defaultMaxFileLineBytes,
-		),
-	}
-
-	if initialOffsets != nil {
-		state.HistoryLineNum = initialOffsets[HistoryChunk]
-		state.EventsLineNum = initialOffsets[EventsChunk]
-		state.SummaryLineNum = initialOffsets[SummaryChunk]
-		state.ConsoleLineOffset = initialOffsets[OutputChunk]
-	}
-
 	transmissions := CollectLoop{
 		Logger:            fs.logger,
 		Printer:           fs.printer,
@@ -135,106 +184,36 @@ func (fs *fileStream) send(
 		return fmt.Errorf("filestream: can't send because I am dead")
 	}
 
-	marshalStart := time.Now()
-	jsonData, err := json.Marshal(data)
-	marshalDuration := time.Since(marshalStart)
-	if err != nil {
-		return fmt.Errorf("filestream: json marshal error in send(): %v", err)
-	}
-	fs.logger.Debug("filestream: post request", "request", string(jsonData))
-
-	useGzip := fs.settings.IsFileStreamGzipEnabled() &&
-		fs.featureProvider.Enabled(
-			fs.beforeRunEndCtx,
-			spb.ServerFeature_FILESTREAM_GZIP,
-		)
-
-	var compressDuration time.Duration
-	requestBody := jsonData
-	if useGzip {
-		compressStart := time.Now()
-		var compressed bytes.Buffer
-		gzipWriter := gzip.NewWriter(&compressed)
-		if _, err := gzipWriter.Write(jsonData); err != nil {
-			return fmt.Errorf("filestream: gzip write error in send(): %v", err)
-		}
-		if err := gzipWriter.Close(); err != nil {
-			return fmt.Errorf("filestream: gzip close error in send(): %v", err)
-		}
-		requestBody = compressed.Bytes()
-		compressDuration = time.Since(compressStart)
-	}
-
-	// These two segments belong to the request, not to a data stream: one
-	// request carries history, events, summary and console output together.
-	fs.stats.RecordSegment(
-		context.Background(),
-		filestreamstats.SegmentRequestMarshal,
-		filestreamstats.StreamNone,
-		marshalDuration,
-	)
-	if useGzip {
-		fs.stats.RecordSegment(
-			context.Background(),
-			filestreamstats.SegmentRequestCompress,
-			filestreamstats.StreamNone,
-			compressDuration,
-		)
-	}
-
-	report := filestreamstats.RequestReport{
-		UncompressedBytes: len(jsonData),
-		CompressedBytes:   len(requestBody),
-		Compressed:        useGzip,
-	}
-
-	// A heartbeat carries nothing and runs on a fixed cadence, so it is not
-	// reported. Counting it would swamp the request count of an idle run.
-	isHeartbeat := data.IsHeartbeat()
-
 	op := fs.trackUploadOperation(data)
 	defer op.Finish()
+	ctx := fs.requestContext(op)
 
-	req, err := retryablehttp.NewRequestWithContext(
-		op.Context(fs.beforeRunEndCtx),
-		http.MethodPost,
-		fs.baseURL.JoinPath(fs.path).String(),
-		bytes.NewReader(requestBody),
-	)
+	var report filestreamstats.RequestReport
+	req, err := fs.prepareRequest(ctx, data, &report)
 	if err != nil {
-		return fmt.Errorf("filestream: error constructing request: %v", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if useGzip {
-		req.Header.Set("Content-Encoding", "gzip")
+		return err
 	}
 
-	shouldLogStartAndEnd := !data.IsHeartbeat()
-	if shouldLogStartAndEnd {
+	isHeartbeat := data.IsHeartbeat()
+	if !isHeartbeat { // Heartbeats are not interesting to track.
 		fs.logRequestSummary(data)
+
+		// Record when send returns so that a request in flight when the run
+		// exits counts toward the bytes uploaded during finish.
+		report.Result = filestreamstats.RequestResultError
+		defer func() { fs.stats.RecordRequest(ctx, report) }()
 	}
 
-	httpStart := time.Now()
 	resp, err := fs.apiClient.Do(req)
-	httpDuration := time.Since(httpStart)
-
-	if !isHeartbeat {
-		report.HTTPDuration = httpDuration
-		fs.stats.RecordRequest(context.Background(), report)
+	if err != nil {
+		return fmt.Errorf("filestream: failed to send: %v", err)
 	}
+	defer resp.Body.Close()
 
-	switch {
-	case err != nil:
-		return fmt.Errorf(
-			"filestream: error making HTTP request: %v. got response: %v",
-			err,
-			resp,
-		)
-	case resp.StatusCode < 200 || resp.StatusCode > 300:
+	if resp.StatusCode < 200 || resp.StatusCode > 300 {
 		// If we reach here, that means all retries were exhausted. This could
 		// mean, for instance, that the user's internet connection broke.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-		_ = resp.Body.Close()
 
 		return fmt.Errorf(
 			"filestream: failed to upload: %v url=%v: %s",
@@ -242,35 +221,267 @@ func (fs *fileStream) send(
 			req.URL,
 			string(body),
 		)
+	}
+	report.Result = filestreamstats.RequestResultOK
 
-	default:
-		if shouldLogStartAndEnd {
-			// Log after sending to record that the backend responded and should
-			// have the data in the request.
-			fs.logger.Info("filestream: request sent", "status", resp.Status)
-		}
+	if !isHeartbeat {
+		// Log after sending to record that the backend responded and should
+		// have the data in the request.
+		fs.logger.Info("filestream: request sent", "status", resp.Status)
 	}
 
-	defer func(Body io.ReadCloser) {
-		if err = Body.Close(); err != nil {
-			fs.logger.CaptureError(
-				"filestream",
-				fmt.Errorf("filestream: error closing response body: %v", err),
-			)
-		}
-	}(resp.Body)
+	fs.recordSuccessOrigin(resp)
 
-	var res map[string]interface{}
+	var res map[string]any
 	err = json.NewDecoder(resp.Body).Decode(&res)
 	if err != nil {
-		fs.logger.CaptureError(
-			"filestream",
-			fmt.Errorf("filestream: json decode error: %v", err),
-		)
+		// We don't fail (and stop uploading) if we can't parse the response,
+		// as the responses are mostly informational.
+		fs.logger.CaptureError("filestream",
+			fmt.Errorf("filestream: json decode error: %v", err))
+	} else {
+		fs.logger.Debug("filestream: post response", "response", res)
+		feedbackChan <- res
 	}
-	feedbackChan <- res
-	fs.logger.Debug("filestream: post response", "response", res)
+
 	return nil
+}
+
+// requestContext returns the context for a filestream request tracked by op.
+//
+// The context lets RetryPolicy retry 404s that lack the server's
+// response-origin header if shouldRetryUnmarked404s allows it when the first
+// one arrives. Deciding then keeps the server feature lookup, which may query
+// GraphQL, off the path of requests that never get such a 404.
+// prefetchFeatures loads the features ahead of time.
+func (fs *fileStream) requestContext(
+	op *wboperation.WandbOperation,
+) context.Context {
+	return withUnmarked404Retry(
+		op.Context(fs.beforeRunEndCtx),
+		fs.unmarked404RetryDeadline,
+		fs.shouldRetryUnmarked404s,
+		fs.logger,
+	)
+}
+
+// shouldRetryUnmarked404s reports whether a request that got a 404 without
+// the server's response-origin header should retry it.
+//
+// That requires both of:
+//
+//   - a successful request in this run that carried the header, which shows
+//     the header reaches this client
+//   - the RESPONSE_ORIGIN_HEADER server feature, which old servers don't list
+//     and which the server can turn off
+//
+// Otherwise, a 404 stops uploads as before.
+//
+// The request waits for the feature lookup, which queries GraphQL if
+// prefetchFeatures hasn't cached the features. The lookup gives up after
+// featureLookupTimeout, or at the unmarked-404 deadline if that comes first,
+// since RetryPolicy ends ctx there. A lookup that gives up doesn't allow the
+// retry.
+func (fs *fileStream) shouldRetryUnmarked404s(ctx context.Context) bool {
+	if !fs.sawMarkedSuccess.Load() {
+		return false
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, fs.featureLookupTimeout)
+	defer cancel()
+
+	return fs.featureProvider.Enabled(
+		ctx,
+		spb.ServerFeature_RESPONSE_ORIGIN_HEADER,
+	)
+}
+
+// defaultFeatureLookupTimeout is how long shouldRetryUnmarked404s waits for
+// the server features.
+//
+// Without it, a GraphQL failure that the GraphQL client retries, like a 503,
+// could hold the request through the whole GraphQL retry sequence: about 16
+// minutes at api.DefaultRetryMax and api.DefaultRetryWaitMax.
+//
+// The value is a judgment call, like defaultFeaturePrefetchTimeout: a few
+// GraphQL attempts at the default backoff.
+const defaultFeatureLookupTimeout = 30 * time.Second
+
+// recordSuccessOrigin records whether a successful response carried the
+// server's response-origin header.
+//
+// Until the server features are cached, such a response starts
+// prefetchFeatures, unless it is running or failed less than
+// featurePrefetchCooldown ago.
+func (fs *fileStream) recordSuccessOrigin(resp *http.Response) {
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return
+	}
+
+	if !api.HasServerHeader(resp) {
+		return
+	}
+
+	if !fs.sawMarkedSuccess.Swap(true) {
+		fs.logger.Info(
+			"filestream: server marks its responses with the" +
+				" response-origin header")
+	}
+
+	if fs.featuresCached.Load() ||
+		!fs.prefetching.CompareAndSwap(false, true) {
+		return
+	}
+
+	// Checked again after taking prefetching: a prefetch records its result
+	// before it releases prefetching, so one that just failed has already
+	// set the cooldown.
+	if fs.featuresCached.Load() ||
+		time.Now().UnixNano() < fs.nextPrefetch.Load() {
+		fs.prefetching.Store(false)
+		return
+	}
+
+	go fs.prefetchFeatures()
+}
+
+// defaultFeaturePrefetchTimeout is how long prefetchFeatures tries each time.
+//
+// The value is a judgment call: a few GraphQL attempts at the default
+// backoff, while keeping other feature lookups from waiting long on it.
+const defaultFeaturePrefetchTimeout = 30 * time.Second
+
+// defaultFeaturePrefetchCooldown is how long to wait after a failed
+// prefetchFeatures before starting another.
+//
+// The value is a judgment call. Uploads succeed as often as every 15
+// seconds, so without it a GraphQL failure that uploads don't share would
+// get a features query after each one.
+const defaultFeaturePrefetchCooldown = time.Minute
+
+// prefetchFeatures loads the server features while the server is reachable.
+//
+// Server features are cached, so shouldRetryUnmarked404s can then decide
+// without GraphQL, which a load balancer outage would also break.
+//
+// It gives up after featurePrefetchTimeout. Loading holds the feature
+// provider's lock, including through GraphQL retry waits, and other lookups,
+// like the console log format check, wait on that lock. If it gives up,
+// nothing is cached, and a marked success after featurePrefetchCooldown
+// starts it again.
+func (fs *fileStream) prefetchFeatures() {
+	defer fs.prefetching.Store(false)
+
+	ctx, cancel := context.WithTimeout(
+		fs.beforeRunEndCtx,
+		fs.featurePrefetchTimeout,
+	)
+	defer cancel()
+
+	if fs.featureProvider.Load(ctx) {
+		fs.featuresCached.Store(true)
+	} else {
+		fs.nextPrefetch.Store(
+			time.Now().Add(fs.featurePrefetchCooldown).UnixNano())
+	}
+}
+
+// prepareRequest creates the FileStream request.
+//
+// On success, it sets all fields of RequestReport.
+func (fs *fileStream) prepareRequest(
+	ctx context.Context,
+	data *FileStreamRequestJSON,
+	report *filestreamstats.RequestReport,
+) (*retryablehttp.Request, error) {
+	jsonData, err := fs.jsonMarshalTimed(data)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"filestream: json marshal error in send(): %v", err)
+	}
+	fs.logger.Debug("filestream: post request", "request", string(jsonData))
+
+	useGzip := fs.settings.IsFileStreamGzipEnabled() &&
+		fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_GZIP)
+
+	requestBody := jsonData
+	if useGzip {
+		compressed, err := fs.gzipTimed(jsonData)
+		if err != nil {
+			return nil, fmt.Errorf("filestream: compress request: %v", err)
+		}
+		requestBody = compressed
+	}
+
+	req, err := retryablehttp.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		fs.baseURL.JoinPath(fs.path).String(),
+		bytes.NewReader(requestBody),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("filestream: error constructing request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	if useGzip {
+		req.Header.Set("Content-Encoding", "gzip")
+	}
+	if fs.segmentID != "" {
+		req.Header.Set("X-Wandb-Segment-ID", fs.segmentID)
+	}
+
+	report.UncompressedBytes = len(jsonData)
+	report.CompressedBytes = len(requestBody)
+	report.Compressed = useGzip
+	return req, nil
+}
+
+// jsonMarshalTimed calls json.Marshal() and tracks how long it takes.
+func (fs *fileStream) jsonMarshalTimed(
+	data *FileStreamRequestJSON,
+) ([]byte, error) {
+	marshalStart := time.Now()
+
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+
+	fs.stats.RecordSegment(
+		fs.beforeRunEndCtx,
+		filestreamstats.SegmentRequestMarshal,
+		filestreamstats.StreamNone,
+		time.Since(marshalStart),
+	)
+
+	return encoded, nil
+}
+
+// gzipTimed compresses the data and tracks how long it takes.
+//
+// We compress all at once, instead of as the request is being sent,
+// because the full request must be stored in memory anyway to support retries.
+func (fs *fileStream) gzipTimed(data []byte) ([]byte, error) {
+	compressStart := time.Now()
+
+	var compressed bytes.Buffer
+	gzipWriter := gzip.NewWriter(&compressed)
+	if _, err := gzipWriter.Write(data); err != nil {
+		return nil, err
+	}
+	if err := gzipWriter.Close(); err != nil {
+		return nil, err
+	}
+
+	fs.stats.RecordSegment(
+		fs.beforeRunEndCtx,
+		filestreamstats.SegmentRequestCompress,
+		filestreamstats.StreamNone,
+		time.Since(compressStart),
+	)
+
+	return compressed.Bytes(), nil
 }
 
 // trackUploadOperation returns a WandbOperation for tracking

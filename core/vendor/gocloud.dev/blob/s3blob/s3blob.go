@@ -25,6 +25,15 @@
 // see URLOpener.
 // See https://gocloud.dev/concepts/urls/ for background information.
 //
+// URLOpener calls the URLOpenerOptions.ConfigureHTTPTransport function set on
+// the blob.URLMux with the transport of the S3 client, which starts from the
+// AWS SDK defaults. URLOpener builds a new client for every bucket, so the
+// function is called each time a bucket is opened, and each bucket gets its
+// own transport, and so its own connection pool. Options set with SetOptions
+// apply to every bucket opened after that; buckets already open keep their
+// transport. The function does not apply to requests made to fetch
+// credentials, such as assuming a role with STS.
+//
 // # Escaping
 //
 // Go CDK supports all UTF-8 strings; to make this work with services lacking
@@ -46,7 +55,10 @@
 //   - ListOptions.BeforeList: *s3.ListObjectsV2Input or *[]func(*s3.Options), or *s3.ListObjectsInput
 //     when Options.UseLegacyList == true
 //   - Reader: s3.GetObjectOutput
-//   - ReaderOptions.BeforeRead: *s3.GetObjectInput or *[]func(*s3.Options)
+//   - ReaderOptions.BeforeRead: *s3.GetObjectInput or *[]func(*s3.Options).
+//     When Bucket.Download is called with an io.WriterAt destination, the
+//     download is performed with the transfer manager instead, and BeforeRead
+//     exposes *transfermanager.DownloadObjectInput or *transfermanager.Client.
 //   - Attributes: s3.HeadObjectOutput
 //   - CopyOptions.BeforeCopy: s3.CopyObjectInput
 //   - DeleteOptions.BeforeDelete: *s3.DeleteObjectInput
@@ -150,6 +162,8 @@ func toServerSideEncryptionType(value string) (types.ServerSideEncryption, error
 // OpenBucketURL opens a blob.Bucket based on u.
 func (o *URLOpener) OpenBucketURL(ctx context.Context, u *url.URL) (*blob.Bucket, error) {
 	q := u.Query()
+	// Copy the options, so that URL parameters don't change o.
+	bucketOpts := o.Options
 
 	if sseTypeParam := q.Get(sseTypeParamKey); sseTypeParam != "" {
 		q.Del(sseTypeParamKey)
@@ -159,12 +173,12 @@ func (o *URLOpener) OpenBucketURL(ctx context.Context, u *url.URL) (*blob.Bucket
 			return nil, err
 		}
 
-		o.Options.EncryptionType = sseType
+		bucketOpts.EncryptionType = sseType
 	}
 
 	if kmsKeyID := q.Get(kmsKeyIdParamKey); kmsKeyID != "" {
 		q.Del(kmsKeyIdParamKey)
-		o.Options.KMSEncryptionID = kmsKeyID
+		bucketOpts.KMSEncryptionID = kmsKeyID
 	}
 
 	accelerate := false
@@ -209,14 +223,32 @@ func (o *URLOpener) OpenBucketURL(ctx context.Context, u *url.URL) (*blob.Bucket
 	if err != nil {
 		return nil, fmt.Errorf("open bucket %v: %w", u, err)
 	}
+	if configure := blob.GetURLOpenerOptions(ctx).ConfigureHTTPTransport; configure != nil {
+		cfg.HTTPClient = configureHTTPClient(cfg.HTTPClient, func(t *http.Transport) {
+			configure(u.Scheme, t)
+		})
+	}
 	client := s3.NewFromConfig(cfg, opts...)
 
 	// The S3 upload manager doesn't use the config or options to set the
 	// request checksum calculation. We need to set it explicitly:
 	// https://github.com/aws/aws-sdk-go-v2/pull/3151
-	o.Options.RequestChecksumCalculation = cfg.RequestChecksumCalculation
+	bucketOpts.RequestChecksumCalculation = cfg.RequestChecksumCalculation
 
-	return OpenBucket(ctx, client, u.Host, &o.Options)
+	return OpenBucket(ctx, client, u.Host, &bucketOpts)
+}
+
+// configureHTTPClient returns a copy of base with configure applied to its
+// transport. base is normally the *awshttp.BuildableClient that the AWS config
+// loader created, which may already carry settings such as a custom CA bundle;
+// building on it keeps them. WithTransportOptions copies the client, so base
+// is not modified.
+func configureHTTPClient(base aws.HTTPClient, configure func(*http.Transport)) aws.HTTPClient {
+	bc, ok := base.(*awshttp.BuildableClient)
+	if !ok {
+		bc = awshttp.NewBuildableClient()
+	}
+	return bc.WithTransportOptions(configure)
 }
 
 // Options sets options for constructing a *blob.Bucket backed by S3.
@@ -403,6 +435,8 @@ type bucket struct {
 	kmsKeyId                   string
 	requestChecksumCalculation aws.RequestChecksumCalculation
 }
+
+var _ driver.DownloaderAt = (*bucket)(nil)
 
 func (b *bucket) Close() error {
 	return nil
@@ -663,6 +697,8 @@ func (b *bucket) NewRangeReader(ctx context.Context, key string, offset, length 
 	}
 	body := resp.Body
 	if length == 0 {
+		// The 1-byte body isn't used, so close it now.
+		_ = resp.Body.Close()
 		body = http.NoBody
 	}
 	return &reader{
@@ -674,6 +710,55 @@ func (b *bucket) NewRangeReader(ctx context.Context, key string, offset, length 
 		},
 		raw: resp,
 	}, nil
+}
+
+// DownloadAt implements driver.DownloaderAt. It uses the S3 transfer manager to
+// fetch the object with concurrent ranged GETs, writing parts directly into w.
+// This driver already uses the transfer manager for uploads.
+//
+// Note: unlike NewRangeReader, opts.BeforeRead here exposes
+// *transfermanager.DownloadObjectInput and *transfermanager.Client, not
+// *s3.GetObjectInput.
+func (b *bucket) DownloadAt(ctx context.Context, key string, w io.WriterAt, opts *driver.ReaderOptions) error {
+	key = escapeKey(key)
+	tm := transfermanager.New(b.client, func(o *transfermanager.Options) {
+		// Thread the bucket's checksum setting through, matching the upload
+		// path; see NewTypedWriter for why this matters for S3-compatible
+		// stores.
+		o.RequestChecksumCalculation = b.requestChecksumCalculation
+		// RANGE uses byte-range GETs and works on any object; PART only works
+		// for objects that were uploaded in multiple parts.
+		o.GetObjectType = tmtypes.GetObjectRanges
+		if opts.BufferSize != 0 {
+			o.PartSizeBytes = int64(opts.BufferSize)
+		}
+		if opts.MaxConcurrency != 0 {
+			o.Concurrency = opts.MaxConcurrency
+		}
+	})
+	in := &transfermanager.DownloadObjectInput{
+		Bucket:   aws.String(b.name),
+		Key:      aws.String(key),
+		WriterAt: w,
+	}
+	if opts.BeforeRead != nil {
+		asFunc := func(i any) bool {
+			if p, ok := i.(**transfermanager.DownloadObjectInput); ok {
+				*p = in
+				return true
+			}
+			if p, ok := i.(**transfermanager.Client); ok {
+				*p = tm
+				return true
+			}
+			return false
+		}
+		if err := opts.BeforeRead(asFunc); err != nil {
+			return err
+		}
+	}
+	_, err := tm.DownloadObject(ctx, in)
+	return err
 }
 
 // etagToMD5 processes an ETag header and returns an MD5 hash if possible.

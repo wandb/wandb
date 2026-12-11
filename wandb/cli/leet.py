@@ -7,6 +7,7 @@ for viewing W&B runs.
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import pathlib
 import subprocess
@@ -49,6 +50,16 @@ class DefaultCommandGroup(click.Group):
         formatter.write_usage(ctx.command_path, "[PATH] | COMMAND [ARGS]...")
 
 
+class ScriptCommand(click.Command):
+    """A click Command whose usage errors are one line of JSON on stderr."""
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        try:
+            return super().parse_args(ctx, args)
+        except click.UsageError as e:
+            _fatal_json("bad_request", e.format_message())
+
+
 @click.group(
     cls=DefaultCommandGroup,
     default_cmd="run",
@@ -69,6 +80,11 @@ def leet() -> None:
         wandb leet symon              View live local system metrics
         wandb leet inspect [PATH]     Browse the raw records in a .wandb log
         wandb leet inspect --summary  Print the latest run's state and metrics
+        wandb leet runs [PATH]        List the runs of a wandb directory as JSON
+        wandb leet history --keys K   Print a run's metric series as JSON
+        wandb leet summary [PATH]     Print a run's state, metrics and console as JSON
+        wandb leet console --last 50  Print the last console lines of a run as JSON
+        wandb leet system --bins 60   Print a run's system metrics as JSON
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
 
 
@@ -173,6 +189,423 @@ def inspect(
     )
 
 
+@leet.command(cls=ScriptCommand)
+@click.argument("path", nargs=1, type=click.STRING, required=False)
+@click.option(
+    "--filter",
+    "filter_",
+    default="",
+    metavar="QUERY",
+    help="List only the runs matching this filter, in the language of the LEET"
+    " runs sidebar, e.g. 'name:resnet cfg.lr>=0.001'.",
+)
+@click.option(
+    "--glob",
+    is_flag=True,
+    help="Match the patterns of --filter as globs instead of regexes.",
+)
+@click.option(
+    "--state",
+    default="",
+    metavar="STATES",
+    help="Comma-separated states to list: running, finished, failed, crashed"
+    " or unknown.",
+)
+@click.option(
+    "--summary-keys",
+    default="",
+    metavar="KEYS",
+    help="Comma-separated summary keys or globs with * and ? to return per run,"
+    " e.g. 'val/loss,train/*', as updated in the last 2 MiB of the file."
+    " A glob never matches keys starting with _.",
+)
+@click.option(
+    "--limit",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Runs to return. Defaults to 200.",
+)
+@click.help_option("-h", "--help")
+def runs(
+    path: str | None = None,
+    filter_: str = "",
+    glob: bool = False,
+    state: str = "",
+    summary_keys: str = "",
+    limit: int | None = None,
+) -> None:
+    """List the runs of a wandb directory as JSON.
+
+    Prints one JSON object with how many runs are in each state and the
+    runs newest first: each run's ID, name, project, state, exit code, last
+    step, tags and notes, whether it is selected or pinned in LEET and,
+    with --summary-keys, its latest summary values.
+
+    \b
+    Examples:
+        wandb leet runs
+        wandb leet runs --filter 'cfg.lr>=0.001' --limit 5
+        wandb leet runs --state failed,crashed
+        wandb leet runs --summary-keys 'val/loss,train/*'
+        wandb leet runs ./wandb/run-20260623_234844-2w7tm747
+
+    PATH can be a wandb directory, or a run directory or a .wandb file to
+    list that one run. If PATH is not provided, the configured wandb
+    directory is used.
+    """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
+    launch_query(
+        "runs",
+        path,
+        filter=filter_,
+        glob=glob,
+        state=state,
+        summary_keys=summary_keys,
+        limit=limit,
+    )
+
+
+@leet.command(cls=ScriptCommand)
+@click.argument("path", nargs=1, type=click.STRING, required=False)
+@click.option(
+    "--run",
+    default="",
+    metavar="RUN",
+    help="The run to read: its directory name, its ID or its display name."
+    " Defaults to the newest run.",
+)
+@click.option(
+    "--keys",
+    default="",
+    metavar="KEYS",
+    help="Comma-separated metric keys or globs with * and ?, e.g. 'train/loss,val/*'."
+    " A glob never matches keys starting with _.",
+)
+@click.option(
+    "--x-axis",
+    default="",
+    metavar="KEY",
+    help="Key to use as the x axis of every metric instead of its own, e.g. _runtime.",
+)
+@click.option(
+    "--bins",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Aggregate each metric into N equal-width bins instead of returning rows.",
+)
+@click.option(
+    "--min-step", type=int, default=None, metavar="N", help="First _step to include."
+)
+@click.option(
+    "--max-step", type=int, default=None, metavar="N", help="Last _step to include."
+)
+@click.option(
+    "--last", type=int, default=None, metavar="N", help="Return only the last N rows."
+)
+@click.option(
+    "--limit",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Rows per call. Defaults to 100.",
+)
+@click.option(
+    "--after",
+    default="",
+    metavar="CURSOR",
+    help="The next_cursor of a previous call, to continue after the rows it returned.",
+)
+@click.option(
+    "--follow",
+    "-f",
+    is_flag=True,
+    help="Keep printing new rows as the run writes them, one JSON object per poll.",
+)
+@click.option(
+    "--idle-timeout",
+    default="",
+    metavar="DURATION",
+    help="With --follow, stop once the run's file has gone this long without"
+    " a write (e.g. 30s, 1h; 0 waits forever). Defaults to 10m.",
+)
+@click.help_option("-h", "--help")
+def history(
+    path: str | None = None,
+    run: str = "",
+    keys: str = "",
+    x_axis: str = "",
+    bins: int | None = None,
+    min_step: int | None = None,
+    max_step: int | None = None,
+    last: int | None = None,
+    limit: int | None = None,
+    after: str = "",
+    follow: bool = False,
+    idle_timeout: str = "",
+) -> None:
+    """Print the metric series of a run as JSON.
+
+    Prints one JSON object with the run's state and the rows of the
+    selected metrics, or with --bins their min, max, average and last
+    value per bin. When more rows exist than fit in one call, the object
+    carries a next_cursor to pass back with --after.
+
+    \b
+    Examples:
+        wandb leet history --keys 'train/loss,val/*' --bins 200
+        wandb leet history --keys train/loss --last 100
+        wandb leet history --keys train/loss --min-step 4000 --max-step 4400
+        wandb leet history --keys train/loss --last 50 --follow
+        wandb leet history ./wandb --run sim-unstable-L32 --keys 'eval/*'
+
+    PATH can be a .wandb file, a run directory containing one, or a
+    wandb directory. If PATH is not provided, the configured wandb
+    directory is used.
+    """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
+    launch_query(
+        "history",
+        path,
+        run=run,
+        keys=keys,
+        x_axis=x_axis,
+        bins=bins,
+        min_step=min_step,
+        max_step=max_step,
+        last=last,
+        limit=limit,
+        after=after,
+        follow=follow,
+        idle_timeout=idle_timeout,
+    )
+
+
+@leet.command(cls=ScriptCommand)
+@click.argument("path", nargs=1, type=click.STRING, required=False)
+@click.option(
+    "--run",
+    default="",
+    metavar="RUN",
+    help="The run to read: its directory name, its ID or its display name."
+    " Defaults to the newest run.",
+)
+@click.option(
+    "--keys",
+    default="",
+    metavar="KEYS",
+    help="Comma-separated summary and history keys or globs with * and ? to report,"
+    " e.g. 'val/*,train/loss'. A glob never matches keys starting with _."
+    " Defaults to the first 100 keys.",
+)
+@click.help_option("-h", "--help")
+def summary(path: str | None = None, run: str = "", keys: str = "") -> None:
+    """Print a run's state, latest metrics, config and console tail as JSON.
+
+    Prints one JSON object with the run's identity, state, exit code and
+    last step, its summary and config, the keys it logged to its history
+    with each one's count, last value and last step, and its last 50
+    console lines.
+
+    \b
+    Examples:
+        wandb leet summary
+        wandb leet summary --keys 'val/*,train/loss'
+        wandb leet summary ./wandb --run sim-unstable-L32
+
+    PATH can be a .wandb file, a run directory containing one, or a
+    wandb directory. If PATH is not provided, the configured wandb
+    directory is used.
+    """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
+    launch_query("summary", path, run=run, keys=keys)
+
+
+@leet.command(cls=ScriptCommand)
+@click.argument("path", nargs=1, type=click.STRING, required=False)
+@click.option(
+    "--run",
+    default="",
+    metavar="RUN",
+    help="The run to read: its directory name, its ID or its display name."
+    " Defaults to the newest run.",
+)
+@click.option(
+    "--last",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Return only the last N matching lines. Defaults to 50.",
+)
+@click.option(
+    "--grep",
+    default="",
+    metavar="REGEX",
+    help="Return only the lines matching this regular expression.",
+)
+@click.option(
+    "--since",
+    default="",
+    metavar="T",
+    help="Return only the lines logged at or after this RFC 3339 time, or within"
+    " this duration (e.g. 10m) of the run's end, or of now while it runs."
+    " A line redrawn in place keeps the time it was first written.",
+)
+@click.option(
+    "--limit",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Lines per call when paging from the start or from --after. Defaults to 1000.",
+)
+@click.option(
+    "--after",
+    default="",
+    metavar="CURSOR",
+    help="The next_cursor of a previous call, to continue after the lines it returned."
+    " A line of a local run redrawn or completed since is returned again.",
+)
+@click.option(
+    "--follow",
+    "-f",
+    is_flag=True,
+    help="Keep printing new lines as the run writes them, one JSON object per poll.",
+)
+@click.option(
+    "--idle-timeout",
+    default="",
+    metavar="DURATION",
+    help="With --follow, stop once the run's file has gone this long without"
+    " a write (e.g. 30s, 1h; 0 waits forever). Defaults to 10m.",
+)
+@click.help_option("-h", "--help")
+def console(
+    path: str | None = None,
+    run: str = "",
+    last: int | None = None,
+    grep: str = "",
+    since: str = "",
+    limit: int | None = None,
+    after: str = "",
+    follow: bool = False,
+    idle_timeout: str = "",
+) -> None:
+    """Print the console output of a run as JSON.
+
+    Prints one JSON object with the run's state and its console lines,
+    assembled as LEET shows them, with ANSI escapes stripped. --grep and
+    --since select lines, --last keeps the last N of them, and --limit
+    with --after pages through them from the start.
+
+    \b
+    Examples:
+        wandb leet console --last 200
+        wandb leet console --grep 'explosion|nan' --since 2026-06-24T06:50:00Z
+        wandb leet console --since 10m
+        wandb leet console --last 50 --follow
+
+    PATH can be a .wandb file, a run directory containing one, or a
+    wandb directory. If PATH is not provided, the configured wandb
+    directory is used.
+    """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
+    launch_query(
+        "console",
+        path,
+        run=run,
+        last=last,
+        grep=grep,
+        since=since,
+        limit=limit,
+        after=after,
+        follow=follow,
+        idle_timeout=idle_timeout,
+    )
+
+
+@leet.command(cls=ScriptCommand)
+@click.argument("path", nargs=1, type=click.STRING, required=False)
+@click.option(
+    "--run",
+    default="",
+    metavar="RUN",
+    help="The run to read: its directory name, its ID or its display name."
+    " Defaults to the newest run.",
+)
+@click.option(
+    "--keys",
+    default="",
+    metavar="KEYS",
+    help="Comma-separated system metric keys or globs with * and ?,"
+    " e.g. 'system.gpu.*.gpu,system.memory*'. Defaults to every key.",
+)
+@click.option(
+    "--since",
+    default="",
+    metavar="T",
+    help="Return only the samples taken at or after this RFC 3339 time, or within"
+    " this duration (e.g. 10m) of the run's last sample, or of now while it runs.",
+)
+@click.option(
+    "--bins",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Aggregate each metric into N equal-width bins over time instead of"
+    " returning rows.",
+)
+@click.option(
+    "--last",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Return only the last N samples. Defaults to 10.",
+)
+@click.option(
+    "--limit",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Return only the first N samples.",
+)
+@click.help_option("-h", "--help")
+def system(
+    path: str | None = None,
+    run: str = "",
+    keys: str = "",
+    since: str = "",
+    bins: int | None = None,
+    last: int | None = None,
+    limit: int | None = None,
+) -> None:
+    """Print the system metrics of a run as JSON.
+
+    Prints one JSON object with the run's state and the samples of its
+    system metrics (CPU, memory, GPU, disk, network) on _timestamp, or
+    with --bins their min, max, average and last value per bin with each
+    metric's title and unit. Keys carry the system. prefix, as the W&B UI
+    names them. Only local runs are read.
+
+    \b
+    Examples:
+        wandb leet system --bins 60
+        wandb leet system --keys 'system.gpu.*.gpu,system.memory*' --since 10m --bins 60
+        wandb leet system --last 10
+        wandb leet system ./wandb --run sim-unstable-L32 --keys 'system.gpu.*'
+
+    PATH can be a .wandb file, a run directory containing one, or a
+    wandb directory. If PATH is not provided, the configured wandb
+    directory is used.
+    """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
+    launch_query(
+        "system",
+        path,
+        run=run,
+        keys=keys,
+        since=since,
+        bins=bins,
+        last=last,
+        limit=limit,
+    )
+
+
 @leet.command()
 def config() -> None:
     """Edit LEET configuration."""
@@ -205,8 +638,24 @@ class RemoteLaunchConfig(LaunchConfig):
 
 
 def _fatal(message: str) -> Never:
-    """Print an error message and exit with code 1."""
+    """Print an error message and exit with code 1.
+
+    A script command prints it as one line of JSON.
+    """
+    ctx = click.get_current_context(silent=True)
+    if ctx and isinstance(ctx.command, ScriptCommand):
+        _fatal_json("not_available", message)
     click.echo(f"Error: {message}", err=True)
+    sys.exit(1)
+
+
+def _fatal_json(code: str, message: str) -> Never:
+    """Print an error as one line of JSON and exit with code 1."""
+    error = {"schema": "leet.error/1", "error": code, "message": message}
+    click.echo(
+        json.dumps(error, separators=(",", ":"), sort_keys=True, ensure_ascii=False),
+        err=True,
+    )
     sys.exit(1)
 
 
@@ -221,7 +670,7 @@ def _find_wandb_file_in_dir(dir_path: pathlib.Path) -> pathlib.Path | None:
     return None
 
 
-def _resolve_path(path: str | None) -> LaunchConfig:
+def _resolve_path(path: str | None) -> LocalLaunchConfig:
     """Resolve the given path into a LaunchConfig.
 
     Behavior:
@@ -335,6 +784,36 @@ def launch_inspect(
         args.append("--follow")
     if idle_timeout:
         args.extend(["--idle-timeout", idle_timeout])
+    args.extend(_get_local_launch_args(config))
+
+    _run_core(args)
+
+
+def launch_query(
+    command: str, path: str | None, **flags: str | int | bool | None
+) -> Never:
+    """Run a wandb-core leet query command on a local run.
+
+    Each flag is passed to wandb-core under its own name with underscores
+    replaced by dashes; flags that are unset, empty or False are left out.
+    """
+    if path is not None and path.startswith(("https://", "http://")):
+        _fatal(f"`wandb leet {command}` requires a local .wandb file.")
+    if path and not os.path.exists(path):
+        _fatal_json("path_not_found", f"path does not exist: {path}")
+    if path and os.path.isfile(path) and not path.endswith(".wandb"):
+        _fatal_json("bad_request", f"not a .wandb file: {path}")
+    config = _resolve_path(path)
+
+    args = _base_args(command)
+    for name, value in flags.items():
+        if value is None or value == "" or value is False:
+            continue
+        flag = "--" + name.replace("_", "-")
+        if value is True:
+            args.append(flag)
+        else:
+            args.extend([flag, str(value)])
     args.extend(_get_local_launch_args(config))
 
     _run_core(args)

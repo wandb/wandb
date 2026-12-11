@@ -32,8 +32,7 @@ func (rh *RunHistory) ToExtendedJSON() ([]byte, error) {
 // Metrics that cannot be marshalled to JSON are skipped without affecting
 // other metrics.
 //
-// If includeTyped is true, the records will include the typed value in
-// addition to the JSON value.
+// includeTyped and includeJSON independently select the output value fields.
 //
 // TODO: Don't convert history back to protos. Delete this method.
 func (rh *RunHistory) ToRecords(includeTyped, includeJSON bool) ([]*spb.HistoryItem, error) {
@@ -153,6 +152,13 @@ func (rh *RunHistory) ForEach(
 // IsEmpty returns true if no metrics are logged.
 func (rh *RunHistory) IsEmpty() bool {
 	return rh.metrics.IsEmpty()
+}
+
+// ForEachTopLevel visits each top-level key in lexical order. A leaf is
+// passed as-is and a subtree as a copied map[string]any. Leaf values,
+// arrays included, are shared and must not be mutated.
+func (rh *RunHistory) ForEachTopLevel(fn func(key string, value any)) {
+	rh.metrics.ForEachTopLevel(fn)
 }
 
 // Contains returns whether there is a value for the metric.

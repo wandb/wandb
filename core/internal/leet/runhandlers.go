@@ -64,7 +64,7 @@ func (r *Run) handleRecordMsg(msg tea.Msg) tea.Cmd {
 
 	case ConsoleLogMsg:
 		r.logger.Debug("model: processing ConsoleLogMsg")
-		r.consoleLogs.ProcessRaw(msg.Text, msg.IsStderr, msg.Time)
+		r.consoleLogs.Process(msg)
 		// Keep the pane's data (and thus focus availability) current
 		// without waiting for the next render.
 		r.consoleLogsPane.SetConsoleLogs(r.consoleLogs.takeChanges())
@@ -627,6 +627,14 @@ func (r *Run) handleCycleFocusedChartMode(tea.KeyPressMsg) tea.Cmd {
 		if r.rightSidebar != nil && r.rightSidebar.metricsGrid != nil {
 			r.rightSidebar.metricsGrid.cycleFocusedChartMode()
 		}
+	}
+	return nil
+}
+
+func (r *Run) handleScrollFocusedChartRows(msg tea.KeyPressMsg) tea.Cmd {
+	if r.focus.Type == FocusSystemChart && r.rightSidebar != nil &&
+		r.rightSidebar.metricsGrid != nil {
+		r.rightSidebar.metricsGrid.scrollFocusedChartRows(chartRowScrollDelta(msg))
 	}
 	return nil
 }

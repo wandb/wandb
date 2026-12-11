@@ -198,7 +198,8 @@ impl Collector for AppleGpuMonitor {
         let stats = self.sampler.get_metrics().await?;
         let soc_info = self.sampler.get_soc_info().await?;
         Ok(Sample {
-            metrics: self.sampler.metrics_to_vec(stats, soc_info),
+            record: self.sampler.record(&stats),
+            metrics: self.sampler.metadata_metrics(stats, soc_info),
             ..Default::default()
         })
     }
@@ -315,11 +316,7 @@ impl Collector for DcgmGpuMonitor {
             .get_metrics()
             .await?
             .into_iter()
-            .filter_map(|(key, value)| match value {
-                metrics::MetricValue::Float(value) => Some((key, value)),
-                metrics::MetricValue::Int(value) => Some((key, value as f64)),
-                metrics::MetricValue::String(_) => None,
-            })
+            .map(|(id, rate, value)| (metrics::Field::Nvidia("dcgm", id, rate), value))
             .collect();
         Ok(Sample {
             averages,
@@ -373,7 +370,10 @@ impl Collector for AmdGpuMonitor {
         _scopes: &[Scope],
     ) -> Result<Sample, Box<dyn std::error::Error>> {
         Ok(Sample {
-            metrics: self.gpu.lock().await.get_metrics(),
+            record: crate::wandb_internal::SystemMetricsSample {
+                accelerators: self.gpu.lock().await.get_metrics(),
+                ..Default::default()
+            },
             ..Default::default()
         })
     }

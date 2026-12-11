@@ -48,6 +48,9 @@ const (
 
 	defaultDetachedIdleTimeout = 10 * time.Minute
 
+	// Allow streams time to flush and close before exiting after SIGTERM.
+	signalShutdownGracePeriod = 30 * time.Second
+
 	// exitCodeSignal is used when the program shuts down due to a signal.
 	//
 	// A common convention is to use 128 plus the signal number, but Go's
@@ -197,23 +200,45 @@ func serviceMain() int {
 				return exitCodeSuccess
 			}
 		case sig := <-signalCh:
-			slog.Info("main: received shutdown signal", "signal", sig)
-			srv.ForceStop()
-			if err := <-srvCh; err != nil {
-				slog.Error("main: Serve() returned error", "error", err)
-			}
+			shutdownOnSignal(srv, srvCh, sig)
 			return exitCodeSignal
 		}
+	}
+}
+
+func shutdownOnSignal(srv *server.Server, srvCh <-chan error, sig os.Signal) {
+	slog.Info("main: received shutdown signal", "signal", sig)
+	var timeout <-chan time.Time
+	if sig == syscall.SIGTERM {
+		srv.Shutdown(1)
+		timer := time.NewTimer(signalShutdownGracePeriod)
+		defer timer.Stop()
+		timeout = timer.C
+	} else {
+		srv.ForceStop()
+	}
+
+	select {
+	case err := <-srvCh:
+		if err != nil {
+			slog.Error("main: Serve() returned error", "error", err)
+		}
+	case <-timeout:
+		slog.Warn("main: shutdown grace period expired", "timeout", signalShutdownGracePeriod)
+		srv.ForceStop()
 	}
 }
 
 // leetMain runs a LEET command.
 func leetMain(args []string) int {
 	cmd, opts, err := parseLeetArgs(args)
-	if err != nil {
-		if err == flag.ErrHelp {
-			return exitCodeSuccess
-		}
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return exitCodeSuccess
+	case err != nil && cmd != nil && cmd.isScript:
+		leet.WriteQueryError(os.Stderr, &leet.QueryError{Code: "bad_request", Message: err.Error()})
+		return exitCodeErrorInternal
+	case err != nil:
 		return exitCodeErrorArgs
 	}
 
@@ -232,7 +257,11 @@ func leetMain(args []string) int {
 	})
 	defer stopTelemetry()
 
-	logger, closeLogger, err := newLeetLogger(opts.logLevel, recorder)
+	logLevel := opts.logLevel
+	if cmd.isScript {
+		logLevel = 0
+	}
+	logger, closeLogger, err := newLeetLogger(logLevel, recorder)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		return exitCodeErrorInternal
@@ -273,6 +302,14 @@ type leetOptions struct {
 	idleTimeout      time.Duration
 	wandbDir         string
 
+	// run selects a run in the wandb directory for the query commands.
+	run          string
+	runs         leet.RunsQuery
+	history      leet.HistoryQuery
+	summaryQuery leet.SummaryQuery
+	console      leet.ConsoleQuery
+	system       leet.SystemQuery
+
 	// remoteURL is the W&B URL of the project or run to open
 	// (e.g. https://api.forge.coreweave.com/<entity>/<project> or
 	// https://api.forge.coreweave.com/<entity>/<project>/runs/<run-id>).
@@ -290,6 +327,10 @@ type leetCommand struct {
 	args  string // positional arguments for the usage line, if any
 	short string // one-line description for the command list
 	mode  string // launch mode reported in telemetry
+
+	// isScript marks a command for scripts and agents: its errors are JSON
+	// lines with exit code 1, and it never writes the debug log.
+	isScript bool
 
 	bindFlags func(fs *flag.FlagSet, opts *leetOptions)
 	validate  func(opts *leetOptions) error
@@ -315,6 +356,56 @@ var leetCommands = []*leetCommand{
 		bindFlags: bindLeetInspectFlags,
 		validate:  validateLeetInspectOptions,
 		run:       runLeetInspector,
+	},
+	{
+		name:      "runs",
+		args:      "[<wandb-directory>]",
+		short:     "List the runs of a wandb directory as JSON",
+		mode:      "runs",
+		isScript:  true,
+		bindFlags: bindLeetRunsFlags,
+		validate:  validateLeetQuerySource,
+		run:       runLeetRuns,
+	},
+	{
+		name:      "history",
+		args:      "[<wandb-directory>]",
+		short:     "Print the metric series of a run as JSON",
+		mode:      "history",
+		isScript:  true,
+		bindFlags: bindLeetHistoryFlags,
+		validate:  validateLeetQuerySource,
+		run:       runLeetHistory,
+	},
+	{
+		name:      "summary",
+		args:      "[<wandb-directory>]",
+		short:     "Print a run's state, latest metrics, config and console tail as JSON",
+		mode:      "summary",
+		isScript:  true,
+		bindFlags: bindLeetSummaryFlags,
+		validate:  validateLeetQuerySource,
+		run:       runLeetSummary,
+	},
+	{
+		name:      "console",
+		args:      "[<wandb-directory>]",
+		short:     "Print the console output of a run as JSON",
+		mode:      "console",
+		isScript:  true,
+		bindFlags: bindLeetConsoleFlags,
+		validate:  validateLeetQuerySource,
+		run:       runLeetConsole,
+	},
+	{
+		name:      "system",
+		args:      "[<wandb-directory>]",
+		short:     "Print the system metrics of a run as JSON",
+		mode:      "system",
+		isScript:  true,
+		bindFlags: bindLeetSystemFlags,
+		validate:  validateLeetQuerySource,
+		run:       runLeetSystem,
 	},
 	{
 		name:      "symon",
@@ -356,15 +447,24 @@ func parseLeetArgs(args []string) (*leetCommand, *leetOptions, error) {
 		cmd.bindFlags(fs, opts)
 	}
 	fs.Usage = func() { printLeetCommandUsage(fs, cmd) }
+	if cmd.isScript {
+		fs.SetOutput(io.Discard)
+	}
 
 	if err := fs.Parse(args); err != nil {
-		return nil, nil, err
+		if cmd.isScript && errors.Is(err, flag.ErrHelp) {
+			fs.SetOutput(os.Stderr)
+			fs.Usage()
+		}
+		return cmd, nil, err
 	}
 
 	if err := validateLeetArgs(fs, cmd, opts); err != nil {
-		fmt.Fprintln(os.Stderr, "Error:", err)
-		fs.Usage()
-		return nil, nil, err
+		if !cmd.isScript {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			fs.Usage()
+		}
+		return cmd, nil, err
 	}
 
 	return cmd, opts, nil
@@ -404,7 +504,7 @@ Commands:
 }
 
 func printLeetCommandUsage(fs *flag.FlagSet, cmd *leetCommand) {
-	fmt.Fprintf(os.Stderr, "%s\n\nUsage:\n  %s\n\nFlags:\n", cmd.short,
+	fmt.Fprintf(fs.Output(), "%s\n\nUsage:\n  %s\n\nFlags:\n", cmd.short,
 		strings.TrimSpace("wandb-core leet "+cmd.name+" [flags] "+cmd.args))
 	fs.PrintDefaults()
 }
@@ -491,6 +591,133 @@ func bindLeetInspectFlags(fs *flag.FlagSet, opts *leetOptions) {
 	)
 }
 
+// bindLeetQueryFlags binds the flags that select the run of a query command.
+func bindLeetQueryFlags(fs *flag.FlagSet, opts *leetOptions) {
+	fs.StringVar(
+		&opts.runFile,
+		"run-file",
+		"",
+		"Path to the .wandb file to read."+
+			" Defaults to the newest run in the wandb directory.",
+	)
+	fs.StringVar(
+		&opts.run,
+		"run",
+		"",
+		"The run to read: its directory name, its ID or its display name."+
+			" Defaults to the newest run in the wandb directory.",
+	)
+}
+
+func bindLeetRunsFlags(fs *flag.FlagSet, opts *leetOptions) {
+	q := &opts.runs
+	fs.StringVar(&opts.runFile, "run-file", "", "Path to a .wandb file, to list only its run.")
+	fs.StringVar(&q.Filter, "filter", "",
+		"List only the runs matching this filter, in the language of the LEET runs"+
+			" sidebar, e.g. 'name:resnet cfg.lr>=0.001'.")
+	fs.BoolVar(&q.Glob, "glob", false,
+		"Match the patterns of --filter as globs instead of regexes.")
+	fs.Func("state", "Comma-separated states to list: running, finished, failed,"+
+		" crashed or unknown.", appendKeys(&q.State))
+	fs.Func("summary-keys", "Comma-separated summary keys or globs with * and ? to return"+
+		" per run, e.g. 'val/loss,train/*', as updated in the last 2 MiB of the file."+
+		" A glob never matches keys starting with _.",
+		appendKeys(&q.SummaryKeys))
+	fs.IntVar(&q.Limit, "limit", 0, "Runs to return, 0 for the default of 200.")
+}
+
+func bindLeetHistoryFlags(fs *flag.FlagSet, opts *leetOptions) {
+	bindLeetQueryFlags(fs, opts)
+	q := &opts.history
+	fs.Func("keys", "Comma-separated metric keys or globs with * and ? to return,"+
+		" e.g. 'train/loss,val/*'. A glob never matches keys starting with _.",
+		appendKeys(&q.Keys))
+	fs.StringVar(&q.XAxis, "x-axis", "",
+		"Key to use as the x axis of every metric instead of its own,"+
+			" e.g. _runtime. Rows without a finite value for it are left out.")
+	fs.IntVar(&q.Bins, "bins", 0,
+		"Aggregate each metric into this many equal-width bins over its x range"+
+			" instead of returning rows.")
+	fs.Func("min-step", "First _step to include.", setInt64(&q.MinStep))
+	fs.Func("max-step", "Last _step to include.", setInt64(&q.MaxStep))
+	fs.IntVar(&q.Last, "last", 0, "Return only the last N rows.")
+	fs.IntVar(&q.Limit, "limit", 0, "Rows per call (default 100).")
+	fs.StringVar(&q.After, "after", "",
+		"The next_cursor of a previous call, to continue after the rows it returned.")
+	fs.BoolVar(&q.Follow, "follow", false,
+		"Keep printing new rows as the run writes them, one JSON object per poll,"+
+			" until it exits.")
+	fs.DurationVar(&q.IdleTimeout, "idle-timeout", leet.RunCrashTimeout,
+		"With --follow, stop once the run's file has gone this long without"+
+			" a write. 0 waits forever.")
+}
+
+func bindLeetSummaryFlags(fs *flag.FlagSet, opts *leetOptions) {
+	bindLeetQueryFlags(fs, opts)
+	fs.Func("keys", "Comma-separated summary and history keys or globs with * and ? to"+
+		" report, e.g. 'val/*,train/loss'. A glob never matches keys starting with _.",
+		appendKeys(&opts.summaryQuery.Keys))
+}
+
+func bindLeetConsoleFlags(fs *flag.FlagSet, opts *leetOptions) {
+	bindLeetQueryFlags(fs, opts)
+	q := &opts.console
+	fs.IntVar(&q.Last, "last", 0, "Return only the last N matching lines (default 50).")
+	fs.StringVar(&q.Grep, "grep", "",
+		"Return only the lines matching this regular expression.")
+	fs.StringVar(&q.Since, "since", "",
+		"Return only the lines logged at or after this RFC 3339 time, or within this"+
+			" duration (e.g. 10m) of the run's last write, or of now while it runs."+
+			" A line redrawn in place keeps the time it was first written.")
+	fs.IntVar(&q.Limit, "limit", 0, "Lines per call when paging from the start or"+
+		" from --after (default 1000). --last is ignored.")
+	fs.StringVar(&q.After, "after", "",
+		"The next_cursor of a previous call, to continue after the lines it returned.")
+	fs.BoolVar(&q.Follow, "follow", false,
+		"Keep printing new lines as the run writes them, one JSON object per poll,"+
+			" until it exits.")
+	fs.DurationVar(&q.IdleTimeout, "idle-timeout", leet.RunCrashTimeout,
+		"With --follow, stop once the run's file has gone this long without"+
+			" a write. 0 waits forever.")
+}
+
+func bindLeetSystemFlags(fs *flag.FlagSet, opts *leetOptions) {
+	bindLeetQueryFlags(fs, opts)
+	q := &opts.system
+	fs.Func("keys", "Comma-separated system metric keys or globs with * and ? to return,"+
+		" e.g. 'system.gpu.*.gpu,system.memory*'. Defaults to every key.",
+		appendKeys(&q.Keys))
+	fs.StringVar(&q.Since, "since", "",
+		"Return only the samples taken at or after this RFC 3339 time, or within this"+
+			" duration (e.g. 10m) of the run's last sample, or of now while it runs.")
+	fs.IntVar(&q.Bins, "bins", 0,
+		"Aggregate each metric into this many equal-width bins over time"+
+			" instead of returning rows.")
+	fs.IntVar(&q.Last, "last", 0, "Return only the last N samples.")
+	fs.IntVar(&q.Limit, "limit", 0, "Samples to return (default 100).")
+}
+
+// appendKeys returns a flag function that appends the comma-separated keys
+// in its argument to keys.
+func appendKeys(keys *[]string) func(string) error {
+	return func(s string) error {
+		for _, k := range strings.Split(s, ",") {
+			if k = strings.TrimSpace(k); k != "" {
+				*keys = append(*keys, k)
+			}
+		}
+		return nil
+	}
+}
+
+func setInt64(p **int64) func(string) error {
+	return func(s string) error {
+		v, err := strconv.ParseInt(s, 10, 64)
+		*p = &v
+		return err
+	}
+}
+
 func bindLeetSymonFlags(fs *flag.FlagSet, opts *leetOptions) {
 	fs.DurationVar(
 		&opts.symonInterval,
@@ -525,6 +752,17 @@ func validateLeetInspectOptions(opts *leetOptions) error {
 		return errors.New("--idle-timeout must be >= 0")
 	case opts.wandbDir == "" && opts.runFile == "":
 		return errors.New("wandb directory path or --run-file required")
+	default:
+		return nil
+	}
+}
+
+func validateLeetQuerySource(opts *leetOptions) error {
+	switch {
+	case opts.wandbDir == "" && opts.runFile == "":
+		return errors.New("wandb directory path or --run-file required")
+	case opts.runFile != "" && opts.run != "":
+		return errors.New("--run cannot be used with --run-file")
 	default:
 		return nil
 	}
@@ -602,6 +840,51 @@ func runLeetInspector(opts *leetOptions, logger *observability.CoreLogger) int {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
+		return exitCodeErrorInternal
+	}
+	return exitCodeSuccess
+}
+
+func runLeetRuns(opts *leetOptions, _ *observability.CoreLogger) int {
+	err := leet.ListRuns(opts.wandbDir, opts.runFile, opts.runs, os.Stdout)
+	if err != nil {
+		leet.WriteQueryError(os.Stderr, err)
+		return exitCodeErrorInternal
+	}
+	return exitCodeSuccess
+}
+
+func runLeetHistory(opts *leetOptions, _ *observability.CoreLogger) int {
+	err := leet.QueryHistory(opts.wandbDir, opts.runFile, opts.run, opts.history, os.Stdout)
+	if err != nil {
+		leet.WriteQueryError(os.Stderr, err)
+		return exitCodeErrorInternal
+	}
+	return exitCodeSuccess
+}
+
+func runLeetSummary(opts *leetOptions, _ *observability.CoreLogger) int {
+	err := leet.QuerySummary(opts.wandbDir, opts.runFile, opts.run, opts.summaryQuery, os.Stdout)
+	if err != nil {
+		leet.WriteQueryError(os.Stderr, err)
+		return exitCodeErrorInternal
+	}
+	return exitCodeSuccess
+}
+
+func runLeetConsole(opts *leetOptions, _ *observability.CoreLogger) int {
+	err := leet.QueryConsole(opts.wandbDir, opts.runFile, opts.run, opts.console, os.Stdout)
+	if err != nil {
+		leet.WriteQueryError(os.Stderr, err)
+		return exitCodeErrorInternal
+	}
+	return exitCodeSuccess
+}
+
+func runLeetSystem(opts *leetOptions, _ *observability.CoreLogger) int {
+	err := leet.QuerySystem(opts.wandbDir, opts.runFile, opts.run, opts.system, os.Stdout)
+	if err != nil {
+		leet.WriteQueryError(os.Stderr, err)
 		return exitCodeErrorInternal
 	}
 	return exitCodeSuccess

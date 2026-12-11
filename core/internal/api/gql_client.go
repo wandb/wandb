@@ -14,6 +14,12 @@ import (
 	"github.com/wandb/wandb/core/internal/sharedmode"
 )
 
+// WandbApplicationHeader is a header attached to some requests to W&B
+// specifying the source "application" for telemetry.
+//
+// See the "x_application" setting for more details.
+const WandbApplicationHeader = "X-Wandb-Application"
+
 func NewGQLClient(
 	baseURL WBBaseURL,
 	clientID sharedmode.ClientID,
@@ -38,6 +44,10 @@ func NewGQLClient(
 	graphqlHeaders.Set("X-WANDB-USERNAME", s.GetUserName())
 	graphqlHeaders.Set("X-WANDB-USER-EMAIL", s.GetEmail())
 	maps.Copy(graphqlHeaders, extraHeaders)
+
+	if application := s.GetApplication(); application != "" {
+		graphqlHeaders.Set(WandbApplicationHeader, application)
+	}
 
 	opts := ClientOptions{
 		RetryPolicy:        clients.CheckRetry,

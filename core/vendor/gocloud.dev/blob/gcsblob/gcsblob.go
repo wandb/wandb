@@ -34,6 +34,24 @@
 // see URLOpener.
 // See https://gocloud.dev/concepts/urls/ for background information.
 //
+// The default URL opener calls the URLOpenerOptions.ConfigureHTTPTransport
+// function set on blob.DefaultURLMux with a clone of gcp.DefaultTransport(),
+// the HTTP transport used for requests to Cloud Storage. If
+// gcp.DefaultTransport() is not an *http.Transport (for example, because
+// http.DefaultTransport was replaced with a wrapper), the function is not
+// called and that transport is used unchanged.
+//
+// The default URL opener builds its client the first time it opens a bucket
+// with a given universe_domain, and reuses that client for every later bucket
+// with the same universe_domain. As a result:
+//   - the function is called once per universe_domain, not once per bucket;
+//   - those buckets share one transport, and so one connection pool;
+//   - options set with SetOptions after that first open have no effect on
+//     that universe_domain, even for buckets opened later.
+//
+// The function does not apply to URLs with grpc=true or zonal=true, which do
+// not use HTTP, nor to a URLOpener you create, since you provide its Client.
+//
 // # Escaping
 //
 // Go CDK supports all UTF-8 strings; to make this work with services lacking
@@ -75,6 +93,7 @@ import (
 
 	"cloud.google.com/go/compute/metadata"
 	"cloud.google.com/go/storage"
+	"cloud.google.com/go/storage/transfermanager"
 	"github.com/google/wire"
 	"golang.org/x/oauth2/google"
 	"google.golang.org/api/googleapi"
@@ -176,6 +195,17 @@ func (o *lazyCredsOpener) OpenBucketURL(ctx context.Context, u *url.URL) (*blob.
 		// Cache miss.
 		var opts Options
 		var creds *google.Credentials
+		transport := gcp.DefaultTransport()
+		if configure := blob.GetURLOpenerOptions(ctx).ConfigureHTTPTransport; configure != nil {
+			// Clone so that http.DefaultTransport is never modified. If it was
+			// replaced with a wrapper (for example, for tracing), keep it as is:
+			// there is no *http.Transport to configure.
+			if base, ok := transport.(*http.Transport); ok {
+				t := base.Clone()
+				configure(u.Scheme, t)
+				transport = t
+			}
+		}
 		// STORAGE_EMULATOR_HOST_GRPC is the gRPC equivalent; a local emulator
 		// needs separate ports for HTTP and gRPC, so either may be set.
 		if os.Getenv("STORAGE_EMULATOR_HOST") != "" || os.Getenv("STORAGE_EMULATOR_HOST_GRPC") != "" {
@@ -221,11 +251,11 @@ func (o *lazyCredsOpener) OpenBucketURL(ctx context.Context, u *url.URL) (*blob.
 			opts.MakeSignBytes = iam.CreateMakeSignBytesWith(ctx, opts.GoogleAccessID)
 		}
 
-		client, err := gcp.NewHTTPClient(gcp.DefaultTransport(), creds.TokenSource)
+		client, err := gcp.NewHTTPClient(transport, creds.TokenSource)
 		if err == nil {
 			// TokenSource is needed for grpc=true and zonal=true URLs, which build a
 			// separate gRPC client that cannot reuse the HTTP one.
-			opener = &URLOpener{Client: client, TokenSource: gcp.CredentialsTokenSource(creds), Options: opts}
+			opener = &URLOpener{Client: client, TokenSource: gcp.CredentialsTokenSource(creds), Options: opts, transport: transport}
 		} else {
 			openerErr = err
 		}
@@ -274,11 +304,25 @@ type URLOpener struct {
 
 	// Options specifies the default options to pass to OpenBucket.
 	Options Options
+
+	// transport, if non-nil, is the base transport for the unauthenticated
+	// clients built for anonymous=true and access_id=-. The default URL
+	// opener sets it so those URLs share its configured transport.
+	transport http.RoundTripper
+}
+
+// anonymousClient returns an unauthenticated HTTP client.
+func (o *URLOpener) anonymousClient() *gcp.HTTPClient {
+	transport := o.transport
+	if transport == nil {
+		transport = gcp.DefaultTransport()
+	}
+	return gcp.NewAnonymousHTTPClient(transport)
 }
 
 // OpenBucketURL opens the GCS bucket with the same name as the URL's host.
 func (o *URLOpener) OpenBucketURL(ctx context.Context, u *url.URL) (*blob.Bucket, error) {
-	opts, client, params, err := o.forParams(ctx, u.Query())
+	opts, client, params, err := o.forParams(u.Query())
 	if err != nil {
 		return nil, fmt.Errorf("open bucket %v: %w", u, err)
 	}
@@ -326,7 +370,7 @@ type urlParams struct {
 	anonymous bool
 }
 
-func (o *URLOpener) forParams(ctx context.Context, q url.Values) (*Options, *gcp.HTTPClient, urlParams, error) {
+func (o *URLOpener) forParams(q url.Values) (*Options, *gcp.HTTPClient, urlParams, error) {
 	var params urlParams
 	for k := range q {
 		if k != "access_id" && k != "private_key_path" && k != "anonymous" && k != "universe_domain" && k != "grpc" && k != "zonal" {
@@ -368,14 +412,14 @@ func (o *URLOpener) forParams(ctx context.Context, q url.Values) (*Options, *gcp
 		}
 		if isAnon {
 			opts.clear()
-			client = gcp.NewAnonymousHTTPClient(gcp.DefaultTransport())
+			client = o.anonymousClient()
 			params.anonymous = true
 		}
 	}
 	if accessID := q.Get("access_id"); accessID != "" && accessID != opts.GoogleAccessID {
 		opts.clear()
 		if accessID == "-" {
-			client = gcp.NewAnonymousHTTPClient(gcp.DefaultTransport())
+			client = o.anonymousClient()
 			params.anonymous = true
 		} else {
 			opts.GoogleAccessID = accessID
@@ -824,6 +868,9 @@ func (b *bucket) NewRangeReader(ctx context.Context, key string, offset, length 
 			return false
 		}
 		if err := opts.BeforeRead(asFunc); err != nil {
+			if r != nil {
+				_ = r.Close()
+			}
 			return nil, err
 		}
 	}
@@ -842,6 +889,63 @@ func (b *bucket) NewRangeReader(ctx context.Context, key string, offset, length 
 		},
 		raw: r,
 	}, nil
+}
+
+var _ driver.DownloaderAt = (*bucket)(nil)
+
+// DownloadAt implements driver.DownloaderAt. It uses the GCS transfer manager
+// to fetch the object with concurrent ranged reads, writing parts directly into
+// w. transfermanager is a subpackage of cloud.google.com/go/storage, which this
+// driver already depends on, and it reuses the driver's existing *storage.Client.
+func (b *bucket) DownloadAt(ctx context.Context, key string, w io.WriterAt, opts *driver.ReaderOptions) error {
+	key = escapeKey(key)
+	var topts []transfermanager.Option
+	if opts.BufferSize != 0 {
+		topts = append(topts, transfermanager.WithPartSize(int64(opts.BufferSize)))
+	}
+	if opts.MaxConcurrency != 0 {
+		topts = append(topts, transfermanager.WithWorkers(opts.MaxConcurrency))
+	}
+	d, err := transfermanager.NewDownloader(b.client, topts...)
+	if err != nil {
+		return err
+	}
+	in := &transfermanager.DownloadObjectInput{
+		Bucket:      b.name,
+		Object:      key,
+		Destination: w,
+	}
+	if opts.BeforeRead != nil {
+		asFunc := func(i any) bool {
+			if p, ok := i.(**transfermanager.DownloadObjectInput); ok {
+				*p = in
+				return true
+			}
+			if p, ok := i.(**transfermanager.Downloader); ok {
+				*p = d
+				return true
+			}
+			return false
+		}
+		if err := opts.BeforeRead(asFunc); err != nil {
+			_, _ = d.WaitAndClose()
+			return err
+		}
+	}
+	if err := d.DownloadObject(ctx, in); err != nil {
+		_, _ = d.WaitAndClose()
+		return err
+	}
+	outs, err := d.WaitAndClose()
+	if err != nil {
+		return err
+	}
+	for _, out := range outs {
+		if out.Err != nil {
+			return out.Err
+		}
+	}
+	return nil
 }
 
 // escapeKey does all required escaping for UTF-8 strings to work with GCS.
@@ -884,7 +988,7 @@ func (b *bucket) NewTypedWriter(ctx context.Context, key, contentType string, op
 		w.ContentEncoding = opts.ContentEncoding
 		w.ContentLanguage = opts.ContentLanguage
 		w.ContentType = contentType
-		w.ChunkSize = bufferSize(opts.BufferSize)
+		w.ChunkSize = bufferSize(opts.BufferSize, opts.SizeHint)
 		w.Metadata = opts.Metadata
 		w.MD5 = opts.ContentMD5
 		w.ForceEmptyContentType = opts.DisableContentTypeDetection
@@ -1051,8 +1155,14 @@ func (b *bucket) SignedURL(ctx context.Context, key string, dopts *driver.Signed
 	return storage.SignedURL(b.name, key, opts)
 }
 
-func bufferSize(size int) int {
+func bufferSize(size, sizeHint int) int {
 	if size == 0 {
+		// The Writer allocates a buffer of this size, so don't make it much
+		// larger than the blob. It must be larger than the blob for the upload
+		// to fit in a single request.
+		if sizeHint > 0 && sizeHint < googleapi.DefaultUploadChunkSize {
+			return sizeHint + 1
+		}
 		return googleapi.DefaultUploadChunkSize
 	} else if size > 0 {
 		return size

@@ -21,7 +21,7 @@ from wandb.sdk.launch.utils import get_entrypoint_file
 from wandb.sdk.lib.runid import generate_id
 
 from .errors import LaunchError
-from .utils import CODE_MOUNT_DIR, LOG_PREFIX, recursive_macro_sub
+from .utils import CODE_MOUNT_DIR, LOG_PREFIX, ensure_path_within, recursive_macro_sub
 
 if TYPE_CHECKING:
     from wandb.sdk.artifacts.artifact import Artifact
@@ -49,6 +49,47 @@ def _get_accelerator_base_image(
         return base_image
 
     return None
+
+
+_MIN_DOCKER_USER_ID = 1
+_MAX_DOCKER_USER_ID = 2**31 - 1
+_MAX_DOCKER_USER_ID_DIGITS = len(str(_MAX_DOCKER_USER_ID))
+# The rejected value is left out on purpose: the message is copied into the
+# run queue failure, the saved error log and telemetry.
+_INVALID_DOCKER_USER_ID_MESSAGE = (
+    "Invalid docker.user_id. "
+    f"Expected an integer from {_MIN_DOCKER_USER_ID} to {_MAX_DOCKER_USER_ID}."
+)
+
+
+def validate_docker_user_id(user_id: Any) -> int | None:
+    """Return ``user_id`` as an int if it is a valid numeric UID.
+
+    Accepts a positive integer or a string of ASCII digits. UID 0 (root) is
+    rejected: the generated Dockerfile cannot create a root user, and the
+    builder would replace 0 with the agent's own UID. ``None`` is passed
+    through so callers can fall back to the agent's UID.
+    """
+    if user_id is None:
+        return None
+
+    if isinstance(user_id, int) and not isinstance(user_id, bool):
+        # Convert int subclasses to a plain int before the value is formatted
+        # into the Dockerfile.
+        uid = int(user_id)
+    elif (
+        isinstance(user_id, str)
+        and user_id.isascii()
+        and user_id.isdigit()
+        # Check the length first so int() cannot hit Python's digit limit.
+        and len(user_id) <= _MAX_DOCKER_USER_ID_DIGITS
+    ):
+        uid = int(user_id)
+    else:
+        raise LaunchError(_INVALID_DOCKER_USER_ID_MESSAGE)
+    if not _MIN_DOCKER_USER_ID <= uid <= _MAX_DOCKER_USER_ID:
+        raise LaunchError(_INVALID_DOCKER_USER_ID_MESSAGE)
+    return uid
 
 
 class LaunchSource(enum.IntEnum):
@@ -140,7 +181,9 @@ class LaunchProject:
         self.docker_image: str | None = docker_config.get(
             "docker_image"
         ) or launch_spec.get("image_uri")  # type: ignore [assignment]
-        self.docker_user_id = docker_config.get("user_id", 1000)
+        self.docker_user_id = validate_docker_user_id(
+            docker_config.get("user_id", 1000)
+        )
         self._entry_point: EntryPoint | None = (
             None  # todo: keep multiple entrypoint support?
         )
@@ -533,7 +576,7 @@ class LaunchProject:
         base_requirements = os.path.join(self.project_dir, "requirements.txt")
         if os.path.exists(base_requirements):
             include_only = set()
-            with open(base_requirements) as f2:
+            with open(ensure_path_within(self.project_dir, base_requirements)) as f2:
                 for line in f2:
                     if line.strip() == "":
                         continue
@@ -569,6 +612,16 @@ class EntryPoint:
             self.command[0].startswith("python") or self.command[0] == "bash"
         ):
             self.command[1] = new_path
+
+    def replace_script_path(self, old_path: str, new_path: str) -> None:
+        """Replaces the script path in the command, keeping any arguments."""
+        # The script is the first element (e.g. "train.py") or the second one
+        # (e.g. "python train.py"), matching get_entrypoint_file.
+        for index in (0, 1):
+            if index < len(self.command) and self.command[index] == old_path:
+                self.command[index] = new_path
+                self.name = new_path
+                return
 
 
 def _inject_wandb_config_env_vars(
