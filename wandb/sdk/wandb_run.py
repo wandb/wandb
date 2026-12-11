@@ -1390,7 +1390,10 @@ class Run:
         self,
         request: UploadEvalTableRequest,
     ) -> UploadEvalTableResponse:
-        """Upload an EvalTable to CES through wandb-core and wait for the result.
+        """Upload an EvalTable to CES through wandb-core.
+
+        This waits until the table and its columns are created. wandb-core
+        adds its rows in the background, and finishing the run waits for it.
 
         This is a W&B-internal function: it can be used by other internal
         wandb code.
@@ -1399,7 +1402,7 @@ class Run:
             UsageError: If wandb-core rejects the table as invalid.
             UnsupportedError: If the run can't log EvalTables, such as in
                 offline mode.
-            Error: If the upload fails.
+            Error: If creating the table fails.
         """
         assert self._interface
 

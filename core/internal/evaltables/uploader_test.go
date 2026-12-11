@@ -129,17 +129,29 @@ func newTestUploader(
 	}), mockGQL
 }
 
+// upload encodes and uploads a table.
 func upload(
 	ctx context.Context,
 	uploader *evaltables.Uploader,
 	request *spb.EvalTableData,
-) (*spb.UploadEvalTableResponse, error) {
+) error {
 	table, err := evaltables.Encode(ctx, request, testRunPath)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	response, err := uploader.Upload(ctx, table)
-	return response, errors.Join(err, table.Close())
+	return errors.Join(createAndFinish(ctx, uploader, table), table.Close())
+}
+
+func createAndFinish(
+	ctx context.Context,
+	uploader *evaltables.Uploader,
+	table *evaltables.EncodedTable,
+) error {
+	created, err := uploader.Create(ctx, table)
+	if err != nil {
+		return err
+	}
+	return created.Finish(ctx)
 }
 
 var testRunPath = runbranch.RunPath{
@@ -224,7 +236,7 @@ func TestUpload(t *testing.T) {
 	ces := newFakeCES(t)
 	uploader, mockGQL := newTestUploader(t, ces, projectFoundJSON)
 
-	response, err := upload(context.Background(), uploader, &spb.EvalTableData{
+	table, err := encode(t, &spb.EvalTableData{
 		Name: "my-table",
 		DatasetFields: []*spb.EvalTableField{
 			{
@@ -256,16 +268,18 @@ func TestUpload(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, &spb.UploadEvalTableResponse{
-		EvaluationId:        "eval-id",
-		EvaluationVersionId: "eval-version-id",
-		DatasetId:           "dataset-id",
-		DatasetVersionId:    "dataset-version-id",
-	}, response)
+
+	created, err := uploader.Create(context.Background(), table)
+	require.NoError(t, err)
+	assert.Equal(t, "eval-id", created.EvaluationID)
+	assert.Equal(t, "dataset-id", created.DatasetID)
 	gqlmock.AssertVariables(t, mockGQL.AllRequests()[0],
 		gqlmock.GQLVar("entityName", gomock.Eq("test-entity")),
 		gqlmock.GQLVar("projectName", gomock.Eq("test-project")))
+	// Create only creates the table and adds its columns.
+	assert.Len(t, ces.Requests(), 2)
 
+	require.NoError(t, created.Finish(context.Background()))
 	requests := ces.Requests()
 	require.Len(t, requests, 4)
 	assert.Equal(t, tablePath, requests[0].Path)
@@ -415,9 +429,9 @@ func TestUpload_NamesFirstVersionWithUUIDv7(t *testing.T) {
 	uploader, _ := newTestUploader(t, ces, projectFoundJSON)
 	data := &spb.EvalTableData{Name: "t", DatasetFields: outputFieldX, Rows: outputRows(1, 1)}
 
-	_, err := upload(context.Background(), uploader, data)
+	err := upload(context.Background(), uploader, data)
 	require.NoError(t, err)
-	_, err = upload(context.Background(), uploader, data)
+	err = upload(context.Background(), uploader, data)
 	require.NoError(t, err)
 
 	requests := ces.Requests()
@@ -450,9 +464,9 @@ func TestUpload_DistinctIdempotencyKeys(t *testing.T) {
 		Rows: []*spb.EvalTableRow{{}},
 	}
 
-	_, err := upload(context.Background(), uploader, request)
+	err := upload(context.Background(), uploader, request)
 	require.NoError(t, err)
-	_, err = upload(context.Background(), uploader, request)
+	err = upload(context.Background(), uploader, request)
 	require.NoError(t, err)
 
 	requests := ces.Requests()
@@ -483,7 +497,7 @@ func TestUpload_RetriesReuseIdempotencyKey(t *testing.T) {
 	}
 	uploader, _ := newTestUploader(t, ces, projectFoundJSON)
 
-	_, err := upload(context.Background(), uploader, &spb.EvalTableData{
+	err := upload(context.Background(), uploader, &spb.EvalTableData{
 		Name: "my-table",
 		Rows: []*spb.EvalTableRow{{}},
 	})
@@ -520,7 +534,7 @@ func TestUpload_StopsRetryingWhenCancelled(t *testing.T) {
 	}
 	uploader, _ := newTestUploader(t, ces, projectFoundJSON)
 
-	_, err := upload(ctx, uploader, &spb.EvalTableData{
+	err := upload(ctx, uploader, &spb.EvalTableData{
 		Name: "my-table",
 		Rows: []*spb.EvalTableRow{{}},
 	})
@@ -553,7 +567,7 @@ func TestUpload_SplitsRowsIntoBatches(t *testing.T) {
 			ces := newFakeCES(t)
 			uploader, _ := newTestUploader(t, ces, projectFoundJSON)
 
-			_, err := upload(context.Background(), uploader, &spb.EvalTableData{
+			err := upload(context.Background(), uploader, &spb.EvalTableData{
 				Name:          "t",
 				DatasetFields: outputFieldX,
 				Rows:          tc.rows,
@@ -586,7 +600,7 @@ func TestUpload_ReportsRowProgress(t *testing.T) {
 		}
 	}
 
-	_, err := upload(op.Context(context.Background()), uploader,
+	err := upload(op.Context(context.Background()), uploader,
 		&spb.EvalTableData{
 			Name:          "t",
 			DatasetFields: outputFieldX,
@@ -634,7 +648,7 @@ func TestUpload_ReadsWandbRowsFile(t *testing.T) {
 		&spb.EvalTableRow{Output: values(stringValue(long))},
 	)
 
-	_, err := upload(context.Background(), uploader, &spb.EvalTableData{
+	err := upload(context.Background(), uploader, &spb.EvalTableData{
 		Name:              "t",
 		DatasetFields:     outputFieldX,
 		WandbRowsFilePath: path,
@@ -660,7 +674,7 @@ func TestUpload_CompactsJSONInWandbRowsFile(t *testing.T) {
 		&spb.EvalTableRow{Output: values(jsonValue(`"line 1\nline 2"`))},
 	)
 
-	_, err := upload(context.Background(), uploader, &spb.EvalTableData{
+	err := upload(context.Background(), uploader, &spb.EvalTableData{
 		Name: "t",
 		DatasetFields: []*spb.EvalTableField{
 			{
@@ -688,7 +702,7 @@ func TestUpload_ReportsWandbRowsFileProgress(t *testing.T) {
 	uploader, _ := newTestUploader(t, ces, projectFoundJSON)
 	op := wboperation.NewOperations().New("uploading eval table t")
 
-	_, err := upload(op.Context(context.Background()), uploader,
+	err := upload(op.Context(context.Background()), uploader,
 		&spb.EvalTableData{
 			Name:              "t",
 			WandbRowsFilePath: writeWandbRowsFile(t, &spb.EvalTableRow{}, &spb.EvalTableRow{}),
@@ -727,7 +741,7 @@ func TestUpload_ReadsWandbRowsFileOnlyWhileEncoding(t *testing.T) {
 	}, testRunPath)
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(path))
-	_, err = uploader.Upload(context.Background(), table)
+	err = createAndFinish(context.Background(), uploader, table)
 
 	require.NoError(t, err)
 	require.NoError(t, table.Close())
@@ -802,7 +816,7 @@ func TestUpload_RejectsBadWandbRowsFile(t *testing.T) {
 
 			path := tc.write(t)
 
-			_, err := upload(context.Background(), uploader,
+			err := upload(context.Background(), uploader,
 				&spb.EvalTableData{Name: "t", WandbRowsFilePath: path})
 
 			assert.ErrorContains(t, err, "evaltables: failed to read W&B rows file: "+tc.wantErr)
@@ -834,7 +848,7 @@ func TestUpload_ProjectNotFound(t *testing.T) {
 	ces := newFakeCES(t)
 	uploader, _ := newTestUploader(t, ces, `{"project": null}`)
 
-	_, err := upload(context.Background(), uploader,
+	err := upload(context.Background(), uploader,
 		&spb.EvalTableData{Name: "t"})
 
 	assert.ErrorContains(t, err, "project test-entity/test-project not found")

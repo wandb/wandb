@@ -29,6 +29,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - `Artifact.link()` now defers fetching the linked artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13250)
 - `Artifact.save()` now defers fetching the updated artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13258)
+- `run.log()` returns once a CES `EvalTable` and its columns are created, and uploads its rows in the background. `run.finish()` waits for the rows, and shows an error if they fail to upload (@kelu-wandb in https://github.com/wandb/wandb/pull/13592)
 
 ### Deprecated
 

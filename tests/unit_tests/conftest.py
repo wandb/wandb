@@ -42,7 +42,6 @@ def deliver_upload_eval_table(monkeypatch) -> unittest.mock.MagicMock:
                 evaluation_id="evaluation-1",
                 evaluation_version_id="evaluation-version-1",
                 dataset_id="dataset-1",
-                dataset_version_id="dataset-version-1",
             )
         )
     )

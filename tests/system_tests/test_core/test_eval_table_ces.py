@@ -138,7 +138,6 @@ def _assert_logged_to_ces(wandb_backend_spy, run: wandb.Run) -> None:
         "log_mode": "IMMUTABLE",
         "evaluation_version_id": create.body["evaluation_version_id"],
         "dataset_id": "dataset-id",
-        "dataset_version_id": "dataset-version-id",
     }
 
 
@@ -157,6 +156,25 @@ def test_logs_ces_eval_table_from_rows_file(wandb_backend_spy, monkeypatch, mock
     write_wandb_rows_file.assert_called_once()
     _assert_logged_to_ces(wandb_backend_spy, run)
     assert os.listdir(os.path.join(run.settings.sync_dir, "tmp", "eval-tables")) == []
+
+
+def test_shows_ces_rows_failure_after_logging(wandb_backend_spy, capsys):
+    wandb_backend_spy.fail_ces("/rows", status=400)
+
+    run = _log_eval_table()
+
+    with wandb_backend_spy.freeze() as snapshot:
+        requests = snapshot.ces_requests()
+        history = snapshot.history(run_id=run.id)
+    # run.log() returned once the table existed, and rows failed afterward.
+    assert [r.path.rsplit("/", 1)[-1] for r in requests] == [
+        "eval-tables",
+        "columns",
+        "rows",
+    ]
+    version_id = requests[0].body["evaluation_version_id"]
+    assert history[0]["eval"]["evaluation_version_id"] == version_id
+    assert 'Failed to upload EvalTable "eval"' in capsys.readouterr().err
 
 
 def test_logs_exact_integers_in_ces_number_columns(wandb_backend_spy):

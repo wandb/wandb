@@ -182,12 +182,13 @@ func (x *UploadEvalTableRequest) GetTable() *EvalTableData {
 	return nil
 }
 
+// Sent once the table and its columns are created in CES. Its rows are added,
+// and its version cut, in the background before the run finishes.
 type UploadEvalTableResponse struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	EvaluationId        string                 `protobuf:"bytes,1,opt,name=evaluation_id,json=evaluationId,proto3" json:"evaluation_id,omitempty"`
 	EvaluationVersionId string                 `protobuf:"bytes,2,opt,name=evaluation_version_id,json=evaluationVersionId,proto3" json:"evaluation_version_id,omitempty"`
 	DatasetId           string                 `protobuf:"bytes,3,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
-	DatasetVersionId    string                 `protobuf:"bytes,4,opt,name=dataset_version_id,json=datasetVersionId,proto3" json:"dataset_version_id,omitempty"`
 	// Set if the upload failed, in which case the IDs are unset.
 	//
 	// The code is USAGE if the request's table is invalid, and UNSUPPORTED
@@ -244,13 +245,6 @@ func (x *UploadEvalTableResponse) GetEvaluationVersionId() string {
 func (x *UploadEvalTableResponse) GetDatasetId() string {
 	if x != nil {
 		return x.DatasetId
-	}
-	return ""
-}
-
-func (x *UploadEvalTableResponse) GetDatasetVersionId() string {
-	if x != nil {
-		return x.DatasetVersionId
 	}
 	return ""
 }
@@ -761,13 +755,12 @@ const file_wandb_proto_wandb_eval_table_proto_rawDesc = "" +
 	"\n" +
 	"\"wandb/proto/wandb_eval_table.proto\x12\x0ewandb_internal\x1a\x1cwandb/proto/wandb_base.proto\"M\n" +
 	"\x16UploadEvalTableRequest\x123\n" +
-	"\x05table\x18\x01 \x01(\v2\x1d.wandb_internal.EvalTableDataR\x05table\"\xf0\x01\n" +
+	"\x05table\x18\x01 \x01(\v2\x1d.wandb_internal.EvalTableDataR\x05table\"\xc2\x01\n" +
 	"\x17UploadEvalTableResponse\x12#\n" +
 	"\revaluation_id\x18\x01 \x01(\tR\fevaluationId\x122\n" +
 	"\x15evaluation_version_id\x18\x02 \x01(\tR\x13evaluationVersionId\x12\x1d\n" +
 	"\n" +
-	"dataset_id\x18\x03 \x01(\tR\tdatasetId\x12,\n" +
-	"\x12dataset_version_id\x18\x04 \x01(\tR\x10datasetVersionId\x12/\n" +
+	"dataset_id\x18\x03 \x01(\tR\tdatasetId\x12/\n" +
 	"\x05error\x18\x05 \x01(\v2\x19.wandb_internal.ErrorInfoR\x05error\"\xb6\x02\n" +
 	"\rEvalTableData\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12E\n" +
