@@ -1016,7 +1016,12 @@ def _agent_heartbeat(
     except Exception:
         logger.exception("Error communicating with W&B.")
         return []
-    return json.loads(response["agentHeartbeat"]["commands"])
+    commands = json.loads(response["agentHeartbeat"]["commands"])
+    for command in commands:
+        run_id = command.get("run_id")
+        if run_id is not None and ("/" in run_id or "\\" in run_id or ".." in run_id):
+            raise ValueError(f"Invalid run ID in sweep agent command: {run_id!r}")
+    return commands
 
 
 def _get_sweep_state(
