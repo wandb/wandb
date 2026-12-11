@@ -108,7 +108,7 @@ func Serve(stdin io.Reader, stdout, stderr io.Writer, baseURL string, appURLs []
 		return writeJSON(stdout, resp)
 	}
 	var calls errgroup.Group
-	calls.SetLimit(maxToolCalls)
+	slots := make(chan struct{}, maxToolCalls)
 
 	reader := bufio.NewReader(stdin)
 	for {
@@ -117,7 +117,11 @@ func Serve(stdin io.Reader, stdout, stderr io.Writer, baseURL string, appURLs []
 		switch {
 		case req == nil:
 		case req.Method == "tools/call":
-			calls.Go(func() error { return write(s.respond(req)) })
+			calls.Go(func() error {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				return write(s.respond(req))
+			})
 		default:
 			resp = s.respond(req)
 		}
