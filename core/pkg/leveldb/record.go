@@ -132,6 +132,9 @@ var (
 	// errZeroChunk is an internal-only error used to detect and skip zeroed
 	// blocks, which may occur for files created with mmap.
 	errZeroChunk = errors.New("leveldb/record: block appears to be zeroed")
+
+	// The next record started before the current one ended.
+	errMissingContinuation = errors.New("leveldb/record: missing continuation chunk")
 )
 
 type flusher interface {
@@ -217,7 +220,7 @@ func (r *Reader) nextChunk(wantFirst bool) error {
 		}
 
 		if r.nextChunkStart+headerSize <= r.n {
-			chunkType, err := r.readChunkInBlock(r.nextChunkStart)
+			chunkType, err := r.readChunkInBlock(r.nextChunkStart, wantFirst)
 
 			if err != nil {
 				if r.recovering || (wantFirst && errors.Is(err, errZeroChunk)) {
@@ -273,7 +276,7 @@ func (r *Reader) nextChunk(wantFirst bool) error {
 //
 // Returns the chunk type on success.
 // Returns errZeroChunk if the chunk's header is zero.
-func (r *Reader) readChunkInBlock(start int) (byte, error) {
+func (r *Reader) readChunkInBlock(start int, wantFirst bool) (byte, error) {
 	checksum := binary.LittleEndian.Uint32(r.buf[start+0 : start+4])
 	length := binary.LittleEndian.Uint16(r.buf[start+4 : start+6])
 	chunkType := r.buf[start+6]
@@ -284,7 +287,6 @@ func (r *Reader) readChunkInBlock(start int) (byte, error) {
 
 	r.i = start + headerSize
 	r.j = start + headerSize + int(length)
-	r.nextChunkStart = startOfChunkAfter(r.j)
 
 	switch {
 	case r.j > blockSize:
@@ -293,8 +295,13 @@ func (r *Reader) readChunkInBlock(start int) (byte, error) {
 		return 0, io.ErrUnexpectedEOF
 	case checksum != r.crc(r.buf[r.i-1:r.j]):
 		return 0, errors.New("leveldb/record: invalid chunk (checksum mismatch)")
+	case chunkType < fullChunkType || chunkType > lastChunkType:
+		return 0, fmt.Errorf("leveldb/record: invalid chunk type %d", chunkType)
+	case !wantFirst && (chunkType == fullChunkType || chunkType == firstChunkType):
+		return 0, errMissingContinuation
 	}
 
+	r.nextChunkStart = startOfChunkAfter(r.j)
 	r.last = chunkType == fullChunkType || chunkType == lastChunkType
 	r.recovering = false
 	return chunkType, nil
@@ -437,20 +444,21 @@ func (r *Reader) Next() (io.Reader, error) {
 	return singleReader{r, r.seq}, nil
 }
 
-// Recover clears any errors read so far, so that calling Next will start
-// reading from the next good 32KiB block. If there are no such blocks, Next
-// will return io.EOF. Recover also marks the current reader, the one most
-// recently returned by Next, as stale. If Recover is called without any
-// prior error, then Recover is a no-op.
+// Recover clears an error and marks the current record reader as stale.
+// Next resumes at the next good block, including a block that started a new
+// record in place of a missing continuation. If there are no such blocks,
+// Next returns io.EOF. Recover is a no-op if there was no error.
 func (r *Reader) Recover() {
 	if r.err == nil {
 		return
 	}
+	// Discard the current block unless we found a valid new record.
+	if !errors.Is(r.err, errMissingContinuation) {
+		r.nextChunkStart = r.n
+	}
 	r.recovering = true
 	r.err = nil
-	// Discard the rest of the current block.
 	r.i, r.j, r.last = 0, 0, false
-	r.nextChunkStart = r.n
 	// Invalidate any outstanding singleReader.
 	r.seq++
 }
