@@ -3,6 +3,7 @@ package filestream
 import (
 	"maps"
 
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	"github.com/wandb/wandb/core/internal/runsummary"
 	"github.com/wandb/wandb/core/internal/sparselist"
 )
@@ -16,6 +17,9 @@ type FileStreamRequest struct {
 	//
 	// Each line is a JSON object mapping metric names to values.
 	HistoryLines []string
+
+	typedHistoryRows []*metricsbatch.Row
+	typedHistory     *metricsbatch.HistoryAccumulator
 
 	// EventsLines is a list of lines to append to the run's system metrics.
 	//
@@ -89,7 +93,7 @@ func (r *FileStreamRequest) Merge(next *FileStreamRequest) {
 	}
 }
 
-// FileStreamRequestJSON is the actual JSON request we make to the API.
+// FileStreamRequestJSON is an assembled request to the API.
 //
 // A [FileStreamRequest] sometimes requires multiple JSON requests to
 // represent it. This happens when non-consecutive runs of lines are
@@ -106,11 +110,21 @@ type FileStreamRequestJSON struct {
 
 	Complete *bool  `json:"complete,omitempty"`
 	ExitCode *int32 `json:"exitcode,omitempty"`
+
+	TypedHistory *TypedHistoryChunk `json:"-"`
+}
+
+// TypedHistoryChunk is a contiguous run of prepared history rows ready to be
+// packed into a protobuf MetricsBatch or rendered to JSONL on downgrade.
+type TypedHistoryChunk struct {
+	Offset int64
+	Rows   []*metricsbatch.Row
 }
 
 // IsHeartbeat is true if this is a "heartbeat" request containing no data.
 func (r *FileStreamRequestJSON) IsHeartbeat() bool {
 	return r != nil &&
+		r.TypedHistory == nil &&
 		len(r.Files) == 0 &&
 		len(r.Uploaded) == 0 &&
 		r.Preempting == nil &&
