@@ -255,6 +255,9 @@ func TestServe_FindsTheWandbDirectory(t *testing.T) {
 	c := filepath.Join(root, "wandb")
 	require.NoError(t, os.MkdirAll(filepath.Join(c, "run-20250101_000000-c"), 0o755))
 	assert.Equal(t, c, path(runs(map[string]any{})))
+
+	t.Chdir(c)
+	assert.Equal(t, c, path(runs(map[string]any{})))
 }
 
 func TestServe_ParseErrorThenContinues(t *testing.T) {

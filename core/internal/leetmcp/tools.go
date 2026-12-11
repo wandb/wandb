@@ -283,10 +283,11 @@ const (
 	searchEntries = 20000
 )
 
-// findDefault sets the path of a call that gave none: the wandb directory
-// with runs of $WANDB_DIR or of the working directory, as wandb.init
-// writes it, else the only one up to searchDepth levels below. The file
-// system root and the home directory are not searched.
+// findDefault sets the path of a call that gave none: $WANDB_DIR or the
+// working directory when it holds runs, else its wandb directory with
+// runs, as wandb.init writes it, else the only one up to searchDepth
+// levels below. The file system root and the home directory are not
+// searched.
 func (src *source) findDefault() error {
 	root, err := filepath.Abs(cmp.Or(os.Getenv("WANDB_DIR"), "."))
 	if err != nil {
@@ -296,7 +297,7 @@ func (src *source) findDefault() error {
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		root = resolved
 	}
-	if src.path = leet.WandbDir(root); src.path != root {
+	if src.path = leet.WandbDir(root); src.path != root || leet.HasRuns(root) {
 		return nil
 	}
 	var found []string

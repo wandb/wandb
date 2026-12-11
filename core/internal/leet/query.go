@@ -109,14 +109,19 @@ func WandbDir(dir string) string {
 		return dir
 	}
 	for _, d := range []string{dir, filepath.Join(dir, ".wandb"), filepath.Join(dir, "wandb")} {
-		entries, _ := os.ReadDir(d)
-		if slices.ContainsFunc(entries, func(e os.DirEntry) bool {
-			return e.IsDir() && !parseRunDirTimestamp(e.Name()).IsZero()
-		}) {
+		if HasRuns(d) {
 			return d
 		}
 	}
 	return dir
+}
+
+// HasRuns reports whether dir holds run directories.
+func HasRuns(dir string) bool {
+	entries, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		return e.IsDir() && !parseRunDirTimestamp(e.Name()).IsZero()
+	})
 }
 
 // QueryRunFile returns the one .wandb file a query names: runFile when
