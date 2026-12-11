@@ -17,6 +17,7 @@ import (
 	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/clients"
 	"github.com/wandb/wandb/core/internal/gql"
+	"github.com/wandb/wandb/core/internal/httplayers"
 	"github.com/wandb/wandb/core/internal/monitor"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runsync"
@@ -540,7 +541,7 @@ func (nc *Connection) handleAuthenticateImpl(
 
 		Logger: logger.Logger,
 
-		PreRetryLayers: credentialProvider,
+		PreRetryLayers: httplayers.LimitTo(baseURL, credentialProvider),
 	})
 
 	graphqlClient := graphql.NewClient(

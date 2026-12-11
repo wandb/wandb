@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hashicorp/go-retryablehttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/apitest"
+	"github.com/wandb/wandb/core/internal/httplayers"
 	"github.com/wandb/wandb/core/internal/httplayerstest"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 	wbsettings "github.com/wandb/wandb/core/internal/settings"
@@ -821,4 +823,35 @@ func TestNewOAuth2CredentialProvider_InsecureDisableSSL(t *testing.T) {
 				"Bearer fake-token", reqs[0].Header.Get("Authorization"))
 		})
 	}
+}
+
+func TestAPIKeyIsNotCarriedToARedirectAfterARetry(t *testing.T) {
+	other := apitest.NewRecordingServer()
+	defer other.Close()
+	var attempts atomic.Int64
+	server := apitest.NewRecordingServer(apitest.WithHandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			if attempts.Add(1) == 1 {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+		}))
+	defer server.Close()
+	baseURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	client := api.NewClient(api.ClientOptions{
+		RetryMax: 1,
+		PreRetryLayers: httplayers.LimitTo(
+			baseURL, api.NewAPIKeyCredentialProvider("test-api-key")),
+	})
+	req, err := retryablehttp.NewRequest(http.MethodGet, server.URL, http.NoBody)
+	require.NoError(t, err)
+
+	_, err = client.Do(req)
+
+	require.NoError(t, err)
+	reqs := other.Requests()
+	require.Len(t, reqs, 1)
+	assert.Empty(t, reqs[0].Header.Get("Authorization"))
 }

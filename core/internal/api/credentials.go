@@ -135,7 +135,8 @@ func NewCredentialProvider(
 // given retry settings.
 //
 // It must not use a credential provider: supplying credentials is what the
-// exchange is for.
+// exchange is for. It does not follow redirects, which would resend the
+// credentials in the request body to another URL.
 func newTokenExchangeClient(
 	s *settings.Settings,
 	logger *slog.Logger,
@@ -147,6 +148,9 @@ func newTokenExchangeClient(
 	retry.InsecureDisableSSL = s.IsInsecureDisableSSL()
 	retry.Logger = logger
 	retry.PreRetryLayers = httplayers.DefaultHeaders(s.GetExtraHTTPHeaders())
+	retry.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
 	return NewClient(retry)
 }
 
@@ -172,6 +176,8 @@ func (c *apiKeyCredentialProvider) WrapHTTP(
 	send httplayers.HTTPDoFunc,
 ) httplayers.HTTPDoFunc {
 	return func(req *http.Request) (*http.Response, error) {
+		// Clone so that retries and redirects of req do not inherit the header.
+		req = req.Clone(req.Context())
 		_ = c.apply(req)
 		return send(req)
 	}
@@ -679,6 +685,8 @@ func (c *oauth2CredentialProvider) WrapHTTP(
 	send httplayers.HTTPDoFunc,
 ) httplayers.HTTPDoFunc {
 	return func(req *http.Request) (*http.Response, error) {
+		// Clone so that retries and redirects of req do not inherit the header.
+		req = req.Clone(req.Context())
 		err := c.apply(req)
 		if err != nil {
 			return nil, httplayers.URLError(req, err)

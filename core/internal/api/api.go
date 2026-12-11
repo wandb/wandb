@@ -113,6 +113,11 @@ type ClientOptions struct {
 	// request for retry
 	PrepareRetry func(*http.Request) error
 
+	// CheckRedirect is the redirect policy, as in http.Client.
+	//
+	// If nil, up to 10 redirects are followed.
+	CheckRedirect func(req *http.Request, via []*http.Request) error
+
 	Logger *slog.Logger
 
 	// PreRetryLayers specifies additional functionality to the HTTP client
@@ -144,6 +149,7 @@ func NewClient(opts ClientOptions) RetryableClient {
 	retryableHTTP.RetryWaitMax = opts.RetryWaitMax
 	retryableHTTP.HTTPClient.Timeout = opts.NonRetryTimeout
 	retryableHTTP.PrepareRetry = opts.PrepareRetry
+	retryableHTTP.HTTPClient.CheckRedirect = opts.CheckRedirect
 	retryableHTTP.CheckRetry = withRetryObservation(
 		opts.RetryPolicy,
 		opts.Logger,
