@@ -111,9 +111,9 @@ var tools = []tool{
 	{
 		name: "leet_view",
 		description: "Show the user LEET charts: opens the LEET panel with the runs of a" +
-			" local wandb directory and one chart per key for the selected runs, else the" +
-			" newest three, which the user can toggle; the panel refreshes running runs" +
-			" every 15 s. Returns the runs as leet_runs lists them with the view shown.",
+			" wandb directory or a W&B project and one chart per key for the selected runs," +
+			" else the newest three, which the user can toggle; the panel refreshes running" +
+			" runs every 15 s. Returns the runs as leet_runs lists them with the view shown.",
 		options:  viewOptions{},
 		readOnly: true,
 		ui:       panelURI,
@@ -373,17 +373,14 @@ func runSession(_ *server, args json.RawMessage, w io.Writer) error {
 
 // runView writes the leet.view/1 object: the view the LEET panel shows and
 // the runs of the path as leet_runs lists them.
-func runView(_ *server, args json.RawMessage, w io.Writer) error {
+func runView(s *server, args json.RawMessage, w io.Writer) error {
 	var o viewOptions
 	src, err := decodeArguments(args, &o, false)
 	if err != nil {
 		return err
 	}
-	if src.url != "" {
-		return &leet.QueryError{Code: "not_available", Message: "the panel shows local runs"}
-	}
 	var runs bytes.Buffer
-	err = leet.ListRuns(src.path, "", leet.RunsQuery{Filter: o.Filter, Glob: o.Glob}, &runs)
+	err = s.listRuns(src, leet.RunsQuery{Filter: o.Filter, Glob: o.Glob}, &runs)
 	if err != nil {
 		return err
 	}

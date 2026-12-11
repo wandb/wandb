@@ -82,7 +82,7 @@ const runsEl = document.getElementById("runs");
 const chartsEl = document.getElementById("charts");
 const statusEl = document.getElementById("status");
 
-const view = {path: "", filter: "", glob: false, keys: [], bins: 200, truncated: false};
+const view = {path: "", remote: false, filter: "", glob: false, keys: [], bins: 200, truncated: false};
 let runs = [];
 const charted = new Set();
 const series = new Map();
@@ -176,12 +176,18 @@ function onToolResult(result) {
   }
   const v = sc.view || {};
   const runsObject = sc.runs || {};
-  view.path = runsObject.source && typeof runsObject.source.path === "string" ? runsObject.source.path : "";
+  const source = runsObject.source || {};
+  view.remote = typeof source.url === "string";
+  view.path = view.remote ? source.url : typeof source.path === "string" ? source.path : "";
   view.filter = typeof v.filter === "string" ? v.filter : "";
   view.glob = Boolean(v.glob);
   view.keys = Array.isArray(v.keys) ? v.keys.filter((k) => typeof k === "string") : [];
   view.truncated = Boolean(runsObject.truncated);
-  runs = Array.isArray(runsObject.runs) ? runsObject.runs.filter((r) => r && typeof r.run_key === "string") : [];
+  // A run of a W&B project has no directory to be its key.
+  runs = (Array.isArray(runsObject.runs) ? runsObject.runs : []).filter((r) => {
+    if (r && view.remote) r.run_key = r.run_id;
+    return r && typeof r.run_key === "string";
+  });
   charted.clear();
   series.clear();
   const selected = runs.filter((r) => r.selected);
@@ -210,9 +216,11 @@ function bins() {
 
 async function callHistory(runKey, keys, b) {
   const run = runs.find((r) => r.run_key === runKey);
-  const file = run && typeof run.file === "string" ? run.file : "";
+  let path = view.path;
+  if (run && view.remote) path += "/runs/" + run.run_id;
+  else if (run && typeof run.file === "string") path = run.file;
   // Every chart is on _step, as the view says, whatever axis a run defines.
-  const args = {path: file || view.path, keys, bins: b, x_axis: "_step"};
+  const args = {path, keys, bins: b, x_axis: "_step"};
   try {
     const result = await request("tools/call", {name: "leet_history", arguments: args});
     const sc = structuredOf(result);
