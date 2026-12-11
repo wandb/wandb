@@ -11,6 +11,7 @@ import logging
 import os
 from contextlib import suppress
 from os.path import getsize
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Dict, Final, Optional, Union
 from urllib.parse import urlparse
 
@@ -21,7 +22,7 @@ from wandb._strutils import nameof
 from wandb.proto.wandb_telemetry_pb2 import Deprecated
 from wandb.sdk.artifacts._generated import ArtifactDigestAlgorithm
 from wandb.sdk.lib.deprecation import warn_and_record_deprecation
-from wandb.sdk.lib.filesystem import copy_or_overwrite_changed
+from wandb.sdk.lib.filesystem import copy_or_overwrite_changed, system_preferred_path
 from wandb.sdk.lib.hashutil import (
     B64Digest,
     ETag,
@@ -193,7 +194,16 @@ class ArtifactManifestEntry(ArtifactsBase):
         """
         artifact = self.parent_artifact()
         rootdir = artifact._add_download_root(root)
-        dest_path = validate_fspath(rootdir, self.path)
+        # Use the path that gets written, which has ':' replaced on Windows.
+        dest_path = str(
+            system_preferred_path(validate_fspath(rootdir, self.path), warn=True)
+        )
+        written_root = Path(system_preferred_path(rootdir)).resolve()
+        if not Path(dest_path).resolve().is_relative_to(written_root):
+            raise ValueError(
+                f"Cannot download {self.path!r} to {dest_path!r}:"
+                f" it resolves outside {rootdir!r} through a symlink"
+            )
 
         # Skip checking the cache (and possibly downloading) if the file already exists
         # and has the digest we're expecting.

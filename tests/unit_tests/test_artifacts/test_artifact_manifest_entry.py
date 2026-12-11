@@ -107,3 +107,57 @@ def test_manifest_download_rejects_invalid_path(mocker, tmp_path, invalid_path):
         entry.download(root=tmp_path, skip_cache=True)
 
     load_file_spy.assert_not_called()
+
+
+def test_manifest_download_skip_cache_uses_written_path(mocker, tmp_path):
+    artifact = Artifact("mnist", type="dataset")
+    entry = ArtifactManifestEntry(path="report:v1.txt", digest="barr")
+
+    # FIXME: Find a way to set up this test without setting private attributes directly
+    entry._parent_artifact = artifact
+
+    def load_file(artifact, entry, dest_path, executor):
+        Path(dest_path).write_text("contents")
+        return dest_path
+
+    load_file_mock = mocker.patch.object(
+        artifact.manifest.storage_policy, "load_file", side_effect=load_file
+    )
+    # On Windows the file is written with ':' replaced by '-'.
+    mocker.patch("wandb.sdk.lib.filesystem.platform.system", return_value="Windows")
+
+    path = entry.download(root=tmp_path, skip_cache=True)
+
+    assert path == str(tmp_path / "report-v1.txt")
+    assert load_file_mock.call_args.kwargs["dest_path"] == path
+
+
+def test_manifest_download_rejects_symlink_out_of_root(mocker, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "bundle").symlink_to(outside, target_is_directory=True)
+
+    artifact = Artifact("mnist", type="dataset")
+    entry = ArtifactManifestEntry(path="bundle/file.txt", digest="barr")
+
+    # FIXME: Find a way to set up this test without setting private attributes directly
+    entry._parent_artifact = artifact
+
+    load_file_spy = mocker.spy(artifact.manifest.storage_policy, "load_file")
+
+    with raises(ValueError, match="through a symlink"):
+        entry.download(root=root)
+
+    # On Windows the file is written with ':' replaced by '-'.
+    (root / "bun-dle").symlink_to(outside, target_is_directory=True)
+    colon_entry = ArtifactManifestEntry(path="bun:dle/file.txt", digest="barr")
+    colon_entry._parent_artifact = artifact
+    mocker.patch("wandb.sdk.lib.filesystem.platform.system", return_value="Windows")
+
+    with raises(ValueError, match="through a symlink"):
+        colon_entry.download(root=root)
+
+    load_file_spy.assert_not_called()
+    assert not (outside / "file.txt").exists()
