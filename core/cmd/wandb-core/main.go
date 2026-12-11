@@ -20,6 +20,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -617,13 +618,7 @@ func bindLeetQueryFlags(fs *flag.FlagSet, opts *leetOptions) {
 		"Path to the .wandb file to read."+
 			" Defaults to the newest run in the wandb directory.",
 	)
-	fs.StringVar(
-		&opts.run,
-		"run",
-		"",
-		"The run to read: its directory name, its ID or its display name."+
-			" Defaults to the newest run in the wandb directory.",
-	)
+	fs.StringVar(&opts.run, "run", "", leet.RunDoc)
 	fs.StringVar(
 		&opts.remoteURL,
 		"remote-url",
@@ -634,7 +629,6 @@ func bindLeetQueryFlags(fs *flag.FlagSet, opts *leetOptions) {
 }
 
 func bindLeetRunsFlags(fs *flag.FlagSet, opts *leetOptions) {
-	q := &opts.runs
 	fs.StringVar(&opts.runFile, "run-file", "", "Path to a .wandb file, to list only its run.")
 	fs.StringVar(
 		&opts.remoteURL,
@@ -643,96 +637,58 @@ func bindLeetRunsFlags(fs *flag.FlagSet, opts *leetOptions) {
 		"W&B URL of the project, https://<host>/<entity>/<project>,"+
 			" instead of a local directory.",
 	)
-	fs.StringVar(&q.Filter, "filter", "",
-		"List only the runs matching this filter, in the language of the LEET runs"+
-			" sidebar, e.g. 'name:resnet cfg.lr>=0.001'.")
-	fs.BoolVar(&q.Glob, "glob", false,
-		"Match the patterns of --filter as globs instead of regexes.")
-	fs.Func("state", "Comma-separated states to list: running, finished, failed,"+
-		" crashed or unknown.", appendKeys(&q.State))
-	fs.Func("summary-keys", "Comma-separated summary keys or globs with * and ? to return"+
-		" per run, e.g. 'val/loss,train/*', as updated in the last 2 MiB of the file."+
-		" A glob never matches keys starting with _. Local paths only; for a W&B URL"+
-		" read the run's summary instead.",
-		appendKeys(&q.SummaryKeys))
-	fs.IntVar(&q.Limit, "limit", 0, "Runs to return, 0 for the default of 200.")
+	bindQueryOptions(fs, &opts.runs)
 }
 
 func bindLeetHistoryFlags(fs *flag.FlagSet, opts *leetOptions) {
 	bindLeetQueryFlags(fs, opts)
-	q := &opts.history
-	fs.Func("keys", "Comma-separated metric keys or globs with * and ? to return,"+
-		" e.g. 'train/loss,val/*'. A glob never matches keys starting with _.",
-		appendKeys(&q.Keys))
-	fs.StringVar(&q.XAxis, "x-axis", "",
-		"Key to use as the x axis of every metric instead of its own,"+
-			" e.g. _runtime. Rows without a finite value for it are left out.")
-	fs.IntVar(&q.Bins, "bins", 0,
-		"Aggregate each metric into this many equal-width bins over its x range"+
-			" instead of returning rows. For a W&B URL the server chooses the bin edges,"+
-			" so about this many bins come back, each with x0 and x1 the first and last"+
-			" x it observed.")
-	fs.Func("min-step", "First _step to include.", setInt64(&q.MinStep))
-	fs.Func("max-step", "Last _step to include.", setInt64(&q.MaxStep))
-	fs.IntVar(&q.Last, "last", 0,
-		"Return only the last N rows, or for a W&B URL the rows of the last N steps.")
-	fs.IntVar(&q.Limit, "limit", 0, "Rows per call (default 100).")
-	fs.StringVar(&q.After, "after", "",
-		"The next_cursor of a previous call, to continue after the rows it returned.")
-	fs.BoolVar(&q.Follow, "follow", false,
-		"Keep printing new rows as the run writes them, one JSON object per poll,"+
-			" until it exits. Local runs only.")
-	fs.DurationVar(&q.IdleTimeout, "idle-timeout", leet.RunCrashTimeout,
-		"With --follow, stop once the run's file has gone this long without"+
-			" a write. 0 waits forever.")
+	opts.history.IdleTimeout = leet.RunCrashTimeout
+	bindQueryOptions(fs, &opts.history)
 }
 
 func bindLeetSummaryFlags(fs *flag.FlagSet, opts *leetOptions) {
 	bindLeetQueryFlags(fs, opts)
-	fs.Func("keys", "Comma-separated summary and history keys or globs with * and ? to"+
-		" report, e.g. 'val/*,train/loss'. A glob never matches keys starting with _.",
-		appendKeys(&opts.summaryQuery.Keys))
+	bindQueryOptions(fs, &opts.summaryQuery)
 }
 
 func bindLeetConsoleFlags(fs *flag.FlagSet, opts *leetOptions) {
 	bindLeetQueryFlags(fs, opts)
-	q := &opts.console
-	fs.IntVar(&q.Last, "last", 0, "Return only the last N matching lines (default 50)."+
-		" For a W&B URL, --grep and --since filter only the last N lines the server returns.")
-	fs.StringVar(&q.Grep, "grep", "",
-		"Return only the lines matching this regular expression.")
-	fs.StringVar(&q.Since, "since", "",
-		"Return only the lines logged at or after this RFC 3339 time, or within this"+
-			" duration (e.g. 10m) of the run's last write, or of now while it runs."+
-			" A line redrawn in place keeps the time it was first written.")
-	fs.IntVar(&q.Limit, "limit", 0, "Lines per call when paging from the start or"+
-		" from --after (default 1000). --last is ignored.")
-	fs.StringVar(&q.After, "after", "",
-		"The next_cursor of a previous call, to continue after the lines it returned.")
-	fs.BoolVar(&q.Follow, "follow", false,
-		"Keep printing new lines as the run writes them, one JSON object per poll,"+
-			" until it exits.")
-	fs.DurationVar(&q.IdleTimeout, "idle-timeout", leet.RunCrashTimeout,
-		"With --follow, stop once the run's file has gone this long without"+
-			" a write. 0 waits forever.")
+	opts.console.IdleTimeout = leet.RunCrashTimeout
+	bindQueryOptions(fs, &opts.console)
 }
 
 func bindLeetSystemFlags(fs *flag.FlagSet, opts *leetOptions) {
 	bindLeetQueryFlags(fs, opts)
-	q := &opts.system
-	fs.Func("keys", "Comma-separated system metric keys or globs with * and ? to return,"+
-		" e.g. 'system.gpu.*.gpu,system.memory*'. Defaults to every key.",
-		appendKeys(&q.Keys))
-	fs.StringVar(&q.Since, "since", "",
-		"Return only the samples taken at or after this RFC 3339 time, or within this"+
-			" duration (e.g. 10m) of the run's last sample, or of now while it runs.")
-	fs.IntVar(&q.Bins, "bins", 0,
-		"Aggregate each metric into this many equal-width bins over time"+
-			" instead of returning rows. Required for a W&B URL, whose system metrics"+
-			" the server serves in bins only, choosing the bin edges itself so about"+
-			" this many come back.")
-	fs.IntVar(&q.Last, "last", 0, "Return only the last N samples.")
-	fs.IntVar(&q.Limit, "limit", 0, "Samples to return (default 100).")
+	bindQueryOptions(fs, &opts.system)
+}
+
+// bindQueryOptions binds a flag to each field of the query options struct
+// q points to, named after the field's json name with dashes for
+// underscores, documented by its doc tag and defaulting to its value.
+func bindQueryOptions(fs *flag.FlagSet, q any) {
+	v := reflect.ValueOf(q).Elem()
+	for i := range v.NumField() {
+		f := v.Type().Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		name = strings.ReplaceAll(name, "_", "-")
+		doc := f.Tag.Get("doc")
+		switch p := v.Field(i).Addr().Interface().(type) {
+		case *string:
+			fs.StringVar(p, name, *p, doc)
+		case *bool:
+			fs.BoolVar(p, name, *p, doc)
+		case *int:
+			fs.IntVar(p, name, *p, doc)
+		case *time.Duration:
+			fs.DurationVar(p, name, *p, doc)
+		case *[]string:
+			fs.Func(name, doc+" Comma-separated.", appendKeys(p))
+		case **int64:
+			fs.Func(name, doc, setInt64(p))
+		default:
+			panic(fmt.Sprintf("no flag for %s %s", f.Name, f.Type))
+		}
+	}
 }
 
 // appendKeys returns a flag function that appends the comma-separated keys

@@ -28,6 +28,10 @@ type QueryError struct {
 
 func (e *QueryError) Error() string { return e.Message }
 
+// RunDoc documents the run input of the queries of one run.
+const RunDoc = "The run to read: its directory name, its ID or its display name." +
+	" Defaults to the newest run in the wandb directory."
+
 func badRequest(format string, args ...any) error {
 	return &QueryError{Code: "bad_request", Message: fmt.Sprintf(format, args...)}
 }
