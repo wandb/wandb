@@ -133,43 +133,36 @@ func TestResultOnFirstPollEndsSessionWithFatalDone(t *testing.T) {
 }
 
 func TestRepeatedResultEndsSessionWithFatalDone(t *testing.T) {
-	for _, abandonAt := range []string{"before result", "before duplicate", "after terminal"} {
-		t.Run(abandonAt, func(t *testing.T) {
-			resolver := newTestResolver(t)
-			gomock.InOrder(
-				resolver.EXPECT().Step(gomock.Any(), gomock.Nil()).Return(generationTask()),
-				resolver.EXPECT().Step(gomock.Any(), answering(1)).Return(generationTask()),
-			)
-			machine := newTestStateMachine(t, resolver)
-			first := machine.NextTask(t.Context(), nil)
-			result := resultForSeq(first.TaskSeq)
+	resolver := newTestResolver(t)
+	gomock.InOrder(
+		resolver.EXPECT().
+			Step(gomock.Any(), gomock.Nil()).
+			Return(generationTask()),
+		resolver.EXPECT().
+			Step(gomock.Any(), answering(1)).
+			Return(generationTask()),
+	)
+	machine := newTestStateMachine(t, resolver)
+	first := machine.NextTask(t.Context(), nil)
+	result := resultForSeq(first.TaskSeq)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
 
-			// Insert an abandoned delivery at one point in the same sequence.
-			cancelled, cancel := context.WithCancel(t.Context())
-			cancel()
-			abandon := func(at string, want *spb.SweepSchedulerServerNextTaskResponse) {
-				t.Helper()
-				if at == abandonAt {
-					require.Same(t, want, machine.NextTask(cancelled, result))
-				}
-			}
+	// An abandoned delivery leaves the result available for a retry.
+	require.Nil(t, machine.NextTask(cancelled, result))
+	require.NotNil(t, machine.NextTask(t.Context(), result).GetGeneration())
 
-			abandon("before result", nil)
-			require.NotNil(t, machine.NextTask(t.Context(), result).GetGeneration())
+	// An abandoned duplicate is harmless. A live duplicate would apply
+	// the result twice, so it ends the session.
+	require.Nil(t, machine.NextTask(cancelled, result))
+	fatal := machine.NextTask(t.Context(), result)
+	require.NotNil(t, fatal.GetDone())
+	assert.Equal(t,
+		spb.SweepSchedulerServerDoneTask_REASON_FATAL_ERROR, fatal.GetDone().Reason)
 
-			abandon("before duplicate", nil)
-			fatal := machine.NextTask(t.Context(), result)
-			require.NotNil(t, fatal.GetDone())
-			require.Equal(
-				t,
-				spb.SweepSchedulerServerDoneTask_REASON_FATAL_ERROR,
-				fatal.GetDone().Reason,
-			)
-
-			abandon("after terminal", fatal)
-			assert.Same(t, fatal, machine.NextTask(t.Context(), result))
-		})
-	}
+	// Even a cancelled poll receives the cached terminal response.
+	assert.Same(t, fatal, machine.NextTask(cancelled, result))
+	assert.Same(t, fatal, machine.NextTask(t.Context(), result))
 }
 
 func TestFatalDoneIsCachedForLaterPolls(t *testing.T) {
