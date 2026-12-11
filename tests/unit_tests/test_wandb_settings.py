@@ -620,11 +620,48 @@ def test_mutual_exclusion_of_branching_args():
         Settings(run_id=run_id, resume_from=f"{run_id}?_step=10", resume="allow")
 
 
-def test_resume_from_with_mismatched_run_id():
-    settings = Settings(run_id="other")
+@pytest.mark.parametrize(
+    ("field", "bad_id", "good_id", "message"),
+    [
+        ("resume_from", "other", "parent", "different ids"),
+        ("fork_from", "parent", "other", "same as the run"),
+    ],
+)
+def test_branch_run_id_validation(field, bad_id, good_id, message):
+    moment = "parent?_step=10"
+    with pytest.raises(ValueError, match=message):
+        Settings(run_id=bad_id, **{field: moment})
 
-    with pytest.raises(ValueError, match="different ids"):
-        settings.resume_from = "test?_step=10"
+    settings = Settings(run_id=bad_id)
+    with pytest.raises(ValueError, match=message):
+        setattr(settings, field, moment)
+    assert getattr(settings, field) is None
+
+    settings = Settings(**{field: moment})
+    with pytest.raises(ValueError, match=message):
+        settings.run_id = bad_id
+    assert settings.run_id is None
+    assert settings.model_fields_set == {field}
+    settings.run_id = good_id
+    assert settings.run_id == good_id
+
+
+@pytest.mark.parametrize("mode", ["offline", "dryrun"])
+def test_offline_requires_transaction_log(mode):
+    with pytest.raises(ValueError, match="Cannot skip transaction log"):
+        Settings(mode=mode, x_skip_transaction_log=True)
+
+    settings = Settings(mode=mode)
+    with pytest.raises(ValueError, match="Cannot skip transaction log"):
+        settings.x_skip_transaction_log = True
+    assert not settings.x_skip_transaction_log
+    assert settings.model_fields_set == {"mode"}
+
+    settings = Settings(x_skip_transaction_log=True)
+    with pytest.raises(ValueError, match="Cannot skip transaction log"):
+        settings.mode = mode
+    assert settings.mode == "online"
+    assert settings.model_fields_set == {"x_skip_transaction_log"}
 
 
 def test_resume_from_with_matching_run_id():

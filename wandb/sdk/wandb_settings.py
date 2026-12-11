@@ -17,7 +17,7 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote
 
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int32Value, StringValue
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo
 from typing_extensions import Self, override
 
 import wandb
@@ -41,6 +41,8 @@ def _path_convert(*args: str) -> str:
     """Join path and apply os.path.expanduser to it."""
     return os.path.expanduser(os.path.join(*args))
 
+
+_OFFLINE_MODES = ("offline", "dryrun")
 
 CLIENT_ONLY_SETTINGS = (
     "anonymous",
@@ -1146,17 +1148,24 @@ class Settings(BaseModel, validate_assignment=True):
             )
         return self
 
-    @model_validator(mode="after")
-    def validate_skip_transaction_log(self):
-        """Validate x_skip_transaction_log.
+    # Field validators.
+    @field_validator("mode", "x_skip_transaction_log", mode="after")
+    @classmethod
+    def validate_skip_transaction_log(
+        cls, value: str | bool, info: ValidationInfo
+    ) -> str | bool:
+        """Check both assignment orders before Pydantic commits the new value.
 
         <!-- lazydoc-ignore -->
         """
-        if self._offline and self.x_skip_transaction_log:
+        if info.field_name == "mode":
+            mode, skip = value, info.data.get("x_skip_transaction_log")
+        else:
+            mode, skip = info.data.get("mode"), value
+        if mode in _OFFLINE_MODES and skip:
             raise ValueError("Cannot skip transaction log in offline mode")
-        return self
+        return value
 
-    # Field validators.
     @field_validator("anonymous", mode="after")
     @classmethod
     def validate_anonymous(cls, value: object) -> object:
@@ -1290,28 +1299,16 @@ class Settings(BaseModel, validate_assignment=True):
             return str(value)
         return value
 
-    @field_validator("fork_from", mode="before")
+    @field_validator("fork_from", "resume_from", mode="before")
     @classmethod
-    def validate_fork_from(cls, value, values) -> RunMoment | None:
-        """Validate the fork_from field.
+    def parse_run_moment(cls, value: RunMoment | str | None) -> RunMoment | None:
+        """Parse the branching point before checking its run ID.
 
         <!-- lazydoc-ignore -->
         """
-        run_moment = cls._runmoment_preprocessor(value)
-
-        values = values.data
-
-        if (
-            run_moment
-            and values.get("run_id") is not None
-            and values.get("run_id") == run_moment.run
-        ):
-            raise ValueError(
-                "Provided `run_id` is the same as the run to `fork_from`. "
-                "Please provide a different `run_id` or remove the `run_id` argument. "
-                "If you want to rewind the current run, please use `resume_from` instead."
-            )
-        return run_moment
+        if isinstance(value, str):
+            return RunMoment.from_uri(value)
+        return value if isinstance(value, RunMoment) else None
 
     @field_validator("x_history_value_encoding", mode="after")
     @classmethod
@@ -1442,27 +1439,6 @@ class Settings(BaseModel, validate_assignment=True):
             return "auto"
         return value
 
-    @field_validator("resume_from", mode="before")
-    @classmethod
-    def validate_resume_from(cls, value, values) -> RunMoment | None:
-        """Validate the resume_from field.
-
-        <!-- lazydoc-ignore -->
-        """
-        run_moment = cls._runmoment_preprocessor(value)
-
-        values = values.data
-
-        if (
-            run_moment
-            and values.get("run_id") is not None
-            and values.get("run_id") != run_moment.run
-        ):
-            raise ValueError(
-                "Both `run_id` and `resume_from` have been specified with different ids."
-            )
-        return run_moment
-
     @field_validator("root_dir", mode="before")
     @classmethod
     def validate_root_dir(cls, value):
@@ -1496,6 +1472,38 @@ class Settings(BaseModel, validate_assignment=True):
         reserved_chars = ":;,#?/'"
         if any(char in reserved_chars for char in value):
             raise UsageError(f"Run ID cannot contain the characters: {reserved_chars}")
+        return value
+
+    @field_validator("fork_from", "resume_from", "run_id", mode="after")
+    @classmethod
+    def validate_branch_run_id(
+        cls, value: RunMoment | str | None, info: ValidationInfo
+    ) -> RunMoment | str | None:
+        """Check the ID whether the branch or the run ID is set last.
+
+        <!-- lazydoc-ignore -->
+        """
+        if value is None:
+            return None
+
+        run_id = value if isinstance(value, str) else info.data.get("run_id")
+        if run_id is None:
+            return value
+
+        fork = value if info.field_name == "fork_from" else info.data.get("fork_from")
+        if isinstance(fork, RunMoment) and run_id == fork.run:
+            raise ValueError(
+                "Provided `run_id` is the same as the run to `fork_from`. "
+                "Please provide a different `run_id` or remove the `run_id` argument. "
+                "If you want to rewind the current run, please use `resume_from` instead."
+            )
+        resume = (
+            value if info.field_name == "resume_from" else info.data.get("resume_from")
+        )
+        if isinstance(resume, RunMoment) and run_id != resume.run:
+            raise ValueError(
+                "Both `run_id` and `resume_from` have been specified with different ids."
+            )
         return value
 
     @field_validator("settings_system", mode="after")
@@ -1741,7 +1749,7 @@ class Settings(BaseModel, validate_assignment=True):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def _offline(self) -> bool:
-        return self.mode in ("offline", "dryrun")
+        return self.mode in _OFFLINE_MODES
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -2340,16 +2348,6 @@ class Settings(BaseModel, validate_assignment=True):
             return ""
 
         return f"{self.app_url}/{quote(self.entity or '')}/{quote(self.project or '')}"
-
-    @staticmethod
-    def _runmoment_preprocessor(
-        val: RunMoment | str | None,
-    ) -> RunMoment | None:
-        """Preprocess the setting for forking or resuming a run."""
-        if isinstance(val, RunMoment) or val is None:
-            return val
-        elif isinstance(val, str):
-            return RunMoment.from_uri(val)
 
     def _setup_code_paths(self, program: str):
         """Sets the program_abspath and program_relpath settings."""
