@@ -59,6 +59,10 @@ func NewEvaluationQueryResultService(opts ...option.RequestOption) (r *Evaluatio
 //   - Without grouping, the response has one row with an empty `group` array, even
 //     for an empty dataset.
 //   - With grouping, an empty dataset returns no rows.
+//
+// Queries containing cohen_kappa return 400 if their intermediate ClickHouse
+// result exceeds 16 MiB, including the pagination lookahead row. Request a smaller
+// page or fewer metrics.
 func (r *EvaluationQueryResultService) List(
 	ctx context.Context,
 	evaluationID string,
@@ -184,21 +188,25 @@ type EvaluationQueryResultListResponseGroupByKind string
 
 const (
 	EvaluationQueryResultListResponseGroupByKindVariant            EvaluationQueryResultListResponseGroupByKind = "variant"
+	EvaluationQueryResultListResponseGroupByKindExampleKey         EvaluationQueryResultListResponseGroupByKind = "example_key"
 	EvaluationQueryResultListResponseGroupByKindDatasetField       EvaluationQueryResultListResponseGroupByKind = "dataset_field"
 	EvaluationQueryResultListResponseGroupByKindScore              EvaluationQueryResultListResponseGroupByKind = "score"
 	EvaluationQueryResultListResponseGroupByKindDepth              EvaluationQueryResultListResponseGroupByKind = "depth"
 	EvaluationQueryResultListResponseGroupByKindParentTrajectoryID EvaluationQueryResultListResponseGroupByKind = "parent_trajectory_id"
 	EvaluationQueryResultListResponseGroupByKindTags               EvaluationQueryResultListResponseGroupByKind = "tags"
+	EvaluationQueryResultListResponseGroupByKindTrajectoryVariant  EvaluationQueryResultListResponseGroupByKind = "trajectory_variant"
 )
 
 func (r EvaluationQueryResultListResponseGroupByKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryResultListResponseGroupByKindVariant,
+		EvaluationQueryResultListResponseGroupByKindExampleKey,
 		EvaluationQueryResultListResponseGroupByKindDatasetField,
 		EvaluationQueryResultListResponseGroupByKindScore,
 		EvaluationQueryResultListResponseGroupByKindDepth,
 		EvaluationQueryResultListResponseGroupByKindParentTrajectoryID,
-		EvaluationQueryResultListResponseGroupByKindTags:
+		EvaluationQueryResultListResponseGroupByKindTags,
+		EvaluationQueryResultListResponseGroupByKindTrajectoryVariant:
 		return true
 	}
 	return false
@@ -244,30 +252,38 @@ type EvaluationQueryResultListResponseMetric struct {
 	Name            string                                              `json:"name"              api:"required"`
 	ScorerID        string                                              `json:"scorer_id"         api:"required" format:"uuid"`
 	ScorerVersionID string                                              `json:"scorer_version_id" api:"required" format:"uuid"`
-	// Aggregation output type: number for mean and pass_at_k, integer for count and
-	// boolean sum, and the scorer's type otherwise.
+	// Aggregation output type: number for mean, stddev, pass_at_k, and the paired
+	// aggregations, integer for count and boolean sum, and the scorer's type
+	// otherwise.
 	ValueType EvaluationQueryResultListResponseMetricsValueType `json:"value_type" api:"required"`
 	K         int64                                             `json:"k"`
 	Missing   EvaluationQueryResultListResponseMetricsMissing   `json:"missing"`
-	// Trajectory queries only. Groups by depth, an integer that is 0 for a top-level
-	// trajectory.
-	Per  EvaluationQueryResultListResponseMetricsPer `json:"per"`
-	JSON evaluationQueryResultListResponseMetricJSON `json:"-"`
+	// Case queries only. Uses the case's example key.
+	Per EvaluationQueryResultListResponseMetricsPer `json:"per"`
+	// Reference scorer of a paired aggregation.
+	ReferenceScorerID string `json:"reference_scorer_id" format:"uuid"`
+	// Reference scorer version of a paired aggregation, as the data selects it.
+	ReferenceScorerVersionID string                                         `json:"reference_scorer_version_id" format:"uuid"`
+	Weight                   EvaluationQueryResultListResponseMetricsWeight `json:"weight"`
+	JSON                     evaluationQueryResultListResponseMetricJSON    `json:"-"`
 }
 
 // evaluationQueryResultListResponseMetricJSON contains the JSON metadata for the
 // struct [EvaluationQueryResultListResponseMetric]
 type evaluationQueryResultListResponseMetricJSON struct {
-	Aggregation     apijson.Field
-	Name            apijson.Field
-	ScorerID        apijson.Field
-	ScorerVersionID apijson.Field
-	ValueType       apijson.Field
-	K               apijson.Field
-	Missing         apijson.Field
-	Per             apijson.Field
-	raw             string
-	ExtraFields     map[string]apijson.Field
+	Aggregation              apijson.Field
+	Name                     apijson.Field
+	ScorerID                 apijson.Field
+	ScorerVersionID          apijson.Field
+	ValueType                apijson.Field
+	K                        apijson.Field
+	Missing                  apijson.Field
+	Per                      apijson.Field
+	ReferenceScorerID        apijson.Field
+	ReferenceScorerVersionID apijson.Field
+	Weight                   apijson.Field
+	raw                      string
+	ExtraFields              map[string]apijson.Field
 }
 
 func (r *EvaluationQueryResultListResponseMetric) UnmarshalJSON(data []byte) (err error) {
@@ -281,12 +297,16 @@ func (r evaluationQueryResultListResponseMetricJSON) RawJSON() string {
 type EvaluationQueryResultListResponseMetricsAggregation string
 
 const (
-	EvaluationQueryResultListResponseMetricsAggregationMean    EvaluationQueryResultListResponseMetricsAggregation = "mean"
-	EvaluationQueryResultListResponseMetricsAggregationSum     EvaluationQueryResultListResponseMetricsAggregation = "sum"
-	EvaluationQueryResultListResponseMetricsAggregationMin     EvaluationQueryResultListResponseMetricsAggregation = "min"
-	EvaluationQueryResultListResponseMetricsAggregationMax     EvaluationQueryResultListResponseMetricsAggregation = "max"
-	EvaluationQueryResultListResponseMetricsAggregationCount   EvaluationQueryResultListResponseMetricsAggregation = "count"
-	EvaluationQueryResultListResponseMetricsAggregationPassAtK EvaluationQueryResultListResponseMetricsAggregation = "pass_at_k"
+	EvaluationQueryResultListResponseMetricsAggregationMean              EvaluationQueryResultListResponseMetricsAggregation = "mean"
+	EvaluationQueryResultListResponseMetricsAggregationSum               EvaluationQueryResultListResponseMetricsAggregation = "sum"
+	EvaluationQueryResultListResponseMetricsAggregationMin               EvaluationQueryResultListResponseMetricsAggregation = "min"
+	EvaluationQueryResultListResponseMetricsAggregationMax               EvaluationQueryResultListResponseMetricsAggregation = "max"
+	EvaluationQueryResultListResponseMetricsAggregationCount             EvaluationQueryResultListResponseMetricsAggregation = "count"
+	EvaluationQueryResultListResponseMetricsAggregationStddev            EvaluationQueryResultListResponseMetricsAggregation = "stddev"
+	EvaluationQueryResultListResponseMetricsAggregationPassAtK           EvaluationQueryResultListResponseMetricsAggregation = "pass_at_k"
+	EvaluationQueryResultListResponseMetricsAggregationEqualityRate      EvaluationQueryResultListResponseMetricsAggregation = "equality_rate"
+	EvaluationQueryResultListResponseMetricsAggregationMeanAbsoluteError EvaluationQueryResultListResponseMetricsAggregation = "mean_absolute_error"
+	EvaluationQueryResultListResponseMetricsAggregationCohenKappa        EvaluationQueryResultListResponseMetricsAggregation = "cohen_kappa"
 )
 
 func (r EvaluationQueryResultListResponseMetricsAggregation) IsKnown() bool {
@@ -296,14 +316,19 @@ func (r EvaluationQueryResultListResponseMetricsAggregation) IsKnown() bool {
 		EvaluationQueryResultListResponseMetricsAggregationMin,
 		EvaluationQueryResultListResponseMetricsAggregationMax,
 		EvaluationQueryResultListResponseMetricsAggregationCount,
-		EvaluationQueryResultListResponseMetricsAggregationPassAtK:
+		EvaluationQueryResultListResponseMetricsAggregationStddev,
+		EvaluationQueryResultListResponseMetricsAggregationPassAtK,
+		EvaluationQueryResultListResponseMetricsAggregationEqualityRate,
+		EvaluationQueryResultListResponseMetricsAggregationMeanAbsoluteError,
+		EvaluationQueryResultListResponseMetricsAggregationCohenKappa:
 		return true
 	}
 	return false
 }
 
-// Aggregation output type: number for mean and pass_at_k, integer for count and
-// boolean sum, and the scorer's type otherwise.
+// Aggregation output type: number for mean, stddev, pass_at_k, and the paired
+// aggregations, integer for count and boolean sum, and the scorer's type
+// otherwise.
 type EvaluationQueryResultListResponseMetricsValueType string
 
 const (
@@ -339,8 +364,7 @@ func (r EvaluationQueryResultListResponseMetricsMissing) IsKnown() bool {
 	return false
 }
 
-// Trajectory queries only. Groups by depth, an integer that is 0 for a top-level
-// trajectory.
+// Case queries only. Uses the case's example key.
 type EvaluationQueryResultListResponseMetricsPer struct {
 	Kind EvaluationQueryResultListResponseMetricsPerKind `json:"kind" api:"required"`
 	// Name of the input or output field to use as a column.
@@ -379,25 +403,28 @@ func (r *EvaluationQueryResultListResponseMetricsPer) UnmarshalJSON(data []byte)
 //
 // Possible runtime types of the union are
 // [EvaluationQueryResultListResponseMetricsPerVariantEvaluationColumn],
+// [EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumn],
 // [EvaluationQueryResultListResponseMetricsPerDatasetFieldEvaluationColumn],
 // [EvaluationQueryResultListResponseMetricsPerScoreEvaluationColumn],
 // [EvaluationQueryResultListResponseMetricsPerDepthEvaluationColumn],
 // [EvaluationQueryResultListResponseMetricsPerParentTrajectoryIDEvaluationColumn],
-// [EvaluationQueryResultListResponseMetricsPerTagsEvaluationColumn].
+// [EvaluationQueryResultListResponseMetricsPerTagsEvaluationColumn],
+// [EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumn].
 func (r EvaluationQueryResultListResponseMetricsPer) AsUnion() EvaluationQueryResultListResponseMetricsPerUnion {
 	return r.union
 }
 
-// Trajectory queries only. Groups by depth, an integer that is 0 for a top-level
-// trajectory.
+// Case queries only. Uses the case's example key.
 //
 // Union satisfied by
 // [EvaluationQueryResultListResponseMetricsPerVariantEvaluationColumn],
+// [EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumn],
 // [EvaluationQueryResultListResponseMetricsPerDatasetFieldEvaluationColumn],
 // [EvaluationQueryResultListResponseMetricsPerScoreEvaluationColumn],
 // [EvaluationQueryResultListResponseMetricsPerDepthEvaluationColumn],
-// [EvaluationQueryResultListResponseMetricsPerParentTrajectoryIDEvaluationColumn]
-// or [EvaluationQueryResultListResponseMetricsPerTagsEvaluationColumn].
+// [EvaluationQueryResultListResponseMetricsPerParentTrajectoryIDEvaluationColumn],
+// [EvaluationQueryResultListResponseMetricsPerTagsEvaluationColumn] or
+// [EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumn].
 type EvaluationQueryResultListResponseMetricsPerUnion interface {
 	implementsEvaluationQueryResultListResponseMetricsPer()
 }
@@ -410,6 +437,11 @@ func init() {
 			TypeFilter:         gjson.JSON,
 			Type:               reflect.TypeOf(EvaluationQueryResultListResponseMetricsPerVariantEvaluationColumn{}),
 			DiscriminatorValue: "variant",
+		},
+		apijson.UnionVariant{
+			TypeFilter:         gjson.JSON,
+			Type:               reflect.TypeOf(EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumn{}),
+			DiscriminatorValue: "example_key",
 		},
 		apijson.UnionVariant{
 			TypeFilter: gjson.JSON,
@@ -439,6 +471,13 @@ func init() {
 			TypeFilter:         gjson.JSON,
 			Type:               reflect.TypeOf(EvaluationQueryResultListResponseMetricsPerTagsEvaluationColumn{}),
 			DiscriminatorValue: "tags",
+		},
+		apijson.UnionVariant{
+			TypeFilter: gjson.JSON,
+			Type: reflect.TypeOf(
+				EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumn{},
+			),
+			DiscriminatorValue: "trajectory_variant",
 		},
 	)
 }
@@ -477,6 +516,46 @@ const (
 func (r EvaluationQueryResultListResponseMetricsPerVariantEvaluationColumnKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryResultListResponseMetricsPerVariantEvaluationColumnKindVariant:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
+type EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumn struct {
+	Kind EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumn]
+type evaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumn) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumn) implementsEvaluationQueryResultListResponseMetricsPer() {
+}
+
+type EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumnKind string
+
+const (
+	EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumnKindExampleKey EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumnKind = "example_key"
+)
+
+func (r EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryResultListResponseMetricsPerExampleKeyEvaluationColumnKindExampleKey:
 		return true
 	}
 	return false
@@ -712,25 +791,72 @@ func (r EvaluationQueryResultListResponseMetricsPerTagsEvaluationColumnKind) IsK
 	return false
 }
 
+// Trajectory queries only. Groups by the trajectory attempt variant, independently
+// of its root case.
+type EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumn struct {
+	Kind EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumn]
+type evaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumn) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumn) implementsEvaluationQueryResultListResponseMetricsPer() {
+}
+
+type EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumnKind string
+
+const (
+	EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumnKindTrajectoryVariant EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumnKind = "trajectory_variant"
+)
+
+func (r EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryResultListResponseMetricsPerTrajectoryVariantEvaluationColumnKindTrajectoryVariant:
+		return true
+	}
+	return false
+}
+
 type EvaluationQueryResultListResponseMetricsPerKind string
 
 const (
 	EvaluationQueryResultListResponseMetricsPerKindVariant            EvaluationQueryResultListResponseMetricsPerKind = "variant"
+	EvaluationQueryResultListResponseMetricsPerKindExampleKey         EvaluationQueryResultListResponseMetricsPerKind = "example_key"
 	EvaluationQueryResultListResponseMetricsPerKindDatasetField       EvaluationQueryResultListResponseMetricsPerKind = "dataset_field"
 	EvaluationQueryResultListResponseMetricsPerKindScore              EvaluationQueryResultListResponseMetricsPerKind = "score"
 	EvaluationQueryResultListResponseMetricsPerKindDepth              EvaluationQueryResultListResponseMetricsPerKind = "depth"
 	EvaluationQueryResultListResponseMetricsPerKindParentTrajectoryID EvaluationQueryResultListResponseMetricsPerKind = "parent_trajectory_id"
 	EvaluationQueryResultListResponseMetricsPerKindTags               EvaluationQueryResultListResponseMetricsPerKind = "tags"
+	EvaluationQueryResultListResponseMetricsPerKindTrajectoryVariant  EvaluationQueryResultListResponseMetricsPerKind = "trajectory_variant"
 )
 
 func (r EvaluationQueryResultListResponseMetricsPerKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryResultListResponseMetricsPerKindVariant,
+		EvaluationQueryResultListResponseMetricsPerKindExampleKey,
 		EvaluationQueryResultListResponseMetricsPerKindDatasetField,
 		EvaluationQueryResultListResponseMetricsPerKindScore,
 		EvaluationQueryResultListResponseMetricsPerKindDepth,
 		EvaluationQueryResultListResponseMetricsPerKindParentTrajectoryID,
-		EvaluationQueryResultListResponseMetricsPerKindTags:
+		EvaluationQueryResultListResponseMetricsPerKindTags,
+		EvaluationQueryResultListResponseMetricsPerKindTrajectoryVariant:
 		return true
 	}
 	return false
@@ -748,6 +874,21 @@ func (r EvaluationQueryResultListResponseMetricsPerSource) IsKnown() bool {
 	switch r {
 	case EvaluationQueryResultListResponseMetricsPerSourceInput,
 		EvaluationQueryResultListResponseMetricsPerSourceOutput:
+		return true
+	}
+	return false
+}
+
+type EvaluationQueryResultListResponseMetricsWeight string
+
+const (
+	EvaluationQueryResultListResponseMetricsWeightCase       EvaluationQueryResultListResponseMetricsWeight = "case"
+	EvaluationQueryResultListResponseMetricsWeightExampleKey EvaluationQueryResultListResponseMetricsWeight = "example_key"
+)
+
+func (r EvaluationQueryResultListResponseMetricsWeight) IsKnown() bool {
+	switch r {
+	case EvaluationQueryResultListResponseMetricsWeightCase, EvaluationQueryResultListResponseMetricsWeightExampleKey:
 		return true
 	}
 	return false
@@ -834,9 +975,14 @@ func init() {
 type EvaluationQueryResultListResponseRowsMetric struct {
 	Name string `json:"name" api:"required"`
 	// Calculated metric value. If no target has a non-null latest visible score, count
-	// returns 0 and other aggregations return null.
+	// returns 0 and other aggregations return null. A paired aggregation returns null
+	// when paired_count is 0.
 	Value EvaluationQueryResultListResponseRowsMetricsValueUnion `json:"value" api:"required"`
-	JSON  evaluationQueryResultListResponseRowsMetricJSON        `json:"-"`
+	// Targets in the group whose candidate and reference both have a non-null latest
+	// visible score. Present only for equality_rate, mean_absolute_error, and
+	// cohen_kappa.
+	PairedCount int64                                           `json:"paired_count"`
+	JSON        evaluationQueryResultListResponseRowsMetricJSON `json:"-"`
 }
 
 // evaluationQueryResultListResponseRowsMetricJSON contains the JSON metadata for
@@ -844,6 +990,7 @@ type EvaluationQueryResultListResponseRowsMetric struct {
 type evaluationQueryResultListResponseRowsMetricJSON struct {
 	Name        apijson.Field
 	Value       apijson.Field
+	PairedCount apijson.Field
 	raw         string
 	ExtraFields map[string]apijson.Field
 }
@@ -857,7 +1004,8 @@ func (r evaluationQueryResultListResponseRowsMetricJSON) RawJSON() string {
 }
 
 // Calculated metric value. If no target has a non-null latest visible score, count
-// returns 0 and other aggregations return null.
+// returns 0 and other aggregations return null. A paired aggregation returns null
+// when paired_count is 0.
 //
 // Union satisfied by [shared.UnionBool], [shared.UnionInt], [shared.UnionFloat] or
 // [shared.UnionString].

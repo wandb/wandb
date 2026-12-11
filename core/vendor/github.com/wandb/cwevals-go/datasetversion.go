@@ -25,9 +25,10 @@ import (
 // automatically. You should not instantiate this service directly, and instead use
 // the [NewDatasetVersionService] method instead.
 type DatasetVersionService struct {
-	Options []option.RequestOption
-	Cases   *DatasetVersionCaseService
-	Fields  *DatasetVersionFieldService
+	Options      []option.RequestOption
+	Cases        *DatasetVersionCaseService
+	Fields       *DatasetVersionFieldService
+	Trajectories *DatasetVersionTrajectoryService
 }
 
 // NewDatasetVersionService generates a new service that applies the given options
@@ -38,6 +39,7 @@ func NewDatasetVersionService(opts ...option.RequestOption) (r *DatasetVersionSe
 	r.Options = opts
 	r.Cases = NewDatasetVersionCaseService(opts...)
 	r.Fields = NewDatasetVersionFieldService(opts...)
+	r.Trajectories = NewDatasetVersionTrajectoryService(opts...)
 	return
 }
 
@@ -77,9 +79,9 @@ func (r *DatasetVersionService) New(
 	return res, err
 }
 
-// Pages the Dataset's published DatasetVersions in the order they were published,
+// Pages the dataset's published dataset versions in the order they were published,
 // each shaped like get-dataset-version. The pending head is not listed. Read it
-// through the Dataset's head_version_id. An absent Dataset or one outside the
+// through the dataset's head_version_id. An absent dataset or one outside the
 // requested scope returns 404.
 func (r *DatasetVersionService) List(
 	ctx context.Context,

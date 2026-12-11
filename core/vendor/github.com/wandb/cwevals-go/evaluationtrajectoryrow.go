@@ -46,10 +46,15 @@ func NewEvaluationTrajectoryRowService(opts ...option.RequestOption) (r *Evaluat
 //
 // Use these column names in `filter` and `order_by`:
 //
-//   - `name`, `depth`, or `parent_trajectory_id` for the trajectory's own fields.
-//     `parent_trajectory_id` is null for a top-level trajectory. Compare it with a
-//     whole trajectory ID in either letter case. Any other string, including a
-//     wildcard pattern, returns 400.
+//   - `name`, `depth`, `parent_trajectory_id`, `rollout_role`, or
+//     `evaluated_trajectory_id` for the trajectory's own fields.
+//     `parent_trajectory_id` is null for a top-level trajectory, `rollout_role` is
+//     null when the trajectory has no rollout context, and `evaluated_trajectory_id`
+//     is null when not set. Compare `parent_trajectory_id` and
+//     `evaluated_trajectory_id` with a whole trajectory ID in either letter case.
+//     Any other string, including a wildcard pattern, returns 400. Exact
+//     `rollout_role` comparisons accept `evaluated_rollout`, `child_agent`, `judge`,
+//     or null. An unknown role returns 400. Wildcard filters still match role text.
 //   - `variant`, `i.<name>`, or `o.<name>` for the root case's variant or one of its
 //     input or output fields.
 //   - `s.<name>` for the trajectory's score from a selected scorer.
@@ -62,6 +67,9 @@ func NewEvaluationTrajectoryRowService(opts ...option.RequestOption) (r *Evaluat
 // page pins that data, and later pages read the same trajectories and scores. If
 // the evaluation's scorer selection changes between pages, a continuation returns
 // 400 and the read must start again without a cursor.
+//
+// Filtering or sorting by `rollout_role` or `evaluated_trajectory_id` returns 501
+// until the ClickHouse rollout-context schema is installed.
 //
 // The encoded request target (path and query string) must be at most 8000 bytes.
 // Larger requests return 414 URI Too Long with error code `request_uri_too_long`.
@@ -112,7 +120,7 @@ func (r *EvaluationTrajectoryRowService) Get(
 	ctx context.Context,
 	evaluationID string,
 	trajectoryID string,
-	query EvaluationTrajectoryRowGetParams,
+	params EvaluationTrajectoryRowGetParams,
 	opts ...option.RequestOption,
 ) (res *EvaluationTrajectoryRowGetResponse, err error) {
 	opts = slices.Concat(r.Options, opts)
@@ -120,13 +128,13 @@ func (r *EvaluationTrajectoryRowService) Get(
 	if err != nil {
 		return nil, err
 	}
-	requestconfig.UseDefaultParam(&query.Namespace, precfg.Namespace)
-	requestconfig.UseDefaultParam(&query.ScopeID, precfg.ScopeID)
-	if query.Namespace.Value == "" {
+	requestconfig.UseDefaultParam(&params.Namespace, precfg.Namespace)
+	requestconfig.UseDefaultParam(&params.ScopeID, precfg.ScopeID)
+	if params.Namespace.Value == "" {
 		err = errors.New("missing required namespace parameter")
 		return nil, err
 	}
-	if query.ScopeID.Value == "" {
+	if params.ScopeID.Value == "" {
 		err = errors.New("missing required scope_id parameter")
 		return nil, err
 	}
@@ -140,12 +148,12 @@ func (r *EvaluationTrajectoryRowService) Get(
 	}
 	path := fmt.Sprintf(
 		"v1/namespaces/%s/scopes/%s/evaluations/%s/trajectory-rows/%s",
-		query.Namespace,
-		query.ScopeID,
+		params.Namespace,
+		params.ScopeID,
 		evaluationID,
 		trajectoryID,
 	)
-	err = requestconfig.ExecuteNewRequest(ctx, http.MethodGet, path, nil, &res, opts...)
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodGet, path, params, &res, opts...)
 	return res, err
 }
 
@@ -154,6 +162,9 @@ func (r *EvaluationTrajectoryRowService) Get(
 // the same columns, and a `next_cursor` from either operation continues on the
 // other with the same `filter` and `order_by`. Filtering and sorting happen before
 // pagination.
+//
+// Filtering or sorting by `rollout_role` or `evaluated_trajectory_id` returns 501
+// until the ClickHouse rollout-context schema is installed.
 //
 // Request bodies must be at most 1 MiB. Bodies larger than the limit are rejected
 // with 413 Request Entity Too Large.
@@ -281,11 +292,14 @@ func (r evaluationTrajectoryRowListResponseRowsRootCaseJSON) RawJSON() string {
 }
 
 type EvaluationTrajectoryRowListResponseRowsScore struct {
-	ScoreID         string                                           `json:"score_id"          api:"required" format:"uuid"`
-	ScorerID        string                                           `json:"scorer_id"         api:"required" format:"uuid"`
-	ScorerVersionID string                                           `json:"scorer_version_id" api:"required" format:"uuid"`
-	Value           interface{}                                      `json:"value"             api:"required"`
-	JSON            evaluationTrajectoryRowListResponseRowsScoreJSON `json:"-"`
+	ScoreID         string      `json:"score_id"          api:"required" format:"uuid"`
+	ScorerID        string      `json:"scorer_id"         api:"required" format:"uuid"`
+	ScorerVersionID string      `json:"scorer_version_id" api:"required" format:"uuid"`
+	Value           interface{} `json:"value"             api:"required"`
+	// Canonical JSON object of score attributes, present when include_score_attributes
+	// is true.
+	Attributes map[string]interface{}                           `json:"attributes"`
+	JSON       evaluationTrajectoryRowListResponseRowsScoreJSON `json:"-"`
 }
 
 // evaluationTrajectoryRowListResponseRowsScoreJSON contains the JSON metadata for
@@ -295,6 +309,7 @@ type evaluationTrajectoryRowListResponseRowsScoreJSON struct {
 	ScorerID        apijson.Field
 	ScorerVersionID apijson.Field
 	Value           apijson.Field
+	Attributes      apijson.Field
 	raw             string
 	ExtraFields     map[string]apijson.Field
 }
@@ -308,28 +323,35 @@ func (r evaluationTrajectoryRowListResponseRowsScoreJSON) RawJSON() string {
 }
 
 type EvaluationTrajectoryRowListResponseRowsTrajectory struct {
-	CommitID  int64  `json:"commit_id"  api:"required"`
-	DatasetID string `json:"dataset_id" api:"required" format:"uuid"`
+	Attributes map[string]interface{} `json:"attributes" api:"required"`
+	CommitID   int64                  `json:"commit_id"  api:"required"`
+	DatasetID  string                 `json:"dataset_id" api:"required" format:"uuid"`
 	// 0 for a top-level trajectory, otherwise one more than its parent's.
 	Depth int64  `json:"depth" api:"required"`
 	Name  string `json:"name"  api:"required"`
 	// Null for a top-level trajectory.
-	ParentTrajectoryID string                                                `json:"parent_trajectory_id" api:"required,nullable" format:"uuid"`
-	RootCaseID         string                                                `json:"root_case_id"         api:"required"          format:"uuid"`
-	TrajectoryID       string                                                `json:"trajectory_id"        api:"required"          format:"uuid"`
-	JSON               evaluationTrajectoryRowListResponseRowsTrajectoryJSON `json:"-"`
+	ParentTrajectoryID string `json:"parent_trajectory_id" api:"required,nullable" format:"uuid"`
+	// Null for an unclassified legacy trajectory.
+	RolloutContext EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContext `json:"rollout_context" api:"required,nullable"`
+	RootCaseID     string                                                          `json:"root_case_id"    api:"required"          format:"uuid"`
+	TrajectoryID   string                                                          `json:"trajectory_id"   api:"required"          format:"uuid"`
+	Variant        string                                                          `json:"variant"         api:"required,nullable"`
+	JSON           evaluationTrajectoryRowListResponseRowsTrajectoryJSON           `json:"-"`
 }
 
 // evaluationTrajectoryRowListResponseRowsTrajectoryJSON contains the JSON metadata
 // for the struct [EvaluationTrajectoryRowListResponseRowsTrajectory]
 type evaluationTrajectoryRowListResponseRowsTrajectoryJSON struct {
+	Attributes         apijson.Field
 	CommitID           apijson.Field
 	DatasetID          apijson.Field
 	Depth              apijson.Field
 	Name               apijson.Field
 	ParentTrajectoryID apijson.Field
+	RolloutContext     apijson.Field
 	RootCaseID         apijson.Field
 	TrajectoryID       apijson.Field
+	Variant            apijson.Field
 	raw                string
 	ExtraFields        map[string]apijson.Field
 }
@@ -340,6 +362,153 @@ func (r *EvaluationTrajectoryRowListResponseRowsTrajectory) UnmarshalJSON(data [
 
 func (r evaluationTrajectoryRowListResponseRowsTrajectoryJSON) RawJSON() string {
 	return r.raw
+}
+
+// Null for an unclassified legacy trajectory.
+type EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContext struct {
+	// Caller correlation key. CES does not enforce uniqueness.
+	ClientRecordKey string                                                              `json:"client_record_key" api:"required"`
+	Role            EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRole `json:"role"              api:"required"`
+	// Required only for a judge. A published evaluated rollout in this Dataset with
+	// the same root Case.
+	EvaluatedTrajectoryID string `json:"evaluated_trajectory_id" api:"nullable" format:"uuid"`
+	// Canonical Models run identity and original training step. Omitted and null
+	// values are equivalent.
+	ModelsRunRef EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextModelsRunRef `json:"models_run_ref"`
+	// An immutable reference to a completed trace. Omitted and null values are
+	// equivalent. CES does not fetch the trace.
+	TraceRef EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRef `json:"trace_ref"`
+	JSON     evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextJSON     `json:"-"`
+}
+
+// evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextJSON contains the
+// JSON metadata for the struct
+// [EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContext]
+type evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextJSON struct {
+	ClientRecordKey       apijson.Field
+	Role                  apijson.Field
+	EvaluatedTrajectoryID apijson.Field
+	ModelsRunRef          apijson.Field
+	TraceRef              apijson.Field
+	raw                   string
+	ExtraFields           map[string]apijson.Field
+}
+
+func (r *EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContext) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextJSON) RawJSON() string {
+	return r.raw
+}
+
+type EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRole string
+
+const (
+	EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRoleEvaluatedRollout EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRole = "evaluated_rollout"
+	EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRoleChildAgent       EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRole = "child_agent"
+	EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRoleJudge            EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRole = "judge"
+)
+
+func (r EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRole) IsKnown() bool {
+	switch r {
+	case EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRoleEvaluatedRollout,
+		EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRoleChildAgent,
+		EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextRoleJudge:
+		return true
+	}
+	return false
+}
+
+// Canonical Models run identity and original training step. Omitted and null
+// values are equivalent.
+type EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextModelsRunRef struct {
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Entity string `json:"entity" api:"required"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Project string `json:"project" api:"required"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	RunID string `json:"run_id" api:"required"`
+	// Original nonnegative training step. Zero is a valid step. Absent when not
+	// supplied.
+	TrainingStep int64                                                                           `json:"training_step" api:"nullable"`
+	JSON         evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextModelsRunRefJSON `json:"-"`
+}
+
+// evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextModelsRunRefJSON
+// contains the JSON metadata for the struct
+// [EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextModelsRunRef]
+type evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextModelsRunRefJSON struct {
+	Entity       apijson.Field
+	Project      apijson.Field
+	RunID        apijson.Field
+	TrainingStep apijson.Field
+	raw          string
+	ExtraFields  map[string]apijson.Field
+}
+
+func (r *EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextModelsRunRef) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextModelsRunRefJSON) RawJSON() string {
+	return r.raw
+}
+
+// An immutable reference to a completed trace. Omitted and null values are
+// equivalent. CES does not fetch the trace.
+type EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRef struct {
+	// Weave call ID. Trace access still requires authorization in Weave.
+	CallID string `json:"call_id" api:"required" format:"uuid"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Entity string                                                                      `json:"entity" api:"required"`
+	Kind   EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRefKind `json:"kind"   api:"required"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Project string                                                                      `json:"project" api:"required"`
+	JSON    evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRefJSON `json:"-"`
+}
+
+// evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRefJSON
+// contains the JSON metadata for the struct
+// [EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRef]
+type evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRefJSON struct {
+	CallID      apijson.Field
+	Entity      apijson.Field
+	Kind        apijson.Field
+	Project     apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRef) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRefJSON) RawJSON() string {
+	return r.raw
+}
+
+type EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRefKind string
+
+const (
+	EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRefKindWeaveCall EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRefKind = "weave_call"
+)
+
+func (r EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRefKind) IsKnown() bool {
+	switch r {
+	case EvaluationTrajectoryRowListResponseRowsTrajectoryRolloutContextTraceRefKindWeaveCall:
+		return true
+	}
+	return false
 }
 
 type EvaluationTrajectoryRowGetResponse struct {
@@ -408,11 +577,14 @@ func (r evaluationTrajectoryRowGetResponseRootCaseJSON) RawJSON() string {
 }
 
 type EvaluationTrajectoryRowGetResponseScore struct {
-	ScoreID         string                                      `json:"score_id"          api:"required" format:"uuid"`
-	ScorerID        string                                      `json:"scorer_id"         api:"required" format:"uuid"`
-	ScorerVersionID string                                      `json:"scorer_version_id" api:"required" format:"uuid"`
-	Value           interface{}                                 `json:"value"             api:"required"`
-	JSON            evaluationTrajectoryRowGetResponseScoreJSON `json:"-"`
+	ScoreID         string      `json:"score_id"          api:"required" format:"uuid"`
+	ScorerID        string      `json:"scorer_id"         api:"required" format:"uuid"`
+	ScorerVersionID string      `json:"scorer_version_id" api:"required" format:"uuid"`
+	Value           interface{} `json:"value"             api:"required"`
+	// Canonical JSON object of score attributes, present when include_score_attributes
+	// is true.
+	Attributes map[string]interface{}                      `json:"attributes"`
+	JSON       evaluationTrajectoryRowGetResponseScoreJSON `json:"-"`
 }
 
 // evaluationTrajectoryRowGetResponseScoreJSON contains the JSON metadata for the
@@ -422,6 +594,7 @@ type evaluationTrajectoryRowGetResponseScoreJSON struct {
 	ScorerID        apijson.Field
 	ScorerVersionID apijson.Field
 	Value           apijson.Field
+	Attributes      apijson.Field
 	raw             string
 	ExtraFields     map[string]apijson.Field
 }
@@ -435,28 +608,35 @@ func (r evaluationTrajectoryRowGetResponseScoreJSON) RawJSON() string {
 }
 
 type EvaluationTrajectoryRowGetResponseTrajectory struct {
-	CommitID  int64  `json:"commit_id"  api:"required"`
-	DatasetID string `json:"dataset_id" api:"required" format:"uuid"`
+	Attributes map[string]interface{} `json:"attributes" api:"required"`
+	CommitID   int64                  `json:"commit_id"  api:"required"`
+	DatasetID  string                 `json:"dataset_id" api:"required" format:"uuid"`
 	// 0 for a top-level trajectory, otherwise one more than its parent's.
 	Depth int64  `json:"depth" api:"required"`
 	Name  string `json:"name"  api:"required"`
 	// Null for a top-level trajectory.
-	ParentTrajectoryID string                                           `json:"parent_trajectory_id" api:"required,nullable" format:"uuid"`
-	RootCaseID         string                                           `json:"root_case_id"         api:"required"          format:"uuid"`
-	TrajectoryID       string                                           `json:"trajectory_id"        api:"required"          format:"uuid"`
-	JSON               evaluationTrajectoryRowGetResponseTrajectoryJSON `json:"-"`
+	ParentTrajectoryID string `json:"parent_trajectory_id" api:"required,nullable" format:"uuid"`
+	// Null for an unclassified legacy trajectory.
+	RolloutContext EvaluationTrajectoryRowGetResponseTrajectoryRolloutContext `json:"rollout_context" api:"required,nullable"`
+	RootCaseID     string                                                     `json:"root_case_id"    api:"required"          format:"uuid"`
+	TrajectoryID   string                                                     `json:"trajectory_id"   api:"required"          format:"uuid"`
+	Variant        string                                                     `json:"variant"         api:"required,nullable"`
+	JSON           evaluationTrajectoryRowGetResponseTrajectoryJSON           `json:"-"`
 }
 
 // evaluationTrajectoryRowGetResponseTrajectoryJSON contains the JSON metadata for
 // the struct [EvaluationTrajectoryRowGetResponseTrajectory]
 type evaluationTrajectoryRowGetResponseTrajectoryJSON struct {
+	Attributes         apijson.Field
 	CommitID           apijson.Field
 	DatasetID          apijson.Field
 	Depth              apijson.Field
 	Name               apijson.Field
 	ParentTrajectoryID apijson.Field
+	RolloutContext     apijson.Field
 	RootCaseID         apijson.Field
 	TrajectoryID       apijson.Field
+	Variant            apijson.Field
 	raw                string
 	ExtraFields        map[string]apijson.Field
 }
@@ -467,6 +647,151 @@ func (r *EvaluationTrajectoryRowGetResponseTrajectory) UnmarshalJSON(data []byte
 
 func (r evaluationTrajectoryRowGetResponseTrajectoryJSON) RawJSON() string {
 	return r.raw
+}
+
+// Null for an unclassified legacy trajectory.
+type EvaluationTrajectoryRowGetResponseTrajectoryRolloutContext struct {
+	// Caller correlation key. CES does not enforce uniqueness.
+	ClientRecordKey string                                                         `json:"client_record_key" api:"required"`
+	Role            EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRole `json:"role"              api:"required"`
+	// Required only for a judge. A published evaluated rollout in this Dataset with
+	// the same root Case.
+	EvaluatedTrajectoryID string `json:"evaluated_trajectory_id" api:"nullable" format:"uuid"`
+	// Canonical Models run identity and original training step. Omitted and null
+	// values are equivalent.
+	ModelsRunRef EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextModelsRunRef `json:"models_run_ref"`
+	// An immutable reference to a completed trace. Omitted and null values are
+	// equivalent. CES does not fetch the trace.
+	TraceRef EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRef `json:"trace_ref"`
+	JSON     evaluationTrajectoryRowGetResponseTrajectoryRolloutContextJSON     `json:"-"`
+}
+
+// evaluationTrajectoryRowGetResponseTrajectoryRolloutContextJSON contains the JSON
+// metadata for the struct
+// [EvaluationTrajectoryRowGetResponseTrajectoryRolloutContext]
+type evaluationTrajectoryRowGetResponseTrajectoryRolloutContextJSON struct {
+	ClientRecordKey       apijson.Field
+	Role                  apijson.Field
+	EvaluatedTrajectoryID apijson.Field
+	ModelsRunRef          apijson.Field
+	TraceRef              apijson.Field
+	raw                   string
+	ExtraFields           map[string]apijson.Field
+}
+
+func (r *EvaluationTrajectoryRowGetResponseTrajectoryRolloutContext) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationTrajectoryRowGetResponseTrajectoryRolloutContextJSON) RawJSON() string {
+	return r.raw
+}
+
+type EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRole string
+
+const (
+	EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRoleEvaluatedRollout EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRole = "evaluated_rollout"
+	EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRoleChildAgent       EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRole = "child_agent"
+	EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRoleJudge            EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRole = "judge"
+)
+
+func (r EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRole) IsKnown() bool {
+	switch r {
+	case EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRoleEvaluatedRollout,
+		EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRoleChildAgent,
+		EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextRoleJudge:
+		return true
+	}
+	return false
+}
+
+// Canonical Models run identity and original training step. Omitted and null
+// values are equivalent.
+type EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextModelsRunRef struct {
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Entity string `json:"entity" api:"required"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Project string `json:"project" api:"required"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	RunID string `json:"run_id" api:"required"`
+	// Original nonnegative training step. Zero is a valid step. Absent when not
+	// supplied.
+	TrainingStep int64                                                                      `json:"training_step" api:"nullable"`
+	JSON         evaluationTrajectoryRowGetResponseTrajectoryRolloutContextModelsRunRefJSON `json:"-"`
+}
+
+// evaluationTrajectoryRowGetResponseTrajectoryRolloutContextModelsRunRefJSON
+// contains the JSON metadata for the struct
+// [EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextModelsRunRef]
+type evaluationTrajectoryRowGetResponseTrajectoryRolloutContextModelsRunRefJSON struct {
+	Entity       apijson.Field
+	Project      apijson.Field
+	RunID        apijson.Field
+	TrainingStep apijson.Field
+	raw          string
+	ExtraFields  map[string]apijson.Field
+}
+
+func (r *EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextModelsRunRef) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationTrajectoryRowGetResponseTrajectoryRolloutContextModelsRunRefJSON) RawJSON() string {
+	return r.raw
+}
+
+// An immutable reference to a completed trace. Omitted and null values are
+// equivalent. CES does not fetch the trace.
+type EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRef struct {
+	// Weave call ID. Trace access still requires authorization in Weave.
+	CallID string `json:"call_id" api:"required" format:"uuid"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Entity string                                                                 `json:"entity" api:"required"`
+	Kind   EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRefKind `json:"kind"   api:"required"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Project string                                                                 `json:"project" api:"required"`
+	JSON    evaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRefJSON `json:"-"`
+}
+
+// evaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRefJSON contains
+// the JSON metadata for the struct
+// [EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRef]
+type evaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRefJSON struct {
+	CallID      apijson.Field
+	Entity      apijson.Field
+	Kind        apijson.Field
+	Project     apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRef) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRefJSON) RawJSON() string {
+	return r.raw
+}
+
+type EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRefKind string
+
+const (
+	EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRefKindWeaveCall EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRefKind = "weave_call"
+)
+
+func (r EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRefKind) IsKnown() bool {
+	switch r {
+	case EvaluationTrajectoryRowGetResponseTrajectoryRolloutContextTraceRefKindWeaveCall:
+		return true
+	}
+	return false
 }
 
 type EvaluationTrajectoryRowSearchResponse struct {
@@ -558,11 +883,14 @@ func (r evaluationTrajectoryRowSearchResponseRowsRootCaseJSON) RawJSON() string 
 }
 
 type EvaluationTrajectoryRowSearchResponseRowsScore struct {
-	ScoreID         string                                             `json:"score_id"          api:"required" format:"uuid"`
-	ScorerID        string                                             `json:"scorer_id"         api:"required" format:"uuid"`
-	ScorerVersionID string                                             `json:"scorer_version_id" api:"required" format:"uuid"`
-	Value           interface{}                                        `json:"value"             api:"required"`
-	JSON            evaluationTrajectoryRowSearchResponseRowsScoreJSON `json:"-"`
+	ScoreID         string      `json:"score_id"          api:"required" format:"uuid"`
+	ScorerID        string      `json:"scorer_id"         api:"required" format:"uuid"`
+	ScorerVersionID string      `json:"scorer_version_id" api:"required" format:"uuid"`
+	Value           interface{} `json:"value"             api:"required"`
+	// Canonical JSON object of score attributes, present when include_score_attributes
+	// is true.
+	Attributes map[string]interface{}                             `json:"attributes"`
+	JSON       evaluationTrajectoryRowSearchResponseRowsScoreJSON `json:"-"`
 }
 
 // evaluationTrajectoryRowSearchResponseRowsScoreJSON contains the JSON metadata
@@ -572,6 +900,7 @@ type evaluationTrajectoryRowSearchResponseRowsScoreJSON struct {
 	ScorerID        apijson.Field
 	ScorerVersionID apijson.Field
 	Value           apijson.Field
+	Attributes      apijson.Field
 	raw             string
 	ExtraFields     map[string]apijson.Field
 }
@@ -585,28 +914,35 @@ func (r evaluationTrajectoryRowSearchResponseRowsScoreJSON) RawJSON() string {
 }
 
 type EvaluationTrajectoryRowSearchResponseRowsTrajectory struct {
-	CommitID  int64  `json:"commit_id"  api:"required"`
-	DatasetID string `json:"dataset_id" api:"required" format:"uuid"`
+	Attributes map[string]interface{} `json:"attributes" api:"required"`
+	CommitID   int64                  `json:"commit_id"  api:"required"`
+	DatasetID  string                 `json:"dataset_id" api:"required" format:"uuid"`
 	// 0 for a top-level trajectory, otherwise one more than its parent's.
 	Depth int64  `json:"depth" api:"required"`
 	Name  string `json:"name"  api:"required"`
 	// Null for a top-level trajectory.
-	ParentTrajectoryID string                                                  `json:"parent_trajectory_id" api:"required,nullable" format:"uuid"`
-	RootCaseID         string                                                  `json:"root_case_id"         api:"required"          format:"uuid"`
-	TrajectoryID       string                                                  `json:"trajectory_id"        api:"required"          format:"uuid"`
-	JSON               evaluationTrajectoryRowSearchResponseRowsTrajectoryJSON `json:"-"`
+	ParentTrajectoryID string `json:"parent_trajectory_id" api:"required,nullable" format:"uuid"`
+	// Null for an unclassified legacy trajectory.
+	RolloutContext EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContext `json:"rollout_context" api:"required,nullable"`
+	RootCaseID     string                                                            `json:"root_case_id"    api:"required"          format:"uuid"`
+	TrajectoryID   string                                                            `json:"trajectory_id"   api:"required"          format:"uuid"`
+	Variant        string                                                            `json:"variant"         api:"required,nullable"`
+	JSON           evaluationTrajectoryRowSearchResponseRowsTrajectoryJSON           `json:"-"`
 }
 
 // evaluationTrajectoryRowSearchResponseRowsTrajectoryJSON contains the JSON
 // metadata for the struct [EvaluationTrajectoryRowSearchResponseRowsTrajectory]
 type evaluationTrajectoryRowSearchResponseRowsTrajectoryJSON struct {
+	Attributes         apijson.Field
 	CommitID           apijson.Field
 	DatasetID          apijson.Field
 	Depth              apijson.Field
 	Name               apijson.Field
 	ParentTrajectoryID apijson.Field
+	RolloutContext     apijson.Field
 	RootCaseID         apijson.Field
 	TrajectoryID       apijson.Field
+	Variant            apijson.Field
 	raw                string
 	ExtraFields        map[string]apijson.Field
 }
@@ -617,6 +953,153 @@ func (r *EvaluationTrajectoryRowSearchResponseRowsTrajectory) UnmarshalJSON(data
 
 func (r evaluationTrajectoryRowSearchResponseRowsTrajectoryJSON) RawJSON() string {
 	return r.raw
+}
+
+// Null for an unclassified legacy trajectory.
+type EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContext struct {
+	// Caller correlation key. CES does not enforce uniqueness.
+	ClientRecordKey string                                                                `json:"client_record_key" api:"required"`
+	Role            EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRole `json:"role"              api:"required"`
+	// Required only for a judge. A published evaluated rollout in this Dataset with
+	// the same root Case.
+	EvaluatedTrajectoryID string `json:"evaluated_trajectory_id" api:"nullable" format:"uuid"`
+	// Canonical Models run identity and original training step. Omitted and null
+	// values are equivalent.
+	ModelsRunRef EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextModelsRunRef `json:"models_run_ref"`
+	// An immutable reference to a completed trace. Omitted and null values are
+	// equivalent. CES does not fetch the trace.
+	TraceRef EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRef `json:"trace_ref"`
+	JSON     evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextJSON     `json:"-"`
+}
+
+// evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextJSON contains
+// the JSON metadata for the struct
+// [EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContext]
+type evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextJSON struct {
+	ClientRecordKey       apijson.Field
+	Role                  apijson.Field
+	EvaluatedTrajectoryID apijson.Field
+	ModelsRunRef          apijson.Field
+	TraceRef              apijson.Field
+	raw                   string
+	ExtraFields           map[string]apijson.Field
+}
+
+func (r *EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContext) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextJSON) RawJSON() string {
+	return r.raw
+}
+
+type EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRole string
+
+const (
+	EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRoleEvaluatedRollout EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRole = "evaluated_rollout"
+	EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRoleChildAgent       EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRole = "child_agent"
+	EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRoleJudge            EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRole = "judge"
+)
+
+func (r EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRole) IsKnown() bool {
+	switch r {
+	case EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRoleEvaluatedRollout,
+		EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRoleChildAgent,
+		EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextRoleJudge:
+		return true
+	}
+	return false
+}
+
+// Canonical Models run identity and original training step. Omitted and null
+// values are equivalent.
+type EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextModelsRunRef struct {
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Entity string `json:"entity" api:"required"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Project string `json:"project" api:"required"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	RunID string `json:"run_id" api:"required"`
+	// Original nonnegative training step. Zero is a valid step. Absent when not
+	// supplied.
+	TrainingStep int64                                                                             `json:"training_step" api:"nullable"`
+	JSON         evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextModelsRunRefJSON `json:"-"`
+}
+
+// evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextModelsRunRefJSON
+// contains the JSON metadata for the struct
+// [EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextModelsRunRef]
+type evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextModelsRunRefJSON struct {
+	Entity       apijson.Field
+	Project      apijson.Field
+	RunID        apijson.Field
+	TrainingStep apijson.Field
+	raw          string
+	ExtraFields  map[string]apijson.Field
+}
+
+func (r *EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextModelsRunRef) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextModelsRunRefJSON) RawJSON() string {
+	return r.raw
+}
+
+// An immutable reference to a completed trace. Omitted and null values are
+// equivalent. CES does not fetch the trace.
+type EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRef struct {
+	// Weave call ID. Trace access still requires authorization in Weave.
+	CallID string `json:"call_id" api:"required" format:"uuid"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Entity string                                                                        `json:"entity" api:"required"`
+	Kind   EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRefKind `json:"kind"   api:"required"`
+	// Raw identifier segment. No leading or trailing whitespace, control characters,
+	// the names . and .., or any of / \ ? # : @ %.
+	Project string                                                                        `json:"project" api:"required"`
+	JSON    evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRefJSON `json:"-"`
+}
+
+// evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRefJSON
+// contains the JSON metadata for the struct
+// [EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRef]
+type evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRefJSON struct {
+	CallID      apijson.Field
+	Entity      apijson.Field
+	Kind        apijson.Field
+	Project     apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRef) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRefJSON) RawJSON() string {
+	return r.raw
+}
+
+type EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRefKind string
+
+const (
+	EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRefKindWeaveCall EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRefKind = "weave_call"
+)
+
+func (r EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRefKind) IsKnown() bool {
+	switch r {
+	case EvaluationTrajectoryRowSearchResponseRowsTrajectoryRolloutContextTraceRefKindWeaveCall:
+		return true
+	}
+	return false
 }
 
 type EvaluationTrajectoryRowListParams struct {
@@ -637,7 +1120,8 @@ type EvaluationTrajectoryRowListParams struct {
 	Cursor param.Field[string] `query:"cursor"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//
@@ -655,6 +1139,9 @@ type EvaluationTrajectoryRowListParams struct {
 	//
 	//	variant = "model-a" AND i.split = "test"
 	Filter param.Field[string] `query:"filter"`
+	// Include each score's attributes object in the response, such as judge
+	// rationales. Omit or set to false to leave score attributes out.
+	IncludeScoreAttributes param.Field[bool] `query:"include_score_attributes"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `query:"limit"`
 	// Column to sort by, optionally followed by desc for descending order. Without
@@ -686,6 +1173,18 @@ type EvaluationTrajectoryRowGetParams struct {
 	//
 	// Use [option.WithScopeID] on the client to set a global default for this field.
 	ScopeID param.Field[string] `path:"scope_id" api:"required"`
+	// Include each score's attributes object in the response, such as judge
+	// rationales. Omit or set to false to leave score attributes out.
+	IncludeScoreAttributes param.Field[bool] `query:"include_score_attributes"`
+}
+
+// URLQuery serializes [EvaluationTrajectoryRowGetParams]'s query parameters as
+// `url.Values`.
+func (r EvaluationTrajectoryRowGetParams) URLQuery() (v url.Values) {
+	return apiquery.MarshalWithSettings(r, apiquery.QuerySettings{
+		ArrayFormat:  apiquery.ArrayQueryFormatComma,
+		NestedFormat: apiquery.NestedQueryFormatBrackets,
+	})
 }
 
 type EvaluationTrajectoryRowSearchParams struct {
@@ -706,7 +1205,8 @@ type EvaluationTrajectoryRowSearchParams struct {
 	Cursor param.Field[string] `json:"cursor"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//
@@ -724,6 +1224,9 @@ type EvaluationTrajectoryRowSearchParams struct {
 	//
 	//	variant = "model-a" AND i.split = "test"
 	Filter param.Field[string] `json:"filter"`
+	// Include each score's attributes object in the response, such as judge
+	// rationales. Omit or set to false to leave score attributes out.
+	IncludeScoreAttributes param.Field[bool] `json:"include_score_attributes"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `json:"limit"`
 	// Column to sort by, optionally followed by desc for descending order. Without

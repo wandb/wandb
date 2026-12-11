@@ -18,7 +18,7 @@ import (
 Or to pin the version:
 
 ```sh
-go get -u 'github.com/wandb/cwevals-go@v0.0.1-beta.4'
+go get -u 'github.com/wandb/cwevals-go@v0.0.1-beta.5'
 ```
 
 ## Requirements

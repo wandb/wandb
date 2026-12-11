@@ -24,6 +24,8 @@ class WandbBackendSpy:
         self._gql_stubs: list[gql_match.GQLStub] = []
         self._filestream_stubs: list[_FileStreamResponse] = []
         self._ces_requests: list[CESRequest] = []
+        # The evaluation_version_id of the latest CES create request.
+        self._ces_evaluation_version_id: str | None = None
 
         # The operation names and headers of all GraphQL requests.
         #
@@ -278,26 +280,32 @@ class WandbBackendSpy:
         path: str,
         idempotency_key: str | None,
     ) -> fastapi.Response:
-        """Record a CES request and respond like CES, with fixed IDs."""
+        """Record a CES request and respond like CES.
+
+        Responses have fixed IDs, except that a version gets the
+        evaluation_version_id of the latest create request.
+        """
+        body = json.loads(request_raw) if request_raw else None
         with self._lock:
             self._ces_requests.append(
                 CESRequest(
                     method=method,
                     path=path,
                     idempotency_key=idempotency_key,
-                    body=json.loads(request_raw) if request_raw else None,
+                    body=body,
                 )
             )
 
-        if path.endswith("/eval-tables"):
-            response = {"evaluation_id": "eval-id", "dataset_id": "dataset-id"}
-        elif path.endswith("/versions"):
-            response = {
-                "evaluation_version_id": "eval-version-id",
-                "dataset_version_id": "dataset-version-id",
-            }
-        else:
-            response = {}
+            if path.endswith("/eval-tables"):
+                self._ces_evaluation_version_id = body["evaluation_version_id"]
+                response = {"evaluation_id": "eval-id", "dataset_id": "dataset-id"}
+            elif path.endswith("/versions"):
+                response = {
+                    "evaluation_version_id": self._ces_evaluation_version_id,
+                    "dataset_version_id": "dataset-version-id",
+                }
+            else:
+                response = {}
 
         return fastapi.Response(
             content=json.dumps(response),

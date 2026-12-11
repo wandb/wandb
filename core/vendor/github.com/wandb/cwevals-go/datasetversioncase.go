@@ -46,7 +46,7 @@ func NewDatasetVersionCaseService(opts ...option.RequestOption) (r *DatasetVersi
 //     Later pages can include newly published cases.
 //
 // `filter` and `order_by` use the same syntax as list-eval-table-version-rows,
-// without Score columns. Cases with equal sort values stay in dataset position
+// without score columns. Cases with equal sort values stay in dataset position
 // order.
 //
 // Pass the returned `next_cursor` as `cursor` to read the next page, with the same
@@ -88,6 +88,53 @@ func (r *DatasetVersionCaseService) List(
 		datasetVersionID,
 	)
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodGet, path, params, &res, opts...)
+	return res, err
+}
+
+// Returns one case with its tags when the dataset version holds it, and 404
+// otherwise.
+//
+//   - A published version uses its recorded publication cutoff. A case added later,
+//     or removed before the cutoff, returns 404.
+//   - A pending version uses the scope's latest published commit.
+func (r *DatasetVersionCaseService) Get(
+	ctx context.Context,
+	datasetVersionID string,
+	caseID string,
+	query DatasetVersionCaseGetParams,
+	opts ...option.RequestOption,
+) (res *DatasetVersionCaseGetResponse, err error) {
+	opts = slices.Concat(r.Options, opts)
+	precfg, err := requestconfig.PreRequestOptions(opts...)
+	if err != nil {
+		return nil, err
+	}
+	requestconfig.UseDefaultParam(&query.Namespace, precfg.Namespace)
+	requestconfig.UseDefaultParam(&query.ScopeID, precfg.ScopeID)
+	if query.Namespace.Value == "" {
+		err = errors.New("missing required namespace parameter")
+		return nil, err
+	}
+	if query.ScopeID.Value == "" {
+		err = errors.New("missing required scope_id parameter")
+		return nil, err
+	}
+	if datasetVersionID == "" {
+		err = errors.New("missing required dataset_version_id parameter")
+		return nil, err
+	}
+	if caseID == "" {
+		err = errors.New("missing required case_id parameter")
+		return nil, err
+	}
+	path := fmt.Sprintf(
+		"v1/namespaces/%s/scopes/%s/dataset-versions/%s/cases/%s",
+		query.Namespace,
+		query.ScopeID,
+		datasetVersionID,
+		caseID,
+	)
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodGet, path, nil, &res, opts...)
 	return res, err
 }
 
@@ -191,6 +238,42 @@ func (r datasetVersionCaseListResponseCaseJSON) RawJSON() string {
 	return r.raw
 }
 
+type DatasetVersionCaseGetResponse struct {
+	Attributes map[string]interface{} `json:"attributes"  api:"required"`
+	CaseID     string                 `json:"case_id"     api:"required"          format:"uuid"`
+	CommitID   int64                  `json:"commit_id"   api:"required"`
+	ExampleKey string                 `json:"example_key" api:"required,nullable"`
+	Input      interface{}            `json:"input"       api:"required"`
+	Output     interface{}            `json:"output"      api:"required"`
+	// Tag names on this case, sorted.
+	Tags    []string                          `json:"tags"    api:"required"`
+	Variant string                            `json:"variant" api:"required,nullable"`
+	JSON    datasetVersionCaseGetResponseJSON `json:"-"`
+}
+
+// datasetVersionCaseGetResponseJSON contains the JSON metadata for the struct
+// [DatasetVersionCaseGetResponse]
+type datasetVersionCaseGetResponseJSON struct {
+	Attributes  apijson.Field
+	CaseID      apijson.Field
+	CommitID    apijson.Field
+	ExampleKey  apijson.Field
+	Input       apijson.Field
+	Output      apijson.Field
+	Tags        apijson.Field
+	Variant     apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *DatasetVersionCaseGetResponse) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r datasetVersionCaseGetResponseJSON) RawJSON() string {
+	return r.raw
+}
+
 type DatasetVersionCaseSearchResponse struct {
 	Cases      []DatasetVersionCaseSearchResponseCase `json:"cases"       api:"required"`
 	NextCursor string                                 `json:"next_cursor"`
@@ -268,7 +351,8 @@ type DatasetVersionCaseListParams struct {
 	Cursor param.Field[string] `query:"cursor"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//
@@ -303,6 +387,22 @@ func (r DatasetVersionCaseListParams) URLQuery() (v url.Values) {
 	})
 }
 
+type DatasetVersionCaseGetParams struct {
+	// Namespace that assigned the scope reference.
+	//
+	// Defaults to "wandb" if not set.
+	Namespace param.Field[string] `path:"namespace" api:"required"`
+	// Project reference assigned by the namespace. For wandb, use the internal W&B
+	// project ID, not the project name or entity/project path.
+	//
+	// Percent-encode reserved characters so the reference occupies one URL path
+	// segment. Only printable ASCII is accepted. References are compared exactly,
+	// without parsing.
+	//
+	// Use [option.WithScopeID] on the client to set a global default for this field.
+	ScopeID param.Field[string] `path:"scope_id" api:"required"`
+}
+
 type DatasetVersionCaseSearchParams struct {
 	// Namespace that assigned the scope reference.
 	//
@@ -321,7 +421,8 @@ type DatasetVersionCaseSearchParams struct {
 	Cursor param.Field[string] `json:"cursor"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/tidwall/gjson"
 	"github.com/wandb/cwevals-go/internal/apijson"
@@ -27,6 +28,7 @@ import (
 // the [NewEvaluationService] method instead.
 type EvaluationService struct {
 	Options        []option.RequestOption
+	Scores         *EvaluationScoreService
 	Metrics        *EvaluationMetricService
 	Rows           *EvaluationRowService
 	TrajectoryRows *EvaluationTrajectoryRowService
@@ -41,6 +43,7 @@ type EvaluationService struct {
 func NewEvaluationService(opts ...option.RequestOption) (r *EvaluationService) {
 	r = &EvaluationService{}
 	r.Options = opts
+	r.Scores = NewEvaluationScoreService(opts...)
 	r.Metrics = NewEvaluationMetricService(opts...)
 	r.Rows = NewEvaluationRowService(opts...)
 	r.TrajectoryRows = NewEvaluationTrajectoryRowService(opts...)
@@ -53,7 +56,8 @@ func NewEvaluationService(opts ...option.RequestOption) (r *EvaluationService) {
 // Defines which data and target kind an evaluation uses. This operation stores a
 // definition. It does not run a model or calculate scores.
 //
-// Choose one source:
+// When `source` is omitted, creates an empty live Dataset in the same transaction.
+// To use existing data, choose one source:
 //
 //   - **Fixed:** Set `source.kind` to `fixed` and provide
 //     `source.dataset_version_id` to evaluate a specific dataset version.
@@ -91,9 +95,9 @@ func (r *EvaluationService) New(
 	return res, err
 }
 
-// Replaces the Evaluation's name, attributes, or both. Omitted fields keep their
+// Replaces the evaluation's name, attributes, or both. Omitted fields keep their
 // values, and attributes are replaced as a whole object. A body without either
-// field is rejected. The source, primary target kind, EvaluationVersions, saved
+// field is rejected. The source, primary target kind, evaluation versions, saved
 // queries, and metrics are unchanged. Concurrent updates are last-writer-wins. A
 // retry with the same Idempotency-Key replays the first response.
 //
@@ -130,7 +134,9 @@ func (r *EvaluationService) Update(
 }
 
 // Returns evaluations in creation order, including evaluations created through the
-// evaluation table API. A scope with no evaluations returns an empty page.
+// evaluation table API. Supplied discovery filters are combined before pagination.
+// A scope with no matching evaluations returns an empty page. Own-only filtering
+// returns 501 until the creator metadata schema is installed.
 func (r *EvaluationService) List(
 	ctx context.Context,
 	params EvaluationListParams,
@@ -156,11 +162,11 @@ func (r *EvaluationService) List(
 	return res, err
 }
 
-// Soft-deletes the Evaluation. It, its EvaluationVersions, saved queries, query
-// results, and metrics then return 404, and writes to them are rejected with 404.
-// Its source Dataset and its Scores are unchanged. An absent or already deleted
-// Evaluation returns 404. A retry with the same Idempotency-Key replays the first
-// response.
+// Soft-deletes the evaluation. It, its evaluation versions, saved queries, saved
+// views, query results, metrics, rows, trajectory rows, and evaluation table
+// routes then return 404, and writes to them are rejected with 404. Its source
+// dataset and its scores are unchanged. An absent or already deleted evaluation
+// returns 404. A retry with the same Idempotency-Key replays the first response.
 func (r *EvaluationService) Delete(
 	ctx context.Context,
 	evaluationID string,
@@ -192,9 +198,10 @@ func (r *EvaluationService) Delete(
 	return err
 }
 
-// Returns the immutable evaluation definition in the same form as the create
-// response. An evaluation that does not exist or is outside the requested scope
-// returns 404.
+// Returns the evaluation definition in the same form as the create response,
+// reflecting any updates to its name or attributes while its source and primary
+// target kind stay fixed. An evaluation that does not exist or is outside the
+// requested scope returns 404.
 func (r *EvaluationService) Get(
 	ctx context.Context,
 	evaluationID string,
@@ -225,32 +232,30 @@ func (r *EvaluationService) Get(
 	return res, err
 }
 
-// Logs results for one variant to a live Case Evaluation using canonical Dataset
-// membership, Cases, Scorers, and Scores. It does not calculate scores. No Dataset
-// or Case IDs are required.
+// Logs results for one variant to a live case evaluation using canonical dataset
+// membership, cases, scorers, and scores. It does not calculate scores. No dataset
+// or case IDs are required.
 //
-// Until the keyed Case schema is installed, returns 501 not_implemented with
-// Cache-Control: no-store before making durable writes. The same request and
-// Idempotency-Key can be retried after schema installation.
-//
-// Results with the same variant and example key reuse one canonical Case within
-// the source Dataset, including across requests and Evaluations. Supplied scores
-// merge with earlier scores. Missing scores leave earlier values unchanged. A
-// repeated score uses the latest published value, with later result order winning
-// within one request. Scorer names select the Evaluation's immutable Scorer
-// versions. New names infer number, boolean, or string types on first use.
+// Results with the same variant and example key reuse one canonical case while it
+// belongs to the source dataset, including across requests and evaluations. After
+// removal, a fresh log for the same variant and key creates a new case. Supplied
+// scores merge with earlier scores. Missing scores leave earlier values unchanged.
+// A repeated score uses the latest published value, with later result order
+// winning within one request. Scorer names select the evaluation's immutable
+// scorer versions. New names infer number, boolean, or string types on first use.
 // Existing definitions are never changed by logging.
 //
 // A request is limited to 10000 results, 10000 total scores, and 1000 distinct
-// Scorer names.
+// scorer names.
 //
 // An exact retry with the same Idempotency-Key returns the same IDs. A changed
 // payload with that key returns 409. Writes are resumable, not atomic across the
 // batch: after an interrupted request, some canonical resources may already be
 // visible. Retry the unchanged request with the same key to finish it without
 // duplicate examples. If another request is still creating an example, retry after
-// publication_pending. A new key adds Scores to the same examples. Current and
-// frozen Evaluation rows use the existing read APIs.
+// publication_pending. A new Idempotency-Key adds scores to the cases currently
+// bound to the example keys. Current and frozen evaluation rows use the existing
+// read APIs.
 //
 // Request bodies must be at most 16 MiB. Bodies larger than the limit are rejected
 // with 413 Request Entity Too Large.
@@ -1200,12 +1205,12 @@ func (r EvaluationGetResponseSourceKind) IsKnown() bool {
 }
 
 type EvaluationLogResponse struct {
-	// One Case ID per result, in request order. Repeated example keys for the same
-	// variant reuse the same ID.
+	// One case ID per result, in request order. Repeated example keys for the same
+	// variant within one request reuse the same ID.
 	CaseIDs []string `json:"case_ids" api:"required" format:"uuid"`
-	// All returned Cases and Scores are published at or before this commit.
+	// All returned cases and scores are published at or before this commit.
 	CommitID int64 `json:"commit_id" api:"required"`
-	// Score IDs in result order, then lexicographic Scorer-name order within each
+	// Score IDs in result order, then lexicographic scorer-name order within each
 	// result.
 	ScoreIDs []string                  `json:"score_ids" api:"required" format:"uuid"`
 	JSON     evaluationLogResponseJSON `json:"-"`
@@ -1242,14 +1247,15 @@ type EvaluationNewParams struct {
 	// without parsing.
 	//
 	// Use [option.WithScopeID] on the client to set a global default for this field.
-	ScopeID param.Field[string] `path:"scope_id" api:"required"`
-	Name    param.Field[string] `                api:"required" json:"name"`
+	ScopeID    param.Field[string]                 `path:"scope_id" api:"required"`
+	Name       param.Field[string]                 `                api:"required" json:"name"`
+	Attributes param.Field[map[string]interface{}] `                               json:"attributes"`
 	// Which rows this evaluation lists. A case evaluation supports evaluation rows,
 	// row comparisons, and eval tables. A trajectory evaluation supports trajectory
 	// rows. Saved queries choose their own target_kind and run on either.
-	PrimaryTargetKind param.Field[EvaluationNewParamsPrimaryTargetKind] `json:"primary_target_kind" api:"required"`
-	Source            param.Field[EvaluationNewParamsSourceUnion]       `json:"source"              api:"required"`
-	Attributes        param.Field[map[string]interface{}]               `json:"attributes"`
+	PrimaryTargetKind param.Field[EvaluationNewParamsPrimaryTargetKind] `json:"primary_target_kind"`
+	// Omit to create an empty live Dataset for this Evaluation.
+	Source param.Field[EvaluationNewParamsSourceUnion] `json:"source"`
 }
 
 func (r EvaluationNewParams) MarshalJSON() (data []byte, err error) {
@@ -1274,6 +1280,7 @@ func (r EvaluationNewParamsPrimaryTargetKind) IsKnown() bool {
 	return false
 }
 
+// Omit to create an empty live Dataset for this Evaluation.
 type EvaluationNewParamsSource struct {
 	Kind             param.Field[EvaluationNewParamsSourceKind] `json:"kind"               api:"required"`
 	DatasetID        param.Field[string]                        `json:"dataset_id"                        format:"uuid"`
@@ -1286,6 +1293,8 @@ func (r EvaluationNewParamsSource) MarshalJSON() (data []byte, err error) {
 
 func (r EvaluationNewParamsSource) implementsEvaluationNewParamsSourceUnion() {}
 
+// Omit to create an empty live Dataset for this Evaluation.
+//
 // Satisfied by [EvaluationNewParamsSourceFixedEvaluationSource],
 // [EvaluationNewParamsSourceLiveEvaluationSource], [EvaluationNewParamsSource].
 type EvaluationNewParamsSourceUnion interface {
@@ -1395,13 +1404,21 @@ type EvaluationListParams struct {
 	//
 	// Use [option.WithScopeID] on the client to set a global default for this field.
 	ScopeID param.Field[string] `path:"scope_id" api:"required"`
+	// Return evaluations created strictly after this RFC 3339 timestamp, whose UTC
+	// year must be between 1000 and 9999.
+	CreatedAfter param.Field[time.Time] `query:"created_after" format:"date-time"`
 	// The previous response's next_cursor value. Omit for the first page.
 	Cursor param.Field[string] `query:"cursor"`
+	// Return evaluations sourced from this Dataset, including live sources and fixed
+	// versions of the Dataset.
+	DatasetID param.Field[string] `query:"dataset_id" format:"uuid"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `query:"limit"`
 	// Return only evaluations with exactly this name, including evaluation tables.
-	// Omit to list all evaluations in the scope.
 	Name param.Field[string] `query:"name"`
+	// Return only evaluations created by the authenticated user. Evaluations without
+	// recorded creator attribution do not match. Requires the creator metadata schema.
+	OwnOnly param.Field[bool] `query:"own_only"`
 }
 
 // URLQuery serializes [EvaluationListParams]'s query parameters as `url.Values`.
@@ -1470,11 +1487,11 @@ func (r EvaluationLogParams) MarshalJSON() (data []byte, err error) {
 
 type EvaluationLogParamsResult struct {
 	// Reference to an example in external data. The service does not fetch it. The
-	// same key and variant within the source Dataset reuse one Case. Leading and
-	// trailing whitespace are not allowed.
+	// same key and variant reuse one case while it belongs to the source dataset.
+	// Leading and trailing whitespace are not allowed.
 	ExampleKey param.Field[string] `json:"example_key" api:"required"`
-	// Scores keyed by Scorer name. Missing names are inferred and registered. Values
-	// must be numbers, booleans, or strings and must match an existing Scorer's type.
+	// Scores keyed by scorer name. Missing names are inferred and registered. Values
+	// must be numbers, booleans, or strings and must match an existing scorer's type.
 	// Use an empty object when no scores are supplied. Earlier scores remain
 	// unchanged.
 	Scores param.Field[map[string]interface{}] `json:"scores" api:"required"`

@@ -47,7 +47,9 @@ func NewEvaluationQueryService(opts ...option.RequestOption) (r *EvaluationQuery
 // The definition must match the evaluation's latest data. Every scorer the query
 // reads, in a metric, a group_by column, or a pass_at_k per column, must allow the
 // query's target_kind, or the request returns 400. Saving the query does not
-// calculate results. Use the query's results operation to run it.
+// calculate results. Use the query's results operation to run it. A new definition
+// above the deployment's allowed write version returns 501 and does not consume
+// the idempotency key.
 //
 // Request bodies must be at most 1 MiB. Bodies larger than the limit are rejected
 // with 413 Request Entity Too Large.
@@ -200,8 +202,13 @@ func (r evaluationQueryNewResponseJSON) RawJSON() string {
 
 type EvaluationQueryNewResponseDefinition struct {
 	Metrics []EvaluationQueryNewResponseDefinitionMetric `json:"metrics" api:"required"`
-	// Stored definition version. Always present in responses.
+	// Stored definition version. For new definitions: Version 7 uses trajectory
+	// filters or grouping by trajectory_variant. Version 6 uses stddev. Version 5 uses
+	// example-key weighting. Version 4 uses a case filter without weighting. Version 3
+	// otherwise uses example_key in group_by or as the per column for pass_at_k. Other
+	// definitions stay at version 2.
 	V       int64                                         `json:"v"        api:"required"`
+	Filter  string                                        `json:"filter"`
 	GroupBy []EvaluationQueryNewResponseDefinitionGroupBy `json:"group_by"`
 	// Absent for a query over cases.
 	TargetKind EvaluationQueryNewResponseDefinitionTargetKind `json:"target_kind"`
@@ -213,6 +220,7 @@ type EvaluationQueryNewResponseDefinition struct {
 type evaluationQueryNewResponseDefinitionJSON struct {
 	Metrics     apijson.Field
 	V           apijson.Field
+	Filter      apijson.Field
 	GroupBy     apijson.Field
 	TargetKind  apijson.Field
 	raw         string
@@ -239,14 +247,30 @@ type EvaluationQueryNewResponseDefinitionMetric struct {
 	//     Strings compare lexicographically.
 	//   - **count**: Number of non-null integer, number, boolean, or string scores. Zero
 	//     and false are counted.
+	//   - **stddev**: Sample standard deviation of integer or number scores, or of
+	//     boolean scores with true as 1 and false as 0. Returns null when fewer than two
+	//     targets are included.
 	//   - **pass_at_k**: Estimated probability that at least one of k attempts at a task
 	//     succeeds. Requires boolean scores, k, and per. It counts true scores as
 	//     successes, so it rejects a scorer version whose higher_is_better is false,
 	//     where true is the bad outcome.
+	//   - **equality_rate**: Fraction of paired targets whose candidate and reference
+	//     scores are equal. Boolean, integer, or string scores of one type.
+	//   - **mean_absolute_error**: Mean of the absolute difference between the candidate
+	//     and reference scores over paired targets. Integer or number scores, which may
+	//     mix.
+	//   - **cohen_kappa**: Cohen's kappa between the candidate and reference scores over
+	//     paired targets, which corrects agreement for chance. Boolean, integer, or
+	//     string scores of one type, with at most 64 distinct values on each side of a
+	//     group. Null when chance agreement is 1.
 	//
 	// For pass_at_k, per identifies each task. A task with n attempts and c true
 	// scores contributes 1 - C(n-c, k) / C(n, k), and the result averages the tasks.
 	// The result is null when a task has fewer than k attempts.
+	//
+	// equality_rate, mean_absolute_error, and cohen_kappa compare scorer_version_id,
+	// the candidate, with reference_scorer_version_id. A target is paired when both
+	// have a non-null latest visible score.
 	Aggregation EvaluationQueryNewResponseDefinitionMetricsAggregation `json:"aggregation" api:"required"`
 	// Unique name for this metric within the query. Result cells use this name.
 	Name string `json:"name" api:"required"`
@@ -259,39 +283,52 @@ type EvaluationQueryNewResponseDefinitionMetric struct {
 	// How to handle a target with no non-null latest visible score. A target is a
 	// case, or a trajectory in a trajectory query.
 	//
-	//   - **skip**: Exclude the target. A mean divides by the number of scored targets,
-	//     and pass_at_k does not count it as an attempt. This also applies when missing
-	//     is omitted.
-	//   - **zero**: Include the target as 0, or false for boolean scores. A mean divides
-	//     by every target in the group, and pass_at_k counts it as a failed attempt.
+	//   - **skip**: Exclude the target. A mean or stddev uses only scored targets, and
+	//     pass_at_k does not count it as an attempt. This also applies when missing is
+	//     omitted.
+	//   - **zero**: Include the target as 0, or false for boolean scores. A mean or
+	//     stddev includes every target in the group, and pass_at_k counts it as a failed
+	//     attempt.
 	//
-	// Only mean, sum, and pass_at_k support zero. min, max, and count accept only
-	// skip.
+	// Only mean, sum, stddev, and pass_at_k support zero. min, max, and count accept
+	// only skip.
 	Missing EvaluationQueryNewResponseDefinitionMetricsMissing `json:"missing"`
 	// Column that identifies the task for each case, or for each trajectory in a
-	// trajectory query, such as an input task field.
+	// trajectory query, such as an input task field or, in a case query, example_key.
 	//
 	//   - Required for pass_at_k and rejected for other aggregations.
 	//   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-	//     or tags.
+	//     tags, or trajectory_variant.
 	//   - Targets with no value in this column form one task.
 	//   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 	//     the result row limit.
-	Per  EvaluationQueryNewResponseDefinitionMetricsPer `json:"per"`
-	JSON evaluationQueryNewResponseDefinitionMetricJSON `json:"-"`
+	Per EvaluationQueryNewResponseDefinitionMetricsPer `json:"per"`
+	// Version of the scorer whose values a paired aggregation compares with
+	// scorer_version_id, such as human labels. Required for equality_rate,
+	// mean_absolute_error, and cohen_kappa, and rejected for other aggregations.
+	ReferenceScorerVersionID string `json:"reference_scorer_version_id" format:"uuid"`
+	// Omit or use case to give each case equal weight. example_key gives each task
+	// equal weight by averaging the means for its example keys. Each case without an
+	// example key counts as its own task. Only means on cases support example_key
+	// weighting. missing must be skip or omitted. The query cannot also have min, max,
+	// stddev, or a paired metric. Results are recomputed on every read.
+	Weight EvaluationQueryNewResponseDefinitionMetricsWeight `json:"weight"`
+	JSON   evaluationQueryNewResponseDefinitionMetricJSON    `json:"-"`
 }
 
 // evaluationQueryNewResponseDefinitionMetricJSON contains the JSON metadata for
 // the struct [EvaluationQueryNewResponseDefinitionMetric]
 type evaluationQueryNewResponseDefinitionMetricJSON struct {
-	Aggregation     apijson.Field
-	Name            apijson.Field
-	ScorerVersionID apijson.Field
-	K               apijson.Field
-	Missing         apijson.Field
-	Per             apijson.Field
-	raw             string
-	ExtraFields     map[string]apijson.Field
+	Aggregation              apijson.Field
+	Name                     apijson.Field
+	ScorerVersionID          apijson.Field
+	K                        apijson.Field
+	Missing                  apijson.Field
+	Per                      apijson.Field
+	ReferenceScorerVersionID apijson.Field
+	Weight                   apijson.Field
+	raw                      string
+	ExtraFields              map[string]apijson.Field
 }
 
 func (r *EvaluationQueryNewResponseDefinitionMetric) UnmarshalJSON(data []byte) (err error) {
@@ -313,23 +350,43 @@ func (r evaluationQueryNewResponseDefinitionMetricJSON) RawJSON() string {
 //     Strings compare lexicographically.
 //   - **count**: Number of non-null integer, number, boolean, or string scores. Zero
 //     and false are counted.
+//   - **stddev**: Sample standard deviation of integer or number scores, or of
+//     boolean scores with true as 1 and false as 0. Returns null when fewer than two
+//     targets are included.
 //   - **pass_at_k**: Estimated probability that at least one of k attempts at a task
 //     succeeds. Requires boolean scores, k, and per. It counts true scores as
 //     successes, so it rejects a scorer version whose higher_is_better is false,
 //     where true is the bad outcome.
+//   - **equality_rate**: Fraction of paired targets whose candidate and reference
+//     scores are equal. Boolean, integer, or string scores of one type.
+//   - **mean_absolute_error**: Mean of the absolute difference between the candidate
+//     and reference scores over paired targets. Integer or number scores, which may
+//     mix.
+//   - **cohen_kappa**: Cohen's kappa between the candidate and reference scores over
+//     paired targets, which corrects agreement for chance. Boolean, integer, or
+//     string scores of one type, with at most 64 distinct values on each side of a
+//     group. Null when chance agreement is 1.
 //
 // For pass_at_k, per identifies each task. A task with n attempts and c true
 // scores contributes 1 - C(n-c, k) / C(n, k), and the result averages the tasks.
 // The result is null when a task has fewer than k attempts.
+//
+// equality_rate, mean_absolute_error, and cohen_kappa compare scorer_version_id,
+// the candidate, with reference_scorer_version_id. A target is paired when both
+// have a non-null latest visible score.
 type EvaluationQueryNewResponseDefinitionMetricsAggregation string
 
 const (
-	EvaluationQueryNewResponseDefinitionMetricsAggregationMean    EvaluationQueryNewResponseDefinitionMetricsAggregation = "mean"
-	EvaluationQueryNewResponseDefinitionMetricsAggregationSum     EvaluationQueryNewResponseDefinitionMetricsAggregation = "sum"
-	EvaluationQueryNewResponseDefinitionMetricsAggregationMin     EvaluationQueryNewResponseDefinitionMetricsAggregation = "min"
-	EvaluationQueryNewResponseDefinitionMetricsAggregationMax     EvaluationQueryNewResponseDefinitionMetricsAggregation = "max"
-	EvaluationQueryNewResponseDefinitionMetricsAggregationCount   EvaluationQueryNewResponseDefinitionMetricsAggregation = "count"
-	EvaluationQueryNewResponseDefinitionMetricsAggregationPassAtK EvaluationQueryNewResponseDefinitionMetricsAggregation = "pass_at_k"
+	EvaluationQueryNewResponseDefinitionMetricsAggregationMean              EvaluationQueryNewResponseDefinitionMetricsAggregation = "mean"
+	EvaluationQueryNewResponseDefinitionMetricsAggregationSum               EvaluationQueryNewResponseDefinitionMetricsAggregation = "sum"
+	EvaluationQueryNewResponseDefinitionMetricsAggregationMin               EvaluationQueryNewResponseDefinitionMetricsAggregation = "min"
+	EvaluationQueryNewResponseDefinitionMetricsAggregationMax               EvaluationQueryNewResponseDefinitionMetricsAggregation = "max"
+	EvaluationQueryNewResponseDefinitionMetricsAggregationCount             EvaluationQueryNewResponseDefinitionMetricsAggregation = "count"
+	EvaluationQueryNewResponseDefinitionMetricsAggregationStddev            EvaluationQueryNewResponseDefinitionMetricsAggregation = "stddev"
+	EvaluationQueryNewResponseDefinitionMetricsAggregationPassAtK           EvaluationQueryNewResponseDefinitionMetricsAggregation = "pass_at_k"
+	EvaluationQueryNewResponseDefinitionMetricsAggregationEqualityRate      EvaluationQueryNewResponseDefinitionMetricsAggregation = "equality_rate"
+	EvaluationQueryNewResponseDefinitionMetricsAggregationMeanAbsoluteError EvaluationQueryNewResponseDefinitionMetricsAggregation = "mean_absolute_error"
+	EvaluationQueryNewResponseDefinitionMetricsAggregationCohenKappa        EvaluationQueryNewResponseDefinitionMetricsAggregation = "cohen_kappa"
 )
 
 func (r EvaluationQueryNewResponseDefinitionMetricsAggregation) IsKnown() bool {
@@ -339,7 +396,11 @@ func (r EvaluationQueryNewResponseDefinitionMetricsAggregation) IsKnown() bool {
 		EvaluationQueryNewResponseDefinitionMetricsAggregationMin,
 		EvaluationQueryNewResponseDefinitionMetricsAggregationMax,
 		EvaluationQueryNewResponseDefinitionMetricsAggregationCount,
-		EvaluationQueryNewResponseDefinitionMetricsAggregationPassAtK:
+		EvaluationQueryNewResponseDefinitionMetricsAggregationStddev,
+		EvaluationQueryNewResponseDefinitionMetricsAggregationPassAtK,
+		EvaluationQueryNewResponseDefinitionMetricsAggregationEqualityRate,
+		EvaluationQueryNewResponseDefinitionMetricsAggregationMeanAbsoluteError,
+		EvaluationQueryNewResponseDefinitionMetricsAggregationCohenKappa:
 		return true
 	}
 	return false
@@ -348,14 +409,15 @@ func (r EvaluationQueryNewResponseDefinitionMetricsAggregation) IsKnown() bool {
 // How to handle a target with no non-null latest visible score. A target is a
 // case, or a trajectory in a trajectory query.
 //
-//   - **skip**: Exclude the target. A mean divides by the number of scored targets,
-//     and pass_at_k does not count it as an attempt. This also applies when missing
-//     is omitted.
-//   - **zero**: Include the target as 0, or false for boolean scores. A mean divides
-//     by every target in the group, and pass_at_k counts it as a failed attempt.
+//   - **skip**: Exclude the target. A mean or stddev uses only scored targets, and
+//     pass_at_k does not count it as an attempt. This also applies when missing is
+//     omitted.
+//   - **zero**: Include the target as 0, or false for boolean scores. A mean or
+//     stddev includes every target in the group, and pass_at_k counts it as a failed
+//     attempt.
 //
-// Only mean, sum, and pass_at_k support zero. min, max, and count accept only
-// skip.
+// Only mean, sum, stddev, and pass_at_k support zero. min, max, and count accept
+// only skip.
 type EvaluationQueryNewResponseDefinitionMetricsMissing string
 
 const (
@@ -372,11 +434,11 @@ func (r EvaluationQueryNewResponseDefinitionMetricsMissing) IsKnown() bool {
 }
 
 // Column that identifies the task for each case, or for each trajectory in a
-// trajectory query, such as an input task field.
+// trajectory query, such as an input task field or, in a case query, example_key.
 //
 //   - Required for pass_at_k and rejected for other aggregations.
 //   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-//     or tags.
+//     tags, or trajectory_variant.
 //   - Targets with no value in this column form one task.
 //   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 //     the result row limit.
@@ -418,32 +480,36 @@ func (r *EvaluationQueryNewResponseDefinitionMetricsPer) UnmarshalJSON(data []by
 //
 // Possible runtime types of the union are
 // [EvaluationQueryNewResponseDefinitionMetricsPerVariantEvaluationColumn],
+// [EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionMetricsPerDatasetFieldEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionMetricsPerScoreEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionMetricsPerDepthEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionMetricsPerParentTrajectoryIDEvaluationColumn],
-// [EvaluationQueryNewResponseDefinitionMetricsPerTagsEvaluationColumn].
+// [EvaluationQueryNewResponseDefinitionMetricsPerTagsEvaluationColumn],
+// [EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn].
 func (r EvaluationQueryNewResponseDefinitionMetricsPer) AsUnion() EvaluationQueryNewResponseDefinitionMetricsPerUnion {
 	return r.union
 }
 
 // Column that identifies the task for each case, or for each trajectory in a
-// trajectory query, such as an input task field.
+// trajectory query, such as an input task field or, in a case query, example_key.
 //
 //   - Required for pass_at_k and rejected for other aggregations.
 //   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-//     or tags.
+//     tags, or trajectory_variant.
 //   - Targets with no value in this column form one task.
 //   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 //     the result row limit.
 //
 // Union satisfied by
 // [EvaluationQueryNewResponseDefinitionMetricsPerVariantEvaluationColumn],
+// [EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionMetricsPerDatasetFieldEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionMetricsPerScoreEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionMetricsPerDepthEvaluationColumn],
-// [EvaluationQueryNewResponseDefinitionMetricsPerParentTrajectoryIDEvaluationColumn]
-// or [EvaluationQueryNewResponseDefinitionMetricsPerTagsEvaluationColumn].
+// [EvaluationQueryNewResponseDefinitionMetricsPerParentTrajectoryIDEvaluationColumn],
+// [EvaluationQueryNewResponseDefinitionMetricsPerTagsEvaluationColumn] or
+// [EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn].
 type EvaluationQueryNewResponseDefinitionMetricsPerUnion interface {
 	implementsEvaluationQueryNewResponseDefinitionMetricsPer()
 }
@@ -456,6 +522,13 @@ func init() {
 			TypeFilter:         gjson.JSON,
 			Type:               reflect.TypeOf(EvaluationQueryNewResponseDefinitionMetricsPerVariantEvaluationColumn{}),
 			DiscriminatorValue: "variant",
+		},
+		apijson.UnionVariant{
+			TypeFilter: gjson.JSON,
+			Type: reflect.TypeOf(
+				EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumn{},
+			),
+			DiscriminatorValue: "example_key",
 		},
 		apijson.UnionVariant{
 			TypeFilter: gjson.JSON,
@@ -485,6 +558,13 @@ func init() {
 			TypeFilter:         gjson.JSON,
 			Type:               reflect.TypeOf(EvaluationQueryNewResponseDefinitionMetricsPerTagsEvaluationColumn{}),
 			DiscriminatorValue: "tags",
+		},
+		apijson.UnionVariant{
+			TypeFilter: gjson.JSON,
+			Type: reflect.TypeOf(
+				EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn{},
+			),
+			DiscriminatorValue: "trajectory_variant",
 		},
 	)
 }
@@ -523,6 +603,48 @@ const (
 func (r EvaluationQueryNewResponseDefinitionMetricsPerVariantEvaluationColumnKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryNewResponseDefinitionMetricsPerVariantEvaluationColumnKindVariant:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
+type EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumn struct {
+	Kind EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumn]
+type evaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumn) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumn) implementsEvaluationQueryNewResponseDefinitionMetricsPer() {
+}
+
+type EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumnKind string
+
+const (
+	EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumnKindExampleKey EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumnKind = "example_key"
+)
+
+func (r EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryNewResponseDefinitionMetricsPerExampleKeyEvaluationColumnKindExampleKey:
 		return true
 	}
 	return false
@@ -758,25 +880,72 @@ func (r EvaluationQueryNewResponseDefinitionMetricsPerTagsEvaluationColumnKind) 
 	return false
 }
 
+// Trajectory queries only. Groups by the trajectory attempt variant, independently
+// of its root case.
+type EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn struct {
+	Kind EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn]
+type evaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn) implementsEvaluationQueryNewResponseDefinitionMetricsPer() {
+}
+
+type EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind string
+
+const (
+	EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKindTrajectoryVariant EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind = "trajectory_variant"
+)
+
+func (r EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryNewResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKindTrajectoryVariant:
+		return true
+	}
+	return false
+}
+
 type EvaluationQueryNewResponseDefinitionMetricsPerKind string
 
 const (
 	EvaluationQueryNewResponseDefinitionMetricsPerKindVariant            EvaluationQueryNewResponseDefinitionMetricsPerKind = "variant"
+	EvaluationQueryNewResponseDefinitionMetricsPerKindExampleKey         EvaluationQueryNewResponseDefinitionMetricsPerKind = "example_key"
 	EvaluationQueryNewResponseDefinitionMetricsPerKindDatasetField       EvaluationQueryNewResponseDefinitionMetricsPerKind = "dataset_field"
 	EvaluationQueryNewResponseDefinitionMetricsPerKindScore              EvaluationQueryNewResponseDefinitionMetricsPerKind = "score"
 	EvaluationQueryNewResponseDefinitionMetricsPerKindDepth              EvaluationQueryNewResponseDefinitionMetricsPerKind = "depth"
 	EvaluationQueryNewResponseDefinitionMetricsPerKindParentTrajectoryID EvaluationQueryNewResponseDefinitionMetricsPerKind = "parent_trajectory_id"
 	EvaluationQueryNewResponseDefinitionMetricsPerKindTags               EvaluationQueryNewResponseDefinitionMetricsPerKind = "tags"
+	EvaluationQueryNewResponseDefinitionMetricsPerKindTrajectoryVariant  EvaluationQueryNewResponseDefinitionMetricsPerKind = "trajectory_variant"
 )
 
 func (r EvaluationQueryNewResponseDefinitionMetricsPerKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryNewResponseDefinitionMetricsPerKindVariant,
+		EvaluationQueryNewResponseDefinitionMetricsPerKindExampleKey,
 		EvaluationQueryNewResponseDefinitionMetricsPerKindDatasetField,
 		EvaluationQueryNewResponseDefinitionMetricsPerKindScore,
 		EvaluationQueryNewResponseDefinitionMetricsPerKindDepth,
 		EvaluationQueryNewResponseDefinitionMetricsPerKindParentTrajectoryID,
-		EvaluationQueryNewResponseDefinitionMetricsPerKindTags:
+		EvaluationQueryNewResponseDefinitionMetricsPerKindTags,
+		EvaluationQueryNewResponseDefinitionMetricsPerKindTrajectoryVariant:
 		return true
 	}
 	return false
@@ -799,8 +968,28 @@ func (r EvaluationQueryNewResponseDefinitionMetricsPerSource) IsKnown() bool {
 	return false
 }
 
-// Trajectory queries only. Groups by depth, an integer that is 0 for a top-level
-// trajectory.
+// Omit or use case to give each case equal weight. example_key gives each task
+// equal weight by averaging the means for its example keys. Each case without an
+// example key counts as its own task. Only means on cases support example_key
+// weighting. missing must be skip or omitted. The query cannot also have min, max,
+// stddev, or a paired metric. Results are recomputed on every read.
+type EvaluationQueryNewResponseDefinitionMetricsWeight string
+
+const (
+	EvaluationQueryNewResponseDefinitionMetricsWeightCase       EvaluationQueryNewResponseDefinitionMetricsWeight = "case"
+	EvaluationQueryNewResponseDefinitionMetricsWeightExampleKey EvaluationQueryNewResponseDefinitionMetricsWeight = "example_key"
+)
+
+func (r EvaluationQueryNewResponseDefinitionMetricsWeight) IsKnown() bool {
+	switch r {
+	case EvaluationQueryNewResponseDefinitionMetricsWeightCase,
+		EvaluationQueryNewResponseDefinitionMetricsWeightExampleKey:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
 type EvaluationQueryNewResponseDefinitionGroupBy struct {
 	Kind EvaluationQueryNewResponseDefinitionGroupByKind `json:"kind" api:"required"`
 	// Name of the input or output field to use as a column.
@@ -839,25 +1028,28 @@ func (r *EvaluationQueryNewResponseDefinitionGroupBy) UnmarshalJSON(data []byte)
 //
 // Possible runtime types of the union are
 // [EvaluationQueryNewResponseDefinitionGroupByVariantEvaluationColumn],
+// [EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionGroupByDatasetFieldEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionGroupByScoreEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionGroupByDepthEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionGroupByParentTrajectoryIDEvaluationColumn],
-// [EvaluationQueryNewResponseDefinitionGroupByTagsEvaluationColumn].
+// [EvaluationQueryNewResponseDefinitionGroupByTagsEvaluationColumn],
+// [EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumn].
 func (r EvaluationQueryNewResponseDefinitionGroupBy) AsUnion() EvaluationQueryNewResponseDefinitionGroupByUnion {
 	return r.union
 }
 
-// Trajectory queries only. Groups by depth, an integer that is 0 for a top-level
-// trajectory.
+// Case queries only. Uses the case's example key.
 //
 // Union satisfied by
 // [EvaluationQueryNewResponseDefinitionGroupByVariantEvaluationColumn],
+// [EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionGroupByDatasetFieldEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionGroupByScoreEvaluationColumn],
 // [EvaluationQueryNewResponseDefinitionGroupByDepthEvaluationColumn],
-// [EvaluationQueryNewResponseDefinitionGroupByParentTrajectoryIDEvaluationColumn]
-// or [EvaluationQueryNewResponseDefinitionGroupByTagsEvaluationColumn].
+// [EvaluationQueryNewResponseDefinitionGroupByParentTrajectoryIDEvaluationColumn],
+// [EvaluationQueryNewResponseDefinitionGroupByTagsEvaluationColumn] or
+// [EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumn].
 type EvaluationQueryNewResponseDefinitionGroupByUnion interface {
 	implementsEvaluationQueryNewResponseDefinitionGroupBy()
 }
@@ -870,6 +1062,11 @@ func init() {
 			TypeFilter:         gjson.JSON,
 			Type:               reflect.TypeOf(EvaluationQueryNewResponseDefinitionGroupByVariantEvaluationColumn{}),
 			DiscriminatorValue: "variant",
+		},
+		apijson.UnionVariant{
+			TypeFilter:         gjson.JSON,
+			Type:               reflect.TypeOf(EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumn{}),
+			DiscriminatorValue: "example_key",
 		},
 		apijson.UnionVariant{
 			TypeFilter: gjson.JSON,
@@ -899,6 +1096,13 @@ func init() {
 			TypeFilter:         gjson.JSON,
 			Type:               reflect.TypeOf(EvaluationQueryNewResponseDefinitionGroupByTagsEvaluationColumn{}),
 			DiscriminatorValue: "tags",
+		},
+		apijson.UnionVariant{
+			TypeFilter: gjson.JSON,
+			Type: reflect.TypeOf(
+				EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumn{},
+			),
+			DiscriminatorValue: "trajectory_variant",
 		},
 	)
 }
@@ -937,6 +1141,46 @@ const (
 func (r EvaluationQueryNewResponseDefinitionGroupByVariantEvaluationColumnKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryNewResponseDefinitionGroupByVariantEvaluationColumnKindVariant:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
+type EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumn struct {
+	Kind EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumn]
+type evaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumn) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumn) implementsEvaluationQueryNewResponseDefinitionGroupBy() {
+}
+
+type EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumnKind string
+
+const (
+	EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumnKindExampleKey EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumnKind = "example_key"
+)
+
+func (r EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryNewResponseDefinitionGroupByExampleKeyEvaluationColumnKindExampleKey:
 		return true
 	}
 	return false
@@ -1172,25 +1416,72 @@ func (r EvaluationQueryNewResponseDefinitionGroupByTagsEvaluationColumnKind) IsK
 	return false
 }
 
+// Trajectory queries only. Groups by the trajectory attempt variant, independently
+// of its root case.
+type EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumn struct {
+	Kind EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumn]
+type evaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumn) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumn) implementsEvaluationQueryNewResponseDefinitionGroupBy() {
+}
+
+type EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKind string
+
+const (
+	EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKindTrajectoryVariant EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKind = "trajectory_variant"
+)
+
+func (r EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryNewResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKindTrajectoryVariant:
+		return true
+	}
+	return false
+}
+
 type EvaluationQueryNewResponseDefinitionGroupByKind string
 
 const (
 	EvaluationQueryNewResponseDefinitionGroupByKindVariant            EvaluationQueryNewResponseDefinitionGroupByKind = "variant"
+	EvaluationQueryNewResponseDefinitionGroupByKindExampleKey         EvaluationQueryNewResponseDefinitionGroupByKind = "example_key"
 	EvaluationQueryNewResponseDefinitionGroupByKindDatasetField       EvaluationQueryNewResponseDefinitionGroupByKind = "dataset_field"
 	EvaluationQueryNewResponseDefinitionGroupByKindScore              EvaluationQueryNewResponseDefinitionGroupByKind = "score"
 	EvaluationQueryNewResponseDefinitionGroupByKindDepth              EvaluationQueryNewResponseDefinitionGroupByKind = "depth"
 	EvaluationQueryNewResponseDefinitionGroupByKindParentTrajectoryID EvaluationQueryNewResponseDefinitionGroupByKind = "parent_trajectory_id"
 	EvaluationQueryNewResponseDefinitionGroupByKindTags               EvaluationQueryNewResponseDefinitionGroupByKind = "tags"
+	EvaluationQueryNewResponseDefinitionGroupByKindTrajectoryVariant  EvaluationQueryNewResponseDefinitionGroupByKind = "trajectory_variant"
 )
 
 func (r EvaluationQueryNewResponseDefinitionGroupByKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryNewResponseDefinitionGroupByKindVariant,
+		EvaluationQueryNewResponseDefinitionGroupByKindExampleKey,
 		EvaluationQueryNewResponseDefinitionGroupByKindDatasetField,
 		EvaluationQueryNewResponseDefinitionGroupByKindScore,
 		EvaluationQueryNewResponseDefinitionGroupByKindDepth,
 		EvaluationQueryNewResponseDefinitionGroupByKindParentTrajectoryID,
-		EvaluationQueryNewResponseDefinitionGroupByKindTags:
+		EvaluationQueryNewResponseDefinitionGroupByKindTags,
+		EvaluationQueryNewResponseDefinitionGroupByKindTrajectoryVariant:
 		return true
 	}
 	return false
@@ -1300,8 +1591,13 @@ func (r evaluationQueryListResponseEvaluationQueryJSON) RawJSON() string {
 
 type EvaluationQueryListResponseEvaluationQueriesDefinition struct {
 	Metrics []EvaluationQueryListResponseEvaluationQueriesDefinitionMetric `json:"metrics" api:"required"`
-	// Stored definition version. Always present in responses.
+	// Stored definition version. For new definitions: Version 7 uses trajectory
+	// filters or grouping by trajectory_variant. Version 6 uses stddev. Version 5 uses
+	// example-key weighting. Version 4 uses a case filter without weighting. Version 3
+	// otherwise uses example_key in group_by or as the per column for pass_at_k. Other
+	// definitions stay at version 2.
 	V       int64                                                           `json:"v"        api:"required"`
+	Filter  string                                                          `json:"filter"`
 	GroupBy []EvaluationQueryListResponseEvaluationQueriesDefinitionGroupBy `json:"group_by"`
 	// Absent for a query over cases.
 	TargetKind EvaluationQueryListResponseEvaluationQueriesDefinitionTargetKind `json:"target_kind"`
@@ -1313,6 +1609,7 @@ type EvaluationQueryListResponseEvaluationQueriesDefinition struct {
 type evaluationQueryListResponseEvaluationQueriesDefinitionJSON struct {
 	Metrics     apijson.Field
 	V           apijson.Field
+	Filter      apijson.Field
 	GroupBy     apijson.Field
 	TargetKind  apijson.Field
 	raw         string
@@ -1339,14 +1636,30 @@ type EvaluationQueryListResponseEvaluationQueriesDefinitionMetric struct {
 	//     Strings compare lexicographically.
 	//   - **count**: Number of non-null integer, number, boolean, or string scores. Zero
 	//     and false are counted.
+	//   - **stddev**: Sample standard deviation of integer or number scores, or of
+	//     boolean scores with true as 1 and false as 0. Returns null when fewer than two
+	//     targets are included.
 	//   - **pass_at_k**: Estimated probability that at least one of k attempts at a task
 	//     succeeds. Requires boolean scores, k, and per. It counts true scores as
 	//     successes, so it rejects a scorer version whose higher_is_better is false,
 	//     where true is the bad outcome.
+	//   - **equality_rate**: Fraction of paired targets whose candidate and reference
+	//     scores are equal. Boolean, integer, or string scores of one type.
+	//   - **mean_absolute_error**: Mean of the absolute difference between the candidate
+	//     and reference scores over paired targets. Integer or number scores, which may
+	//     mix.
+	//   - **cohen_kappa**: Cohen's kappa between the candidate and reference scores over
+	//     paired targets, which corrects agreement for chance. Boolean, integer, or
+	//     string scores of one type, with at most 64 distinct values on each side of a
+	//     group. Null when chance agreement is 1.
 	//
 	// For pass_at_k, per identifies each task. A task with n attempts and c true
 	// scores contributes 1 - C(n-c, k) / C(n, k), and the result averages the tasks.
 	// The result is null when a task has fewer than k attempts.
+	//
+	// equality_rate, mean_absolute_error, and cohen_kappa compare scorer_version_id,
+	// the candidate, with reference_scorer_version_id. A target is paired when both
+	// have a non-null latest visible score.
 	Aggregation EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation `json:"aggregation" api:"required"`
 	// Unique name for this metric within the query. Result cells use this name.
 	Name string `json:"name" api:"required"`
@@ -1359,40 +1672,53 @@ type EvaluationQueryListResponseEvaluationQueriesDefinitionMetric struct {
 	// How to handle a target with no non-null latest visible score. A target is a
 	// case, or a trajectory in a trajectory query.
 	//
-	//   - **skip**: Exclude the target. A mean divides by the number of scored targets,
-	//     and pass_at_k does not count it as an attempt. This also applies when missing
-	//     is omitted.
-	//   - **zero**: Include the target as 0, or false for boolean scores. A mean divides
-	//     by every target in the group, and pass_at_k counts it as a failed attempt.
+	//   - **skip**: Exclude the target. A mean or stddev uses only scored targets, and
+	//     pass_at_k does not count it as an attempt. This also applies when missing is
+	//     omitted.
+	//   - **zero**: Include the target as 0, or false for boolean scores. A mean or
+	//     stddev includes every target in the group, and pass_at_k counts it as a failed
+	//     attempt.
 	//
-	// Only mean, sum, and pass_at_k support zero. min, max, and count accept only
-	// skip.
+	// Only mean, sum, stddev, and pass_at_k support zero. min, max, and count accept
+	// only skip.
 	Missing EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsMissing `json:"missing"`
 	// Column that identifies the task for each case, or for each trajectory in a
-	// trajectory query, such as an input task field.
+	// trajectory query, such as an input task field or, in a case query, example_key.
 	//
 	//   - Required for pass_at_k and rejected for other aggregations.
 	//   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-	//     or tags.
+	//     tags, or trajectory_variant.
 	//   - Targets with no value in this column form one task.
 	//   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 	//     the result row limit.
-	Per  EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPer `json:"per"`
-	JSON evaluationQueryListResponseEvaluationQueriesDefinitionMetricJSON `json:"-"`
+	Per EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPer `json:"per"`
+	// Version of the scorer whose values a paired aggregation compares with
+	// scorer_version_id, such as human labels. Required for equality_rate,
+	// mean_absolute_error, and cohen_kappa, and rejected for other aggregations.
+	ReferenceScorerVersionID string `json:"reference_scorer_version_id" format:"uuid"`
+	// Omit or use case to give each case equal weight. example_key gives each task
+	// equal weight by averaging the means for its example keys. Each case without an
+	// example key counts as its own task. Only means on cases support example_key
+	// weighting. missing must be skip or omitted. The query cannot also have min, max,
+	// stddev, or a paired metric. Results are recomputed on every read.
+	Weight EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsWeight `json:"weight"`
+	JSON   evaluationQueryListResponseEvaluationQueriesDefinitionMetricJSON    `json:"-"`
 }
 
 // evaluationQueryListResponseEvaluationQueriesDefinitionMetricJSON contains the
 // JSON metadata for the struct
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionMetric]
 type evaluationQueryListResponseEvaluationQueriesDefinitionMetricJSON struct {
-	Aggregation     apijson.Field
-	Name            apijson.Field
-	ScorerVersionID apijson.Field
-	K               apijson.Field
-	Missing         apijson.Field
-	Per             apijson.Field
-	raw             string
-	ExtraFields     map[string]apijson.Field
+	Aggregation              apijson.Field
+	Name                     apijson.Field
+	ScorerVersionID          apijson.Field
+	K                        apijson.Field
+	Missing                  apijson.Field
+	Per                      apijson.Field
+	ReferenceScorerVersionID apijson.Field
+	Weight                   apijson.Field
+	raw                      string
+	ExtraFields              map[string]apijson.Field
 }
 
 func (r *EvaluationQueryListResponseEvaluationQueriesDefinitionMetric) UnmarshalJSON(data []byte) (err error) {
@@ -1414,23 +1740,43 @@ func (r evaluationQueryListResponseEvaluationQueriesDefinitionMetricJSON) RawJSO
 //     Strings compare lexicographically.
 //   - **count**: Number of non-null integer, number, boolean, or string scores. Zero
 //     and false are counted.
+//   - **stddev**: Sample standard deviation of integer or number scores, or of
+//     boolean scores with true as 1 and false as 0. Returns null when fewer than two
+//     targets are included.
 //   - **pass_at_k**: Estimated probability that at least one of k attempts at a task
 //     succeeds. Requires boolean scores, k, and per. It counts true scores as
 //     successes, so it rejects a scorer version whose higher_is_better is false,
 //     where true is the bad outcome.
+//   - **equality_rate**: Fraction of paired targets whose candidate and reference
+//     scores are equal. Boolean, integer, or string scores of one type.
+//   - **mean_absolute_error**: Mean of the absolute difference between the candidate
+//     and reference scores over paired targets. Integer or number scores, which may
+//     mix.
+//   - **cohen_kappa**: Cohen's kappa between the candidate and reference scores over
+//     paired targets, which corrects agreement for chance. Boolean, integer, or
+//     string scores of one type, with at most 64 distinct values on each side of a
+//     group. Null when chance agreement is 1.
 //
 // For pass_at_k, per identifies each task. A task with n attempts and c true
 // scores contributes 1 - C(n-c, k) / C(n, k), and the result averages the tasks.
 // The result is null when a task has fewer than k attempts.
+//
+// equality_rate, mean_absolute_error, and cohen_kappa compare scorer_version_id,
+// the candidate, with reference_scorer_version_id. A target is paired when both
+// have a non-null latest visible score.
 type EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation string
 
 const (
-	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationMean    EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "mean"
-	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationSum     EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "sum"
-	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationMin     EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "min"
-	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationMax     EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "max"
-	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationCount   EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "count"
-	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationPassAtK EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "pass_at_k"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationMean              EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "mean"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationSum               EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "sum"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationMin               EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "min"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationMax               EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "max"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationCount             EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "count"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationStddev            EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "stddev"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationPassAtK           EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "pass_at_k"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationEqualityRate      EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "equality_rate"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationMeanAbsoluteError EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "mean_absolute_error"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationCohenKappa        EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation = "cohen_kappa"
 )
 
 func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation) IsKnown() bool {
@@ -1440,7 +1786,11 @@ func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation
 		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationMin,
 		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationMax,
 		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationCount,
-		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationPassAtK:
+		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationStddev,
+		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationPassAtK,
+		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationEqualityRate,
+		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationMeanAbsoluteError,
+		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregationCohenKappa:
 		return true
 	}
 	return false
@@ -1449,14 +1799,15 @@ func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsAggregation
 // How to handle a target with no non-null latest visible score. A target is a
 // case, or a trajectory in a trajectory query.
 //
-//   - **skip**: Exclude the target. A mean divides by the number of scored targets,
-//     and pass_at_k does not count it as an attempt. This also applies when missing
-//     is omitted.
-//   - **zero**: Include the target as 0, or false for boolean scores. A mean divides
-//     by every target in the group, and pass_at_k counts it as a failed attempt.
+//   - **skip**: Exclude the target. A mean or stddev uses only scored targets, and
+//     pass_at_k does not count it as an attempt. This also applies when missing is
+//     omitted.
+//   - **zero**: Include the target as 0, or false for boolean scores. A mean or
+//     stddev includes every target in the group, and pass_at_k counts it as a failed
+//     attempt.
 //
-// Only mean, sum, and pass_at_k support zero. min, max, and count accept only
-// skip.
+// Only mean, sum, stddev, and pass_at_k support zero. min, max, and count accept
+// only skip.
 type EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsMissing string
 
 const (
@@ -1474,11 +1825,11 @@ func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsMissing) Is
 }
 
 // Column that identifies the task for each case, or for each trajectory in a
-// trajectory query, such as an input task field.
+// trajectory query, such as an input task field or, in a case query, example_key.
 //
 //   - Required for pass_at_k and rejected for other aggregations.
 //   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-//     or tags.
+//     tags, or trajectory_variant.
 //   - Targets with no value in this column form one task.
 //   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 //     the result row limit.
@@ -1522,33 +1873,37 @@ func (r *EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPer) Unmar
 //
 // Possible runtime types of the union are
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerVariantEvaluationColumn],
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerDatasetFieldEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerScoreEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerDepthEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerParentTrajectoryIDEvaluationColumn],
-// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTagsEvaluationColumn].
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTagsEvaluationColumn],
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumn].
 func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPer) AsUnion() EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerUnion {
 	return r.union
 }
 
 // Column that identifies the task for each case, or for each trajectory in a
-// trajectory query, such as an input task field.
+// trajectory query, such as an input task field or, in a case query, example_key.
 //
 //   - Required for pass_at_k and rejected for other aggregations.
 //   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-//     or tags.
+//     tags, or trajectory_variant.
 //   - Targets with no value in this column form one task.
 //   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 //     the result row limit.
 //
 // Union satisfied by
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerVariantEvaluationColumn],
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerDatasetFieldEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerScoreEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerDepthEvaluationColumn],
-// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerParentTrajectoryIDEvaluationColumn]
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerParentTrajectoryIDEvaluationColumn],
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTagsEvaluationColumn]
 // or
-// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTagsEvaluationColumn].
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumn].
 type EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerUnion interface {
 	implementsEvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPer()
 }
@@ -1563,6 +1918,13 @@ func init() {
 				EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerVariantEvaluationColumn{},
 			),
 			DiscriminatorValue: "variant",
+		},
+		apijson.UnionVariant{
+			TypeFilter: gjson.JSON,
+			Type: reflect.TypeOf(
+				EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumn{},
+			),
+			DiscriminatorValue: "example_key",
 		},
 		apijson.UnionVariant{
 			TypeFilter: gjson.JSON,
@@ -1598,6 +1960,13 @@ func init() {
 				EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTagsEvaluationColumn{},
 			),
 			DiscriminatorValue: "tags",
+		},
+		apijson.UnionVariant{
+			TypeFilter: gjson.JSON,
+			Type: reflect.TypeOf(
+				EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumn{},
+			),
+			DiscriminatorValue: "trajectory_variant",
 		},
 	)
 }
@@ -1638,6 +2007,48 @@ const (
 func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerVariantEvaluationColumnKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerVariantEvaluationColumnKindVariant:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
+type EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumn struct {
+	Kind EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumn]
+type evaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumn) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumn) implementsEvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPer() {
+}
+
+type EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumnKind string
+
+const (
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumnKindExampleKey EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumnKind = "example_key"
+)
+
+func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerExampleKeyEvaluationColumnKindExampleKey:
 		return true
 	}
 	return false
@@ -1879,25 +2290,72 @@ func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTagsEval
 	return false
 }
 
+// Trajectory queries only. Groups by the trajectory attempt variant, independently
+// of its root case.
+type EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumn struct {
+	Kind EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumn]
+type evaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumn) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumn) implementsEvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPer() {
+}
+
+type EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind string
+
+const (
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumnKindTrajectoryVariant EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind = "trajectory_variant"
+)
+
+func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerTrajectoryVariantEvaluationColumnKindTrajectoryVariant:
+		return true
+	}
+	return false
+}
+
 type EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKind string
 
 const (
 	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindVariant            EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKind = "variant"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindExampleKey         EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKind = "example_key"
 	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindDatasetField       EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKind = "dataset_field"
 	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindScore              EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKind = "score"
 	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindDepth              EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKind = "depth"
 	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindParentTrajectoryID EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKind = "parent_trajectory_id"
 	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindTags               EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKind = "tags"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindTrajectoryVariant  EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKind = "trajectory_variant"
 )
 
 func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindVariant,
+		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindExampleKey,
 		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindDatasetField,
 		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindScore,
 		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindDepth,
 		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindParentTrajectoryID,
-		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindTags:
+		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindTags,
+		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerKindTrajectoryVariant:
 		return true
 	}
 	return false
@@ -1920,8 +2378,28 @@ func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsPerSource) 
 	return false
 }
 
-// Trajectory queries only. Groups by depth, an integer that is 0 for a top-level
-// trajectory.
+// Omit or use case to give each case equal weight. example_key gives each task
+// equal weight by averaging the means for its example keys. Each case without an
+// example key counts as its own task. Only means on cases support example_key
+// weighting. missing must be skip or omitted. The query cannot also have min, max,
+// stddev, or a paired metric. Results are recomputed on every read.
+type EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsWeight string
+
+const (
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsWeightCase       EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsWeight = "case"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsWeightExampleKey EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsWeight = "example_key"
+)
+
+func (r EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsWeight) IsKnown() bool {
+	switch r {
+	case EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsWeightCase,
+		EvaluationQueryListResponseEvaluationQueriesDefinitionMetricsWeightExampleKey:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
 type EvaluationQueryListResponseEvaluationQueriesDefinitionGroupBy struct {
 	Kind EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKind `json:"kind" api:"required"`
 	// Name of the input or output field to use as a column.
@@ -1962,26 +2440,29 @@ func (r *EvaluationQueryListResponseEvaluationQueriesDefinitionGroupBy) Unmarsha
 //
 // Possible runtime types of the union are
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByVariantEvaluationColumn],
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByDatasetFieldEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByScoreEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByDepthEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByParentTrajectoryIDEvaluationColumn],
-// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTagsEvaluationColumn].
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTagsEvaluationColumn],
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumn].
 func (r EvaluationQueryListResponseEvaluationQueriesDefinitionGroupBy) AsUnion() EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByUnion {
 	return r.union
 }
 
-// Trajectory queries only. Groups by depth, an integer that is 0 for a top-level
-// trajectory.
+// Case queries only. Uses the case's example key.
 //
 // Union satisfied by
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByVariantEvaluationColumn],
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByDatasetFieldEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByScoreEvaluationColumn],
 // [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByDepthEvaluationColumn],
-// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByParentTrajectoryIDEvaluationColumn]
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByParentTrajectoryIDEvaluationColumn],
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTagsEvaluationColumn]
 // or
-// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTagsEvaluationColumn].
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumn].
 type EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByUnion interface {
 	implementsEvaluationQueryListResponseEvaluationQueriesDefinitionGroupBy()
 }
@@ -1996,6 +2477,13 @@ func init() {
 				EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByVariantEvaluationColumn{},
 			),
 			DiscriminatorValue: "variant",
+		},
+		apijson.UnionVariant{
+			TypeFilter: gjson.JSON,
+			Type: reflect.TypeOf(
+				EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumn{},
+			),
+			DiscriminatorValue: "example_key",
 		},
 		apijson.UnionVariant{
 			TypeFilter: gjson.JSON,
@@ -2031,6 +2519,13 @@ func init() {
 				EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTagsEvaluationColumn{},
 			),
 			DiscriminatorValue: "tags",
+		},
+		apijson.UnionVariant{
+			TypeFilter: gjson.JSON,
+			Type: reflect.TypeOf(
+				EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumn{},
+			),
+			DiscriminatorValue: "trajectory_variant",
 		},
 	)
 }
@@ -2071,6 +2566,48 @@ const (
 func (r EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByVariantEvaluationColumnKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByVariantEvaluationColumnKindVariant:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
+type EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumn struct {
+	Kind EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumn]
+type evaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumn) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumn) implementsEvaluationQueryListResponseEvaluationQueriesDefinitionGroupBy() {
+}
+
+type EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumnKind string
+
+const (
+	EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumnKindExampleKey EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumnKind = "example_key"
+)
+
+func (r EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByExampleKeyEvaluationColumnKindExampleKey:
 		return true
 	}
 	return false
@@ -2312,25 +2849,72 @@ func (r EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTagsEvaluat
 	return false
 }
 
+// Trajectory queries only. Groups by the trajectory attempt variant, independently
+// of its root case.
+type EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumn struct {
+	Kind EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumn]
+type evaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumn) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumn) implementsEvaluationQueryListResponseEvaluationQueriesDefinitionGroupBy() {
+}
+
+type EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumnKind string
+
+const (
+	EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumnKindTrajectoryVariant EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumnKind = "trajectory_variant"
+)
+
+func (r EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByTrajectoryVariantEvaluationColumnKindTrajectoryVariant:
+		return true
+	}
+	return false
+}
+
 type EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKind string
 
 const (
 	EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindVariant            EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKind = "variant"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindExampleKey         EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKind = "example_key"
 	EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindDatasetField       EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKind = "dataset_field"
 	EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindScore              EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKind = "score"
 	EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindDepth              EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKind = "depth"
 	EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindParentTrajectoryID EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKind = "parent_trajectory_id"
 	EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindTags               EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKind = "tags"
+	EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindTrajectoryVariant  EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKind = "trajectory_variant"
 )
 
 func (r EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindVariant,
+		EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindExampleKey,
 		EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindDatasetField,
 		EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindScore,
 		EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindDepth,
 		EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindParentTrajectoryID,
-		EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindTags:
+		EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindTags,
+		EvaluationQueryListResponseEvaluationQueriesDefinitionGroupByKindTrajectoryVariant:
 		return true
 	}
 	return false
@@ -2417,8 +3001,13 @@ func (r evaluationQueryGetResponseJSON) RawJSON() string {
 
 type EvaluationQueryGetResponseDefinition struct {
 	Metrics []EvaluationQueryGetResponseDefinitionMetric `json:"metrics" api:"required"`
-	// Stored definition version. Always present in responses.
+	// Stored definition version. For new definitions: Version 7 uses trajectory
+	// filters or grouping by trajectory_variant. Version 6 uses stddev. Version 5 uses
+	// example-key weighting. Version 4 uses a case filter without weighting. Version 3
+	// otherwise uses example_key in group_by or as the per column for pass_at_k. Other
+	// definitions stay at version 2.
 	V       int64                                         `json:"v"        api:"required"`
+	Filter  string                                        `json:"filter"`
 	GroupBy []EvaluationQueryGetResponseDefinitionGroupBy `json:"group_by"`
 	// Absent for a query over cases.
 	TargetKind EvaluationQueryGetResponseDefinitionTargetKind `json:"target_kind"`
@@ -2430,6 +3019,7 @@ type EvaluationQueryGetResponseDefinition struct {
 type evaluationQueryGetResponseDefinitionJSON struct {
 	Metrics     apijson.Field
 	V           apijson.Field
+	Filter      apijson.Field
 	GroupBy     apijson.Field
 	TargetKind  apijson.Field
 	raw         string
@@ -2456,14 +3046,30 @@ type EvaluationQueryGetResponseDefinitionMetric struct {
 	//     Strings compare lexicographically.
 	//   - **count**: Number of non-null integer, number, boolean, or string scores. Zero
 	//     and false are counted.
+	//   - **stddev**: Sample standard deviation of integer or number scores, or of
+	//     boolean scores with true as 1 and false as 0. Returns null when fewer than two
+	//     targets are included.
 	//   - **pass_at_k**: Estimated probability that at least one of k attempts at a task
 	//     succeeds. Requires boolean scores, k, and per. It counts true scores as
 	//     successes, so it rejects a scorer version whose higher_is_better is false,
 	//     where true is the bad outcome.
+	//   - **equality_rate**: Fraction of paired targets whose candidate and reference
+	//     scores are equal. Boolean, integer, or string scores of one type.
+	//   - **mean_absolute_error**: Mean of the absolute difference between the candidate
+	//     and reference scores over paired targets. Integer or number scores, which may
+	//     mix.
+	//   - **cohen_kappa**: Cohen's kappa between the candidate and reference scores over
+	//     paired targets, which corrects agreement for chance. Boolean, integer, or
+	//     string scores of one type, with at most 64 distinct values on each side of a
+	//     group. Null when chance agreement is 1.
 	//
 	// For pass_at_k, per identifies each task. A task with n attempts and c true
 	// scores contributes 1 - C(n-c, k) / C(n, k), and the result averages the tasks.
 	// The result is null when a task has fewer than k attempts.
+	//
+	// equality_rate, mean_absolute_error, and cohen_kappa compare scorer_version_id,
+	// the candidate, with reference_scorer_version_id. A target is paired when both
+	// have a non-null latest visible score.
 	Aggregation EvaluationQueryGetResponseDefinitionMetricsAggregation `json:"aggregation" api:"required"`
 	// Unique name for this metric within the query. Result cells use this name.
 	Name string `json:"name" api:"required"`
@@ -2476,39 +3082,52 @@ type EvaluationQueryGetResponseDefinitionMetric struct {
 	// How to handle a target with no non-null latest visible score. A target is a
 	// case, or a trajectory in a trajectory query.
 	//
-	//   - **skip**: Exclude the target. A mean divides by the number of scored targets,
-	//     and pass_at_k does not count it as an attempt. This also applies when missing
-	//     is omitted.
-	//   - **zero**: Include the target as 0, or false for boolean scores. A mean divides
-	//     by every target in the group, and pass_at_k counts it as a failed attempt.
+	//   - **skip**: Exclude the target. A mean or stddev uses only scored targets, and
+	//     pass_at_k does not count it as an attempt. This also applies when missing is
+	//     omitted.
+	//   - **zero**: Include the target as 0, or false for boolean scores. A mean or
+	//     stddev includes every target in the group, and pass_at_k counts it as a failed
+	//     attempt.
 	//
-	// Only mean, sum, and pass_at_k support zero. min, max, and count accept only
-	// skip.
+	// Only mean, sum, stddev, and pass_at_k support zero. min, max, and count accept
+	// only skip.
 	Missing EvaluationQueryGetResponseDefinitionMetricsMissing `json:"missing"`
 	// Column that identifies the task for each case, or for each trajectory in a
-	// trajectory query, such as an input task field.
+	// trajectory query, such as an input task field or, in a case query, example_key.
 	//
 	//   - Required for pass_at_k and rejected for other aggregations.
 	//   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-	//     or tags.
+	//     tags, or trajectory_variant.
 	//   - Targets with no value in this column form one task.
 	//   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 	//     the result row limit.
-	Per  EvaluationQueryGetResponseDefinitionMetricsPer `json:"per"`
-	JSON evaluationQueryGetResponseDefinitionMetricJSON `json:"-"`
+	Per EvaluationQueryGetResponseDefinitionMetricsPer `json:"per"`
+	// Version of the scorer whose values a paired aggregation compares with
+	// scorer_version_id, such as human labels. Required for equality_rate,
+	// mean_absolute_error, and cohen_kappa, and rejected for other aggregations.
+	ReferenceScorerVersionID string `json:"reference_scorer_version_id" format:"uuid"`
+	// Omit or use case to give each case equal weight. example_key gives each task
+	// equal weight by averaging the means for its example keys. Each case without an
+	// example key counts as its own task. Only means on cases support example_key
+	// weighting. missing must be skip or omitted. The query cannot also have min, max,
+	// stddev, or a paired metric. Results are recomputed on every read.
+	Weight EvaluationQueryGetResponseDefinitionMetricsWeight `json:"weight"`
+	JSON   evaluationQueryGetResponseDefinitionMetricJSON    `json:"-"`
 }
 
 // evaluationQueryGetResponseDefinitionMetricJSON contains the JSON metadata for
 // the struct [EvaluationQueryGetResponseDefinitionMetric]
 type evaluationQueryGetResponseDefinitionMetricJSON struct {
-	Aggregation     apijson.Field
-	Name            apijson.Field
-	ScorerVersionID apijson.Field
-	K               apijson.Field
-	Missing         apijson.Field
-	Per             apijson.Field
-	raw             string
-	ExtraFields     map[string]apijson.Field
+	Aggregation              apijson.Field
+	Name                     apijson.Field
+	ScorerVersionID          apijson.Field
+	K                        apijson.Field
+	Missing                  apijson.Field
+	Per                      apijson.Field
+	ReferenceScorerVersionID apijson.Field
+	Weight                   apijson.Field
+	raw                      string
+	ExtraFields              map[string]apijson.Field
 }
 
 func (r *EvaluationQueryGetResponseDefinitionMetric) UnmarshalJSON(data []byte) (err error) {
@@ -2530,23 +3149,43 @@ func (r evaluationQueryGetResponseDefinitionMetricJSON) RawJSON() string {
 //     Strings compare lexicographically.
 //   - **count**: Number of non-null integer, number, boolean, or string scores. Zero
 //     and false are counted.
+//   - **stddev**: Sample standard deviation of integer or number scores, or of
+//     boolean scores with true as 1 and false as 0. Returns null when fewer than two
+//     targets are included.
 //   - **pass_at_k**: Estimated probability that at least one of k attempts at a task
 //     succeeds. Requires boolean scores, k, and per. It counts true scores as
 //     successes, so it rejects a scorer version whose higher_is_better is false,
 //     where true is the bad outcome.
+//   - **equality_rate**: Fraction of paired targets whose candidate and reference
+//     scores are equal. Boolean, integer, or string scores of one type.
+//   - **mean_absolute_error**: Mean of the absolute difference between the candidate
+//     and reference scores over paired targets. Integer or number scores, which may
+//     mix.
+//   - **cohen_kappa**: Cohen's kappa between the candidate and reference scores over
+//     paired targets, which corrects agreement for chance. Boolean, integer, or
+//     string scores of one type, with at most 64 distinct values on each side of a
+//     group. Null when chance agreement is 1.
 //
 // For pass_at_k, per identifies each task. A task with n attempts and c true
 // scores contributes 1 - C(n-c, k) / C(n, k), and the result averages the tasks.
 // The result is null when a task has fewer than k attempts.
+//
+// equality_rate, mean_absolute_error, and cohen_kappa compare scorer_version_id,
+// the candidate, with reference_scorer_version_id. A target is paired when both
+// have a non-null latest visible score.
 type EvaluationQueryGetResponseDefinitionMetricsAggregation string
 
 const (
-	EvaluationQueryGetResponseDefinitionMetricsAggregationMean    EvaluationQueryGetResponseDefinitionMetricsAggregation = "mean"
-	EvaluationQueryGetResponseDefinitionMetricsAggregationSum     EvaluationQueryGetResponseDefinitionMetricsAggregation = "sum"
-	EvaluationQueryGetResponseDefinitionMetricsAggregationMin     EvaluationQueryGetResponseDefinitionMetricsAggregation = "min"
-	EvaluationQueryGetResponseDefinitionMetricsAggregationMax     EvaluationQueryGetResponseDefinitionMetricsAggregation = "max"
-	EvaluationQueryGetResponseDefinitionMetricsAggregationCount   EvaluationQueryGetResponseDefinitionMetricsAggregation = "count"
-	EvaluationQueryGetResponseDefinitionMetricsAggregationPassAtK EvaluationQueryGetResponseDefinitionMetricsAggregation = "pass_at_k"
+	EvaluationQueryGetResponseDefinitionMetricsAggregationMean              EvaluationQueryGetResponseDefinitionMetricsAggregation = "mean"
+	EvaluationQueryGetResponseDefinitionMetricsAggregationSum               EvaluationQueryGetResponseDefinitionMetricsAggregation = "sum"
+	EvaluationQueryGetResponseDefinitionMetricsAggregationMin               EvaluationQueryGetResponseDefinitionMetricsAggregation = "min"
+	EvaluationQueryGetResponseDefinitionMetricsAggregationMax               EvaluationQueryGetResponseDefinitionMetricsAggregation = "max"
+	EvaluationQueryGetResponseDefinitionMetricsAggregationCount             EvaluationQueryGetResponseDefinitionMetricsAggregation = "count"
+	EvaluationQueryGetResponseDefinitionMetricsAggregationStddev            EvaluationQueryGetResponseDefinitionMetricsAggregation = "stddev"
+	EvaluationQueryGetResponseDefinitionMetricsAggregationPassAtK           EvaluationQueryGetResponseDefinitionMetricsAggregation = "pass_at_k"
+	EvaluationQueryGetResponseDefinitionMetricsAggregationEqualityRate      EvaluationQueryGetResponseDefinitionMetricsAggregation = "equality_rate"
+	EvaluationQueryGetResponseDefinitionMetricsAggregationMeanAbsoluteError EvaluationQueryGetResponseDefinitionMetricsAggregation = "mean_absolute_error"
+	EvaluationQueryGetResponseDefinitionMetricsAggregationCohenKappa        EvaluationQueryGetResponseDefinitionMetricsAggregation = "cohen_kappa"
 )
 
 func (r EvaluationQueryGetResponseDefinitionMetricsAggregation) IsKnown() bool {
@@ -2556,7 +3195,11 @@ func (r EvaluationQueryGetResponseDefinitionMetricsAggregation) IsKnown() bool {
 		EvaluationQueryGetResponseDefinitionMetricsAggregationMin,
 		EvaluationQueryGetResponseDefinitionMetricsAggregationMax,
 		EvaluationQueryGetResponseDefinitionMetricsAggregationCount,
-		EvaluationQueryGetResponseDefinitionMetricsAggregationPassAtK:
+		EvaluationQueryGetResponseDefinitionMetricsAggregationStddev,
+		EvaluationQueryGetResponseDefinitionMetricsAggregationPassAtK,
+		EvaluationQueryGetResponseDefinitionMetricsAggregationEqualityRate,
+		EvaluationQueryGetResponseDefinitionMetricsAggregationMeanAbsoluteError,
+		EvaluationQueryGetResponseDefinitionMetricsAggregationCohenKappa:
 		return true
 	}
 	return false
@@ -2565,14 +3208,15 @@ func (r EvaluationQueryGetResponseDefinitionMetricsAggregation) IsKnown() bool {
 // How to handle a target with no non-null latest visible score. A target is a
 // case, or a trajectory in a trajectory query.
 //
-//   - **skip**: Exclude the target. A mean divides by the number of scored targets,
-//     and pass_at_k does not count it as an attempt. This also applies when missing
-//     is omitted.
-//   - **zero**: Include the target as 0, or false for boolean scores. A mean divides
-//     by every target in the group, and pass_at_k counts it as a failed attempt.
+//   - **skip**: Exclude the target. A mean or stddev uses only scored targets, and
+//     pass_at_k does not count it as an attempt. This also applies when missing is
+//     omitted.
+//   - **zero**: Include the target as 0, or false for boolean scores. A mean or
+//     stddev includes every target in the group, and pass_at_k counts it as a failed
+//     attempt.
 //
-// Only mean, sum, and pass_at_k support zero. min, max, and count accept only
-// skip.
+// Only mean, sum, stddev, and pass_at_k support zero. min, max, and count accept
+// only skip.
 type EvaluationQueryGetResponseDefinitionMetricsMissing string
 
 const (
@@ -2589,11 +3233,11 @@ func (r EvaluationQueryGetResponseDefinitionMetricsMissing) IsKnown() bool {
 }
 
 // Column that identifies the task for each case, or for each trajectory in a
-// trajectory query, such as an input task field.
+// trajectory query, such as an input task field or, in a case query, example_key.
 //
 //   - Required for pass_at_k and rejected for other aggregations.
 //   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-//     or tags.
+//     tags, or trajectory_variant.
 //   - Targets with no value in this column form one task.
 //   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 //     the result row limit.
@@ -2635,32 +3279,36 @@ func (r *EvaluationQueryGetResponseDefinitionMetricsPer) UnmarshalJSON(data []by
 //
 // Possible runtime types of the union are
 // [EvaluationQueryGetResponseDefinitionMetricsPerVariantEvaluationColumn],
+// [EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionMetricsPerDatasetFieldEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionMetricsPerScoreEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionMetricsPerDepthEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionMetricsPerParentTrajectoryIDEvaluationColumn],
-// [EvaluationQueryGetResponseDefinitionMetricsPerTagsEvaluationColumn].
+// [EvaluationQueryGetResponseDefinitionMetricsPerTagsEvaluationColumn],
+// [EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn].
 func (r EvaluationQueryGetResponseDefinitionMetricsPer) AsUnion() EvaluationQueryGetResponseDefinitionMetricsPerUnion {
 	return r.union
 }
 
 // Column that identifies the task for each case, or for each trajectory in a
-// trajectory query, such as an input task field.
+// trajectory query, such as an input task field or, in a case query, example_key.
 //
 //   - Required for pass_at_k and rejected for other aggregations.
 //   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-//     or tags.
+//     tags, or trajectory_variant.
 //   - Targets with no value in this column form one task.
 //   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 //     the result row limit.
 //
 // Union satisfied by
 // [EvaluationQueryGetResponseDefinitionMetricsPerVariantEvaluationColumn],
+// [EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionMetricsPerDatasetFieldEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionMetricsPerScoreEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionMetricsPerDepthEvaluationColumn],
-// [EvaluationQueryGetResponseDefinitionMetricsPerParentTrajectoryIDEvaluationColumn]
-// or [EvaluationQueryGetResponseDefinitionMetricsPerTagsEvaluationColumn].
+// [EvaluationQueryGetResponseDefinitionMetricsPerParentTrajectoryIDEvaluationColumn],
+// [EvaluationQueryGetResponseDefinitionMetricsPerTagsEvaluationColumn] or
+// [EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn].
 type EvaluationQueryGetResponseDefinitionMetricsPerUnion interface {
 	implementsEvaluationQueryGetResponseDefinitionMetricsPer()
 }
@@ -2673,6 +3321,13 @@ func init() {
 			TypeFilter:         gjson.JSON,
 			Type:               reflect.TypeOf(EvaluationQueryGetResponseDefinitionMetricsPerVariantEvaluationColumn{}),
 			DiscriminatorValue: "variant",
+		},
+		apijson.UnionVariant{
+			TypeFilter: gjson.JSON,
+			Type: reflect.TypeOf(
+				EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumn{},
+			),
+			DiscriminatorValue: "example_key",
 		},
 		apijson.UnionVariant{
 			TypeFilter: gjson.JSON,
@@ -2702,6 +3357,13 @@ func init() {
 			TypeFilter:         gjson.JSON,
 			Type:               reflect.TypeOf(EvaluationQueryGetResponseDefinitionMetricsPerTagsEvaluationColumn{}),
 			DiscriminatorValue: "tags",
+		},
+		apijson.UnionVariant{
+			TypeFilter: gjson.JSON,
+			Type: reflect.TypeOf(
+				EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn{},
+			),
+			DiscriminatorValue: "trajectory_variant",
 		},
 	)
 }
@@ -2740,6 +3402,48 @@ const (
 func (r EvaluationQueryGetResponseDefinitionMetricsPerVariantEvaluationColumnKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryGetResponseDefinitionMetricsPerVariantEvaluationColumnKindVariant:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
+type EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumn struct {
+	Kind EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumn]
+type evaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumn) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumn) implementsEvaluationQueryGetResponseDefinitionMetricsPer() {
+}
+
+type EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumnKind string
+
+const (
+	EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumnKindExampleKey EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumnKind = "example_key"
+)
+
+func (r EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryGetResponseDefinitionMetricsPerExampleKeyEvaluationColumnKindExampleKey:
 		return true
 	}
 	return false
@@ -2975,25 +3679,72 @@ func (r EvaluationQueryGetResponseDefinitionMetricsPerTagsEvaluationColumnKind) 
 	return false
 }
 
+// Trajectory queries only. Groups by the trajectory attempt variant, independently
+// of its root case.
+type EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn struct {
+	Kind EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn]
+type evaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumn) implementsEvaluationQueryGetResponseDefinitionMetricsPer() {
+}
+
+type EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind string
+
+const (
+	EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKindTrajectoryVariant EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind = "trajectory_variant"
+)
+
+func (r EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryGetResponseDefinitionMetricsPerTrajectoryVariantEvaluationColumnKindTrajectoryVariant:
+		return true
+	}
+	return false
+}
+
 type EvaluationQueryGetResponseDefinitionMetricsPerKind string
 
 const (
 	EvaluationQueryGetResponseDefinitionMetricsPerKindVariant            EvaluationQueryGetResponseDefinitionMetricsPerKind = "variant"
+	EvaluationQueryGetResponseDefinitionMetricsPerKindExampleKey         EvaluationQueryGetResponseDefinitionMetricsPerKind = "example_key"
 	EvaluationQueryGetResponseDefinitionMetricsPerKindDatasetField       EvaluationQueryGetResponseDefinitionMetricsPerKind = "dataset_field"
 	EvaluationQueryGetResponseDefinitionMetricsPerKindScore              EvaluationQueryGetResponseDefinitionMetricsPerKind = "score"
 	EvaluationQueryGetResponseDefinitionMetricsPerKindDepth              EvaluationQueryGetResponseDefinitionMetricsPerKind = "depth"
 	EvaluationQueryGetResponseDefinitionMetricsPerKindParentTrajectoryID EvaluationQueryGetResponseDefinitionMetricsPerKind = "parent_trajectory_id"
 	EvaluationQueryGetResponseDefinitionMetricsPerKindTags               EvaluationQueryGetResponseDefinitionMetricsPerKind = "tags"
+	EvaluationQueryGetResponseDefinitionMetricsPerKindTrajectoryVariant  EvaluationQueryGetResponseDefinitionMetricsPerKind = "trajectory_variant"
 )
 
 func (r EvaluationQueryGetResponseDefinitionMetricsPerKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryGetResponseDefinitionMetricsPerKindVariant,
+		EvaluationQueryGetResponseDefinitionMetricsPerKindExampleKey,
 		EvaluationQueryGetResponseDefinitionMetricsPerKindDatasetField,
 		EvaluationQueryGetResponseDefinitionMetricsPerKindScore,
 		EvaluationQueryGetResponseDefinitionMetricsPerKindDepth,
 		EvaluationQueryGetResponseDefinitionMetricsPerKindParentTrajectoryID,
-		EvaluationQueryGetResponseDefinitionMetricsPerKindTags:
+		EvaluationQueryGetResponseDefinitionMetricsPerKindTags,
+		EvaluationQueryGetResponseDefinitionMetricsPerKindTrajectoryVariant:
 		return true
 	}
 	return false
@@ -3016,8 +3767,28 @@ func (r EvaluationQueryGetResponseDefinitionMetricsPerSource) IsKnown() bool {
 	return false
 }
 
-// Trajectory queries only. Groups by depth, an integer that is 0 for a top-level
-// trajectory.
+// Omit or use case to give each case equal weight. example_key gives each task
+// equal weight by averaging the means for its example keys. Each case without an
+// example key counts as its own task. Only means on cases support example_key
+// weighting. missing must be skip or omitted. The query cannot also have min, max,
+// stddev, or a paired metric. Results are recomputed on every read.
+type EvaluationQueryGetResponseDefinitionMetricsWeight string
+
+const (
+	EvaluationQueryGetResponseDefinitionMetricsWeightCase       EvaluationQueryGetResponseDefinitionMetricsWeight = "case"
+	EvaluationQueryGetResponseDefinitionMetricsWeightExampleKey EvaluationQueryGetResponseDefinitionMetricsWeight = "example_key"
+)
+
+func (r EvaluationQueryGetResponseDefinitionMetricsWeight) IsKnown() bool {
+	switch r {
+	case EvaluationQueryGetResponseDefinitionMetricsWeightCase,
+		EvaluationQueryGetResponseDefinitionMetricsWeightExampleKey:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
 type EvaluationQueryGetResponseDefinitionGroupBy struct {
 	Kind EvaluationQueryGetResponseDefinitionGroupByKind `json:"kind" api:"required"`
 	// Name of the input or output field to use as a column.
@@ -3056,25 +3827,28 @@ func (r *EvaluationQueryGetResponseDefinitionGroupBy) UnmarshalJSON(data []byte)
 //
 // Possible runtime types of the union are
 // [EvaluationQueryGetResponseDefinitionGroupByVariantEvaluationColumn],
+// [EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionGroupByDatasetFieldEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionGroupByScoreEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionGroupByDepthEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionGroupByParentTrajectoryIDEvaluationColumn],
-// [EvaluationQueryGetResponseDefinitionGroupByTagsEvaluationColumn].
+// [EvaluationQueryGetResponseDefinitionGroupByTagsEvaluationColumn],
+// [EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumn].
 func (r EvaluationQueryGetResponseDefinitionGroupBy) AsUnion() EvaluationQueryGetResponseDefinitionGroupByUnion {
 	return r.union
 }
 
-// Trajectory queries only. Groups by depth, an integer that is 0 for a top-level
-// trajectory.
+// Case queries only. Uses the case's example key.
 //
 // Union satisfied by
 // [EvaluationQueryGetResponseDefinitionGroupByVariantEvaluationColumn],
+// [EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionGroupByDatasetFieldEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionGroupByScoreEvaluationColumn],
 // [EvaluationQueryGetResponseDefinitionGroupByDepthEvaluationColumn],
-// [EvaluationQueryGetResponseDefinitionGroupByParentTrajectoryIDEvaluationColumn]
-// or [EvaluationQueryGetResponseDefinitionGroupByTagsEvaluationColumn].
+// [EvaluationQueryGetResponseDefinitionGroupByParentTrajectoryIDEvaluationColumn],
+// [EvaluationQueryGetResponseDefinitionGroupByTagsEvaluationColumn] or
+// [EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumn].
 type EvaluationQueryGetResponseDefinitionGroupByUnion interface {
 	implementsEvaluationQueryGetResponseDefinitionGroupBy()
 }
@@ -3087,6 +3861,11 @@ func init() {
 			TypeFilter:         gjson.JSON,
 			Type:               reflect.TypeOf(EvaluationQueryGetResponseDefinitionGroupByVariantEvaluationColumn{}),
 			DiscriminatorValue: "variant",
+		},
+		apijson.UnionVariant{
+			TypeFilter:         gjson.JSON,
+			Type:               reflect.TypeOf(EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumn{}),
+			DiscriminatorValue: "example_key",
 		},
 		apijson.UnionVariant{
 			TypeFilter: gjson.JSON,
@@ -3116,6 +3895,13 @@ func init() {
 			TypeFilter:         gjson.JSON,
 			Type:               reflect.TypeOf(EvaluationQueryGetResponseDefinitionGroupByTagsEvaluationColumn{}),
 			DiscriminatorValue: "tags",
+		},
+		apijson.UnionVariant{
+			TypeFilter: gjson.JSON,
+			Type: reflect.TypeOf(
+				EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumn{},
+			),
+			DiscriminatorValue: "trajectory_variant",
 		},
 	)
 }
@@ -3154,6 +3940,46 @@ const (
 func (r EvaluationQueryGetResponseDefinitionGroupByVariantEvaluationColumnKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryGetResponseDefinitionGroupByVariantEvaluationColumnKindVariant:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
+type EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumn struct {
+	Kind EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumn]
+type evaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumn) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumn) implementsEvaluationQueryGetResponseDefinitionGroupBy() {
+}
+
+type EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumnKind string
+
+const (
+	EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumnKindExampleKey EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumnKind = "example_key"
+)
+
+func (r EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryGetResponseDefinitionGroupByExampleKeyEvaluationColumnKindExampleKey:
 		return true
 	}
 	return false
@@ -3389,25 +4215,72 @@ func (r EvaluationQueryGetResponseDefinitionGroupByTagsEvaluationColumnKind) IsK
 	return false
 }
 
+// Trajectory queries only. Groups by the trajectory attempt variant, independently
+// of its root case.
+type EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumn struct {
+	Kind EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKind `json:"kind" api:"required"`
+	JSON evaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumnJSON `json:"-"`
+}
+
+// evaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumnJSON
+// contains the JSON metadata for the struct
+// [EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumn]
+type evaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumnJSON struct {
+	Kind        apijson.Field
+	raw         string
+	ExtraFields map[string]apijson.Field
+}
+
+func (r *EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumn) UnmarshalJSON(
+	data []byte,
+) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumnJSON) RawJSON() string {
+	return r.raw
+}
+
+func (r EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumn) implementsEvaluationQueryGetResponseDefinitionGroupBy() {
+}
+
+type EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKind string
+
+const (
+	EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKindTrajectoryVariant EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKind = "trajectory_variant"
+)
+
+func (r EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryGetResponseDefinitionGroupByTrajectoryVariantEvaluationColumnKindTrajectoryVariant:
+		return true
+	}
+	return false
+}
+
 type EvaluationQueryGetResponseDefinitionGroupByKind string
 
 const (
 	EvaluationQueryGetResponseDefinitionGroupByKindVariant            EvaluationQueryGetResponseDefinitionGroupByKind = "variant"
+	EvaluationQueryGetResponseDefinitionGroupByKindExampleKey         EvaluationQueryGetResponseDefinitionGroupByKind = "example_key"
 	EvaluationQueryGetResponseDefinitionGroupByKindDatasetField       EvaluationQueryGetResponseDefinitionGroupByKind = "dataset_field"
 	EvaluationQueryGetResponseDefinitionGroupByKindScore              EvaluationQueryGetResponseDefinitionGroupByKind = "score"
 	EvaluationQueryGetResponseDefinitionGroupByKindDepth              EvaluationQueryGetResponseDefinitionGroupByKind = "depth"
 	EvaluationQueryGetResponseDefinitionGroupByKindParentTrajectoryID EvaluationQueryGetResponseDefinitionGroupByKind = "parent_trajectory_id"
 	EvaluationQueryGetResponseDefinitionGroupByKindTags               EvaluationQueryGetResponseDefinitionGroupByKind = "tags"
+	EvaluationQueryGetResponseDefinitionGroupByKindTrajectoryVariant  EvaluationQueryGetResponseDefinitionGroupByKind = "trajectory_variant"
 )
 
 func (r EvaluationQueryGetResponseDefinitionGroupByKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryGetResponseDefinitionGroupByKindVariant,
+		EvaluationQueryGetResponseDefinitionGroupByKindExampleKey,
 		EvaluationQueryGetResponseDefinitionGroupByKindDatasetField,
 		EvaluationQueryGetResponseDefinitionGroupByKindScore,
 		EvaluationQueryGetResponseDefinitionGroupByKindDepth,
 		EvaluationQueryGetResponseDefinitionGroupByKindParentTrajectoryID,
-		EvaluationQueryGetResponseDefinitionGroupByKindTags:
+		EvaluationQueryGetResponseDefinitionGroupByKindTags,
+		EvaluationQueryGetResponseDefinitionGroupByKindTrajectoryVariant:
 		return true
 	}
 	return false
@@ -3486,21 +4359,38 @@ type EvaluationQueryNewParamsDefinition struct {
 	// Calculations to run for each group. Metric names must be unique, and scorer
 	// versions must be registered on the evaluation.
 	Metrics param.Field[[]EvaluationQueryNewParamsDefinitionMetric] `json:"metrics" api:"required"`
+	// Keeps only targets that match column comparisons joined with AND, OR, and NOT.
+	// Parentheses group expressions and are required to mix AND and OR at one level.
+	// Parentheses nest at most 32 deep. A filter can contain at most 100 predicates.
+	// For cases, use variant, example_key, or a dataset field such as i.model for an
+	// input or o.label for an output. For trajectories, use depth,
+	// parent_trajectory_id, or trajectory_variant. Compare parent_trajectory_id with
+	// null or a whole trajectory ID in either letter case. Any other string, including
+	// a wildcard pattern, returns 400. In other string comparisons with = or !=, such
+	// as on variant, example_key, a string dataset field, or trajectory_variant, \*
+	// matches zero or more characters. Scores and tags are not supported. Omit to
+	// aggregate every target.
+	Filter param.Field[string] `json:"filter"`
 	// Columns whose distinct value combinations form result groups. Choose variant,
 	// dataset fields, or score columns. Result group values follow this column order.
 	// Omit, send null, or use an empty list to calculate metrics across all targets. A
 	// trajectory query reads dataset fields from each trajectory's root case and
-	// scores from the trajectory, and can also group by the trajectory's depth and
-	// parent_trajectory_id. A case query can also group by tags. Each tag name forms a
-	// group, a case with several tags counts in each of them, and cases with no tags
-	// form the null group.
+	// scores from the trajectory, and can also group by the trajectory's depth,
+	// parent_trajectory_id, and trajectory_variant. A case query can also group by
+	// example_key or tags. Cases with no example key form the null example-key group.
+	// Each tag name forms a group, a case with several tags counts in each of them,
+	// and cases with no tags form the null group.
 	GroupBy param.Field[[]EvaluationQueryNewParamsDefinitionGroupByUnion] `json:"group_by"`
 	// Targets whose scores the query aggregates. Omit or use case to aggregate the
 	// dataset's cases. trajectory aggregates scores on the dataset's trajectories and
 	// groups each trajectory by its root case's variant and fields. It does not have
 	// to match the evaluation's primary_target_kind.
 	TargetKind param.Field[EvaluationQueryNewParamsDefinitionTargetKind] `json:"target_kind"`
-	// Definition version.
+	// The stored version follows the features used. Version 7 uses trajectory filters
+	// or grouping by trajectory_variant. Version 6 uses stddev. Version 5 uses
+	// example-key weighting. Version 4 uses a case filter without weighting. Version 3
+	// otherwise uses example_key in group_by or as the per column for pass_at_k. Other
+	// definitions stay at version 2.
 	V param.Field[int64] `json:"v"`
 }
 
@@ -3520,14 +4410,30 @@ type EvaluationQueryNewParamsDefinitionMetric struct {
 	//     Strings compare lexicographically.
 	//   - **count**: Number of non-null integer, number, boolean, or string scores. Zero
 	//     and false are counted.
+	//   - **stddev**: Sample standard deviation of integer or number scores, or of
+	//     boolean scores with true as 1 and false as 0. Returns null when fewer than two
+	//     targets are included.
 	//   - **pass_at_k**: Estimated probability that at least one of k attempts at a task
 	//     succeeds. Requires boolean scores, k, and per. It counts true scores as
 	//     successes, so it rejects a scorer version whose higher_is_better is false,
 	//     where true is the bad outcome.
+	//   - **equality_rate**: Fraction of paired targets whose candidate and reference
+	//     scores are equal. Boolean, integer, or string scores of one type.
+	//   - **mean_absolute_error**: Mean of the absolute difference between the candidate
+	//     and reference scores over paired targets. Integer or number scores, which may
+	//     mix.
+	//   - **cohen_kappa**: Cohen's kappa between the candidate and reference scores over
+	//     paired targets, which corrects agreement for chance. Boolean, integer, or
+	//     string scores of one type, with at most 64 distinct values on each side of a
+	//     group. Null when chance agreement is 1.
 	//
 	// For pass_at_k, per identifies each task. A task with n attempts and c true
 	// scores contributes 1 - C(n-c, k) / C(n, k), and the result averages the tasks.
 	// The result is null when a task has fewer than k attempts.
+	//
+	// equality_rate, mean_absolute_error, and cohen_kappa compare scorer_version_id,
+	// the candidate, with reference_scorer_version_id. A target is paired when both
+	// have a non-null latest visible score.
 	Aggregation param.Field[EvaluationQueryNewParamsDefinitionMetricsAggregation] `json:"aggregation" api:"required"`
 	// Unique name for this metric within the query. Result cells use this name.
 	Name param.Field[string] `json:"name" api:"required"`
@@ -3540,25 +4446,36 @@ type EvaluationQueryNewParamsDefinitionMetric struct {
 	// How to handle a target with no non-null latest visible score. A target is a
 	// case, or a trajectory in a trajectory query.
 	//
-	//   - **skip**: Exclude the target. A mean divides by the number of scored targets,
-	//     and pass_at_k does not count it as an attempt. This also applies when missing
-	//     is omitted.
-	//   - **zero**: Include the target as 0, or false for boolean scores. A mean divides
-	//     by every target in the group, and pass_at_k counts it as a failed attempt.
+	//   - **skip**: Exclude the target. A mean or stddev uses only scored targets, and
+	//     pass_at_k does not count it as an attempt. This also applies when missing is
+	//     omitted.
+	//   - **zero**: Include the target as 0, or false for boolean scores. A mean or
+	//     stddev includes every target in the group, and pass_at_k counts it as a failed
+	//     attempt.
 	//
-	// Only mean, sum, and pass_at_k support zero. min, max, and count accept only
-	// skip.
+	// Only mean, sum, stddev, and pass_at_k support zero. min, max, and count accept
+	// only skip.
 	Missing param.Field[EvaluationQueryNewParamsDefinitionMetricsMissing] `json:"missing"`
 	// Column that identifies the task for each case, or for each trajectory in a
-	// trajectory query, such as an input task field.
+	// trajectory query, such as an input task field or, in a case query, example_key.
 	//
 	//   - Required for pass_at_k and rejected for other aggregations.
 	//   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-	//     or tags.
+	//     tags, or trajectory_variant.
 	//   - Targets with no value in this column form one task.
 	//   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 	//     the result row limit.
 	Per param.Field[EvaluationQueryNewParamsDefinitionMetricsPerUnion] `json:"per"`
+	// Version of the scorer whose values a paired aggregation compares with
+	// scorer_version_id, such as human labels. Required for equality_rate,
+	// mean_absolute_error, and cohen_kappa, and rejected for other aggregations.
+	ReferenceScorerVersionID param.Field[string] `json:"reference_scorer_version_id" format:"uuid"`
+	// Omit or use case to give each case equal weight. example_key gives each task
+	// equal weight by averaging the means for its example keys. Each case without an
+	// example key counts as its own task. Only means on cases support example_key
+	// weighting. missing must be skip or omitted. The query cannot also have min, max,
+	// stddev, or a paired metric. Results are recomputed on every read.
+	Weight param.Field[EvaluationQueryNewParamsDefinitionMetricsWeight] `json:"weight"`
 }
 
 func (r EvaluationQueryNewParamsDefinitionMetric) MarshalJSON() (data []byte, err error) {
@@ -3576,23 +4493,43 @@ func (r EvaluationQueryNewParamsDefinitionMetric) MarshalJSON() (data []byte, er
 //     Strings compare lexicographically.
 //   - **count**: Number of non-null integer, number, boolean, or string scores. Zero
 //     and false are counted.
+//   - **stddev**: Sample standard deviation of integer or number scores, or of
+//     boolean scores with true as 1 and false as 0. Returns null when fewer than two
+//     targets are included.
 //   - **pass_at_k**: Estimated probability that at least one of k attempts at a task
 //     succeeds. Requires boolean scores, k, and per. It counts true scores as
 //     successes, so it rejects a scorer version whose higher_is_better is false,
 //     where true is the bad outcome.
+//   - **equality_rate**: Fraction of paired targets whose candidate and reference
+//     scores are equal. Boolean, integer, or string scores of one type.
+//   - **mean_absolute_error**: Mean of the absolute difference between the candidate
+//     and reference scores over paired targets. Integer or number scores, which may
+//     mix.
+//   - **cohen_kappa**: Cohen's kappa between the candidate and reference scores over
+//     paired targets, which corrects agreement for chance. Boolean, integer, or
+//     string scores of one type, with at most 64 distinct values on each side of a
+//     group. Null when chance agreement is 1.
 //
 // For pass_at_k, per identifies each task. A task with n attempts and c true
 // scores contributes 1 - C(n-c, k) / C(n, k), and the result averages the tasks.
 // The result is null when a task has fewer than k attempts.
+//
+// equality_rate, mean_absolute_error, and cohen_kappa compare scorer_version_id,
+// the candidate, with reference_scorer_version_id. A target is paired when both
+// have a non-null latest visible score.
 type EvaluationQueryNewParamsDefinitionMetricsAggregation string
 
 const (
-	EvaluationQueryNewParamsDefinitionMetricsAggregationMean    EvaluationQueryNewParamsDefinitionMetricsAggregation = "mean"
-	EvaluationQueryNewParamsDefinitionMetricsAggregationSum     EvaluationQueryNewParamsDefinitionMetricsAggregation = "sum"
-	EvaluationQueryNewParamsDefinitionMetricsAggregationMin     EvaluationQueryNewParamsDefinitionMetricsAggregation = "min"
-	EvaluationQueryNewParamsDefinitionMetricsAggregationMax     EvaluationQueryNewParamsDefinitionMetricsAggregation = "max"
-	EvaluationQueryNewParamsDefinitionMetricsAggregationCount   EvaluationQueryNewParamsDefinitionMetricsAggregation = "count"
-	EvaluationQueryNewParamsDefinitionMetricsAggregationPassAtK EvaluationQueryNewParamsDefinitionMetricsAggregation = "pass_at_k"
+	EvaluationQueryNewParamsDefinitionMetricsAggregationMean              EvaluationQueryNewParamsDefinitionMetricsAggregation = "mean"
+	EvaluationQueryNewParamsDefinitionMetricsAggregationSum               EvaluationQueryNewParamsDefinitionMetricsAggregation = "sum"
+	EvaluationQueryNewParamsDefinitionMetricsAggregationMin               EvaluationQueryNewParamsDefinitionMetricsAggregation = "min"
+	EvaluationQueryNewParamsDefinitionMetricsAggregationMax               EvaluationQueryNewParamsDefinitionMetricsAggregation = "max"
+	EvaluationQueryNewParamsDefinitionMetricsAggregationCount             EvaluationQueryNewParamsDefinitionMetricsAggregation = "count"
+	EvaluationQueryNewParamsDefinitionMetricsAggregationStddev            EvaluationQueryNewParamsDefinitionMetricsAggregation = "stddev"
+	EvaluationQueryNewParamsDefinitionMetricsAggregationPassAtK           EvaluationQueryNewParamsDefinitionMetricsAggregation = "pass_at_k"
+	EvaluationQueryNewParamsDefinitionMetricsAggregationEqualityRate      EvaluationQueryNewParamsDefinitionMetricsAggregation = "equality_rate"
+	EvaluationQueryNewParamsDefinitionMetricsAggregationMeanAbsoluteError EvaluationQueryNewParamsDefinitionMetricsAggregation = "mean_absolute_error"
+	EvaluationQueryNewParamsDefinitionMetricsAggregationCohenKappa        EvaluationQueryNewParamsDefinitionMetricsAggregation = "cohen_kappa"
 )
 
 func (r EvaluationQueryNewParamsDefinitionMetricsAggregation) IsKnown() bool {
@@ -3602,7 +4539,11 @@ func (r EvaluationQueryNewParamsDefinitionMetricsAggregation) IsKnown() bool {
 		EvaluationQueryNewParamsDefinitionMetricsAggregationMin,
 		EvaluationQueryNewParamsDefinitionMetricsAggregationMax,
 		EvaluationQueryNewParamsDefinitionMetricsAggregationCount,
-		EvaluationQueryNewParamsDefinitionMetricsAggregationPassAtK:
+		EvaluationQueryNewParamsDefinitionMetricsAggregationStddev,
+		EvaluationQueryNewParamsDefinitionMetricsAggregationPassAtK,
+		EvaluationQueryNewParamsDefinitionMetricsAggregationEqualityRate,
+		EvaluationQueryNewParamsDefinitionMetricsAggregationMeanAbsoluteError,
+		EvaluationQueryNewParamsDefinitionMetricsAggregationCohenKappa:
 		return true
 	}
 	return false
@@ -3611,14 +4552,15 @@ func (r EvaluationQueryNewParamsDefinitionMetricsAggregation) IsKnown() bool {
 // How to handle a target with no non-null latest visible score. A target is a
 // case, or a trajectory in a trajectory query.
 //
-//   - **skip**: Exclude the target. A mean divides by the number of scored targets,
-//     and pass_at_k does not count it as an attempt. This also applies when missing
-//     is omitted.
-//   - **zero**: Include the target as 0, or false for boolean scores. A mean divides
-//     by every target in the group, and pass_at_k counts it as a failed attempt.
+//   - **skip**: Exclude the target. A mean or stddev uses only scored targets, and
+//     pass_at_k does not count it as an attempt. This also applies when missing is
+//     omitted.
+//   - **zero**: Include the target as 0, or false for boolean scores. A mean or
+//     stddev includes every target in the group, and pass_at_k counts it as a failed
+//     attempt.
 //
-// Only mean, sum, and pass_at_k support zero. min, max, and count accept only
-// skip.
+// Only mean, sum, stddev, and pass_at_k support zero. min, max, and count accept
+// only skip.
 type EvaluationQueryNewParamsDefinitionMetricsMissing string
 
 const (
@@ -3635,11 +4577,11 @@ func (r EvaluationQueryNewParamsDefinitionMetricsMissing) IsKnown() bool {
 }
 
 // Column that identifies the task for each case, or for each trajectory in a
-// trajectory query, such as an input task field.
+// trajectory query, such as an input task field or, in a case query, example_key.
 //
 //   - Required for pass_at_k and rejected for other aggregations.
 //   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-//     or tags.
+//     tags, or trajectory_variant.
 //   - Targets with no value in this column form one task.
 //   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 //     the result row limit.
@@ -3659,22 +4601,24 @@ func (r EvaluationQueryNewParamsDefinitionMetricsPer) implementsEvaluationQueryN
 }
 
 // Column that identifies the task for each case, or for each trajectory in a
-// trajectory query, such as an input task field.
+// trajectory query, such as an input task field or, in a case query, example_key.
 //
 //   - Required for pass_at_k and rejected for other aggregations.
 //   - Must not also appear in group_by, and must not be depth, parent_trajectory_id,
-//     or tags.
+//     tags, or trajectory_variant.
 //   - Targets with no value in this column form one task.
 //   - A page returns 400 if the number of groups multiplied by their tasks exceeds
 //     the result row limit.
 //
 // Satisfied by
 // [EvaluationQueryNewParamsDefinitionMetricsPerVariantEvaluationColumn],
+// [EvaluationQueryNewParamsDefinitionMetricsPerExampleKeyEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionMetricsPerDatasetFieldEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionMetricsPerScoreEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionMetricsPerDepthEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionMetricsPerParentTrajectoryIDEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionMetricsPerTagsEvaluationColumn],
+// [EvaluationQueryNewParamsDefinitionMetricsPerTrajectoryVariantEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionMetricsPer].
 type EvaluationQueryNewParamsDefinitionMetricsPerUnion interface {
 	implementsEvaluationQueryNewParamsDefinitionMetricsPerUnion()
@@ -3700,6 +4644,32 @@ const (
 func (r EvaluationQueryNewParamsDefinitionMetricsPerVariantEvaluationColumnKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryNewParamsDefinitionMetricsPerVariantEvaluationColumnKindVariant:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
+type EvaluationQueryNewParamsDefinitionMetricsPerExampleKeyEvaluationColumn struct {
+	Kind param.Field[EvaluationQueryNewParamsDefinitionMetricsPerExampleKeyEvaluationColumnKind] `json:"kind" api:"required"`
+}
+
+func (r EvaluationQueryNewParamsDefinitionMetricsPerExampleKeyEvaluationColumn) MarshalJSON() (data []byte, err error) {
+	return apijson.MarshalRoot(r)
+}
+
+func (r EvaluationQueryNewParamsDefinitionMetricsPerExampleKeyEvaluationColumn) implementsEvaluationQueryNewParamsDefinitionMetricsPerUnion() {
+}
+
+type EvaluationQueryNewParamsDefinitionMetricsPerExampleKeyEvaluationColumnKind string
+
+const (
+	EvaluationQueryNewParamsDefinitionMetricsPerExampleKeyEvaluationColumnKindExampleKey EvaluationQueryNewParamsDefinitionMetricsPerExampleKeyEvaluationColumnKind = "example_key"
+)
+
+func (r EvaluationQueryNewParamsDefinitionMetricsPerExampleKeyEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryNewParamsDefinitionMetricsPerExampleKeyEvaluationColumnKindExampleKey:
 		return true
 	}
 	return false
@@ -3858,25 +4828,56 @@ func (r EvaluationQueryNewParamsDefinitionMetricsPerTagsEvaluationColumnKind) Is
 	return false
 }
 
+// Trajectory queries only. Groups by the trajectory attempt variant, independently
+// of its root case.
+type EvaluationQueryNewParamsDefinitionMetricsPerTrajectoryVariantEvaluationColumn struct {
+	Kind param.Field[EvaluationQueryNewParamsDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind] `json:"kind" api:"required"`
+}
+
+func (r EvaluationQueryNewParamsDefinitionMetricsPerTrajectoryVariantEvaluationColumn) MarshalJSON() (data []byte, err error) {
+	return apijson.MarshalRoot(r)
+}
+
+func (r EvaluationQueryNewParamsDefinitionMetricsPerTrajectoryVariantEvaluationColumn) implementsEvaluationQueryNewParamsDefinitionMetricsPerUnion() {
+}
+
+type EvaluationQueryNewParamsDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind string
+
+const (
+	EvaluationQueryNewParamsDefinitionMetricsPerTrajectoryVariantEvaluationColumnKindTrajectoryVariant EvaluationQueryNewParamsDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind = "trajectory_variant"
+)
+
+func (r EvaluationQueryNewParamsDefinitionMetricsPerTrajectoryVariantEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryNewParamsDefinitionMetricsPerTrajectoryVariantEvaluationColumnKindTrajectoryVariant:
+		return true
+	}
+	return false
+}
+
 type EvaluationQueryNewParamsDefinitionMetricsPerKind string
 
 const (
 	EvaluationQueryNewParamsDefinitionMetricsPerKindVariant            EvaluationQueryNewParamsDefinitionMetricsPerKind = "variant"
+	EvaluationQueryNewParamsDefinitionMetricsPerKindExampleKey         EvaluationQueryNewParamsDefinitionMetricsPerKind = "example_key"
 	EvaluationQueryNewParamsDefinitionMetricsPerKindDatasetField       EvaluationQueryNewParamsDefinitionMetricsPerKind = "dataset_field"
 	EvaluationQueryNewParamsDefinitionMetricsPerKindScore              EvaluationQueryNewParamsDefinitionMetricsPerKind = "score"
 	EvaluationQueryNewParamsDefinitionMetricsPerKindDepth              EvaluationQueryNewParamsDefinitionMetricsPerKind = "depth"
 	EvaluationQueryNewParamsDefinitionMetricsPerKindParentTrajectoryID EvaluationQueryNewParamsDefinitionMetricsPerKind = "parent_trajectory_id"
 	EvaluationQueryNewParamsDefinitionMetricsPerKindTags               EvaluationQueryNewParamsDefinitionMetricsPerKind = "tags"
+	EvaluationQueryNewParamsDefinitionMetricsPerKindTrajectoryVariant  EvaluationQueryNewParamsDefinitionMetricsPerKind = "trajectory_variant"
 )
 
 func (r EvaluationQueryNewParamsDefinitionMetricsPerKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryNewParamsDefinitionMetricsPerKindVariant,
+		EvaluationQueryNewParamsDefinitionMetricsPerKindExampleKey,
 		EvaluationQueryNewParamsDefinitionMetricsPerKindDatasetField,
 		EvaluationQueryNewParamsDefinitionMetricsPerKindScore,
 		EvaluationQueryNewParamsDefinitionMetricsPerKindDepth,
 		EvaluationQueryNewParamsDefinitionMetricsPerKindParentTrajectoryID,
-		EvaluationQueryNewParamsDefinitionMetricsPerKindTags:
+		EvaluationQueryNewParamsDefinitionMetricsPerKindTags,
+		EvaluationQueryNewParamsDefinitionMetricsPerKindTrajectoryVariant:
 		return true
 	}
 	return false
@@ -3899,8 +4900,27 @@ func (r EvaluationQueryNewParamsDefinitionMetricsPerSource) IsKnown() bool {
 	return false
 }
 
-// Trajectory queries only. Groups by depth, an integer that is 0 for a top-level
-// trajectory.
+// Omit or use case to give each case equal weight. example_key gives each task
+// equal weight by averaging the means for its example keys. Each case without an
+// example key counts as its own task. Only means on cases support example_key
+// weighting. missing must be skip or omitted. The query cannot also have min, max,
+// stddev, or a paired metric. Results are recomputed on every read.
+type EvaluationQueryNewParamsDefinitionMetricsWeight string
+
+const (
+	EvaluationQueryNewParamsDefinitionMetricsWeightCase       EvaluationQueryNewParamsDefinitionMetricsWeight = "case"
+	EvaluationQueryNewParamsDefinitionMetricsWeightExampleKey EvaluationQueryNewParamsDefinitionMetricsWeight = "example_key"
+)
+
+func (r EvaluationQueryNewParamsDefinitionMetricsWeight) IsKnown() bool {
+	switch r {
+	case EvaluationQueryNewParamsDefinitionMetricsWeightCase, EvaluationQueryNewParamsDefinitionMetricsWeightExampleKey:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
 type EvaluationQueryNewParamsDefinitionGroupBy struct {
 	Kind param.Field[EvaluationQueryNewParamsDefinitionGroupByKind] `json:"kind" api:"required"`
 	// Name of the input or output field to use as a column.
@@ -3916,15 +4936,16 @@ func (r EvaluationQueryNewParamsDefinitionGroupBy) MarshalJSON() (data []byte, e
 func (r EvaluationQueryNewParamsDefinitionGroupBy) implementsEvaluationQueryNewParamsDefinitionGroupByUnion() {
 }
 
-// Trajectory queries only. Groups by depth, an integer that is 0 for a top-level
-// trajectory.
+// Case queries only. Uses the case's example key.
 //
 // Satisfied by [EvaluationQueryNewParamsDefinitionGroupByVariantEvaluationColumn],
+// [EvaluationQueryNewParamsDefinitionGroupByExampleKeyEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionGroupByDatasetFieldEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionGroupByScoreEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionGroupByDepthEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionGroupByParentTrajectoryIDEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionGroupByTagsEvaluationColumn],
+// [EvaluationQueryNewParamsDefinitionGroupByTrajectoryVariantEvaluationColumn],
 // [EvaluationQueryNewParamsDefinitionGroupBy].
 type EvaluationQueryNewParamsDefinitionGroupByUnion interface {
 	implementsEvaluationQueryNewParamsDefinitionGroupByUnion()
@@ -3950,6 +4971,32 @@ const (
 func (r EvaluationQueryNewParamsDefinitionGroupByVariantEvaluationColumnKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryNewParamsDefinitionGroupByVariantEvaluationColumnKindVariant:
+		return true
+	}
+	return false
+}
+
+// Case queries only. Uses the case's example key.
+type EvaluationQueryNewParamsDefinitionGroupByExampleKeyEvaluationColumn struct {
+	Kind param.Field[EvaluationQueryNewParamsDefinitionGroupByExampleKeyEvaluationColumnKind] `json:"kind" api:"required"`
+}
+
+func (r EvaluationQueryNewParamsDefinitionGroupByExampleKeyEvaluationColumn) MarshalJSON() (data []byte, err error) {
+	return apijson.MarshalRoot(r)
+}
+
+func (r EvaluationQueryNewParamsDefinitionGroupByExampleKeyEvaluationColumn) implementsEvaluationQueryNewParamsDefinitionGroupByUnion() {
+}
+
+type EvaluationQueryNewParamsDefinitionGroupByExampleKeyEvaluationColumnKind string
+
+const (
+	EvaluationQueryNewParamsDefinitionGroupByExampleKeyEvaluationColumnKindExampleKey EvaluationQueryNewParamsDefinitionGroupByExampleKeyEvaluationColumnKind = "example_key"
+)
+
+func (r EvaluationQueryNewParamsDefinitionGroupByExampleKeyEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryNewParamsDefinitionGroupByExampleKeyEvaluationColumnKindExampleKey:
 		return true
 	}
 	return false
@@ -4108,25 +5155,56 @@ func (r EvaluationQueryNewParamsDefinitionGroupByTagsEvaluationColumnKind) IsKno
 	return false
 }
 
+// Trajectory queries only. Groups by the trajectory attempt variant, independently
+// of its root case.
+type EvaluationQueryNewParamsDefinitionGroupByTrajectoryVariantEvaluationColumn struct {
+	Kind param.Field[EvaluationQueryNewParamsDefinitionGroupByTrajectoryVariantEvaluationColumnKind] `json:"kind" api:"required"`
+}
+
+func (r EvaluationQueryNewParamsDefinitionGroupByTrajectoryVariantEvaluationColumn) MarshalJSON() (data []byte, err error) {
+	return apijson.MarshalRoot(r)
+}
+
+func (r EvaluationQueryNewParamsDefinitionGroupByTrajectoryVariantEvaluationColumn) implementsEvaluationQueryNewParamsDefinitionGroupByUnion() {
+}
+
+type EvaluationQueryNewParamsDefinitionGroupByTrajectoryVariantEvaluationColumnKind string
+
+const (
+	EvaluationQueryNewParamsDefinitionGroupByTrajectoryVariantEvaluationColumnKindTrajectoryVariant EvaluationQueryNewParamsDefinitionGroupByTrajectoryVariantEvaluationColumnKind = "trajectory_variant"
+)
+
+func (r EvaluationQueryNewParamsDefinitionGroupByTrajectoryVariantEvaluationColumnKind) IsKnown() bool {
+	switch r {
+	case EvaluationQueryNewParamsDefinitionGroupByTrajectoryVariantEvaluationColumnKindTrajectoryVariant:
+		return true
+	}
+	return false
+}
+
 type EvaluationQueryNewParamsDefinitionGroupByKind string
 
 const (
 	EvaluationQueryNewParamsDefinitionGroupByKindVariant            EvaluationQueryNewParamsDefinitionGroupByKind = "variant"
+	EvaluationQueryNewParamsDefinitionGroupByKindExampleKey         EvaluationQueryNewParamsDefinitionGroupByKind = "example_key"
 	EvaluationQueryNewParamsDefinitionGroupByKindDatasetField       EvaluationQueryNewParamsDefinitionGroupByKind = "dataset_field"
 	EvaluationQueryNewParamsDefinitionGroupByKindScore              EvaluationQueryNewParamsDefinitionGroupByKind = "score"
 	EvaluationQueryNewParamsDefinitionGroupByKindDepth              EvaluationQueryNewParamsDefinitionGroupByKind = "depth"
 	EvaluationQueryNewParamsDefinitionGroupByKindParentTrajectoryID EvaluationQueryNewParamsDefinitionGroupByKind = "parent_trajectory_id"
 	EvaluationQueryNewParamsDefinitionGroupByKindTags               EvaluationQueryNewParamsDefinitionGroupByKind = "tags"
+	EvaluationQueryNewParamsDefinitionGroupByKindTrajectoryVariant  EvaluationQueryNewParamsDefinitionGroupByKind = "trajectory_variant"
 )
 
 func (r EvaluationQueryNewParamsDefinitionGroupByKind) IsKnown() bool {
 	switch r {
 	case EvaluationQueryNewParamsDefinitionGroupByKindVariant,
+		EvaluationQueryNewParamsDefinitionGroupByKindExampleKey,
 		EvaluationQueryNewParamsDefinitionGroupByKindDatasetField,
 		EvaluationQueryNewParamsDefinitionGroupByKindScore,
 		EvaluationQueryNewParamsDefinitionGroupByKindDepth,
 		EvaluationQueryNewParamsDefinitionGroupByKindParentTrajectoryID,
-		EvaluationQueryNewParamsDefinitionGroupByKindTags:
+		EvaluationQueryNewParamsDefinitionGroupByKindTags,
+		EvaluationQueryNewParamsDefinitionGroupByKindTrajectoryVariant:
 		return true
 	}
 	return false

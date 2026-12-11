@@ -48,17 +48,18 @@ func NewEvaluationVersionRowService(opts ...option.RequestOption) (r *Evaluation
 //   - `i.<name>` for an input field.
 //   - `o.<name>` for an output field.
 //   - `s.<name>` for a score column.
+//   - `tags:"<name>"` in `filter` only to match cases carrying that tag.
 //
 // `input`, `output`, and `score` are also accepted as the longer forms of `i`,
 // `o`, and `s`. Quote field names that are not identifiers and escape them as JSON
 // strings.
 //
 // Column selection changes the response shape without changing which rows match or
-// their order. Selected names resolve against the queried DatasetVersion and
-// ScorerVersions, including JSON-valued columns. Fixed row fields and complete
+// their order. Selected names resolve against the queried dataset version and
+// scorer versions, including JSON-valued columns. Fixed row fields and complete
 // attributes remain present. Exact selections return empty input/output objects
 // for unselected categories and non-object values, and an empty scores array when
-// no Scores are selected. Missing fields and Scores are omitted. Explicit nulls
+// no scores are selected. Missing fields and scores are omitted. Explicit nulls
 // remain present. Filters and sorting can use hidden columns. Cursors bind row
 // membership and ordering independently of column selection, so callers can change
 // columns while reading the same page or continuing a traversal.
@@ -109,11 +110,11 @@ func (r *EvaluationVersionRowService) List(
 // saved query.
 //
 // Column selection changes the response shape without changing which rows match or
-// their order. Selected names resolve against the queried DatasetVersion and
-// ScorerVersions, including JSON-valued columns. Fixed row fields and complete
+// their order. Selected names resolve against the queried dataset version and
+// scorer versions, including JSON-valued columns. Fixed row fields and complete
 // attributes remain present. Exact selections return empty input/output objects
 // for unselected categories and non-object values, and an empty scores array when
-// no Scores are selected. Missing fields and Scores are omitted. Explicit nulls
+// no scores are selected. Missing fields and scores are omitted. Explicit nulls
 // remain present. Filters and sorting can use hidden columns. Cursors bind row
 // membership and ordering independently of column selection, so callers can change
 // columns while reading the same page or continuing a traversal.
@@ -215,11 +216,14 @@ func (r evaluationVersionRowListResponseRowJSON) RawJSON() string {
 }
 
 type EvaluationVersionRowListResponseRowsScore struct {
-	ScoreID         string                                        `json:"score_id"          api:"required" format:"uuid"`
-	ScorerID        string                                        `json:"scorer_id"         api:"required" format:"uuid"`
-	ScorerVersionID string                                        `json:"scorer_version_id" api:"required" format:"uuid"`
-	Value           interface{}                                   `json:"value"             api:"required"`
-	JSON            evaluationVersionRowListResponseRowsScoreJSON `json:"-"`
+	ScoreID         string      `json:"score_id"          api:"required" format:"uuid"`
+	ScorerID        string      `json:"scorer_id"         api:"required" format:"uuid"`
+	ScorerVersionID string      `json:"scorer_version_id" api:"required" format:"uuid"`
+	Value           interface{} `json:"value"             api:"required"`
+	// Canonical JSON object of score attributes, present when include_score_attributes
+	// is true.
+	Attributes map[string]interface{}                        `json:"attributes"`
+	JSON       evaluationVersionRowListResponseRowsScoreJSON `json:"-"`
 }
 
 // evaluationVersionRowListResponseRowsScoreJSON contains the JSON metadata for the
@@ -229,6 +233,7 @@ type evaluationVersionRowListResponseRowsScoreJSON struct {
 	ScorerID        apijson.Field
 	ScorerVersionID apijson.Field
 	Value           apijson.Field
+	Attributes      apijson.Field
 	raw             string
 	ExtraFields     map[string]apijson.Field
 }
@@ -301,11 +306,14 @@ func (r evaluationVersionRowSearchResponseRowJSON) RawJSON() string {
 }
 
 type EvaluationVersionRowSearchResponseRowsScore struct {
-	ScoreID         string                                          `json:"score_id"          api:"required" format:"uuid"`
-	ScorerID        string                                          `json:"scorer_id"         api:"required" format:"uuid"`
-	ScorerVersionID string                                          `json:"scorer_version_id" api:"required" format:"uuid"`
-	Value           interface{}                                     `json:"value"             api:"required"`
-	JSON            evaluationVersionRowSearchResponseRowsScoreJSON `json:"-"`
+	ScoreID         string      `json:"score_id"          api:"required" format:"uuid"`
+	ScorerID        string      `json:"scorer_id"         api:"required" format:"uuid"`
+	ScorerVersionID string      `json:"scorer_version_id" api:"required" format:"uuid"`
+	Value           interface{} `json:"value"             api:"required"`
+	// Canonical JSON object of score attributes, present when include_score_attributes
+	// is true.
+	Attributes map[string]interface{}                          `json:"attributes"`
+	JSON       evaluationVersionRowSearchResponseRowsScoreJSON `json:"-"`
 }
 
 // evaluationVersionRowSearchResponseRowsScoreJSON contains the JSON metadata for
@@ -315,6 +323,7 @@ type evaluationVersionRowSearchResponseRowsScoreJSON struct {
 	ScorerID        apijson.Field
 	ScorerVersionID apijson.Field
 	Value           apijson.Field
+	Attributes      apijson.Field
 	raw             string
 	ExtraFields     map[string]apijson.Field
 }
@@ -351,7 +360,8 @@ type EvaluationVersionRowListParams struct {
 	Cursor param.Field[string] `query:"cursor"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//
@@ -369,6 +379,9 @@ type EvaluationVersionRowListParams struct {
 	//
 	//	variant = "model-a" AND i.split = "test"
 	Filter param.Field[string] `query:"filter"`
+	// Include each score's attributes object in the response, such as judge
+	// rationales. Omit or set to false to leave score attributes out.
+	IncludeScoreAttributes param.Field[bool] `query:"include_score_attributes"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `query:"limit"`
 	// Column to sort by, optionally followed by desc for descending order. Without
@@ -400,17 +413,16 @@ type EvaluationVersionRowSearchParams struct {
 	//
 	// Use [option.WithScopeID] on the client to set a global default for this field.
 	ScopeID param.Field[string] `path:"scope_id" api:"required"`
-	// Comma-separated i.<name>, o.<name>, or s.<name> selectors with
-	// input/output/score aliases and JSON-quoted names, such as i."two words". Omit,
-	// leave blank, or use _ for all dynamic columns. Use none for zero. Unknown names,
-	// duplicate selectors after alias normalization, and lists combining selectors
-	// with _ or none are rejected.
-	Columns param.Field[string] `json:"columns"`
+	// Input, output, and score field selections. Omit for all dynamic columns. An
+	// empty object selects none. Omitted categories select none. Fixed row fields and
+	// attributes remain present.
+	Columns param.Field[EvaluationVersionRowSearchParamsColumnsUnion] `json:"columns"`
 	// The previous response's next_cursor value. Omit for the first page.
 	Cursor param.Field[string] `json:"cursor"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//
@@ -428,6 +440,9 @@ type EvaluationVersionRowSearchParams struct {
 	//
 	//	variant = "model-a" AND i.split = "test"
 	Filter param.Field[string] `json:"filter"`
+	// Include each score's attributes object in the response, such as judge
+	// rationales. Omit or set to false to leave score attributes out.
+	IncludeScoreAttributes param.Field[bool] `json:"include_score_attributes"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `json:"limit"`
 	// Column to sort by, optionally followed by desc for descending order. Without
@@ -438,4 +453,30 @@ type EvaluationVersionRowSearchParams struct {
 
 func (r EvaluationVersionRowSearchParams) MarshalJSON() (data []byte, err error) {
 	return apijson.MarshalRoot(r)
+}
+
+// Input, output, and score field selections. Omit for all dynamic columns. An
+// empty object selects none. Omitted categories select none. Fixed row fields and
+// attributes remain present.
+//
+// Satisfied by [EvaluationVersionRowSearchParamsColumnsRowColumnSelectionObject],
+// [shared.UnionString].
+type EvaluationVersionRowSearchParamsColumnsUnion interface {
+	ImplementsEvaluationVersionRowSearchParamsColumnsUnion()
+}
+
+type EvaluationVersionRowSearchParamsColumnsRowColumnSelectionObject struct {
+	// Literal input field names to return.
+	Input param.Field[[]string] `json:"input"`
+	// Literal output field names to return.
+	Output param.Field[[]string] `json:"output"`
+	// Score column names to return.
+	Score param.Field[[]string] `json:"score"`
+}
+
+func (r EvaluationVersionRowSearchParamsColumnsRowColumnSelectionObject) MarshalJSON() (data []byte, err error) {
+	return apijson.MarshalRoot(r)
+}
+
+func (r EvaluationVersionRowSearchParamsColumnsRowColumnSelectionObject) ImplementsEvaluationVersionRowSearchParamsColumnsUnion() {
 }
