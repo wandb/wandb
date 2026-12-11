@@ -1408,6 +1408,10 @@ func (s *Sender) sendRequestLogArtifact(
 	}()
 }
 
+// sendRequestUploadEvalTable creates an EvalTable in CES and responds,
+// then adds its rows in the background.
+//
+// The upload is an operation that finishing the run waits for.
 func (s *Sender) sendRequestUploadEvalTable(
 	msg *spb.UploadEvalTableRequest,
 	request *runwork.Request,
@@ -1421,43 +1425,58 @@ func (s *Sender) sendRequestUploadEvalTable(
 			})
 	}
 
-	op := s.operations.New(fmt.Sprintf("uploading eval table %s", msg.GetTable().GetName()))
-	ctx, cancel := context.WithCancel(op.Context(s.runWork.BeforeEndCtx()))
+	name := msg.GetTable().GetName()
+	op := s.operations.New(fmt.Sprintf("uploading eval table %s", name))
+	ctx := op.Context(s.runWork.BeforeEndCtx())
+
+	// Stop creating the table if the client cancels the request.
+	// Adding rows continues after the response, which ends the request.
+	createCtx, cancelCreate := context.WithCancel(ctx)
 	if request != nil {
-		// Stop uploading if the client cancels the request.
-		context.AfterFunc(request.Context(), cancel)
+		context.AfterFunc(request.Context(), cancelCreate)
 	}
 
 	s.evalTableWG.Add(1)
 	go func() {
 		defer s.evalTableWG.Done()
-		defer cancel()
 		defer op.Finish()
+		defer cancelCreate()
 
-		response, err := s.uploadEvalTable(
-			ctx,
+		table, created, err := s.createEvalTable(
+			createCtx,
 			func(runPath runbranch.RunPath) (*evaltables.EncodedTable, error) {
-				return evaltables.Encode(ctx, msg.GetTable(), runPath)
+				return evaltables.Encode(createCtx, msg.GetTable(), runPath)
 			},
 			msg.GetTable().GetUploadMediaPaths(),
 		)
-
 		switch {
 		case evaltables.IsUsageError(err):
-			response = &spb.UploadEvalTableResponse{
+			respond(&spb.UploadEvalTableResponse{
 				Error: &spb.ErrorInfo{
 					Code:    spb.ErrorInfo_USAGE,
 					Message: err.Error(),
 				},
-			}
+			})
+			return
 		case err != nil:
-			s.captureEvalTableError(ctx, err)
-			response = &spb.UploadEvalTableResponse{
+			s.captureEvalTableError(createCtx, err)
+			respond(&spb.UploadEvalTableResponse{
 				Error: &spb.ErrorInfo{Message: err.Error()},
-			}
+			})
+			return
 		}
+		defer s.closeEvalTable(table)
 
-		respond(response)
+		respond(&spb.UploadEvalTableResponse{
+			EvaluationId:        created.EvaluationID,
+			EvaluationVersionId: table.EvaluationVersionID(),
+			DatasetId:           created.DatasetID,
+		})
+
+		if err := created.Finish(ctx); err != nil {
+			s.printer.Errorf("Failed to upload EvalTable %q: %v", name, err)
+			s.captureEvalTableError(ctx, err)
+		}
 	}()
 }
 
@@ -1488,19 +1507,69 @@ func (s *Sender) sendEvalTable(msg *spb.EvalTableRecord) {
 			return
 		}
 
-		_, err := s.uploadEvalTable(
+		table, created, err := s.createEvalTable(
 			ctx,
 			func(runPath runbranch.RunPath) (*evaltables.EncodedTable, error) {
 				return evaltables.EncodeRecord(ctx, msg, runPath, s.settings.GetSyncDir())
 			},
 			msg.GetTable().GetUploadMediaPaths(),
 		)
+		if err == nil {
+			err = created.Finish(ctx)
+			s.closeEvalTable(table)
+		}
 		if err != nil {
 			s.printer.Errorf("Failed to upload EvalTable %q: %v", name, err)
 			s.captureEvalTableError(ctx, err,
 				"evaluationVersionID", msg.GetEvaluationVersionId())
 		}
 	}()
+}
+
+// createEvalTable validates and encodes an EvalTable of the run, then
+// creates it in CES and queues the run files that its media cells
+// reference.
+//
+// The caller must Close the returned table.
+func (s *Sender) createEvalTable(
+	ctx context.Context,
+	encode func(runbranch.RunPath) (*evaltables.EncodedTable, error),
+	mediaPaths []string,
+) (*evaltables.EncodedTable, *evaltables.CreatedTable, error) {
+	upserter, err := s.runHandle.Upserter()
+	if err != nil {
+		return nil, nil, fmt.Errorf("sender: createEvalTable: %v", err)
+	}
+
+	table, err := encode(upserter.RunPath())
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if len(mediaPaths) > 0 {
+		files := &spb.FilesRecord{}
+		for _, path := range mediaPaths {
+			files.Files = append(files.Files, &spb.FilesItem{
+				Path:   path,
+				Policy: spb.FilesItem_NOW,
+				Type:   spb.FilesItem_MEDIA,
+			})
+		}
+		s.runfilesUploader.Process(files)
+	}
+
+	created, err := s.evalTableUploader.Create(ctx, table)
+	if err != nil {
+		s.closeEvalTable(table)
+		return nil, nil, err
+	}
+	return table, created, nil
+}
+
+func (s *Sender) closeEvalTable(table *evaltables.EncodedTable) {
+	if err := table.Close(); err != nil {
+		s.logger.CaptureError("stream", fmt.Errorf("sender: closeEvalTable: %v", err))
+	}
 }
 
 // captureEvalTableError reports an unexpected EvalTable upload error.
@@ -1515,43 +1584,6 @@ func (s *Sender) captureEvalTableError(ctx context.Context, err error, args ...a
 		fmt.Errorf("sender: failed to upload EvalTable: %v", err),
 		args...,
 	)
-}
-
-// uploadEvalTable validates and encodes an EvalTable of the run, then
-// uploads it and the run files that its media cells reference.
-func (s *Sender) uploadEvalTable(
-	ctx context.Context,
-	encode func(runbranch.RunPath) (*evaltables.EncodedTable, error),
-	mediaPaths []string,
-) (*spb.UploadEvalTableResponse, error) {
-	upserter, err := s.runHandle.Upserter()
-	if err != nil {
-		return nil, fmt.Errorf("sender: uploadEvalTable: %v", err)
-	}
-
-	table, err := encode(upserter.RunPath())
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if err := table.Close(); err != nil {
-			s.logger.CaptureError("stream", fmt.Errorf("sender: uploadEvalTable: %v", err))
-		}
-	}()
-
-	if len(mediaPaths) > 0 {
-		files := &spb.FilesRecord{}
-		for _, path := range mediaPaths {
-			files.Files = append(files.Files, &spb.FilesItem{
-				Path:   path,
-				Policy: spb.FilesItem_NOW,
-				Type:   spb.FilesItem_MEDIA,
-			})
-		}
-		s.runfilesUploader.Process(files)
-	}
-
-	return s.evalTableUploader.Upload(ctx, table)
 }
 
 func (s *Sender) sendRequestDownloadArtifact(

@@ -29,18 +29,16 @@ class UploadEvalTableRequest(_message.Message):
     def __init__(self, table: _Optional[_Union[EvalTableData, _Mapping]] = ...) -> None: ...
 
 class UploadEvalTableResponse(_message.Message):
-    __slots__ = ("evaluation_version_id", "evaluation_id", "dataset_id", "dataset_version_id", "error")
+    __slots__ = ("evaluation_version_id", "evaluation_id", "dataset_id", "error")
     EVALUATION_VERSION_ID_FIELD_NUMBER: _ClassVar[int]
     EVALUATION_ID_FIELD_NUMBER: _ClassVar[int]
     DATASET_ID_FIELD_NUMBER: _ClassVar[int]
-    DATASET_VERSION_ID_FIELD_NUMBER: _ClassVar[int]
     ERROR_FIELD_NUMBER: _ClassVar[int]
     evaluation_version_id: str
     evaluation_id: str
     dataset_id: str
-    dataset_version_id: str
     error: _wandb_base_pb2.ErrorInfo
-    def __init__(self, evaluation_version_id: _Optional[str] = ..., evaluation_id: _Optional[str] = ..., dataset_id: _Optional[str] = ..., dataset_version_id: _Optional[str] = ..., error: _Optional[_Union[_wandb_base_pb2.ErrorInfo, _Mapping]] = ...) -> None: ...
+    def __init__(self, evaluation_version_id: _Optional[str] = ..., evaluation_id: _Optional[str] = ..., dataset_id: _Optional[str] = ..., error: _Optional[_Union[_wandb_base_pb2.ErrorInfo, _Mapping]] = ...) -> None: ...
 
 class EvalTableRecord(_message.Message):
     __slots__ = ("table", "evaluation_version_id", "wandb_rows_file")

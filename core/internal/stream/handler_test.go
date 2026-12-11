@@ -908,7 +908,6 @@ func TestHandleUploadEvalTable_OfflineRecordsTable(t *testing.T) {
 	assert.Equal(t, forwarded.GetEvaluationVersionId(), response.GetEvaluationVersionId())
 	assert.Empty(t, response.GetEvaluationId())
 	assert.Empty(t, response.GetDatasetId())
-	assert.Empty(t, response.GetDatasetVersionId())
 }
 
 func TestHandleUploadEvalTable_OfflineRejectsInvalidTable(t *testing.T) {

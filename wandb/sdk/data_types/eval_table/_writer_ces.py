@@ -166,7 +166,7 @@ def _set_rows_or_wandb_rows_file(
     """Set the table data's `rows`, or its `wandb_rows_file_path` for large tables.
 
     The W&B rows file is in `staging_dir` and is deleted when the context exits.
-    wandb-core only reads it, and responds after the upload finishes.
+    wandb-core only reads it, and responds after it has read every row.
     """
     total_bytes = 0
     for row in rows:
@@ -286,11 +286,9 @@ class CESWriter:
             "log_mode": log_mode,
             "evaluation_version_id": response.evaluation_version_id,
         }
-        # Offline runs don't have dataset IDs until `wandb sync`.
+        # Offline runs don't have a dataset ID until `wandb sync`.
         if response.dataset_id:
             history_value["dataset_id"] = response.dataset_id
-        if response.dataset_version_id:
-            history_value["dataset_version_id"] = response.dataset_version_id
 
         return WriteResult(
             history_value=history_value,

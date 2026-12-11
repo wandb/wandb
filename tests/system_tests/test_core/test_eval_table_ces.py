@@ -155,7 +155,6 @@ def _assert_logged_to_ces(
         )
     else:
         marker["dataset_id"] = "dataset-id"
-        marker["dataset_version_id"] = "dataset-version-id"
     assert history[0]["eval"] == marker
 
 
@@ -201,6 +200,25 @@ def test_syncs_ces_eval_table_from_offline_run(
         # `wandb sync` can upload the table again from the copy it keeps.
         record_dir = os.path.join(run.settings.sync_dir, "eval-tables")
         assert len(os.listdir(record_dir)) == 1
+
+
+def test_shows_ces_rows_failure_after_logging(wandb_backend_spy, capsys):
+    wandb_backend_spy.fail_ces("/rows", status=400)
+
+    run = _log_eval_table()
+
+    with wandb_backend_spy.freeze() as snapshot:
+        requests = snapshot.ces_requests()
+        history = snapshot.history(run_id=run.id)
+    # run.log() returned once the table existed, and rows failed afterward.
+    assert [r.path.rsplit("/", 1)[-1] for r in requests] == [
+        "eval-tables",
+        "columns",
+        "rows",
+    ]
+    version_id = requests[0].body["evaluation_version_id"]
+    assert history[0]["eval"]["evaluation_version_id"] == version_id
+    assert 'Failed to upload EvalTable "eval"' in capsys.readouterr().err
 
 
 def test_logs_exact_integers_in_ces_number_columns(wandb_backend_spy):

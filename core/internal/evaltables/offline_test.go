@@ -88,8 +88,7 @@ func TestEncodeRecord_UploadsWithTheRecordsVersionIDAndRows(t *testing.T) {
 
 	table, err := evaltables.EncodeRecord(t.Context(), record, testRunPath, syncDir)
 	require.NoError(t, err)
-	_, err = uploader.Upload(context.Background(), table)
-	require.NoError(t, err)
+	require.NoError(t, createAndFinish(context.Background(), uploader, table))
 	require.NoError(t, table.Close())
 
 	requests := ces.Requests()

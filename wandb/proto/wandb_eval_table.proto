@@ -15,13 +15,15 @@ message UploadEvalTableRequest {
   EvalTableData table = 1;
 }
 
+// Sent once the table and its columns are created in CES. Its rows are added,
+// and its version cut, in the background before the run finishes.
+//
 // In offline mode, where the table isn't uploaded until `wandb sync`, only
 // evaluation_version_id is set.
 message UploadEvalTableResponse {
   string evaluation_version_id = 2;
   string evaluation_id = 1;
   string dataset_id = 3;
-  string dataset_version_id = 4;
 
   // Set if the upload failed, in which case the IDs are unset.
   //
