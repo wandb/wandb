@@ -119,3 +119,74 @@ func TestRowAppendJSONUnknownKindRedactsKey(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "secret-key")
 }
+
+func TestRowAppendJSONMatchesToExtendedJSON(t *testing.T) {
+	assertEquivalent := func(t *testing.T, items ...*spb.HistoryItem) {
+		t.Helper()
+		rh := history(t, items...)
+
+		wantBytes, err := rh.ToExtendedJSON()
+		require.NoError(t, err)
+		wantObj, err := simplejsonext.UnmarshalObject(wantBytes)
+		require.NoError(t, err)
+
+		row, err := Prepare(rh)
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, row.AppendJSON(&buf))
+		gotObj, err := simplejsonext.UnmarshalObjectString(buf.String())
+		require.NoError(t, err)
+
+		require.Len(t, gotObj, len(wantObj))
+		for k, wantVal := range wantObj {
+			gotVal, ok := gotObj[k]
+			require.True(t, ok, "missing key %q", k)
+			assert.True(
+				t,
+				sameValue(wantVal, gotVal),
+				"key %q: got %#v (%T), want %#v (%T)",
+				k, gotVal, gotVal, wantVal, wantVal,
+			)
+		}
+	}
+
+	for _, f := range fixtures {
+		t.Run("fixture/"+f.name, func(t *testing.T) {
+			item := proto.Clone(f.item).(*spb.HistoryItem)
+			item.Key = "v"
+			assertEquivalent(t, &spb.HistoryItem{Key: "_step", ValueJson: "7"}, item)
+		})
+	}
+
+	cases := []struct {
+		name  string
+		items []*spb.HistoryItem
+	}{
+		{name: "empty"},
+		{
+			name:  "step only",
+			items: []*spb.HistoryItem{{Key: "_step", ValueJson: "5"}},
+		},
+		{
+			name: "nested tree and mixed scalars",
+			items: []*spb.HistoryItem{
+				{Key: "_step", ValueJson: "12"},
+				{Key: "z", ValueJson: "-0.0"},
+				{Key: "a", ValueJson: "NaN"},
+				{Key: "inf", ValueJson: "Infinity"},
+				{Key: "ninf", ValueJson: "-Infinity"},
+				{Key: "str", ValueJson: `"line1\n\"quoted\"\u2603"`},
+				{Key: "flag", ValueJson: "false"},
+				{Key: "none", ValueJson: "null"},
+				{NestedKey: []string{"nested", "x"}, ValueJson: "1.5"},
+				{NestedKey: []string{"nested", "y"}, ValueJson: `[1,null,NaN,{"k":"v"}]`},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertEquivalent(t, tc.items...)
+		})
+	}
+}
