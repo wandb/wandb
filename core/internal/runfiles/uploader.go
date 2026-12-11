@@ -143,15 +143,14 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 		savedFile := u.knownFile(runPath)
 		savedFile.SetCategory(category)
 
-		eligibleForCleanup := file.GetCleanupEligible()
-		if !eligibleForCleanup {
+		if !file.GetDeleteAfterUpload() {
 			savedFile.keepLocal()
 		}
 
 		switch file.GetPolicy() {
 		case spb.FilesItem_NOW:
 			var version uint64
-			if eligibleForCleanup && u.settings.IsDeleteMediaAfterUpload() {
+			if file.GetDeleteAfterUpload() && u.settings.IsDeleteMediaAfterUpload() {
 				version = savedFile.reserveUpload()
 			}
 			nowFiles[runPath] = version
