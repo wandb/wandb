@@ -27,9 +27,7 @@ env:
   # rust-version in the locked Cargo graphs (symon/Cargo.lock requires 1.88).
   RUST_TOOLCHAIN: "1.88.0"
   # cibuildwheel installs the repaired wheel in a clean environment before upload.
-  CIBW_TEST_COMMAND: >-
-    python -I -c "import wandb; run = wandb.init(mode='offline');
-    run.log(dict(smoke=1)); run.finish()"
+  CIBW_TEST_COMMAND: 'python -I "{project}/.github/scripts/smoke_test_wheel.py"'
 
 jobs:
   prepare-release:
