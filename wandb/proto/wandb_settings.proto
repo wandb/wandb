@@ -52,9 +52,7 @@ message RunMoment {
 //
 // Next ID: 217
 message Settings {
-  reserved "x_history_value_encoding";
-  reserved 211;
-  reserved 3, 6, 8, 9, 12, 19, 36, 43, 44, 45, 50, 51, 54, 70, 91, 94, 100, 124, 136, 137, 173, 176, 180, 189, 190;
+  reserved 3, 6, 8, 9, 12, 19, 36, 43, 44, 45, 50, 51, 54, 70, 91, 94, 100, 124, 136, 137, 173, 176, 180, 189, 190, 211;
 
   // The W&B API key.
   //
