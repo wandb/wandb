@@ -390,7 +390,7 @@ def _place_media_file_in_run(media: Media, run: Run, logical_path: str) -> None:
     filesystem.mkdir_exists_ok(os.path.dirname(new_path))
 
     if media._is_tmp:
-        shutil.move(media._path, new_path)
+        shutil.move(media._path, new_path, copy_function=filesystem.copy_media_file)
         media._is_tmp = False
     elif run._settings.allow_media_symlink:
         filesystem.link_or_copy(
@@ -399,7 +399,7 @@ def _place_media_file_in_run(media: Media, run: Run, logical_path: str) -> None:
             pathlib.Path(new_path),
         )
     else:
-        shutil.copy(media._path, new_path)
+        filesystem.copy_media_file(media._path, new_path)
 
     media._path = new_path
     media._run = run
