@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"math"
 	"strings"
 
@@ -41,16 +42,30 @@ type cesRow struct {
 	ExampleKey string         `json:"example_key,omitempty"`
 }
 
-func (e *rowEncoder) encodeRows(rows []*spb.EvalTableRow) ([][]byte, error) {
-	encoded := make([][]byte, len(rows))
-	for i, row := range rows {
-		rowJSON, err := e.encodeRow(row)
-		if err != nil {
-			return nil, fmt.Errorf("%v (row %d)", err, i+1)
+// encodeRows stops after the first error, and errors encoding a row
+// satisfy IsUsageError.
+func (e *rowEncoder) encodeRows(
+	rows iter.Seq2[*spb.EvalTableRow, error],
+) iter.Seq2[[]byte, error] {
+	return func(yield func([]byte, error) bool) {
+		i := 0
+		for row, err := range rows {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+
+			rowJSON, err := e.encodeRow(row)
+			if err != nil {
+				yield(nil, usageError{fmt.Errorf("%v (row %d)", err, i+1)})
+				return
+			}
+			if !yield(rowJSON, nil) {
+				return
+			}
+			i++
 		}
-		encoded[i] = rowJSON
 	}
-	return encoded, nil
 }
 
 // encodeRow returns a row's CES row JSON.
