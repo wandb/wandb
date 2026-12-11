@@ -113,7 +113,7 @@ var tools = []tool{
 		description: "Show the user LEET charts: opens the LEET panel with the runs of a" +
 			" wandb directory or a W&B project and one chart per key for the selected runs," +
 			" else the newest three, which the user can toggle; the panel refreshes running" +
-			" runs every 15 s. Returns the runs as leet_runs lists them with the view shown.",
+			" runs every 15 s. Returns the view shown and how many runs it lists by state.",
 		options:  viewOptions{},
 		readOnly: true,
 		ui:       panelURI,
