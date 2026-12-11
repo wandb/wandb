@@ -1706,14 +1706,11 @@ class Api:
         *,
         project: str | None,
     ) -> None:
-        from wandb.sdk.artifacts._save_without_run import save_without_run
+        from wandb.sdk.artifacts.staging import get_staging_dir
+        from wandb.sdk.interface.interface import InterfaceBase
 
         if not artifact.is_draft():
             raise ValueError(f"Artifact {artifact.name} is already saved")
-        if artifact.incremental:
-            raise ValueError("An incremental artifact needs a run")
-        if artifact.distributed_id:
-            raise ValueError("A distributed artifact needs a run")
 
         entity = (
             artifact._source_entity or self.settings["entity"] or self.default_entity
@@ -1741,14 +1738,22 @@ class Api:
         except Exception:
             logger.debug("could not upsert project %s/%s", entity, project)
 
-        artifact_id = save_without_run(
-            self._service_api,
-            artifact,
-            entity=entity,
-            project=project,
+        record = InterfaceBase._make_artifact(artifact)
+        record.entity = entity
+        record.project = project
+        record.user_created = True
+        record.finalize = True
+        record.aliases.append("latest")
+
+        request = apb.ApiRequest(
+            save_artifact_request=apb.SaveArtifactRequest(
+                artifact=record,
+                staging_dir=get_staging_dir(),
+            )
         )
+        response = self._service_api.send_api_request(request, timeout=None)
         artifact._service_api = self._service_api
-        artifact._populate_after_save(artifact_id)
+        artifact._populate_after_save(response.save_artifact_response.artifact_id)
 
     def _expected_artifact_type(
         self,

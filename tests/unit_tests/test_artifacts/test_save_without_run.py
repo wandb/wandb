@@ -6,7 +6,9 @@ import pytest
 import wandb
 from pytest_mock import MockerFixture
 from wandb.apis.public import Api
+from wandb.errors import CommError
 from wandb.sdk.artifacts.artifact_state import ArtifactState
+from wandb.sdk.lib.service.service_connection import WandbApiFailedError
 
 
 @pytest.fixture
@@ -76,3 +78,29 @@ def test_without_run_on_a_saved_artifact_updates_it(
 
     update.assert_called_once_with()
     run_less_save.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["incremental", "distributed"])
+def test_without_run_rejects_partial_saves_before_opening_api(
+    mocker: MockerFixture, mode: str
+):
+    api_init = mocker.patch.object(Api, "__init__", return_value=None)
+    art = wandb.Artifact("data", "dataset", incremental=mode == "incremental")
+    if mode == "distributed":
+        art.distributed_id = "upload"
+
+    with pytest.raises(ValueError, match=f"An? {mode} artifact needs a run"):
+        art.save(without_run=True)
+
+    api_init.assert_not_called()
+
+
+def test_without_run_exposes_service_errors_as_comm_errors(run_less_save):
+    message = "saving an artifact without a run is not enabled for entity demo"
+    error = WandbApiFailedError(message)
+    run_less_save.side_effect = error
+
+    with pytest.raises(CommError, match=message) as exc_info:
+        wandb.Artifact("data", "dataset").save(without_run=True)
+
+    assert exc_info.value.__cause__ is error

@@ -1339,16 +1339,17 @@ class Artifact:
         """Persist any changes made to the artifact.
 
         By default, an active run logs the artifact. If there is no active run,
-        a run of type "auto" is created to track it.
+        a run of type "auto" is created to track it. Pass `without_run=True` to
+        save a new artifact or draft under your account, even while a run is active.
 
         Args:
             project: A project to use for the artifact in the case that a run is not
                 already in context.
             settings: A settings object to use when initializing an automatic run. Most
                 commonly used in testing harness.
-            without_run: Save a new artifact or draft without a run, even if a run is
-                active. The authenticated user is the creator. The server must support
-                run-less saves and enable them for the destination entity.
+            without_run: Save without a run. Incremental and distributed artifact
+                saves still require a run. The server must enable run-less saves for
+                the destination entity.
         """
         if self._state is not ArtifactState.PENDING:
             return self._update()
@@ -1386,12 +1387,26 @@ class Artifact:
 
     def _save_without_run(self, project: str | None) -> None:
         from wandb.apis.public import Api
+        from wandb.sdk.lib.service.service_connection import WandbApiFailedError
 
-        api = Api()
-        if self._service_api is not None:
-            # A draft keeps the client it came from.
-            api._service_api = self._service_api
-        api._save_artifact_without_run(self, project=project)
+        if self.incremental:
+            raise ValueError(
+                "An incremental artifact needs a run. Use run.log_artifact()."
+            )
+        if self.distributed_id:
+            raise ValueError(
+                "A distributed artifact needs a run. Use run.upsert_artifact() "
+                "and run.finish_artifact()."
+            )
+
+        try:
+            api = Api()
+            if self._service_api is not None:
+                # A draft keeps the client it came from.
+                api._service_api = self._service_api
+            api._save_artifact_without_run(self, project=project)
+        except WandbApiFailedError as exc:
+            raise CommError(str(exc), exc) from exc
 
     def _set_save_handle(
         self,
