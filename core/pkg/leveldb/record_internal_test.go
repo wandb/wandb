@@ -155,6 +155,16 @@ func TestRandom(t *testing.T) {
 	testGenerator(t, reset, gen)
 }
 
+func FuzzRecordRoundTrip(f *testing.F) {
+	f.Add("", "", "")
+	// Exercise both sides of a block boundary in the seed corpus.
+	f.Add(strings.Repeat("a", blockSize-headerSize-1), "b", "c")
+	f.Add("a", strings.Repeat("b", 2*blockSize), "")
+	f.Fuzz(func(t *testing.T, first, second, third string) {
+		testLiterals(t, []string{first, second, third})
+	})
+}
+
 func TestBasic(t *testing.T) {
 	testLiterals(t, []string{
 		strings.Repeat("a", 1000),
