@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -602,6 +603,113 @@ func extractSteps(t *testing.T, lines []string) []int64 {
 		steps = append(steps, int64(parsed["_step"].(float64)))
 	}
 	return steps
+}
+
+func TestDowngradeAtHistoryChunkBoundary(t *testing.T) {
+	const (
+		requestLimit = 192
+		startOffset  = 7
+		rowCount     = 3
+	)
+	for _, tc := range []struct {
+		name     string
+		rejectAt int
+	}{
+		{name: "first", rejectAt: 0},
+		{name: "middle", rejectAt: 1},
+		{name: "last", rejectAt: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fs, server, _, _ := newDowngradeTestStream(
+				t,
+				rejectTypedRequestAt(tc.rejectAt),
+				requestLimit,
+			)
+			fs.typedHistoryEnabled.Store(true)
+			fs.path = "files/entity/project/run/file_stream"
+			state := &FileStreamState{
+				MaxRequestSizeBytes: fs.requestSizeLimit(),
+				HistoryLineNum:      startOffset,
+			}
+			updates := make(chan Update, rowCount)
+			for step := range rowCount {
+				updates <- historyUpdate(int64(step), "metric", strings.Repeat("x", requestLimit*2/3))
+			}
+			close(updates)
+
+			requests := CollectLoop{
+				Logger:            fs.logger,
+				Printer:           fs.printer,
+				TransmitRateLimit: fs.transmitRateLimit,
+			}.Start(state, fs.startProcessingUpdates(updates))
+			defer requests.IgnoreFutureRequests()
+			for req, ok := requests.NextRequest(nil); ok; req, ok = requests.NextRequest(nil) {
+				feedback := make(chan map[string]any, rowCount)
+				require.True(t, fs.send(req, feedback) == nil, "sending history failed")
+			}
+
+			require.Equal(t, state.HistoryLineNum, checkDowngradeOffsets(
+				t, server.Requests(), startOffset, rowCount, tc.rejectAt,
+			))
+		})
+	}
+}
+
+func rejectTypedRequestAt(rejectAt int) http.HandlerFunc {
+	protoAttempts := 0
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") == protoContentType {
+			protoAttempts++
+			if protoAttempts == rejectAt+1 {
+				w.WriteHeader(http.StatusUnsupportedMediaType)
+				return
+			}
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}
+}
+
+func checkDowngradeOffsets(
+	t *testing.T,
+	requests []apitest.RequestCopy,
+	startOffset, wantRows, rejectAt int,
+) int {
+	t.Helper()
+	require.Len(t, requests, wantRows+1)
+	nextOffset := startOffset
+	for i, request := range requests {
+		step := int64(nextOffset - startOffset)
+		if i <= rejectAt {
+			history := decodeProtobufRequest(t, request, false).History
+			require.NotNil(t, history)
+			require.EqualValues(t, nextOffset, history.Offset)
+			require.EqualValues(t, 1, history.RowCount)
+			require.Len(t, history.GetBatch().GetRowEnds(), 1)
+			require.True(
+				t,
+				slices.Equal(history.GetBatch().GetSeqs(), []int64{step}),
+				"incorrect typed row",
+			)
+			if i == rejectAt {
+				continue
+			}
+			nextOffset += int(history.RowCount)
+		} else {
+			require.Equal(t, "application/json", request.Header.Get("Content-Type"))
+			var upload FileStreamRequestJSON
+			require.NoError(t, json.Unmarshal(request.Body, &upload))
+			chunk := upload.Files[HistoryFileName]
+			require.Equal(t, nextOffset, chunk.Offset)
+			require.Len(t, chunk.Content, 1)
+			require.True(
+				t,
+				slices.Equal(extractSteps(t, chunk.Content), []int64{step}),
+				"incorrect JSONL row",
+			)
+			nextOffset += len(chunk.Content)
+		}
+	}
+	return nextOffset
 }
 
 func TestDowngradeSplitResend(t *testing.T) {
