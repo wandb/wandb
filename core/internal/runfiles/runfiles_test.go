@@ -88,6 +88,7 @@ func TestUploader(t *testing.T) {
 
 	// The _offline mode to set on Settings.
 	var isOffline bool
+	var deleteAfterUpload bool
 
 	// Resets test objects and runs a given test.
 	runTest := func(
@@ -100,6 +101,7 @@ func TestUploader(t *testing.T) {
 		syncDir = t.TempDir()
 		ignoreGlobs = []string{}
 		isOffline = false
+		deleteAfterUpload = false
 		configure()
 
 		fakeFileStream = filestreamtest.NewFakeFileStream()
@@ -112,9 +114,10 @@ func TestUploader(t *testing.T) {
 		fakeFileWatcher = watchertest.NewFakeWatcher()
 
 		settings := settings.From(&spb.Settings{
-			SyncDir:     &wrapperspb.StringValue{Value: syncDir},
-			IgnoreGlobs: &spb.ListStringValue{Value: ignoreGlobs},
-			XOffline:    &wrapperspb.BoolValue{Value: isOffline},
+			SyncDir:                &wrapperspb.StringValue{Value: syncDir},
+			IgnoreGlobs:            &spb.ListStringValue{Value: ignoreGlobs},
+			XOffline:               &wrapperspb.BoolValue{Value: isOffline},
+			DeleteMediaAfterUpload: wrapperspb.Bool(deleteAfterUpload),
 		})
 		filesDir = settings.GetFilesDir()
 
@@ -130,6 +133,38 @@ func TestUploader(t *testing.T) {
 		)
 
 		t.Run(name, test)
+	}
+
+	for _, kind := range []string{"file", "symlink target"} {
+		runTest("cleanup preserves an atomically replaced "+kind,
+			func() { deleteAfterUpload = true },
+			func(t *testing.T) {
+				const name = "image.png"
+				path := filepath.Join(filesDir, name)
+				target := path
+				require.NoError(t, os.MkdirAll(filesDir, 0o755))
+				if kind == "symlink target" {
+					target = filepath.Join(t.TempDir(), name)
+					require.NoError(t, os.Symlink(target, path))
+				}
+				require.NoError(t, os.WriteFile(target, []byte("old"), 0o600))
+				fakeFileTransfer.ShouldCompleteImmediately = false
+				stubCreateRunFilesOneFile(mockGQLClient, name)
+				uploader.Process(&spb.FilesRecord{
+					Files: []*spb.FilesItem{{Path: name, Policy: spb.FilesItem_NOW, DeleteAfterUpload: true}},
+				})
+				uploader.(UploaderTesting).FlushSchedulingForTest()
+				require.Len(t, fakeFileTransfer.Tasks(), 1)
+
+				require.NoError(t, os.WriteFile(target+".tmp", []byte("new"), 0o600))
+				require.NoError(t, os.Rename(target+".tmp", target))
+				fakeFileTransfer.Tasks()[0].Complete(nil)
+				uploader.Finish()
+
+				body, err := os.ReadFile(path)
+				require.NoError(t, err)
+				assert.Equal(t, "new", string(body))
+			})
 	}
 
 	policiesUploadImmediately := []spb.FilesItem_PolicyType{

@@ -73,7 +73,8 @@ type savedFile struct {
 	// Hash of the last successfully uploaded content (base64 MD5).
 	lastUploadedB64MD5 string
 
-	// Latest cleanup-eligible NOW publication, including requests still being batched.
+	// Identifies the latest publication, not its bytes: even identical uploads
+	// need the path until the newest transfer has opened and sent the file.
 	uploadVersion uint64
 }
 
@@ -167,9 +168,18 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header, versio
 	// Mark as uploading first so concurrent f.Upload calls defer and queue.
 	f.isUploading = true
 
+	var source cleanupSource
 	var currentB64MD5 string
-	// A preflight hash cannot prove which bytes a cleanup-eligible upload sent.
-	if f.cleanupPolicy != cleanupAfterUpload {
+	// For deletion, remember the entry the transfer is about to read.
+	if f.cleanupPolicy == cleanupAfterUpload {
+		var err error
+		source.entry, err = os.Lstat(f.realPath)
+		if source.entry != nil && source.entry.Mode()&os.ModeSymlink != 0 {
+			// A leaf symlink may refer to a source outside the run directory.
+			source.target, err = os.Stat(f.realPath)
+		}
+		f.warnCleanup(err)
+	} else {
 		var isUnchanged bool
 		currentB64MD5, isUnchanged = f.checkContentB64MD5()
 		if isUnchanged && f.cleanupPolicy != cleanupAfterUpload {
@@ -192,7 +202,7 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header, versio
 	f.wg.Add(1)
 	task.OnComplete = func() {
 		op.Finish()
-		f.onFinishUpload(task, currentB64MD5, version)
+		f.onFinishUpload(task, currentB64MD5, version, source)
 	}
 
 	// Temporarily unlock while we run arbitrary code.
@@ -235,6 +245,7 @@ func (f *savedFile) onFinishUpload(
 	task *filetransfer.DefaultUploadTask,
 	preflightB64MD5 string,
 	version uint64,
+	source cleanupSource,
 ) {
 	defer f.wg.Done()
 
@@ -251,15 +262,24 @@ func (f *savedFile) onFinishUpload(
 		f.lastUploadedB64MD5 = preflightB64MD5
 		if f.cleanupPolicy == cleanupAfterUpload && version == f.uploadVersion &&
 			!f.reuploadScheduled {
-			f.removeLocalFile()
+			f.removeLocalFile(source)
 		}
 	}
 	f.maybeReupload()
 	f.Unlock()
 }
 
-// removeLocalFile requires the file lock so a newer publication can't race removal.
-func (f *savedFile) removeLocalFile() {
+type cleanupSource struct {
+	entry  os.FileInfo
+	target os.FileInfo // only set for a symlink
+}
+
+// removeLocalFile unlinks only the entry seen before transfer, within the run root.
+// The caller holds the file lock to exclude newer publications.
+func (f *savedFile) removeLocalFile(source cleanupSource) {
+	if source.entry == nil {
+		return
+	}
 	root, err := os.OpenRoot(f.filesDir)
 	if err != nil {
 		f.warnCleanup(err)
@@ -267,44 +287,22 @@ func (f *savedFile) removeLocalFile() {
 	}
 	defer root.Close()
 	path := string(f.runPath)
-	entry, err := root.Lstat(path)
-	if err != nil {
-		f.warnCleanup(err)
-		return
-	}
-	if !entry.Mode().IsRegular() && entry.Mode()&os.ModeSymlink == 0 {
-		return
-	}
-
-	// Open by path rather than through root: a final symlink can refer to
-	// an external source. Only the run-directory entry may be removed.
-	file, err := os.Open(f.realPath)
-	if err != nil {
-		f.warnCleanup(err)
-		return
-	}
-	before, err := file.Stat()
-	if err != nil || !before.Mode().IsRegular() ||
-		(entry.Mode().IsRegular() && !sameFileVersion(entry, before)) {
-		file.Close()
-		return
-	}
-	file.Close()
-	// shortcut: changed bytes can be deleted; verify the upload digest if writers must be protected.
-	f.removeVerifiedFile(root, entry, before)
-}
-
-func (f *savedFile) removeVerifiedFile(root *os.Root, entry, target os.FileInfo) {
-	path := string(f.runPath)
 	current, err := root.Lstat(path)
-	if err != nil || !sameFileVersion(entry, current) {
+	if err != nil {
+		f.warnCleanup(err)
+		return
+	}
+	if !sameFileVersion(source.entry, current) {
 		return
 	}
 	if current.Mode()&os.ModeSymlink != 0 {
-		resolved, err := os.Stat(f.realPath)
-		if err != nil || !sameFileVersion(target, resolved) {
+		current, err = os.Stat(f.realPath)
+		if err != nil || source.target == nil || !sameFileVersion(source.target, current) {
 			return
 		}
+	}
+	if !current.Mode().IsRegular() {
+		return
 	}
 	// shortcut: a concurrent replacement can race unlink; claim by rename if concurrent writers must be supported.
 	// shortcut: other upload paths may depend on this entry; track symlink chains if cross-path retention is needed.
