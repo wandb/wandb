@@ -648,12 +648,11 @@ func TestDowngradeSplitResend(t *testing.T) {
 	for i := range 3 {
 		acc.Append(historyRow(t, int64(i), "metric", strings.Repeat("x", 40)))
 	}
-	batch, _ := acc.Pop()
+	rows, _ := acc.Pop()
 	data := &FileStreamRequestJSON{
-		TypedHistory: &filestreamv1.MetricsBatchChunk{
-			Offset:   20,
-			RowCount: int64(len(batch.RowEnds)),
-			Batch:    batch,
+		TypedHistory: &TypedHistoryChunk{
+			Offset: 20,
+			Rows:   rows,
 		},
 		Files: map[string]OffsetAndContent{
 			EventsFileName:  {Offset: 1, Content: []string{`{"cpu":1}`}},
