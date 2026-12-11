@@ -89,7 +89,6 @@ def leet() -> None:
         wandb leet compute usage URL Print compute usage for a W&B scope as JSON
         wandb leet compute drilldown URL --fields F  Print device series as JSON
         wandb leet session status     Steer the LEET open on a wandb directory
-        wandb leet mcp                Serve runs to an MCP client over stdio
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
 
 
@@ -780,41 +779,6 @@ def config() -> None:
     launch_config()
 
 
-@leet.command()
-@click.help_option("-h", "--help")
-def mcp() -> None:
-    """Serve W&B runs to an MCP client over stdio.
-
-    The tools are the `wandb leet` query commands with the same JSON, for
-    local runs and for the runs of the configured W&B server when you are
-    logged in.
-
-    \b
-    Example client configuration:
-        {"mcpServers": {"wandb-leet": {"command": "wandb", "args": ["leet", "mcp"]}}}
-    """  # noqa: D301 -- the \b escape is click's marker to not rewrap the example.
-    settings = wandb_setup.singleton().settings
-    args = _base_args("mcp")
-    if "--base-url" not in args:
-        args.extend(["--base-url", settings.base_url])
-    if app_urls := _app_urls(settings.base_url):
-        args.extend(["--app-urls", ",".join(app_urls)])
-
-    env = os.environ.copy()
-    try:
-        auth = wbauth.authenticate_session(
-            host=settings.base_url,
-            source="wandb leet mcp",
-            prompt=False,
-            update_session=False,
-        )
-    except AuthenticationError:
-        auth = None
-    if isinstance(auth, wbauth.AuthApiKey):
-        env["WANDB_API_KEY"] = auth.api_key
-    _run_core(args, env)
-
-
 class LaunchConfig:
     """Configuration for launching LEET."""
 
@@ -907,8 +871,8 @@ def _resolve_path(path: str | None) -> LocalLaunchConfig:
     _fatal(f"Path does not exist: {resolved}")
 
 
-def _base_args(*command: str) -> list[str]:
-    """Build the arguments for a wandb-core command and its common flags."""
+def _base_args(command: str) -> list[str]:
+    """Build the arguments for a wandb-core leet command and its common flags."""
     try:
         core_path = get_core_path()
     except WandbCoreNotAvailableError as e:
@@ -918,7 +882,7 @@ def _base_args(*command: str) -> list[str]:
         )
         _fatal(str(e))
 
-    args = [core_path, *command]
+    args = [core_path, "leet", command]
 
     settings = wandb_setup.singleton().settings
     if settings._offline or settings._noop or not error_reporting_enabled():
@@ -952,7 +916,7 @@ def launch(path: str | None, pprof: str) -> Never:
     else:
         config = _resolve_path(path)
 
-    args = _base_args("leet", "run")
+    args = _base_args("run")
     env = os.environ.copy()
 
     if pprof:
@@ -981,7 +945,7 @@ def launch_inspect(
     if not isinstance(config, LocalLaunchConfig):
         _fatal("`wandb leet inspect` requires a local .wandb file.")
 
-    args = _base_args("leet", "inspect")
+    args = _base_args("inspect")
     if summary:
         args.append("--summary")
     if json_output:
@@ -1076,19 +1040,19 @@ def launch_session(path: str | None, request: dict[str, Any]) -> Never:
         _fatal_json("path_not_found", f"path does not exist: {path}")
     wandb_dir = _resolve_path(path).wandb_dir
 
-    args = _base_args("leet", "session")
+    args = _base_args("session")
     args.extend(["--request", json.dumps(request), wandb_dir])
     _run_core(args)
 
 
 def launch_config() -> Never:
     """Launch the LEET configuration editor."""
-    _run_core(_base_args("leet", "config"))
+    _run_core(_base_args("config"))
 
 
 def launch_symon(pprof: str = "", interval: str = "") -> Never:
     """Launch the standalone system monitor."""
-    args = _base_args("leet", "symon")
+    args = _base_args("symon")
 
     if pprof:
         args.extend(["--pprof", pprof])
