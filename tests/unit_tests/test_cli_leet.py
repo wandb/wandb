@@ -10,6 +10,12 @@ from wandb.errors import WandbCoreNotAvailableError
 _BASE_URL = "https://api.wandb.ai"
 
 
+@pytest.fixture(autouse=True)
+def restore_wandb_silent(monkeypatch) -> None:
+    """Restore the WANDB_SILENT that the script commands set."""
+    monkeypatch.setenv("WANDB_SILENT", "false")
+
+
 @pytest.fixture
 def core_calls(monkeypatch) -> list[list[str]]:
     """Stub out wandb-core and record the arguments it would be invoked with."""
@@ -236,6 +242,16 @@ def test_leet_history_passes_flags_before_the_run(
 
     assert result.exit_code == 1
     assert json.loads(result.stderr)["error"] == "path_not_found"
+
+
+def test_leet_script_command_prints_only_json(runner, core_unavailable):
+    pathlib.Path("wandb").mkdir()
+    pathlib.Path("wandb", "settings").write_text("[default]\nproject = demo\n")
+
+    result = runner.invoke(cli.cli, ["leet", "runs"])
+
+    assert result.exit_code == 1
+    assert json.loads(result.stderr)["error"] == "not_available"
 
 
 def test_beta_leet_is_an_alias(runner, core_calls, tmp_path: pathlib.Path):
