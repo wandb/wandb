@@ -326,6 +326,7 @@ func rendersApps(capabilities json.RawMessage) bool {
 
 // callTool runs a tool and returns its result: the tool's JSON object as
 // text and as structuredContent, or with isError the leet.error/1 object.
+// The text of a tool with a panel leaves out what only the panel reads.
 func (s *server) callTool(name string, args json.RawMessage) (map[string]any, *rpcError) {
 	i := slices.IndexFunc(tools, func(t tool) bool { return t.name == name })
 	if i < 0 {
@@ -343,6 +344,19 @@ func (s *server) callTool(name string, args json.RawMessage) (map[string]any, *r
 	dec := json.NewDecoder(strings.NewReader(text))
 	dec.UseNumber()
 	_ = dec.Decode(&structured)
+	// The panel draws structuredContent. The model reads the view and how
+	// many runs it lists, not the runs.
+	if view, ok := structured.(map[string]any); ok && tools[i].ui != "" && err == nil {
+		runs, _ := view["runs"].(map[string]any)
+		brief, _ := json.Marshal(map[string]any{
+			"schema": view["schema"],
+			"view":   view["view"],
+			"runs": map[string]any{
+				"source": runs["source"], "states": runs["states"], "total": runs["total"],
+			},
+		})
+		text = string(brief)
+	}
 	return map[string]any{
 		"content":           []any{map[string]any{"type": "text", "text": text}},
 		"structuredContent": structured,
