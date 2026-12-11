@@ -1,0 +1,125 @@
+{
+  "version": "v1",
+  "cases": [
+    {
+      "name": "kind_null",
+      "description": "Single row containing only KIND_NULL",
+      "row_count": 1,
+      "offset": 0
+    },
+    {
+      "name": "kind_bool",
+      "description": "Single row containing only KIND_BOOL",
+      "row_count": 1,
+      "offset": 0
+    },
+    {
+      "name": "kind_int",
+      "description": "Single row containing only KIND_INT",
+      "row_count": 1,
+      "offset": 0
+    },
+    {
+      "name": "kind_float",
+      "description": "Single row containing only KIND_FLOAT including integral floats and signed zero",
+      "row_count": 1,
+      "offset": 0
+    },
+    {
+      "name": "kind_string",
+      "description": "Single row containing only KIND_STRING",
+      "row_count": 1,
+      "offset": 0
+    },
+    {
+      "name": "kind_json",
+      "description": "Nested objects and arrays encoded as KIND_JSON",
+      "row_count": 1,
+      "offset": 0
+    },
+    {
+      "name": "all_kinds",
+      "description": "Single row with every MetricsBatch cell kind",
+      "row_count": 1,
+      "offset": 0
+    },
+    {
+      "name": "sparse_rows",
+      "description": "Multiple rows where metric keys appear and disappear",
+      "row_count": 4,
+      "offset": 0
+    },
+    {
+      "name": "kind_change",
+      "description": "Same metric key changing kind across rows",
+      "row_count": 6,
+      "offset": 0
+    },
+    {
+      "name": "non_finite_floats",
+      "description": "NaN, +Infinity, and -Infinity as top-level and nested floats",
+      "row_count": 1,
+      "offset": 0
+    },
+    {
+      "name": "int64_boundaries",
+      "description": "int64 at 2^53+1, -(2^53+1), MinInt64, and MaxInt64",
+      "row_count": 1,
+      "offset": 0
+    },
+    {
+      "name": "string_edge_cases",
+      "description": "Empty string and strings with control-character and quote escapes",
+      "row_count": 1,
+      "offset": 0
+    },
+    {
+      "name": "zero_cells_row",
+      "description": "Rows with zero metric cells (with and without _step)",
+      "row_count": 2,
+      "offset": 0
+    },
+    {
+      "name": "zero_rows_batch",
+      "description": "MetricsBatchChunk with zero rows",
+      "row_count": 0,
+      "offset": 0
+    },
+    {
+      "name": "no_step",
+      "description": "Rows without _step mixed with a row carrying _step",
+      "row_count": 3,
+      "offset": 0
+    },
+    {
+      "name": "nonzero_offset",
+      "description": "History chunk starting at a nonzero row offset",
+      "row_count": 3,
+      "offset": 42
+    },
+    {
+      "name": "envelope_complete",
+      "description": "Envelope with files, uploaded, complete=true, preempting=false, and exit_code=0",
+      "row_count": 0,
+      "offset": 0
+    },
+    {
+      "name": "heartbeat",
+      "description": "Empty FileStreamUpload heartbeat with no history or files",
+      "row_count": 0,
+      "offset": 0
+    },
+    {
+      "name": "whale_sparse_mixed",
+      "description": "Reduced sparse_mixed whale shape (64 rows, 256-key space, 16 cells/row)",
+      "row_count": 64,
+      "offset": 0
+    },
+    {
+      "name": "whale_wide_mixed",
+      "description": "Reduced wide_mixed whale shape (8 rows, 256 keys/row)",
+      "row_count": 8,
+      "offset": 0
+    }
+  ]
+}
