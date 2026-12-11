@@ -23,12 +23,10 @@ EVAL_TABLE_VALUE_TYPE_STRING: EvalTableValueType
 EVAL_TABLE_VALUE_TYPE_JSON: EvalTableValueType
 
 class UploadEvalTableRequest(_message.Message):
-    __slots__ = ("table", "_info")
+    __slots__ = ("table",)
     TABLE_FIELD_NUMBER: _ClassVar[int]
-    _INFO_FIELD_NUMBER: _ClassVar[int]
     table: EvalTableData
-    _info: _wandb_base_pb2._RequestInfo
-    def __init__(self, table: _Optional[_Union[EvalTableData, _Mapping]] = ..., _info: _Optional[_Union[_wandb_base_pb2._RequestInfo, _Mapping]] = ...) -> None: ...
+    def __init__(self, table: _Optional[_Union[EvalTableData, _Mapping]] = ...) -> None: ...
 
 class UploadEvalTableResponse(_message.Message):
     __slots__ = ("evaluation_id", "evaluation_version_id", "dataset_id", "dataset_version_id", "error")
