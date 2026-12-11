@@ -368,6 +368,12 @@ type extensions:
             - <Directive>
                 Name: "deprecated"
 
+  - name: input extension directives do not allow variables
+    input: 'extend input Foo @d(x: $v)'
+    error:
+      message: 'Unexpected $'
+      locations: [{ line: 1, column: 24 }]
+
 schema definition:
   - name: simple
     input: |
