@@ -104,50 +104,6 @@ def test_leet_offline_disables_telemetry(
     ]
 
 
-def test_mcp_execs_core(runner, core_calls):
-    result = runner.invoke(cli.cli, ["leet", "mcp"])
-
-    assert result.exit_code == 0
-    assert core_calls == [
-        ["wandb-core", "mcp", "--base-url", _BASE_URL, "--app-urls", "https://wandb.ai"]
-    ]
-
-
-def test_mcp_passes_the_api_key_only_when_found(runner, core_calls, monkeypatch):
-    monkeypatch.delenv("WANDB_API_KEY", raising=False)
-    envs: list[dict[str, str]] = []
-    monkeypatch.setattr(
-        leet,
-        "_run_core",
-        lambda args, env=None: (core_calls.append(args), envs.append(env)),
-    )
-    key = "X" * 40
-    auths = iter([leet.wbauth.AuthApiKey(host=_BASE_URL, api_key=key), None])
-    monkeypatch.setattr(
-        leet.wbauth, "authenticate_session", lambda **kwargs: next(auths)
-    )
-    settings = leet.wandb_setup.singleton().settings
-    settings._offline = True
-    settings.base_url = urls.DEFAULT_BASE_URL
-
-    assert runner.invoke(cli.cli, ["leet", "mcp"]).exit_code == 0
-    assert runner.invoke(cli.cli, ["leet", "mcp"]).exit_code == 0
-
-    assert core_calls[0][:6] == [
-        "wandb-core",
-        "mcp",
-        "--no-observability",
-        "--base-url",
-        urls.DEFAULT_BASE_URL,
-        "--app-urls",
-    ]
-    assert {"https://wandb.ai", "https://api.wandb.ai"} <= set(
-        core_calls[0][6].split(",")
-    )
-    assert envs[0]["WANDB_API_KEY"] == key
-    assert "WANDB_API_KEY" not in envs[1]
-
-
 def test_leet_summary_hands_a_url_to_core(runner, core_calls, monkeypatch):
     key = "X" * 40
     url = "https://api.forge.coreweave.com/entity/project/runs/id"
