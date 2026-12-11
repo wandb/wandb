@@ -15,7 +15,7 @@ import pytest
 import wandb
 from google.protobuf.descriptor import FieldDescriptor
 from google.protobuf.message import Message
-from wandb.errors import Error, UnsupportedError, UsageError
+from wandb.errors import Error, UsageError
 from wandb.proto import wandb_base_pb2 as bpb
 from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.proto import wandb_internal_pb2 as pb
@@ -191,6 +191,47 @@ def test_ces_eval_table_writes_columns_rows_and_version(
     assert run._telemetry_obj.feature.eval_table is True
     assert run._telemetry_obj.feature.eval_table_ces is True
     assert run._telemetry_obj.feature.eval_table_weave is False
+
+
+def test_ces_eval_table_in_offline_run_omits_dataset_ids(
+    deliver_upload_eval_table,
+    mock_run,
+    monkeypatch,
+):
+    run = mock_run(settings={"mode": "offline"})
+    feature_enabled = MagicMock()
+    monkeypatch.setattr(
+        "wandb.apis.public.service_api.ServiceApi.feature_enabled",
+        feature_enabled,
+    )
+    deliver_upload_eval_table.return_value.wait_or.return_value = pb.Result(
+        response=pb.Response(
+            upload_eval_table_response=etpb.UploadEvalTableResponse(
+                evaluation_version_id="evaluation-version-1",
+            )
+        )
+    )
+    et = wandb.EvalTable(
+        columns=["prompt", "answer"],
+        data=[["2+2", "4"]],
+        input_columns=["prompt"],
+        output_columns=["answer"],
+        backend="ces",
+    )
+
+    run.log({"math_eval": et})
+
+    [request] = _sent(deliver_upload_eval_table)
+    assert request.name == "math_eval"
+    feature_enabled.assert_not_called()
+    assert et.to_json(run) == {
+        "_type": "eval-table-ces",
+        "schema_version": 1,
+        "ncols": 2,
+        "nrows": 1,
+        "log_mode": "IMMUTABLE",
+        "evaluation_version_id": "evaluation-version-1",
+    }
 
 
 def test_ces_eval_table_sends_large_tables_in_a_rows_file(
@@ -904,7 +945,6 @@ def test_ces_error_uses_original_integer_column(deliver_upload_eval_table, run):
     ("code", "error_type", "message"),
     [
         (bpb.ErrorInfo.USAGE, UsageError, "^failed$"),
-        (bpb.ErrorInfo.UNSUPPORTED, UnsupportedError, "^failed$"),
         (bpb.ErrorInfo.UNKNOWN, Error, "^failed$"),
     ],
 )

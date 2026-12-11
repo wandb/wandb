@@ -44,6 +44,13 @@ const (
 	rowBatchPrefix = `{"rows":[`
 	rowBatchSuffix = `]}`
 
+	// idempotencyKeyVersion is part of every idempotency key.
+	//
+	// Changing it, or how requests are encoded (including where row batches
+	// split), breaks syncing an offline run that an older client partly
+	// uploaded: CES rejects the table's version ID under a new key with 409
+	// already_exists, and a changed body under the same key with 409
+	// idempotency_key_reuse.
 	idempotencyKeyVersion = "v3"
 )
 
@@ -777,12 +784,13 @@ type idempotencyKeys struct {
 // newIdempotencyKeys derives CES idempotency keys for uploading the
 // EvalTable whose first version is named evaluationVersionID.
 //
-// Keying on the version's random ID makes retries within the upload reuse
-// the CES resources it already created, while separate tables never
-// collide. A retry must send the ID under the same key: CES rejects a
-// known ID under a new key, rather than returning the existing table.
-// Uploads can't key on where the table is logged: in shared mode, writers
-// to the same run can log the same key at the same step.
+// Keying on the version's random ID makes retries within the upload, and a
+// repeated `wandb sync` of an offline run, reuse the CES resources already
+// created, while separate tables never collide. A retry must send the ID
+// under the same key: CES rejects a known ID under a new key, rather than
+// returning the existing table. Uploads can't key on where the table is
+// logged: in shared mode, writers to the same run can log the same key at
+// the same step.
 //
 // CES replays a create, row append, or version request with the same key,
 // and rejects one with the same key but a different body. Repeating an

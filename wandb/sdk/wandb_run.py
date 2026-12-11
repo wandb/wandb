@@ -1400,8 +1400,6 @@ class Run:
 
         Raises:
             UsageError: If wandb-core rejects the table as invalid.
-            UnsupportedError: If the run can't log EvalTables, such as in
-                offline mode.
             Error: If creating the table fails.
         """
         assert self._interface

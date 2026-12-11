@@ -17,16 +17,35 @@ message UploadEvalTableRequest {
 
 // Sent once the table and its columns are created in CES. Its rows are added,
 // and its version cut, in the background before the run finishes.
+//
+// In offline mode, where the table isn't uploaded until `wandb sync`, only
+// evaluation_version_id is set.
 message UploadEvalTableResponse {
-  string evaluation_id = 1;
   string evaluation_version_id = 2;
+  string evaluation_id = 1;
   string dataset_id = 3;
 
   // Set if the upload failed, in which case the IDs are unset.
   //
-  // The code is USAGE if the request's table is invalid, and UNSUPPORTED
-  // in offline mode.
+  // The code is USAGE if the request's table is invalid.
   ErrorInfo error = 5;
+}
+
+/*
+ * EvalTableRecord: an EvalTable logged by an offline run, which
+ * `wandb sync` uploads to CES.
+ */
+message EvalTableRecord {
+  // The table, without a wandb_rows_file_path.
+  EvalTableData table = 1;
+
+  // The ID to name the table's first version with in CES, which the run's
+  // history already references.
+  string evaluation_version_id = 2;
+
+  // The table's W&B rows file relative to the run's sync directory, if it
+  // has one.
+  string wandb_rows_file = 3;
 }
 
 message EvalTableData {

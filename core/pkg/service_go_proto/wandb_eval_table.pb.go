@@ -132,7 +132,7 @@ func (x EvalTableField_Source) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EvalTableField_Source.Descriptor instead.
 func (EvalTableField_Source) EnumDescriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{6, 0}
+	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{7, 0}
 }
 
 // UploadEvalTable:
@@ -184,15 +184,17 @@ func (x *UploadEvalTableRequest) GetTable() *EvalTableData {
 
 // Sent once the table and its columns are created in CES. Its rows are added,
 // and its version cut, in the background before the run finishes.
+//
+// In offline mode, where the table isn't uploaded until `wandb sync`, only
+// evaluation_version_id is set.
 type UploadEvalTableResponse struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
-	EvaluationId        string                 `protobuf:"bytes,1,opt,name=evaluation_id,json=evaluationId,proto3" json:"evaluation_id,omitempty"`
 	EvaluationVersionId string                 `protobuf:"bytes,2,opt,name=evaluation_version_id,json=evaluationVersionId,proto3" json:"evaluation_version_id,omitempty"`
+	EvaluationId        string                 `protobuf:"bytes,1,opt,name=evaluation_id,json=evaluationId,proto3" json:"evaluation_id,omitempty"`
 	DatasetId           string                 `protobuf:"bytes,3,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
 	// Set if the upload failed, in which case the IDs are unset.
 	//
-	// The code is USAGE if the request's table is invalid, and UNSUPPORTED
-	// in offline mode.
+	// The code is USAGE if the request's table is invalid.
 	Error         *ErrorInfo `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -228,16 +230,16 @@ func (*UploadEvalTableResponse) Descriptor() ([]byte, []int) {
 	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *UploadEvalTableResponse) GetEvaluationId() string {
+func (x *UploadEvalTableResponse) GetEvaluationVersionId() string {
 	if x != nil {
-		return x.EvaluationId
+		return x.EvaluationVersionId
 	}
 	return ""
 }
 
-func (x *UploadEvalTableResponse) GetEvaluationVersionId() string {
+func (x *UploadEvalTableResponse) GetEvaluationId() string {
 	if x != nil {
-		return x.EvaluationVersionId
+		return x.EvaluationId
 	}
 	return ""
 }
@@ -254,6 +256,73 @@ func (x *UploadEvalTableResponse) GetError() *ErrorInfo {
 		return x.Error
 	}
 	return nil
+}
+
+// EvalTableRecord: an EvalTable logged by an offline run, which
+// `wandb sync` uploads to CES.
+type EvalTableRecord struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The table, without a wandb_rows_file_path.
+	Table *EvalTableData `protobuf:"bytes,1,opt,name=table,proto3" json:"table,omitempty"`
+	// The ID to name the table's first version with in CES, which the run's
+	// history already references.
+	EvaluationVersionId string `protobuf:"bytes,2,opt,name=evaluation_version_id,json=evaluationVersionId,proto3" json:"evaluation_version_id,omitempty"`
+	// The table's W&B rows file relative to the run's sync directory, if it
+	// has one.
+	WandbRowsFile string `protobuf:"bytes,3,opt,name=wandb_rows_file,json=wandbRowsFile,proto3" json:"wandb_rows_file,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EvalTableRecord) Reset() {
+	*x = EvalTableRecord{}
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EvalTableRecord) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EvalTableRecord) ProtoMessage() {}
+
+func (x *EvalTableRecord) ProtoReflect() protoreflect.Message {
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EvalTableRecord.ProtoReflect.Descriptor instead.
+func (*EvalTableRecord) Descriptor() ([]byte, []int) {
+	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *EvalTableRecord) GetTable() *EvalTableData {
+	if x != nil {
+		return x.Table
+	}
+	return nil
+}
+
+func (x *EvalTableRecord) GetEvaluationVersionId() string {
+	if x != nil {
+		return x.EvaluationVersionId
+	}
+	return ""
+}
+
+func (x *EvalTableRecord) GetWandbRowsFile() string {
+	if x != nil {
+		return x.WandbRowsFile
+	}
+	return ""
 }
 
 type EvalTableData struct {
@@ -282,7 +351,7 @@ type EvalTableData struct {
 
 func (x *EvalTableData) Reset() {
 	*x = EvalTableData{}
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[2]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -294,7 +363,7 @@ func (x *EvalTableData) String() string {
 func (*EvalTableData) ProtoMessage() {}
 
 func (x *EvalTableData) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[2]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -307,7 +376,7 @@ func (x *EvalTableData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvalTableData.ProtoReflect.Descriptor instead.
 func (*EvalTableData) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{2}
+	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *EvalTableData) GetName() string {
@@ -371,7 +440,7 @@ type EvalTableRow struct {
 
 func (x *EvalTableRow) Reset() {
 	*x = EvalTableRow{}
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[3]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -383,7 +452,7 @@ func (x *EvalTableRow) String() string {
 func (*EvalTableRow) ProtoMessage() {}
 
 func (x *EvalTableRow) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[3]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -396,7 +465,7 @@ func (x *EvalTableRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvalTableRow.ProtoReflect.Descriptor instead.
 func (*EvalTableRow) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{3}
+	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *EvalTableRow) GetInput() *EvalTableRowValues {
@@ -436,7 +505,7 @@ type EvalTableRowValues struct {
 
 func (x *EvalTableRowValues) Reset() {
 	*x = EvalTableRowValues{}
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[4]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -448,7 +517,7 @@ func (x *EvalTableRowValues) String() string {
 func (*EvalTableRowValues) ProtoMessage() {}
 
 func (x *EvalTableRowValues) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[4]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -461,7 +530,7 @@ func (x *EvalTableRowValues) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvalTableRowValues.ProtoReflect.Descriptor instead.
 func (*EvalTableRowValues) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{4}
+	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *EvalTableRowValues) GetValues() []*EvalTableValue {
@@ -491,7 +560,7 @@ type EvalTableValue struct {
 
 func (x *EvalTableValue) Reset() {
 	*x = EvalTableValue{}
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[5]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -503,7 +572,7 @@ func (x *EvalTableValue) String() string {
 func (*EvalTableValue) ProtoMessage() {}
 
 func (x *EvalTableValue) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[5]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -516,7 +585,7 @@ func (x *EvalTableValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvalTableValue.ProtoReflect.Descriptor instead.
 func (*EvalTableValue) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{5}
+	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *EvalTableValue) GetValue() isEvalTableValue_Value {
@@ -641,7 +710,7 @@ type EvalTableField struct {
 
 func (x *EvalTableField) Reset() {
 	*x = EvalTableField{}
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[6]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -653,7 +722,7 @@ func (x *EvalTableField) String() string {
 func (*EvalTableField) ProtoMessage() {}
 
 func (x *EvalTableField) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[6]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -666,7 +735,7 @@ func (x *EvalTableField) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvalTableField.ProtoReflect.Descriptor instead.
 func (*EvalTableField) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{6}
+	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *EvalTableField) GetSource() EvalTableField_Source {
@@ -707,7 +776,7 @@ type EvalTableScorer struct {
 
 func (x *EvalTableScorer) Reset() {
 	*x = EvalTableScorer{}
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[7]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -719,7 +788,7 @@ func (x *EvalTableScorer) String() string {
 func (*EvalTableScorer) ProtoMessage() {}
 
 func (x *EvalTableScorer) ProtoReflect() protoreflect.Message {
-	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[7]
+	mi := &file_wandb_proto_wandb_eval_table_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -732,7 +801,7 @@ func (x *EvalTableScorer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvalTableScorer.ProtoReflect.Descriptor instead.
 func (*EvalTableScorer) Descriptor() ([]byte, []int) {
-	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{7}
+	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *EvalTableScorer) GetName() string {
@@ -756,12 +825,16 @@ const file_wandb_proto_wandb_eval_table_proto_rawDesc = "" +
 	"\"wandb/proto/wandb_eval_table.proto\x12\x0ewandb_internal\x1a\x1cwandb/proto/wandb_base.proto\"M\n" +
 	"\x16UploadEvalTableRequest\x123\n" +
 	"\x05table\x18\x01 \x01(\v2\x1d.wandb_internal.EvalTableDataR\x05table\"\xc2\x01\n" +
-	"\x17UploadEvalTableResponse\x12#\n" +
-	"\revaluation_id\x18\x01 \x01(\tR\fevaluationId\x122\n" +
-	"\x15evaluation_version_id\x18\x02 \x01(\tR\x13evaluationVersionId\x12\x1d\n" +
+	"\x17UploadEvalTableResponse\x122\n" +
+	"\x15evaluation_version_id\x18\x02 \x01(\tR\x13evaluationVersionId\x12#\n" +
+	"\revaluation_id\x18\x01 \x01(\tR\fevaluationId\x12\x1d\n" +
 	"\n" +
 	"dataset_id\x18\x03 \x01(\tR\tdatasetId\x12/\n" +
-	"\x05error\x18\x05 \x01(\v2\x19.wandb_internal.ErrorInfoR\x05error\"\xb6\x02\n" +
+	"\x05error\x18\x05 \x01(\v2\x19.wandb_internal.ErrorInfoR\x05error\"\xa2\x01\n" +
+	"\x0fEvalTableRecord\x123\n" +
+	"\x05table\x18\x01 \x01(\v2\x1d.wandb_internal.EvalTableDataR\x05table\x122\n" +
+	"\x15evaluation_version_id\x18\x02 \x01(\tR\x13evaluationVersionId\x12&\n" +
+	"\x0fwandb_rows_file\x18\x03 \x01(\tR\rwandbRowsFile\"\xb6\x02\n" +
 	"\rEvalTableData\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12E\n" +
 	"\x0edataset_fields\x18\x02 \x03(\v2\x1e.wandb_internal.EvalTableFieldR\rdatasetFields\x129\n" +
@@ -822,38 +895,40 @@ func file_wandb_proto_wandb_eval_table_proto_rawDescGZIP() []byte {
 }
 
 var file_wandb_proto_wandb_eval_table_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_wandb_proto_wandb_eval_table_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_wandb_proto_wandb_eval_table_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_wandb_proto_wandb_eval_table_proto_goTypes = []any{
 	(EvalTableValueType)(0),         // 0: wandb_internal.EvalTableValueType
 	(EvalTableField_Source)(0),      // 1: wandb_internal.EvalTableField.Source
 	(*UploadEvalTableRequest)(nil),  // 2: wandb_internal.UploadEvalTableRequest
 	(*UploadEvalTableResponse)(nil), // 3: wandb_internal.UploadEvalTableResponse
-	(*EvalTableData)(nil),           // 4: wandb_internal.EvalTableData
-	(*EvalTableRow)(nil),            // 5: wandb_internal.EvalTableRow
-	(*EvalTableRowValues)(nil),      // 6: wandb_internal.EvalTableRowValues
-	(*EvalTableValue)(nil),          // 7: wandb_internal.EvalTableValue
-	(*EvalTableField)(nil),          // 8: wandb_internal.EvalTableField
-	(*EvalTableScorer)(nil),         // 9: wandb_internal.EvalTableScorer
-	(*ErrorInfo)(nil),               // 10: wandb_internal.ErrorInfo
+	(*EvalTableRecord)(nil),         // 4: wandb_internal.EvalTableRecord
+	(*EvalTableData)(nil),           // 5: wandb_internal.EvalTableData
+	(*EvalTableRow)(nil),            // 6: wandb_internal.EvalTableRow
+	(*EvalTableRowValues)(nil),      // 7: wandb_internal.EvalTableRowValues
+	(*EvalTableValue)(nil),          // 8: wandb_internal.EvalTableValue
+	(*EvalTableField)(nil),          // 9: wandb_internal.EvalTableField
+	(*EvalTableScorer)(nil),         // 10: wandb_internal.EvalTableScorer
+	(*ErrorInfo)(nil),               // 11: wandb_internal.ErrorInfo
 }
 var file_wandb_proto_wandb_eval_table_proto_depIdxs = []int32{
-	4,  // 0: wandb_internal.UploadEvalTableRequest.table:type_name -> wandb_internal.EvalTableData
-	10, // 1: wandb_internal.UploadEvalTableResponse.error:type_name -> wandb_internal.ErrorInfo
-	8,  // 2: wandb_internal.EvalTableData.dataset_fields:type_name -> wandb_internal.EvalTableField
-	9,  // 3: wandb_internal.EvalTableData.scorers:type_name -> wandb_internal.EvalTableScorer
-	5,  // 4: wandb_internal.EvalTableData.rows:type_name -> wandb_internal.EvalTableRow
-	6,  // 5: wandb_internal.EvalTableRow.input:type_name -> wandb_internal.EvalTableRowValues
-	6,  // 6: wandb_internal.EvalTableRow.output:type_name -> wandb_internal.EvalTableRowValues
-	7,  // 7: wandb_internal.EvalTableRow.scores:type_name -> wandb_internal.EvalTableValue
-	7,  // 8: wandb_internal.EvalTableRowValues.values:type_name -> wandb_internal.EvalTableValue
-	1,  // 9: wandb_internal.EvalTableField.source:type_name -> wandb_internal.EvalTableField.Source
-	0,  // 10: wandb_internal.EvalTableField.value_type:type_name -> wandb_internal.EvalTableValueType
-	0,  // 11: wandb_internal.EvalTableScorer.value_type:type_name -> wandb_internal.EvalTableValueType
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	5,  // 0: wandb_internal.UploadEvalTableRequest.table:type_name -> wandb_internal.EvalTableData
+	11, // 1: wandb_internal.UploadEvalTableResponse.error:type_name -> wandb_internal.ErrorInfo
+	5,  // 2: wandb_internal.EvalTableRecord.table:type_name -> wandb_internal.EvalTableData
+	9,  // 3: wandb_internal.EvalTableData.dataset_fields:type_name -> wandb_internal.EvalTableField
+	10, // 4: wandb_internal.EvalTableData.scorers:type_name -> wandb_internal.EvalTableScorer
+	6,  // 5: wandb_internal.EvalTableData.rows:type_name -> wandb_internal.EvalTableRow
+	7,  // 6: wandb_internal.EvalTableRow.input:type_name -> wandb_internal.EvalTableRowValues
+	7,  // 7: wandb_internal.EvalTableRow.output:type_name -> wandb_internal.EvalTableRowValues
+	8,  // 8: wandb_internal.EvalTableRow.scores:type_name -> wandb_internal.EvalTableValue
+	8,  // 9: wandb_internal.EvalTableRowValues.values:type_name -> wandb_internal.EvalTableValue
+	1,  // 10: wandb_internal.EvalTableField.source:type_name -> wandb_internal.EvalTableField.Source
+	0,  // 11: wandb_internal.EvalTableField.value_type:type_name -> wandb_internal.EvalTableValueType
+	0,  // 12: wandb_internal.EvalTableScorer.value_type:type_name -> wandb_internal.EvalTableValueType
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_wandb_proto_wandb_eval_table_proto_init() }
@@ -862,7 +937,7 @@ func file_wandb_proto_wandb_eval_table_proto_init() {
 		return
 	}
 	file_wandb_proto_wandb_base_proto_init()
-	file_wandb_proto_wandb_eval_table_proto_msgTypes[5].OneofWrappers = []any{
+	file_wandb_proto_wandb_eval_table_proto_msgTypes[6].OneofWrappers = []any{
 		(*EvalTableValue_BoolValue)(nil),
 		(*EvalTableValue_IntValue)(nil),
 		(*EvalTableValue_NumberValue)(nil),
@@ -876,7 +951,7 @@ func file_wandb_proto_wandb_eval_table_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wandb_proto_wandb_eval_table_proto_rawDesc), len(file_wandb_proto_wandb_eval_table_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

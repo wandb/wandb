@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from wandb.proto import wandb_base_pb2 as wandb_dot_proto_dot_wandb__base__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\"wandb/proto/wandb_eval_table.proto\x12\x0ewandb_internal\x1a\x1cwandb/proto/wandb_base.proto\"F\n\x16UploadEvalTableRequest\x12,\n\x05table\x18\x01 \x01(\x0b\x32\x1d.wandb_internal.EvalTableData\"\x8d\x01\n\x17UploadEvalTableResponse\x12\x15\n\revaluation_id\x18\x01 \x01(\t\x12\x1d\n\x15\x65valuation_version_id\x18\x02 \x01(\t\x12\x12\n\ndataset_id\x18\x03 \x01(\t\x12(\n\x05\x65rror\x18\x05 \x01(\x0b\x32\x19.wandb_internal.ErrorInfo\"\xed\x01\n\rEvalTableData\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x36\n\x0e\x64\x61taset_fields\x18\x02 \x03(\x0b\x32\x1e.wandb_internal.EvalTableField\x12\x30\n\x07scorers\x18\x03 \x03(\x0b\x32\x1f.wandb_internal.EvalTableScorer\x12*\n\x04rows\x18\x04 \x03(\x0b\x32\x1c.wandb_internal.EvalTableRow\x12\x1c\n\x14wandb_rows_file_path\x18\x05 \x01(\t\x12\x1a\n\x12upload_media_paths\x18\x06 \x03(\t\"\xba\x01\n\x0c\x45valTableRow\x12\x31\n\x05input\x18\x01 \x01(\x0b\x32\".wandb_internal.EvalTableRowValues\x12\x32\n\x06output\x18\x02 \x01(\x0b\x32\".wandb_internal.EvalTableRowValues\x12.\n\x06scores\x18\x03 \x03(\x0b\x32\x1e.wandb_internal.EvalTableValue\x12\x13\n\x0b\x65xample_key\x18\x04 \x01(\t\"D\n\x12\x45valTableRowValues\x12.\n\x06values\x18\x01 \x03(\x0b\x32\x1e.wandb_internal.EvalTableValue\"\xa6\x01\n\x0e\x45valTableValue\x12\x14\n\nbool_value\x18\x01 \x01(\x08H\x00\x12\x13\n\tint_value\x18\x02 \x01(\x03H\x00\x12\x16\n\x0cnumber_value\x18\x03 \x01(\x01H\x00\x12\x16\n\x0cstring_value\x18\x04 \x01(\tH\x00\x12\x14\n\njson_value\x18\x05 \x01(\tH\x00\x12\x1a\n\x10wandb_media_json\x18\x06 \x01(\tH\x00\x42\x07\n\x05value\"\xee\x01\n\x0e\x45valTableField\x12\x35\n\x06source\x18\x01 \x01(\x0e\x32%.wandb_internal.EvalTableField.Source\x12\x0c\n\x04name\x18\x02 \x01(\t\x12\x36\n\nvalue_type\x18\x03 \x01(\x0e\x32\".wandb_internal.EvalTableValueType\x12\x18\n\x10wandb_media_type\x18\x04 \x01(\t\"E\n\x06Source\x12\x16\n\x12SOURCE_UNSPECIFIED\x10\x00\x12\x10\n\x0cSOURCE_INPUT\x10\x01\x12\x11\n\rSOURCE_OUTPUT\x10\x02\"W\n\x0f\x45valTableScorer\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x36\n\nvalue_type\x18\x02 \x01(\x0e\x32\".wandb_internal.EvalTableValueType*\xe5\x01\n\x12\x45valTableValueType\x12%\n!EVAL_TABLE_VALUE_TYPE_UNSPECIFIED\x10\x00\x12!\n\x1d\x45VAL_TABLE_VALUE_TYPE_BOOLEAN\x10\x01\x12!\n\x1d\x45VAL_TABLE_VALUE_TYPE_INTEGER\x10\x02\x12 \n\x1c\x45VAL_TABLE_VALUE_TYPE_NUMBER\x10\x03\x12 \n\x1c\x45VAL_TABLE_VALUE_TYPE_STRING\x10\x04\x12\x1e\n\x1a\x45VAL_TABLE_VALUE_TYPE_JSON\x10\x05\x42\x1bZ\x19\x63ore/pkg/service_go_protob\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\"wandb/proto/wandb_eval_table.proto\x12\x0ewandb_internal\x1a\x1cwandb/proto/wandb_base.proto\"F\n\x16UploadEvalTableRequest\x12,\n\x05table\x18\x01 \x01(\x0b\x32\x1d.wandb_internal.EvalTableData\"\x8d\x01\n\x17UploadEvalTableResponse\x12\x1d\n\x15\x65valuation_version_id\x18\x02 \x01(\t\x12\x15\n\revaluation_id\x18\x01 \x01(\t\x12\x12\n\ndataset_id\x18\x03 \x01(\t\x12(\n\x05\x65rror\x18\x05 \x01(\x0b\x32\x19.wandb_internal.ErrorInfo\"w\n\x0f\x45valTableRecord\x12,\n\x05table\x18\x01 \x01(\x0b\x32\x1d.wandb_internal.EvalTableData\x12\x1d\n\x15\x65valuation_version_id\x18\x02 \x01(\t\x12\x17\n\x0fwandb_rows_file\x18\x03 \x01(\t\"\xed\x01\n\rEvalTableData\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x36\n\x0e\x64\x61taset_fields\x18\x02 \x03(\x0b\x32\x1e.wandb_internal.EvalTableField\x12\x30\n\x07scorers\x18\x03 \x03(\x0b\x32\x1f.wandb_internal.EvalTableScorer\x12*\n\x04rows\x18\x04 \x03(\x0b\x32\x1c.wandb_internal.EvalTableRow\x12\x1c\n\x14wandb_rows_file_path\x18\x05 \x01(\t\x12\x1a\n\x12upload_media_paths\x18\x06 \x03(\t\"\xba\x01\n\x0c\x45valTableRow\x12\x31\n\x05input\x18\x01 \x01(\x0b\x32\".wandb_internal.EvalTableRowValues\x12\x32\n\x06output\x18\x02 \x01(\x0b\x32\".wandb_internal.EvalTableRowValues\x12.\n\x06scores\x18\x03 \x03(\x0b\x32\x1e.wandb_internal.EvalTableValue\x12\x13\n\x0b\x65xample_key\x18\x04 \x01(\t\"D\n\x12\x45valTableRowValues\x12.\n\x06values\x18\x01 \x03(\x0b\x32\x1e.wandb_internal.EvalTableValue\"\xa6\x01\n\x0e\x45valTableValue\x12\x14\n\nbool_value\x18\x01 \x01(\x08H\x00\x12\x13\n\tint_value\x18\x02 \x01(\x03H\x00\x12\x16\n\x0cnumber_value\x18\x03 \x01(\x01H\x00\x12\x16\n\x0cstring_value\x18\x04 \x01(\tH\x00\x12\x14\n\njson_value\x18\x05 \x01(\tH\x00\x12\x1a\n\x10wandb_media_json\x18\x06 \x01(\tH\x00\x42\x07\n\x05value\"\xee\x01\n\x0e\x45valTableField\x12\x35\n\x06source\x18\x01 \x01(\x0e\x32%.wandb_internal.EvalTableField.Source\x12\x0c\n\x04name\x18\x02 \x01(\t\x12\x36\n\nvalue_type\x18\x03 \x01(\x0e\x32\".wandb_internal.EvalTableValueType\x12\x18\n\x10wandb_media_type\x18\x04 \x01(\t\"E\n\x06Source\x12\x16\n\x12SOURCE_UNSPECIFIED\x10\x00\x12\x10\n\x0cSOURCE_INPUT\x10\x01\x12\x11\n\rSOURCE_OUTPUT\x10\x02\"W\n\x0f\x45valTableScorer\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x36\n\nvalue_type\x18\x02 \x01(\x0e\x32\".wandb_internal.EvalTableValueType*\xe5\x01\n\x12\x45valTableValueType\x12%\n!EVAL_TABLE_VALUE_TYPE_UNSPECIFIED\x10\x00\x12!\n\x1d\x45VAL_TABLE_VALUE_TYPE_BOOLEAN\x10\x01\x12!\n\x1d\x45VAL_TABLE_VALUE_TYPE_INTEGER\x10\x02\x12 \n\x1c\x45VAL_TABLE_VALUE_TYPE_NUMBER\x10\x03\x12 \n\x1c\x45VAL_TABLE_VALUE_TYPE_STRING\x10\x04\x12\x1e\n\x1a\x45VAL_TABLE_VALUE_TYPE_JSON\x10\x05\x42\x1bZ\x19\x63ore/pkg/service_go_protob\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,24 +33,26 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'wandb.proto.wandb_eval_tabl
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'Z\031core/pkg/service_go_proto'
-  _globals['_EVALTABLEVALUETYPE']._serialized_start=1299
-  _globals['_EVALTABLEVALUETYPE']._serialized_end=1528
+  _globals['_EVALTABLEVALUETYPE']._serialized_start=1420
+  _globals['_EVALTABLEVALUETYPE']._serialized_end=1649
   _globals['_UPLOADEVALTABLEREQUEST']._serialized_start=84
   _globals['_UPLOADEVALTABLEREQUEST']._serialized_end=154
   _globals['_UPLOADEVALTABLERESPONSE']._serialized_start=157
   _globals['_UPLOADEVALTABLERESPONSE']._serialized_end=298
-  _globals['_EVALTABLEDATA']._serialized_start=301
-  _globals['_EVALTABLEDATA']._serialized_end=538
-  _globals['_EVALTABLEROW']._serialized_start=541
-  _globals['_EVALTABLEROW']._serialized_end=727
-  _globals['_EVALTABLEROWVALUES']._serialized_start=729
-  _globals['_EVALTABLEROWVALUES']._serialized_end=797
-  _globals['_EVALTABLEVALUE']._serialized_start=800
-  _globals['_EVALTABLEVALUE']._serialized_end=966
-  _globals['_EVALTABLEFIELD']._serialized_start=969
-  _globals['_EVALTABLEFIELD']._serialized_end=1207
-  _globals['_EVALTABLEFIELD_SOURCE']._serialized_start=1138
-  _globals['_EVALTABLEFIELD_SOURCE']._serialized_end=1207
-  _globals['_EVALTABLESCORER']._serialized_start=1209
-  _globals['_EVALTABLESCORER']._serialized_end=1296
+  _globals['_EVALTABLERECORD']._serialized_start=300
+  _globals['_EVALTABLERECORD']._serialized_end=419
+  _globals['_EVALTABLEDATA']._serialized_start=422
+  _globals['_EVALTABLEDATA']._serialized_end=659
+  _globals['_EVALTABLEROW']._serialized_start=662
+  _globals['_EVALTABLEROW']._serialized_end=848
+  _globals['_EVALTABLEROWVALUES']._serialized_start=850
+  _globals['_EVALTABLEROWVALUES']._serialized_end=918
+  _globals['_EVALTABLEVALUE']._serialized_start=921
+  _globals['_EVALTABLEVALUE']._serialized_end=1087
+  _globals['_EVALTABLEFIELD']._serialized_start=1090
+  _globals['_EVALTABLEFIELD']._serialized_end=1328
+  _globals['_EVALTABLEFIELD_SOURCE']._serialized_start=1259
+  _globals['_EVALTABLEFIELD_SOURCE']._serialized_end=1328
+  _globals['_EVALTABLESCORER']._serialized_start=1330
+  _globals['_EVALTABLESCORER']._serialized_end=1417
 # @@protoc_insertion_point(module_scope)

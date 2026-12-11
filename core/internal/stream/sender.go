@@ -26,6 +26,7 @@ import (
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/paths"
 	"github.com/wandb/wandb/core/internal/pathtree"
+	"github.com/wandb/wandb/core/internal/runbranch"
 	"github.com/wandb/wandb/core/internal/runconsolelogs"
 	"github.com/wandb/wandb/core/internal/runfiles"
 	"github.com/wandb/wandb/core/internal/runhandle"
@@ -138,6 +139,9 @@ type Sender struct {
 	// evalTableWG is a wait group for EvalTable upload goroutines.
 	evalTableWG sync.WaitGroup
 
+	// evalTablesCESEnabled reports whether the server supports CES EvalTables.
+	evalTablesCESEnabled func() bool
+
 	// runHandle is parts of the Stream initialized after the first RunRecord
 	runHandle *runhandle.RunHandle
 
@@ -235,6 +239,12 @@ func (f *SenderFactory) NewWithFileStream(
 			spb.ServerFeature_ARTIFACT_DIGEST_ALGORITHM,
 		)
 	})
+	evalTablesCESEnabled := sync.OnceValue(func() bool {
+		return f.FeatureProvider.Enabled(
+			featureCtx,
+			spb.ServerFeature_EVAL_TABLES_CES,
+		)
+	})
 
 	consoleLogsSenderParams := runconsolelogs.Params{
 		FilesDir:              f.Settings.GetFilesDir(),
@@ -279,6 +289,8 @@ func (f *SenderFactory) NewWithFileStream(
 		runHistorySampler: runhistory.NewRunHistorySampler(),
 		consoleLogsSender: runconsolelogs.New(consoleLogsSenderParams),
 		stats:             f.Stats,
+
+		evalTablesCESEnabled: evalTablesCESEnabled,
 	}
 
 	if !s.settings.IsOffline() {
@@ -431,6 +443,8 @@ func (s *Sender) sendRecord(record *spb.Record, request *runwork.Request) {
 		s.sendUseArtifact(record)
 	case *spb.Record_Artifact:
 		s.sendArtifact(record, x.Artifact)
+	case *spb.Record_EvalTable:
+		s.sendEvalTable(x.EvalTable)
 	case nil:
 		s.logger.CaptureFatalAndPanic(
 			"stream",
@@ -1411,16 +1425,6 @@ func (s *Sender) sendRequestUploadEvalTable(
 			})
 	}
 
-	if s.evalTableUploader == nil {
-		respond(&spb.UploadEvalTableResponse{
-			Error: &spb.ErrorInfo{
-				Code:    spb.ErrorInfo_UNSUPPORTED,
-				Message: "cannot log an EvalTable in offline mode",
-			},
-		})
-		return
-	}
-
 	name := msg.GetTable().GetName()
 	op := s.operations.New(fmt.Sprintf("uploading eval table %s", name))
 	ctx := op.Context(s.runWork.BeforeEndCtx())
@@ -1438,7 +1442,13 @@ func (s *Sender) sendRequestUploadEvalTable(
 		defer op.Finish()
 		defer cancelCreate()
 
-		table, created, err := s.createEvalTable(createCtx, msg)
+		table, created, err := s.createEvalTable(
+			createCtx,
+			func(runPath runbranch.RunPath) (*evaltables.EncodedTable, error) {
+				return evaltables.Encode(createCtx, msg.GetTable(), runPath)
+			},
+			msg.GetTable().GetUploadMediaPaths(),
+		)
 		switch {
 		case evaltables.IsUsageError(err):
 			respond(&spb.UploadEvalTableResponse{
@@ -1470,25 +1480,73 @@ func (s *Sender) sendRequestUploadEvalTable(
 	}()
 }
 
-// createEvalTable validates and encodes an EvalTable, then creates it in
-// CES and queues the run files that its media cells reference.
+// sendEvalTable uploads an EvalTable that an offline run recorded.
+//
+// It does nothing in offline mode, so that `wandb sync` uploads the table,
+// and skips the upload if the server doesn't support CES EvalTables.
+func (s *Sender) sendEvalTable(msg *spb.EvalTableRecord) {
+	if s.evalTableUploader == nil {
+		return
+	}
+
+	name := msg.GetTable().GetName()
+	op := s.operations.New(fmt.Sprintf("uploading eval table %s", name))
+	ctx := op.Context(s.runWork.BeforeEndCtx())
+
+	s.evalTableWG.Add(1)
+	go func() {
+		defer s.evalTableWG.Done()
+		defer op.Finish()
+
+		if !s.evalTablesCESEnabled() {
+			s.printer.Warnf(
+				"Skipped uploading EvalTable %q because the server doesn't"+
+					" support CES EvalTables.",
+				name,
+			)
+			return
+		}
+
+		table, created, err := s.createEvalTable(
+			ctx,
+			func(runPath runbranch.RunPath) (*evaltables.EncodedTable, error) {
+				return evaltables.EncodeRecord(ctx, msg, runPath, s.settings.GetSyncDir())
+			},
+			msg.GetTable().GetUploadMediaPaths(),
+		)
+		if err == nil {
+			err = created.Finish(ctx)
+			s.closeEvalTable(table)
+		}
+		if err != nil {
+			s.printer.Errorf("Failed to upload EvalTable %q: %v", name, err)
+			s.captureEvalTableError(ctx, err,
+				"evaluationVersionID", msg.GetEvaluationVersionId())
+		}
+	}()
+}
+
+// createEvalTable validates and encodes an EvalTable of the run, then
+// creates it in CES and queues the run files that its media cells
+// reference.
 //
 // The caller must Close the returned table.
 func (s *Sender) createEvalTable(
 	ctx context.Context,
-	msg *spb.UploadEvalTableRequest,
+	encode func(runbranch.RunPath) (*evaltables.EncodedTable, error),
+	mediaPaths []string,
 ) (*evaltables.EncodedTable, *evaltables.CreatedTable, error) {
 	upserter, err := s.runHandle.Upserter()
 	if err != nil {
 		return nil, nil, fmt.Errorf("sender: createEvalTable: %v", err)
 	}
 
-	table, err := evaltables.Encode(ctx, msg.GetTable(), upserter.RunPath())
+	table, err := encode(upserter.RunPath())
 	if err != nil {
 		return nil, nil, err
 	}
 
-	if mediaPaths := msg.GetTable().GetUploadMediaPaths(); len(mediaPaths) > 0 {
+	if len(mediaPaths) > 0 {
 		files := &spb.FilesRecord{}
 		for _, path := range mediaPaths {
 			files.Files = append(files.Files, &spb.FilesItem{
@@ -1516,14 +1574,15 @@ func (s *Sender) closeEvalTable(table *evaltables.EncodedTable) {
 
 // captureEvalTableError reports an unexpected EvalTable upload error.
 //
-// It skips uploads stopped by the client or the run ending.
-func (s *Sender) captureEvalTableError(ctx context.Context, err error) {
-	if ctx.Err() != nil {
+// It skips usage errors, and uploads stopped by the client or the run ending.
+func (s *Sender) captureEvalTableError(ctx context.Context, err error, args ...any) {
+	if evaltables.IsUsageError(err) || ctx.Err() != nil {
 		return
 	}
 	s.logger.CaptureError(
 		"stream",
 		fmt.Errorf("sender: failed to upload EvalTable: %v", err),
+		args...,
 	)
 }
 
