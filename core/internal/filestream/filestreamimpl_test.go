@@ -20,10 +20,13 @@ import (
 
 	"github.com/wandb/wandb/core/internal/apitest"
 	"github.com/wandb/wandb/core/internal/featurechecker"
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/gqlmock"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
+	"github.com/wandb/wandb/core/internal/pathtree"
+	"github.com/wandb/wandb/core/internal/runhistory"
 	"github.com/wandb/wandb/core/internal/settings"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -249,21 +252,21 @@ func TestSendProtobufHistory(t *testing.T) {
 			fs.Start("entity", "project", "run", "", nil)
 			defer fs.FinishWithoutExit()
 
-			history := &filestreamv1.MetricsBatchChunk{
+			rh := runhistory.New()
+			rh.SetInt(pathtree.PathOf("private-metric-key"), 1)
+			row0, err := metricsbatch.Prepare(rh)
+			require.NoError(t, err)
+			row1, err := metricsbatch.Prepare(runhistory.New())
+			require.NoError(t, err)
+			rows := []*metricsbatch.Row{row0, row1}
+			wantHistory := &filestreamv1.MetricsBatchChunk{
 				Offset:   17,
 				RowCount: 2,
-				Batch: &filestreamv1.MetricsBatch{
-					SeqKey:   "_step",
-					Keys:     []string{"private-metric-key"},
-					RowEnds:  []uint32{1, 1},
-					CellKeys: []uint32{0},
-					CellKinds: []filestreamv1.MetricsBatch_Kind{
-						filestreamv1.MetricsBatch_KIND_INT,
-					},
-					Ints: []int64{1},
-				},
+				Batch:    metricsbatch.Build(rows),
 			}
-			data := &FileStreamRequestJSON{TypedHistory: history}
+			data := &FileStreamRequestJSON{
+				TypedHistory: &TypedHistoryChunk{Offset: 17, Rows: rows},
+			}
 			assert.False(t, data.IsHeartbeat())
 			data.Files = map[string]OffsetAndContent{
 				EventsFileName:  {Offset: 2, Content: []string{`{"cpu":3}`}},
@@ -290,7 +293,7 @@ func TestSendProtobufHistory(t *testing.T) {
 					assert.True(t, proto.Equal(&filestreamv1.FileStreamUpload{}, upload))
 					continue
 				}
-				assert.True(t, proto.Equal(history, upload.History))
+				assert.True(t, proto.Equal(wantHistory, upload.History))
 				require.Len(t, upload.Files, len(data.Files))
 				for _, chunk := range upload.Files {
 					want, ok := data.Files[chunk.Name]
@@ -335,7 +338,7 @@ func decodeProtobufRequest(
 
 func TestMarshalRejectsInvalidTypedHistory(t *testing.T) {
 	data := &FileStreamRequestJSON{
-		TypedHistory: &filestreamv1.MetricsBatchChunk{},
+		TypedHistory: &TypedHistoryChunk{},
 	}
 	fs := &fileStream{}
 	_, _, err := fs.marshalRequest(data)

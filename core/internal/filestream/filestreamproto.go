@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
@@ -40,11 +41,17 @@ func (fs *fileStream) marshalRequest(data *FileStreamRequestJSON) ([]byte, strin
 
 func (r *FileStreamRequestJSON) toProto() *filestreamv1.FileStreamUpload {
 	upload := &filestreamv1.FileStreamUpload{
-		History:    r.TypedHistory,
 		Uploaded:   r.Uploaded,
 		Preempting: r.Preempting,
 		Complete:   r.Complete,
 		ExitCode:   r.ExitCode,
+	}
+	if r.TypedHistory != nil {
+		upload.History = &filestreamv1.MetricsBatchChunk{
+			Offset:   r.TypedHistory.Offset,
+			RowCount: int64(len(r.TypedHistory.Rows)),
+			Batch:    metricsbatch.Build(r.TypedHistory.Rows),
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Files)) {
 		chunk := r.Files[name]
