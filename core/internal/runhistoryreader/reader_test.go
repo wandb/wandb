@@ -754,7 +754,7 @@ func TestHistoryReader_GetHistorySteps_MixedParquetAndLiveData(t *testing.T) {
 
 	mockGQL := gqlmock.NewMockClient()
 
-	// Mock RunParquetHistory with parquet files AND live data starting
+	// The server archive has reached step 1, but the local file only has step 0.
 	mockGQL.StubMatchOnce(
 		gqlmock.WithOpName("RunParquetHistory"),
 		fmt.Sprintf(`{
@@ -763,7 +763,7 @@ func TestHistoryReader_GetHistorySteps_MixedParquetAndLiveData(t *testing.T) {
 					"parquetHistory": {
 						"parquetUrls": ["%s/test.parquet"],
 						"liveData": [
-							{"_step": 1}
+							{"_step": 2}
 						]
 					}
 				}
@@ -771,14 +771,16 @@ func TestHistoryReader_GetHistorySteps_MixedParquetAndLiveData(t *testing.T) {
 		}`, server.URL),
 	)
 
-	// Mock HistoryPage for the live data request
+	// The live store still has both exported steps, plus the first unarchived step.
 	mockGQL.StubMatchOnce(
 		gqlmock.WithOpName("HistoryPage"),
 		`{
 			"project": {
 				"run": {
 					"history": [
-						"{\"_step\":1,\"metric1\":2.0}"
+						"{\"_step\":0,\"metric1\":9.0}",
+						"{\"_step\":1,\"metric1\":2.0}",
+						"{\"_step\":2,\"metric1\":3.0}"
 					]
 				}
 			}
@@ -803,11 +805,10 @@ func TestHistoryReader_GetHistorySteps_MixedParquetAndLiveData(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	// Request data that spans both parquet (step 0) and live data (step 1)
-	results, err := reader.GetHistorySteps(ctx, 0, 2)
+	results, err := reader.GetHistorySteps(ctx, 0, 3)
 
-	assert.NoError(t, err)
-	assert.Len(t, results, 2)
+	require.NoError(t, err)
+	require.Len(t, results, 3)
 	assert.ElementsMatch(t, results[0], parquet.KeyValueList{
 		{Key: "_step", Value: int64(0)},
 		{Key: "metric1", Value: 1.0},
@@ -815,6 +816,10 @@ func TestHistoryReader_GetHistorySteps_MixedParquetAndLiveData(t *testing.T) {
 	assert.ElementsMatch(t, results[1], parquet.KeyValueList{
 		{Key: "_step", Value: int64(1)},
 		{Key: "metric1", Value: 2.0},
+	})
+	assert.ElementsMatch(t, results[2], parquet.KeyValueList{
+		{Key: "_step", Value: int64(2)},
+		{Key: "metric1", Value: 3.0},
 	})
 }
 
