@@ -36,6 +36,10 @@ var mediaTypes = map[string]mediaType{
 		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbImage,
 		value:         (*Converter).imageValue,
 	},
+	imageListType: {
+		extensionType: imageListExtensionType,
+		value:         (*Converter).imageListValue,
+	},
 	audioType: {
 		extensionType: ces.EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbAudio,
 		value:         (*Converter).audioValue,
@@ -111,9 +115,13 @@ func (c *Converter) Convert(
 		return nil, fmt.Errorf("expected %s media, got %q", wandbType, file.Type)
 	}
 
-	uri, err := c.uri(file)
-	if err != nil {
-		return nil, err
+	// An image list has no file of its own, only those of its items.
+	var uri string
+	if wandbType != imageListType {
+		var err error
+		if uri, err = c.uri(file); err != nil {
+			return nil, err
+		}
 	}
 
 	value, err := t.value(c, mediaJSON, uri)

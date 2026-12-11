@@ -28,7 +28,10 @@ func (c *Converter) imageValue(
 	if err := json.Unmarshal(mediaJSON, &image); err != nil {
 		return nil, invalidMediaError(err)
 	}
+	return c.encodeImage(image, uri)
+}
 
+func (c *Converter) encodeImage(image wandbImage, uri string) (ces.WandbImageV1Param, error) {
 	value := ces.WandbImageV1Param{
 		ExtensionType: ces.F(ces.WandbImageV1ExtensionTypeWandbImage),
 		Format:        ces.F(image.Format),
@@ -59,7 +62,7 @@ func (c *Converter) imageValue(
 				}
 			})
 		if err != nil {
-			return nil, err
+			return ces.WandbImageV1Param{}, err
 		}
 		value.Boxes = ces.F(boxes)
 	}
@@ -75,7 +78,7 @@ func (c *Converter) imageValue(
 				}
 			})
 		if err != nil {
-			return nil, err
+			return ces.WandbImageV1Param{}, err
 		}
 		value.Masks = ces.F(masks)
 	}
