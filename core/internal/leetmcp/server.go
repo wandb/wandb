@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -344,16 +345,14 @@ func (s *server) callTool(name string, args json.RawMessage) (map[string]any, *r
 	dec := json.NewDecoder(strings.NewReader(text))
 	dec.UseNumber()
 	_ = dec.Decode(&structured)
-	// The panel draws structuredContent. The model reads the view and how
-	// many runs it lists, not the runs.
+	// The panel draws structuredContent. The model reads the view and the
+	// listing without its runs.
 	if view, ok := structured.(map[string]any); ok && tools[i].ui != "" && err == nil {
 		runs, _ := view["runs"].(map[string]any)
+		listing := maps.Clone(runs)
+		delete(listing, "runs")
 		brief, _ := json.Marshal(map[string]any{
-			"schema": view["schema"],
-			"view":   view["view"],
-			"runs": map[string]any{
-				"source": runs["source"], "states": runs["states"], "total": runs["total"],
-			},
+			"schema": view["schema"], "view": view["view"], "runs": listing,
 		})
 		text = string(brief)
 	}

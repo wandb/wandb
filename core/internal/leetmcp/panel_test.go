@@ -116,7 +116,7 @@ func TestServe_ViewTool(t *testing.T) {
 		res := result(t, resps[0])
 		require.Equal(t, false, res["isError"], res)
 		text := res["content"].([]any)[0].(map[string]any)["text"].(string)
-		assert.Contains(t, text, `"total":`)
+		assert.Contains(t, text, `"truncated":`)
 		assert.NotContains(t, text, `"run_id"`)
 		return res["structuredContent"].(map[string]any)
 	}
