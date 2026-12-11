@@ -6,6 +6,7 @@ import pathlib
 import pytest
 from wandb.cli import cli, leet
 from wandb.errors import WandbCoreNotAvailableError
+from wandb.sdk.lib import urls
 
 _BASE_URL = "https://api.wandb.ai"
 
@@ -19,6 +20,7 @@ def core_calls(monkeypatch) -> list[list[str]]:
         base_url = _BASE_URL
         _offline = False
         _noop = False
+        login_timeout = None
 
     class _StubSingleton:
         settings = _StubSettings()
@@ -28,6 +30,7 @@ def core_calls(monkeypatch) -> list[list[str]]:
     monkeypatch.setattr(leet, "is_debug", lambda default: False)
     monkeypatch.setattr(leet, "_run_core", lambda args, env=None: calls.append(args))
     monkeypatch.setattr(leet.wandb_setup, "singleton", lambda: _StubSingleton())
+    monkeypatch.setattr(leet.wbauth, "authenticate_session", lambda **kwargs: None)
 
     return calls
 
@@ -311,6 +314,7 @@ def test_beta_leet_is_an_alias(runner, core_calls, tmp_path: pathlib.Path):
             "/entity/project/runs/id",
         ),
         ("https://wandb.ai/entity/project/workspace?nw=abc", "/entity/project"),
+        ("https://WANDB.AI/entity/project", "/entity/project"),
         ("https://forge.coreweave.com/wandb/entity/project", "/entity/project"),
     ],
 )
@@ -321,5 +325,5 @@ def test_parse_remote_url_forge(url, path):
 
 
 def test_parse_remote_url_requires_entity_and_project():
-    with pytest.raises(SystemExit):
+    with pytest.raises(ValueError):
         leet._parse_remote_url("https://wandb.ai/entity")
