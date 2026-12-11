@@ -682,10 +682,19 @@ def mcp() -> None:
     local runs and for the runs of the configured W&B server when you are
     logged in.
 
-    \b
-    Example client configuration:
-        {"mcpServers": {"wandb-leet": {"command": "wandb", "args": ["leet", "mcp"]}}}
-    """  # noqa: D301 -- the \b escape is click's marker to not rewrap the example.
+    An MCP host starts the server. Run in a terminal, the command prints
+    the configuration that adds it to a host.
+    """
+    if os.isatty(0):
+        server = {"command": sys.executable, "args": ["-m", "wandb", "leet", "mcp"]}
+        click.echo(
+            "wandb leet mcp is an MCP server: an MCP host starts it and talks to"
+            " it over stdin and stdout.\nTo add it to a host, put this in the"
+            " host's MCP configuration:\n\n"
+            + json.dumps({"mcpServers": {"wandb-leet": server}}, indent=2)
+        )
+        return
+
     settings = wandb_setup.singleton().settings
     args = _base_args("mcp")
     if "--base-url" not in args:
