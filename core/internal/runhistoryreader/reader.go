@@ -2,8 +2,10 @@ package runhistoryreader
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -216,8 +218,12 @@ func (h *HistoryReader) getParquetFilePaths(
 	}
 
 	filePaths := make([]string, 0, len(signedUrls))
-	for i, url := range signedUrls {
-		fileName := fmt.Sprintf("%s_%s_%s_%d.runhistory.parquet", h.entity, h.project, h.runId, i)
+	for _, signedURL := range signedUrls {
+		// The listed objects can change after an export or appear in a different
+		// order. Cache each object by identity so rows match the live boundary.
+		cacheKey := fmt.Sprintf("%s\x00%s\x00%s\x00%s",
+			h.entity, h.project, h.runId, parquetCacheIdentity(signedURL))
+		fileName := fmt.Sprintf("%x.runhistory.parquet", sha256.Sum256([]byte(cacheKey)))
 		parquetFilePath := filepath.Join(dir, fileName)
 
 		if _, err := os.Stat(parquetFilePath); useCache && err == nil {
@@ -229,7 +235,7 @@ func (h *HistoryReader) getParquetFilePaths(
 			err = parquet.DownloadRunHistoryFile(
 				ctx,
 				h.httpClient,
-				url,
+				signedURL,
 				parquetFilePath,
 			)
 			if err != nil {
@@ -237,11 +243,51 @@ func (h *HistoryReader) getParquetFilePaths(
 			}
 			filePaths = append(filePaths, parquetFilePath)
 		} else {
-			filePaths = append(filePaths, url)
+			filePaths = append(filePaths, signedURL)
 		}
 	}
 
 	return filePaths, nil
+}
+
+// parquetCacheIdentity removes signing parameters that can change between
+// requests for the same object. Keep object selectors such as generation,
+// versionId and snapshot, as well as any query parameters we don't recognize.
+func parquetCacheIdentity(signedURL string) string {
+	objectURL, err := url.Parse(signedURL)
+	if err != nil {
+		return signedURL
+	}
+	query, err := url.ParseQuery(objectURL.RawQuery)
+	if err != nil {
+		return signedURL
+	}
+
+	var signingParams []string
+	switch {
+	case query.Has("X-Goog-Signature"):
+		signingParams = []string{"X-Goog-Algorithm", "X-Goog-Credential", "X-Goog-Date",
+			"X-Goog-Expires", "X-Goog-SignedHeaders", "X-Goog-Signature"}
+	case query.Has("X-Amz-Signature"):
+		signingParams = []string{"X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date",
+			"X-Amz-Expires", "X-Amz-SignedHeaders", "X-Amz-Security-Token", "X-Amz-Signature"}
+	case query.Has("Signature") && query.Has("GoogleAccessId"):
+		signingParams = []string{"GoogleAccessId", "Expires", "Signature"}
+	case query.Has("Signature") && query.Has("AWSAccessKeyId"):
+		signingParams = []string{"AWSAccessKeyId", "Expires", "Signature", "x-amz-security-token"}
+	case query.Has("sig") && query.Has("sv"):
+		signingParams = []string{"sv", "ss", "srt", "sp", "st", "se", "spr", "sip", "si", "sr",
+			"skoid", "sktid", "skt", "ske", "sks", "skv", "saoid", "suoid", "scid", "ses", "sig"}
+	default:
+		return signedURL
+	}
+
+	for _, name := range signingParams {
+		query.Del(name)
+	}
+	objectURL.RawQuery = query.Encode()
+	objectURL.ForceQuery = false
+	return objectURL.String()
 }
 
 // getUserRunHistoryCacheDir returns the user's run history cache directory.
