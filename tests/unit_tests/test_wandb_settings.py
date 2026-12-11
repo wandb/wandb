@@ -12,6 +12,7 @@ import threading
 import types
 import typing
 from collections.abc import Sequence
+from itertools import permutations
 from unittest import mock
 
 import pytest
@@ -614,10 +615,37 @@ def test_setup_offline():
     assert wandb.setup(settings=login_settings)._get_entity() is None
 
 
-def test_mutual_exclusion_of_branching_args():
-    run_id = "test"
-    with pytest.raises(ValueError):
-        Settings(run_id=run_id, resume_from=f"{run_id}?_step=10", resume="allow")
+@pytest.mark.parametrize(
+    ("first", "second"), permutations(("resume", "resume_from", "fork_from"), 2)
+)
+def test_mutual_exclusion_of_branching_args(first, second):
+    values = {
+        "resume": "allow",
+        "resume_from": "parent?_step=10",
+        "fork_from": "parent?_step=10",
+    }
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        Settings(**{first: values[first], second: values[second]})
+
+    settings = Settings(**{first: values[first]})
+    original = getattr(settings, first)
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        setattr(settings, second, values[second])
+
+    assert getattr(settings, second) is None
+    assert getattr(settings, first) == original
+    assert settings.model_fields_set == {first}
+
+
+def test_disabled_resume_allows_fork():
+    settings = Settings(resume=False, fork_from="parent?_step=10")
+    settings.resume = False
+    assert settings.resume is None
+    assert settings.fork_from == RunMoment(run="parent", value=10)
+
+    settings.fork_from = None
+    settings.resume = True
+    assert settings.resume == "auto"
 
 
 def test_resume_from_with_mismatched_run_id():
