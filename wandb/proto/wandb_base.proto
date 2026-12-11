@@ -22,3 +22,15 @@ message _RequestInfo {
 message _ResultInfo {
   string _tracelog_id = 100;
 }
+
+message ErrorInfo {
+  enum ErrorCode {
+    UNKNOWN = 0;
+    COMMUNICATION = 1;
+    AUTHENTICATION = 2;
+    USAGE = 3;
+    UNSUPPORTED = 4;
+  }
+  string message = 1;
+  ErrorCode code = 2;
+}
