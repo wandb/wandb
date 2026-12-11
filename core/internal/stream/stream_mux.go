@@ -28,24 +28,28 @@ func NewStreamMux() *StreamMux {
 // log can block on disk, so don't hold the mux lock while starting.
 func (sm *StreamMux) AddStream(streamId string, stream *Stream) error {
 	sm.mutex.Lock()
-	if _, ok := sm.mux[streamId]; ok {
+	if existing, ok := sm.mux[streamId]; ok {
 		sm.mutex.Unlock()
-		return fmt.Errorf("run ID %s is in use", streamId)
+		err := fmt.Errorf("run ID %s is in use", streamId)
+		if existing != stream {
+			stream.abortStart(err)
+		}
+		return err
 	}
 	sm.mux[streamId] = stream
 	sm.mutex.Unlock()
 
-	stream.startErr = stream.start()
-	close(stream.started)
-	if stream.startErr != nil {
+	if err := stream.start(); err != nil {
 		sm.mutex.Lock()
 		if sm.mux[streamId] == stream {
 			delete(sm.mux, streamId)
 		}
 		sm.mutex.Unlock()
-		stream.Close()
+		stream.abortStart(err)
+		return err
 	}
-	return stream.startErr
+	close(stream.started)
+	return nil
 }
 
 func (s *Stream) waitForStart() (*Stream, error) {

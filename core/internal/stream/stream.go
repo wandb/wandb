@@ -190,6 +190,18 @@ func (s *Stream) start() error {
 	return nil
 }
 
+// abortStart releases resources acquired during construction. No handler
+// will process an exit record to stop the monitor.
+func (s *Stream) abortStart(err error) {
+	s.startErr = err
+	close(s.started)
+	s.handler.systemMonitor.Finish()
+	s.Close()
+	if s.loggerFile != nil {
+		_ = s.loggerFile.Close()
+	}
+}
+
 // maybeSavingToTransactionLog saves work from the channel into a transaction
 // log if allowed by settings.
 //
