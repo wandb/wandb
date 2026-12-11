@@ -144,7 +144,7 @@ class Media(WBValue):
         filesystem.mkdir_exists_ok(os.path.dirname(new_path))
 
         if self._is_tmp:
-            shutil.move(self._path, new_path)
+            shutil.move(self._path, new_path, copy_function=filesystem.copy_media_file)
             self._path = new_path
             self._is_tmp = False
         elif run._settings.allow_media_symlink:
@@ -156,7 +156,7 @@ class Media(WBValue):
             self._path = new_path
         else:
             try:
-                shutil.copy(self._path, new_path)
+                filesystem.copy_media_file(self._path, new_path)
             except shutil.SameFileError:
                 if not ignore_copy_err:
                     raise
