@@ -1,6 +1,7 @@
 package metricsbatch
 
 import (
+	"bytes"
 	"math"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ import (
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
-func TestRenderJSONLFixtures(t *testing.T) {
+func TestRowAppendJSONFixtures(t *testing.T) {
 	for _, f := range fixtures {
 		t.Run(f.name, func(t *testing.T) {
 			item := proto.Clone(f.item).(*spb.HistoryItem)
@@ -24,10 +25,9 @@ func TestRenderJSONLFixtures(t *testing.T) {
 			require.NoError(t, err)
 			batch := build(t, row)
 
-			lines, err := RenderJSONL(batch)
-			require.NoError(t, err)
-			require.Len(t, lines, 1)
-			line := lines[0]
+			var buf bytes.Buffer
+			require.NoError(t, row.AppendJSON(&buf))
+			line := buf.String()
 			assert.False(t, strings.ContainsAny(line, "\r\n"))
 
 			got, err := simplejsonext.UnmarshalObjectString(line)
@@ -63,78 +63,59 @@ func sameRenderedValue(want, got any) bool {
 	return false
 }
 
-func TestRenderJSONLRowShapes(t *testing.T) {
-	lines, err := RenderJSONL(nil)
-	require.NoError(t, err)
-	assert.Empty(t, lines)
-
-	lines, err = RenderJSONL(newBuilder().finish())
-	require.NoError(t, err)
-	assert.Empty(t, lines)
-
-	batch := build(t,
-		prepared(t, &spb.HistoryItem{Key: "a", ValueJson: "1"}),
-		prepared(t),
-		prepared(t, &spb.HistoryItem{Key: "_step", ValueJson: "5"}),
-		prepared(t,
-			&spb.HistoryItem{Key: "_step", ValueJson: "6"},
-			&spb.HistoryItem{Key: "b", ValueJson: "NaN"},
-			&spb.HistoryItem{Key: "c", ValueJson: "Infinity"},
-			&spb.HistoryItem{Key: "d", ValueJson: "-Infinity"},
-			&spb.HistoryItem{Key: "e", ValueJson: `{"k":[1,null]}`},
-		),
-	)
-	lines, err = RenderJSONL(batch)
-	require.NoError(t, err)
-	assert.Equal(t, []string{
-		`{"a":1}`,
-		`{}`,
-		`{"_step":5}`,
-		`{"_step":6,"b":NaN,"c":Infinity,"d":-Infinity,"e":{"k":[1,null]}}`,
-	}, lines)
-}
-
-func TestRenderJSONLMalformedBatch(t *testing.T) {
+func TestRowAppendJSONShapes(t *testing.T) {
 	cases := []struct {
-		name  string
-		batch *filestreamv1.MetricsBatch
+		name string
+		row  *Row
+		want string
 	}{
 		{
-			name: "key index out of range",
-			batch: &filestreamv1.MetricsBatch{
-				Keys:      []string{"secret-key"},
-				RowEnds:   []uint32{1},
-				CellKeys:  []uint32{5},
-				CellKinds: []filestreamv1.MetricsBatch_Kind{kNull},
-			},
+			name: "single cell without step",
+			row:  prepared(t, &spb.HistoryItem{Key: "a", ValueJson: "1"}),
+			want: `{"a":1}`,
 		},
 		{
-			name: "missing float payload",
-			batch: &filestreamv1.MetricsBatch{
-				Keys:      []string{"secret-key"},
-				RowEnds:   []uint32{1},
-				CellKeys:  []uint32{0},
-				CellKinds: []filestreamv1.MetricsBatch_Kind{kFloat},
-			},
+			name: "empty row",
+			row:  prepared(t),
+			want: `{}`,
 		},
 		{
-			name: "unknown kind",
-			batch: &filestreamv1.MetricsBatch{
-				Keys:     []string{"secret-key"},
-				RowEnds:  []uint32{1},
-				CellKeys: []uint32{0},
-				CellKinds: []filestreamv1.MetricsBatch_Kind{
-					filestreamv1.MetricsBatch_KIND_UNSPECIFIED,
-				},
-			},
+			name: "step only",
+			row:  prepared(t, &spb.HistoryItem{Key: "_step", ValueJson: "5"}),
+			want: `{"_step":5}`,
+		},
+		{
+			name: "step, non-finite floats, and nested json",
+			row: prepared(t,
+				&spb.HistoryItem{Key: "_step", ValueJson: "6"},
+				&spb.HistoryItem{Key: "b", ValueJson: "NaN"},
+				&spb.HistoryItem{Key: "c", ValueJson: "Infinity"},
+				&spb.HistoryItem{Key: "d", ValueJson: "-Infinity"},
+				&spb.HistoryItem{Key: "e", ValueJson: `{"k":[1,null]}`},
+			),
+			want: `{"_step":6,"b":NaN,"c":Infinity,"d":-Infinity,"e":{"k":[1,null]}}`,
 		},
 	}
 
+	var buf bytes.Buffer
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := RenderJSONL(tc.batch)
-			require.Error(t, err)
-			assert.NotContains(t, err.Error(), "secret-key")
+			buf.Reset()
+			require.NoError(t, tc.row.AppendJSON(&buf))
+			assert.Equal(t, tc.want, buf.String())
 		})
 	}
+}
+
+func TestRowAppendJSONUnknownKindRedactsKey(t *testing.T) {
+	row := &Row{
+		cells: []cell{{
+			key:  "secret-key",
+			kind: filestreamv1.MetricsBatch_KIND_UNSPECIFIED,
+		}},
+	}
+	var buf bytes.Buffer
+	err := row.AppendJSON(&buf)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "secret-key")
 }
