@@ -17,6 +17,7 @@ import json
 import os
 import pathlib
 import secrets
+import socketserver
 import sys
 import tempfile
 import time
@@ -40,6 +41,7 @@ _CALLBACK_PATH = "/callback"
 
 LOGIN_TIMEOUT_SECONDS = 300.0
 _EXCHANGE_TIMEOUT_SECONDS = 30.0
+_REQUEST_TIMEOUT_SECONDS = 5.0
 
 _CONSENT_PATH = "/cli-login"
 _SUCCESS_PATH = "/cli-login-success"
@@ -103,7 +105,9 @@ def login(
             verify=verify,
         )
 
-    with _CallbackServer(host, state, exchange) as server:
+    with _CallbackServer(
+        host, state, exchange, request_timeout=_REQUEST_TIMEOUT_SECONDS
+    ) as server:
         authorize_url = _authorize_url(
             host,
             redirect_uri=server.redirect_uri,
@@ -397,10 +401,6 @@ def _open_browser(url: str) -> bool:
 class _CallbackHandler(http.server.BaseHTTPRequestHandler):
     """Receives the authorization server's redirect."""
 
-    # StreamRequestHandler.setup() makes this the socket timeout, so an idle
-    # connection, like a browser preconnect, can't stall the login.
-    timeout = 5.0
-
     @property
     def _login_server(self) -> _CallbackServer:
         return cast("_CallbackServer", self.server)
@@ -409,10 +409,10 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
     def setup(self) -> None:
         super().setup()
 
-        # One connection must not hold the server past the login's deadline.
-        limit = self._login_server.remaining()
-        if self.timeout is not None:
-            limit = min(limit, self.timeout)
+        # An idle connection, like a browser preconnect, must not stall the
+        # login, and no connection may hold the server past its deadline.
+        server = self._login_server
+        limit = min(server.request_timeout, server.remaining())
         # A timeout of zero would make the socket non-blocking instead.
         self.connection.settimeout(max(limit, 0.001))
 
@@ -453,7 +453,7 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
         """Silences the default logging to stderr."""
 
 
-class _CallbackServer(http.server.HTTPServer):
+class _CallbackServer(socketserver.TCPServer):
     """A server on an ephemeral loopback port that receives the redirect."""
 
     def __init__(
@@ -461,11 +461,15 @@ class _CallbackServer(http.server.HTTPServer):
         host: HostUrl,
         state: str,
         exchange: Callable[[dict[str, list[str]]], TokenSet],
+        *,
+        request_timeout: float,
     ) -> None:
         super().__init__(("127.0.0.1", 0), _CallbackHandler)
         self.state = state
         self.exchange = exchange
-        self.redirect_uri = f"http://127.0.0.1:{self.server_port}{_CALLBACK_PATH}"
+        self.request_timeout = request_timeout
+        port = self.server_address[1]
+        self.redirect_uri = f"http://127.0.0.1:{port}{_CALLBACK_PATH}"
         self.success_url = _page_url(host, _SUCCESS_PATH)
         self.cancelled_url = _page_url(host, _CANCELLED_PATH)
 
@@ -474,6 +478,13 @@ class _CallbackServer(http.server.HTTPServer):
 
         # When the login gives up; set by _wait_for_login.
         self.deadline = float("inf")
+
+    @override
+    def server_bind(self) -> None:
+        # HTTPServer's version calls socket.getfqdn(), a reverse DNS lookup
+        # that can take 30 s on macOS.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def remaining(self) -> float:
         """Returns the seconds left before the deadline."""

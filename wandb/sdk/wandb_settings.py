@@ -95,18 +95,6 @@ so a Callable can't be deep-copied.
 
 _BRANCHING_SETTINGS = ("fork_from", "resume", "resume_from")
 
-HISTORY_VALUE_ENCODING_JSON = "json"
-HISTORY_VALUE_ENCODING_TYPED = "typed"
-
-HISTORY_VALUE_ENCODINGS = (
-    HISTORY_VALUE_ENCODING_JSON,
-    HISTORY_VALUE_ENCODING_TYPED,
-)
-"""The forms `x_history_value_encoding` accepts."""
-
-HISTORY_VALUE_ENCODING_DEFAULT = HISTORY_VALUE_ENCODING_JSON
-"""The form written when `x_history_value_encoding` is unset or unrecognized."""
-
 
 class Settings(BaseModel, validate_assignment=True):
     """Settings for the W&B SDK.
@@ -836,13 +824,14 @@ class Settings(BaseModel, validate_assignment=True):
     <!-- lazydoc-ignore -->
     """
 
-    x_history_value_encoding: str = HISTORY_VALUE_ENCODING_DEFAULT
-    """Which forms of each logged history value the SDK writes.
+    x_history_value_encoding_typed: bool = False
+    """Whether history records include typed values.
 
-    A comma-separated list of "json" and "typed", in any order. With
-    "json", the SDK writes the legacy JSON form of the value. With "typed",
-    it writes the typed form of the value. The default is "json". An
-    unrecognized value falls back to the default with a warning.
+    <!-- lazydoc-ignore -->
+    """
+
+    x_history_value_encoding_json: bool = True
+    """Whether history records include JSON values. At least one encoding must be enabled.
 
     <!-- lazydoc-ignore -->
     """
@@ -1318,32 +1307,6 @@ class Settings(BaseModel, validate_assignment=True):
                 "If you want to rewind the current run, please use `resume_from` instead."
             )
         return run_moment
-
-    @field_validator("x_history_value_encoding", mode="after")
-    @classmethod
-    def validate_x_history_value_encoding(cls, value: str) -> str:
-        """Normalize the history value encoding. Reject typed-only values.
-
-        <!-- lazydoc-ignore -->
-        """
-        forms = [form.strip().lower() for form in value.split(",")]
-
-        if any(form not in HISTORY_VALUE_ENCODINGS for form in forms):
-            wandb.termwarn(
-                f"Ignoring unsupported x_history_value_encoding {value!r}."
-                f" Writing {HISTORY_VALUE_ENCODING_DEFAULT!r} history values.",
-                repeat=False,
-            )
-            return HISTORY_VALUE_ENCODING_DEFAULT
-
-        if HISTORY_VALUE_ENCODING_JSON not in forms:
-            raise ValueError(
-                "Typed-only history encoding is unavailable. Use 'json,typed' or 'json'."
-            )
-
-        # Store the stripped, lowercased forms so that a reader can split
-        # on "," and compare without parsing again.
-        return ",".join(forms)
 
     @field_validator("http_proxy", mode="after")
     @classmethod
