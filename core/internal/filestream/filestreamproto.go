@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
@@ -42,7 +43,6 @@ func (fs *fileStream) marshalRequest(data *FileStreamRequestJSON) ([]byte, strin
 // toProto builds the wire body without modifying records from the transaction log.
 func (r *FileStreamRequestJSON) toProto() *filestreamv1.FileStreamUpload {
 	upload := &filestreamv1.FileStreamUpload{
-		History:    r.TypedHistory,
 		Uploaded:   r.Uploaded,
 		Preempting: r.Preempting,
 		Complete:   r.Complete,
@@ -50,6 +50,13 @@ func (r *FileStreamRequestJSON) toProto() *filestreamv1.FileStreamUpload {
 	}
 	if r.SummaryDelta {
 		upload.SummaryDelta = proto.Bool(true)
+	}
+	if r.TypedHistory != nil {
+		upload.History = &filestreamv1.MetricsBatchChunk{
+			Offset:   r.TypedHistory.Offset,
+			RowCount: int64(len(r.TypedHistory.Rows)),
+			Batch:    metricsbatch.Build(r.TypedHistory.Rows),
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.Files)) {
 		chunk := r.Files[name]
