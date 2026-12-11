@@ -1796,4 +1796,8 @@ enum ServerFeature {
   // A filestream 404 without that header then likely came from something in
   // front of the server, like a load balancer, rather than from the server.
   RESPONSE_ORIGIN_HEADER = 44;
+
+  // Indicates that the server supports signing new part URLs for a multipart
+  // artifact file upload that is in progress.
+  ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH = 45;
 }

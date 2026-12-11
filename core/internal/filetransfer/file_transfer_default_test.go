@@ -359,6 +359,29 @@ func TestDefaultFileTransfer_UploadConnectionClosed(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestDefaultFileTransfer_UploadErrorHasStatusAndBody(t *testing.T) {
+	path := writeTempFile(t, []byte("test data"))
+	errorBody := "<Error><Code>ExpiredToken</Code></Error>"
+	testURL := runServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(errorBody))
+	})
+
+	err := newFileTransfer(t).Upload(&filetransfer.DefaultUploadTask{
+		Path: path,
+		Url:  testURL,
+	})
+
+	var httpErr *filetransfer.UploadHTTPError
+	require.ErrorAs(t, err, &httpErr)
+	assert.Equal(t, http.StatusForbidden, httpErr.StatusCode)
+	assert.Equal(t, errorBody, string(httpErr.Body))
+	assert.NoError(t, httpErr.BodyErr)
+	assert.Equal(t,
+		"file transfer: upload: failed to upload: status: 403 Forbidden: body: "+errorBody,
+		err.Error())
+}
+
 func TestDefaultFileTransfer_UploadContextCancelled(t *testing.T) {
 	path := writeTempFile(t, []byte("test data"))
 	ctx, cancel := context.WithCancel(context.Background())

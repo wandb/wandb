@@ -1,0 +1,20 @@
+mutation RefreshArtifactMultipartUploadURLs(
+  $artifactID: ID!
+  $storagePath: String!
+  $uploadID: String!
+  $uploadParts: [UploadPartsInput!]!
+) {
+  refreshArtifactMultipartUploadURLs(
+    input: {
+      artifactID: $artifactID
+      storagePath: $storagePath
+      uploadID: $uploadID
+      uploadParts: $uploadParts
+    }
+  ) {
+    uploadUrlParts {
+      partNumber
+      uploadUrl
+    }
+  }
+}
