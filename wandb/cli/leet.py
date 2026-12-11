@@ -871,7 +871,7 @@ def _resolve_path(path: str | None) -> LocalLaunchConfig:
     _fatal(f"Path does not exist: {resolved}")
 
 
-def _base_args(command: str) -> list[str]:
+def _base_args(*command: str) -> list[str]:
     """Build the arguments for a wandb-core leet command and its common flags."""
     try:
         core_path = get_core_path()
@@ -882,7 +882,7 @@ def _base_args(command: str) -> list[str]:
         )
         _fatal(str(e))
 
-    args = [core_path, "leet", command]
+    args = [core_path, "leet", *command]
 
     settings = wandb_setup.singleton().settings
     if settings._offline or settings._noop or not error_reporting_enabled():
@@ -981,7 +981,7 @@ def launch_query(
     else:
         source_args = _local_query_source(path)
 
-    args = _base_args("leet", *((command,) if isinstance(command, str) else command))
+    args = _base_args(*((command,) if isinstance(command, str) else command))
     for name, value in flags.items():
         if value is None or value == "" or value is False:
             continue
@@ -1102,19 +1102,6 @@ def _create_remote_launch_config(
         raise UsageError("LEET remote runs require API key authentication.")
 
     return RemoteLaunchConfig(remote_url=remote_url, api_key=auth.api_key)
-
-
-def _app_urls(base_url: str) -> list[str]:
-    """The W&B app URL prefixes whose pages name the API server at base_url."""
-    prefixes = []
-    if base_url in (urls.DEFAULT_BASE_URL, "https://api.wandb.ai"):
-        prefixes.append("https://wandb.ai")
-    for host, api in urls.FORGE_HOSTS.items():
-        if base_url == f"https://api.{host}":
-            paths = (urls.FORGE_API_PATH, urls.FORGE_APP_PATH, "")
-            prefixes.extend(f"https://{host}{p}" for p in paths)
-            prefixes.append(f"https://{api}")
-    return prefixes
 
 
 def _parse_remote_url(path: str, *, allow_scope: bool = False) -> tuple[str, str]:
