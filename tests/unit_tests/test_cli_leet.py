@@ -111,6 +111,52 @@ def test_mcp_execs_core(runner, core_calls):
     assert core_calls == [["wandb-core", "mcp", "--base-url", _BASE_URL]]
 
 
+def test_leet_summary_hands_a_url_to_core(runner, core_calls, monkeypatch):
+    key = "X" * 40
+    url = "https://api.forge.coreweave.com/entity/project/runs/id"
+    auth = leet.wbauth.AuthApiKey(host=urls.DEFAULT_BASE_URL, api_key=key)
+    monkeypatch.setattr(leet.wbauth, "authenticate_session", lambda **kwargs: auth)
+    envs: list[dict[str, str]] = []
+    monkeypatch.setattr(
+        leet,
+        "_run_core",
+        lambda args, env=None: (core_calls.append(args), envs.append(env)),
+    )
+
+    result = runner.invoke(
+        cli.cli,
+        ["leet", "summary", "--keys", "acc", "https://wandb.ai/entity/project/runs/id"],
+    )
+
+    assert result.exit_code == 0
+    assert core_calls == [
+        [
+            "wandb-core",
+            "leet",
+            "summary",
+            "--base-url",
+            _BASE_URL,
+            "--keys",
+            "acc",
+            "--remote-url",
+            url,
+        ]
+    ]
+    assert envs[0]["WANDB_API_KEY"] == key
+
+    result = runner.invoke(cli.cli, ["leet", "summary", "--run", "x", url])
+    assert result.exit_code == 1
+    assert json.loads(result.stderr)["message"] == "run cannot be used with a URL"
+
+    result = runner.invoke(cli.cli, ["leet", "summary", "https://wandb.ai/entity"])
+    assert json.loads(result.stderr)["error"] == "bad_request"
+
+    monkeypatch.setattr(leet.wbauth, "authenticate_session", lambda **kwargs: None)
+    result = runner.invoke(cli.cli, ["leet", "summary", url])
+    assert result.exit_code == 1
+    assert json.loads(result.stderr)["error"] == "not_available"
+
+
 def test_leet_resolves_run_directory(runner, core_calls, tmp_path: pathlib.Path):
     run_dir = tmp_path / "wandb" / "run-20250101_000000-abc123"
     run_dir.mkdir(parents=True)

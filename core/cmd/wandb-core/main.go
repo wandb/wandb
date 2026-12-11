@@ -15,7 +15,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -306,8 +305,6 @@ func mcpMain(args []string) int {
 	opts := &leetOptions{}
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	bindLeetCommonFlags(fs, opts)
-	printTools := fs.Bool("print-tools", false,
-		"Print the tools as the result of tools/list and exit.")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), "Serve local W&B runs to an MCP client over stdio.\n\n"+
 			"Usage:\n  wandb-core mcp [flags]\n\nFlags:\n")
@@ -322,17 +319,6 @@ func mcpMain(args []string) int {
 		fmt.Fprintf(os.Stderr, "Error: unexpected argument %q\n", fs.Arg(0))
 		fs.Usage()
 		return exitCodeErrorArgs
-	}
-
-	if *printTools {
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(leetmcp.ListTools()); err != nil {
-			fmt.Fprintln(os.Stderr, "Error:", err)
-			return exitCodeErrorInternal
-		}
-		return exitCodeSuccess
 	}
 
 	pprofStop, err := startLeetPprof(opts.pprofAddr)
@@ -697,10 +683,24 @@ func bindLeetQueryFlags(fs *flag.FlagSet, opts *leetOptions) {
 			" Defaults to the newest run in the wandb directory.",
 	)
 	fs.StringVar(&opts.run, "run", "", leet.RunDoc)
+	fs.StringVar(
+		&opts.remoteURL,
+		"remote-url",
+		"",
+		"W&B URL of the run, https://<host>/<entity>/<project>/runs/<id>,"+
+			" instead of a local file.",
+	)
 }
 
 func bindLeetRunsFlags(fs *flag.FlagSet, opts *leetOptions) {
 	fs.StringVar(&opts.runFile, "run-file", "", "Path to a .wandb file, to list only its run.")
+	fs.StringVar(
+		&opts.remoteURL,
+		"remote-url",
+		"",
+		"W&B URL of the project, https://<host>/<entity>/<project>,"+
+			" instead of a local directory.",
+	)
 	bindQueryOptions(fs, &opts.runs)
 }
 

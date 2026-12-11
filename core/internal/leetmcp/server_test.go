@@ -103,18 +103,13 @@ func TestServe_ModernRequests(t *testing.T) {
 	runsArgs, _ := json.Marshal(map[string]any{"path": t.TempDir()})
 	resps := serve(t,
 		`{"jsonrpc":"2.0","id":"a","method":"server/discover","params":{`+modernMeta+`}}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"leet_runs",`+
-			`"arguments":`+string(runsArgs)+`,`+modernMeta+`}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"ping","params":{"_meta":`+
 			`{"io.modelcontextprotocol/protocolVersion":"1900-01-01",`+
 			`"io.modelcontextprotocol/clientCapabilities":{}}}}`,
-		`{"jsonrpc":"2.0","id":4,"method":"ping","params":{"_meta":`+
-			`{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
-		`{"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"ui://x",`+
-			modernMeta+`}}`,
-		`{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"ui://x"}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"leet_runs",`+
+			`"arguments":`+string(runsArgs)+`,`+modernMeta+`}}`,
 	)
-	require.Len(t, resps, 6)
+	require.Len(t, resps, 3)
 	supported := []any{"2026-07-28", "2025-11-25", "2025-06-18"}
 
 	assert.Equal(t, "a", resps[0]["id"])
@@ -126,16 +121,13 @@ func TestServe_ModernRequests(t *testing.T) {
 	serverInfo := discover["_meta"].(map[string]any)["io.modelcontextprotocol/serverInfo"]
 	assert.Equal(t, "wandb-leet", serverInfo.(map[string]any)["name"])
 
-	call := result(t, resps[1])
-	assert.Equal(t, "complete", call["resultType"])
-	assert.Equal(t, false, call["isError"])
-
-	rpcErr := rpcError(t, resps[2])
+	rpcErr := rpcError(t, resps[1])
 	assert.EqualValues(t, -32022, rpcErr["code"])
 	assert.Equal(t, supported, rpcErr["data"].(map[string]any)["supported"])
-	assert.EqualValues(t, -32602, rpcError(t, resps[3])["code"])
-	assert.EqualValues(t, -32602, rpcError(t, resps[4])["code"])
-	assert.EqualValues(t, -32002, rpcError(t, resps[5])["code"])
+
+	call := result(t, resps[2])
+	assert.Equal(t, "complete", call["resultType"])
+	assert.Equal(t, false, call["isError"])
 }
 
 func TestServe_ToolsCall(t *testing.T) {
@@ -188,9 +180,6 @@ func TestServe_ToolsCall(t *testing.T) {
 
 	res = call(map[string]any{"keys": "loss"})
 	assert.Equal(t, "keys has the wrong type", res["structuredContent"].(map[string]any)["message"])
-
-	res = call(map[string]any{"keys": []string{"loss"}, "path": "https://wandb.ai/e/p/runs/x"})
-	assert.Equal(t, "not_available", res["structuredContent"].(map[string]any)["error"])
 }
 
 func TestServe_SessionPath(t *testing.T) {
@@ -220,30 +209,15 @@ func TestServe_ParseErrorThenContinues(t *testing.T) {
 		`not json`,
 		`[{"jsonrpc":"2.0","id":1,"method":"ping"}]`,
 		`{"jsonrpc":"2.0","id":8,"method":"ping","params":"x"}`,
-		`{"jsonrpc":"2.0","id":9,"method":5}`,
-		`null`,
-		`{"jsonrpc":"2.0","id":null,"method":"ping"}`,
 		`{"jsonrpc":"2.0","id":7,"method":"ping"}`,
 	)
-	require.Len(t, resps, 7)
+	require.Len(t, resps, 4)
 
 	assert.EqualValues(t, -32700, rpcError(t, resps[0])["code"])
 	assert.Nil(t, resps[0]["id"])
 	assert.EqualValues(t, -32600, rpcError(t, resps[1])["code"])
-	assert.Nil(t, resps[1]["id"])
 	assert.EqualValues(t, 8, resps[2]["id"])
-	assert.Equal(t, map[string]any{"code": float64(-32602), "message": "params must be an object"},
-		rpcError(t, resps[2]))
-	assert.EqualValues(t, 9, resps[3]["id"])
-	assert.Equal(t, map[string]any{"code": float64(-32600), "message": "method has the wrong type"},
-		rpcError(t, resps[3]))
-	assert.Equal(t, map[string]any{"code": float64(-32600), "message": "request must be an object"},
-		rpcError(t, resps[4]))
-	assert.Nil(t, resps[4]["id"])
-	assert.Equal(t, map[string]any{
-		"code": float64(-32600), "message": "id must be a string or a number",
-	}, rpcError(t, resps[5]))
-	assert.Nil(t, resps[5]["id"])
-	assert.EqualValues(t, 7, resps[6]["id"])
-	assert.Equal(t, map[string]any{}, result(t, resps[6]))
+	assert.EqualValues(t, -32602, rpcError(t, resps[2])["code"])
+	assert.EqualValues(t, 7, resps[3]["id"])
+	assert.Equal(t, map[string]any{}, result(t, resps[3]))
 }

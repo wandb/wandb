@@ -118,8 +118,8 @@ var tools = []tool{
 var followInputs = []string{"follow", "idle_timeout"}
 
 // pathDoc documents the path input of every tool.
-const pathDoc = "Wandb directory, run directory or .wandb file. Defaults to the wandb" +
-	" directory under $WANDB_DIR or the working directory. Run URLs come in a later release."
+const pathDoc = "A wandb directory, run directory or .wandb file. Defaults to the wandb" +
+	" directory under $WANDB_DIR or the working directory."
 
 // controlMethod is a method of the control channel, for the method enum of
 // the leet_session schema.
@@ -151,14 +151,8 @@ func decodeArguments(args json.RawMessage, options any, perRun bool) (source, er
 		return src, err
 	}
 
-	switch {
-	case src.path == "":
+	if src.path == "" {
 		src.path = defaultPath()
-	case strings.HasPrefix(src.path, "http://"), strings.HasPrefix(src.path, "https://"):
-		return src, &leet.QueryError{
-			Code:    "not_available",
-			Message: "remote runs come in a later release",
-		}
 	}
 	if path, err := filepath.EvalSymlinks(src.path); err == nil {
 		src.path = path
@@ -222,7 +216,7 @@ func badRequest(format string, args ...any) error {
 	return &leet.QueryError{Code: "bad_request", Message: fmt.Sprintf(format, args...)}
 }
 
-// perRun adapts a query of one run to a tool's run function.
+// perRun adapts the query of one run to a tool's run function.
 func perRun[Q any](
 	query func(wandbDir, runFile, run string, q Q, w io.Writer) error,
 ) func(json.RawMessage, io.Writer) error {
@@ -283,11 +277,11 @@ func runSession(args json.RawMessage, w io.Writer) error {
 	return err
 }
 
-// ListTools returns the result of tools/list.
-func ListTools() map[string]any {
+// listTools returns the result of tools/list.
+func listTools() map[string]any {
 	list := make([]any, 0, len(tools))
 	for _, t := range tools {
-		list = append(list, map[string]any{
+		entry := map[string]any{
 			"name":        t.name,
 			"description": t.description,
 			"inputSchema": inputSchema(t),
@@ -296,7 +290,8 @@ func ListTools() map[string]any {
 				"destructiveHint": false,
 				"openWorldHint":   false,
 			},
-		})
+		}
+		list = append(list, entry)
 	}
 	return map[string]any{"tools": list}
 }
