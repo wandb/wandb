@@ -193,7 +193,9 @@ function onToolResult(result) {
   const selected = runs.filter((r) => r.selected);
   for (const r of selected.length ? selected : runs.slice(0, 3)) charted.add(r.run_key);
   const total = typeof runsObject.total === "number" ? runsObject.total : runs.length;
-  setStatus((view.truncated ? runs.length + " of " + total : runs.length) + " runs in " + view.path);
+  const count = total > runs.length ? runs.length + " of " + total : runs.length;
+  const warnings = Array.isArray(runsObject.warnings) ? runsObject.warnings : [];
+  setStatus([count + " runs in " + view.path, ...warnings].join(". "));
   renderRuns();
   reportSize();
   load([...charted]);
