@@ -442,7 +442,6 @@ func (nc *Connection) handleInformInit(
 			},
 		})
 	} else {
-		strm.Start()
 		slog.Info(
 			"handleInformInit: stream started",
 			"streamId", streamId,

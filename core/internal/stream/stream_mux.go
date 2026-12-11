@@ -24,39 +24,59 @@ func NewStreamMux() *StreamMux {
 	}
 }
 
-// AddStream adds a stream to the mux if it doesn't already exist.
+// AddStream reserves the run ID and starts the stream. Opening the transaction
+// log can block on disk, so don't hold the mux lock while starting.
 func (sm *StreamMux) AddStream(streamId string, stream *Stream) error {
 	sm.mutex.Lock()
-	defer sm.mutex.Unlock()
-	if _, ok := sm.mux[streamId]; !ok {
-		sm.mux[streamId] = stream
-		return nil
-	} else {
+	if _, ok := sm.mux[streamId]; ok {
+		sm.mutex.Unlock()
 		return fmt.Errorf("run ID %s is in use", streamId)
 	}
+	sm.mux[streamId] = stream
+	sm.mutex.Unlock()
+
+	stream.startErr = stream.start()
+	close(stream.started)
+	if stream.startErr != nil {
+		sm.mutex.Lock()
+		if sm.mux[streamId] == stream {
+			delete(sm.mux, streamId)
+		}
+		sm.mutex.Unlock()
+		stream.Close()
+	}
+	return stream.startErr
+}
+
+func (s *Stream) waitForStart() (*Stream, error) {
+	<-s.started
+	if s.startErr != nil {
+		return nil, s.startErr
+	}
+	return s, nil
 }
 
 // GetStream gets a stream from the mux.
 func (sm *StreamMux) GetStream(streamId string) (*Stream, error) {
 	sm.mutex.RLock()
-	defer sm.mutex.RUnlock()
-	if stream, ok := sm.mux[streamId]; !ok {
+	stream, ok := sm.mux[streamId]
+	sm.mutex.RUnlock()
+	if !ok {
 		return nil, fmt.Errorf("stream %s not found", streamId)
-	} else {
-		return stream, nil
 	}
+	return stream.waitForStart()
 }
 
 // RemoveStream removes a stream from the mux.
 func (sm *StreamMux) RemoveStream(streamId string) (*Stream, error) {
 	sm.mutex.Lock()
-	defer sm.mutex.Unlock()
-	if stream, ok := sm.mux[streamId]; !ok {
+	stream, ok := sm.mux[streamId]
+	delete(sm.mux, streamId)
+	sm.mutex.Unlock()
+	if !ok {
 		return nil, fmt.Errorf("stream not found %s", streamId)
-	} else {
-		delete(sm.mux, streamId)
-		return stream, nil
 	}
+	return stream.waitForStart()
 }
 
 // popAllStreams removes all streams from the mux and returns them.
@@ -76,7 +96,9 @@ func (sm *StreamMux) FinishAndCloseAllStreams(exitCode int32) {
 	wg := sync.WaitGroup{}
 	for _, stream := range sm.popAllStreams() {
 		wg.Go(func() {
-			stream.FinishAndClose(exitCode)
+			if _, err := stream.waitForStart(); err == nil {
+				stream.FinishAndClose(exitCode)
+			}
 		})
 	}
 	wg.Wait()
