@@ -131,6 +131,18 @@ def test_agent_heartbeat_returns_empty_on_non_404_error():
     assert _agent_heartbeat(_api_failing_with(500), "test-agent-id", {}, {}) == []
 
 
+def test_agent_heartbeat_rejects_run_id_with_path_separator():
+    api = Mock()
+    api._service_api.execute_graphql.return_value = {
+        "agentHeartbeat": {
+            "commands": json.dumps([{"type": "run", "run_id": "x/../../config"}])
+        }
+    }
+
+    with pytest.raises(ValueError, match="Invalid run ID"):
+        _agent_heartbeat(api, "test-agent-id", {}, {})
+
+
 def test_upsert_sweep():
     api = Mock()
     api.settings = {"entity": None, "project": None}
