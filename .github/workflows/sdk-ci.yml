@@ -22,18 +22,20 @@ env:
   MIN_SERVER_IMAGE: us-central1-docker.pkg.dev/wandb-client-cicd/images/local-testcontainer:0.70.0
 
 jobs:
-  build-wheel:
-    name: Build wheel · ${{ matrix.os }}
-    runs-on: ${{ matrix.runs-on }}
+  build-wheel-linux:
+    name: Build wheel · Linux
+    runs-on: ubuntu-latest-8-cores
     timeout-minutes: 20
-    strategy:
-      matrix:
-        os: [Linux, macOS]
-        include:
-          - os: Linux
-            runs-on: ubuntu-latest-8-cores
-          - os: macOS
-            runs-on: macos-15-xlarge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-wheel
+
+  build-wheel-macos:
+    name: Build wheel · macOS
+    runs-on: macos-15-xlarge
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -42,14 +44,14 @@ jobs:
 
   unit-tests-linux:
     name: Unit tests · Linux
-    needs: build-wheel
+    needs: build-wheel-linux
     uses: ./.github/workflows/sdk-unit-tests.yml
     with:
       runs-on: ubuntu-latest-8-cores
 
   unit-tests-macos:
     name: Unit tests · macOS
-    needs: build-wheel
+    needs: build-wheel-macos
     uses: ./.github/workflows/sdk-unit-tests.yml
     with:
       runs-on: macos-15-xlarge
@@ -154,7 +156,7 @@ jobs:
       · Python ${{ matrix.python }}
       · Server ${{ matrix.server }}
       · ${{ matrix.group }} of 8
-    needs: build-wheel
+    needs: build-wheel-linux
     # Pulling the private server image needs this repository's GCP identity.
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: ubuntu-latest-8-cores
@@ -190,7 +192,7 @@ jobs:
 
   extra-tests:
     name: ${{ matrix.name }} · Python ${{ matrix.python }}
-    needs: build-wheel
+    needs: build-wheel-linux
     if: ${{ !github.event.pull_request.head.repo.fork }}
     runs-on: ubuntu-latest-8-cores
     timeout-minutes: 30
@@ -203,7 +205,8 @@ jobs:
         include:
           - { name: Notebook tests, session: notebook_tests, python: "3.10", coverage: system }
           - { name: Notebook tests, session: notebook_tests, python: "3.14", coverage: system }
-          - { name: Functional tests, session: functional_tests, python: "3.14", coverage: func }
+          - { name: Functional tests · 1 of 2, session: functional_tests, python: "3.14", coverage: func, group: 1, splits: 2 }
+          - { name: Functional tests · 2 of 2, session: functional_tests, python: "3.14", coverage: func, group: 2, splits: 2 }
           - { name: Experimental client tests, session: experimental_tests, python: "3.14", coverage: func }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -218,19 +221,22 @@ jobs:
           session: ${{ matrix.session }}
           python: ${{ matrix.python }}
           server-image: ${{ env.SERVER_IMAGE }}
-          artifact-name: ${{ matrix.coverage }}-${{ matrix.session }}-${{ matrix.python }}
+          group-index: ${{ matrix.group }}
+          group-count: ${{ matrix.splits }}
+          artifact-name: ${{ matrix.coverage }}-${{ matrix.session }}-${{ matrix.python }}${{ matrix.group && format('-{0}', matrix.group) || '' }}
 
   coverage:
     name: Upload coverage · ${{ matrix.flags }}
     needs:
-      - build-wheel
+      - build-wheel-linux
+      - build-wheel-macos
       - unit-tests-linux
       - unit-tests-macos
       - unit-tests-go
       - system-tests
       - extra-tests
     # Uploads the reports of every test job that ran, passed or failed. Forks cannot read the Datadog key.
-    if: ${{ !cancelled() && needs.build-wheel.result == 'success' && !github.event.pull_request.head.repo.fork }}
+    if: ${{ !cancelled() && needs.build-wheel-linux.result == 'success' && !github.event.pull_request.head.repo.fork }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -255,7 +261,8 @@ jobs:
     name: SDK CI
     if: ${{ !cancelled() }}
     needs:
-      - build-wheel
+      - build-wheel-linux
+      - build-wheel-macos
       - unit-tests-linux
       - unit-tests-macos
       - unit-tests-go

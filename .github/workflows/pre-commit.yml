@@ -2,6 +2,18 @@ name: pre-commit
 
 on:
   pull_request:
+  # Seed a cache that all PRs can restore when the lint environment changes.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pre-commit.yml
+      - .pre-commit-config.yaml
+      - core/go.mod
+      - core/.golangci.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   pre-commit:
@@ -27,8 +39,39 @@ jobs:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
 
-      - name: Setup and run prek hooks
+      - name: Check whether the Go lint cache is needed
+        id: go
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]] || ! git diff --quiet HEAD^1 HEAD -- '*.go'; then
+            echo "lint=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore Go lint tools and package analysis
+        if: steps.go.outputs.lint == 'true'
+        id: lint-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cache/prek/hooks/golang-*
+            ~/.cache/golangci-lint
+          key: go-lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml', 'core/.golangci.yml', 'core/go.mod') }}
+
+      - name: Install prek
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
           uv tool install prek
-          prek run --stage pre-push --last-commit --skip go-generate-graphql
+      - name: Run prek hooks
+        if: github.event_name == 'pull_request'
+        run: prek run --stage pre-push --last-commit --skip go-generate-graphql
+
+      - name: Warm the Go lint cache
+        if: github.event_name == 'push' && steps.lint-cache.outputs.cache-hit != 'true'
+        run: prek run golangci-lint --stage pre-push --files core/core.go
+      - name: Save Go lint cache
+        if: github.event_name == 'push' && steps.lint-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cache/prek/hooks/golang-*
+            ~/.cache/golangci-lint
+          key: ${{ steps.lint-cache.outputs.cache-primary-key }}

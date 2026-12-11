@@ -479,12 +479,9 @@ def local_testcontainer_registry(session: nox.Session) -> None:
 @nox.session(python="3.14", name="codegen-check")
 def codegen_check(session: nox.Session) -> None:
     """Generate code and ensure nothing changed."""
-    install_timed(
-        session,
-        "-r",
-        _requirements_file(session.python),
-        "ruff",  # tools/graphql_codegen/plugin.py shells out to Ruff after generation
-    )
+    # The driver uses the standard library until it finds a generator to run.
+    if any(pathlib.Path("wandb").rglob("*_generate.py")):
+        install_timed(session, "-r", _requirements_file(session.python), "ruff")
     session.run(
         "python",
         "tools/generate-tool.py",

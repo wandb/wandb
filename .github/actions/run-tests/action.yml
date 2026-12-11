@@ -29,21 +29,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # The server boots while the tools install.
-    - name: Start the W&B server
-      if: inputs.server-image != ''
-      shell: bash
-      env:
-        SERVER_IMAGE: ${{ inputs.server-image }}
-      run: |
-        gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
-        docker run --detach --name wandb-server \
-          --env CI=1 \
-          --env WANDB_ENABLE_TEST_CONTAINER=true \
-          --publish 8080:8080 \
-          --publish 9015:9015 \
-          "$SERVER_IMAGE"
-
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
       with:
         python-version: ${{ inputs.python }}
@@ -55,50 +40,51 @@ runs:
       with:
         go-version-file: core/go.mod
         cache: false
-    - name: Install system dependencies
-      if: runner.os == 'Linux'
-      shell: bash
-      run: |
-        # The Azure mirror can serve packages too slowly to finish within the job limit.
-        if [[ -f /etc/apt/apt-mirrors.txt ]]; then
-          sudo sed -i '\|://azure\.archive\.ubuntu\.com/|d' /etc/apt/apt-mirrors.txt
-          cat /etc/apt/apt-mirrors.txt
-        fi
-
-        sudo apt-get update
-        sudo apt-get install --no-install-recommends -y ffmpeg libsndfile1
-    - name: Install system dependencies
-      if: runner.os == 'macOS'
-      shell: bash
-      env:
-        HOMEBREW_NO_AUTO_UPDATE: "1"
-      run: brew install ffmpeg
-    - name: Install system dependencies
-      if: runner.os == 'Windows'
-      shell: pwsh
-      run: choco install -y ffmpeg
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: wheel-${{ runner.os }}
         path: dist
 
-    - name: Connect to the W&B server
-      if: inputs.server-image != ''
-      shell: bash
-      run: |
-        uv run --no-project --with click --with filelock --with pydantic --with requests \
-          tools/local_wandb_server.py start \
-            --hostname localhost \
-            --base-port 8080 \
-            --fixture-port 9015
     - name: Run tests
       shell: bash
       env:
         NOX_SESSION: ${{ inputs.session }}
         PYTHON_VERSION: ${{ inputs.python }}
+        SERVER_IMAGE: ${{ inputs.server-image }}
         WANDB_TEST_GROUP_INDEX: ${{ inputs.group-index }}
         WANDB_TEST_GROUP_COUNT: ${{ inputs.group-count }}
-      run: WANDB_TEST_WHEEL=$(ls dist/*.whl) uvx nox -s "$NOX_SESSION" --python "$PYTHON_VERSION" --verbose
+      run: |
+        wheels=(dist/*.whl)
+        if (( ${#wheels[@]} != 1 )) || [[ ! -f "${wheels[0]}" ]]; then
+          echo "Expected one wheel in dist/" >&2
+          exit 1
+        fi
+        export WANDB_TEST_WHEEL="${wheels[0]}"
+        nox=(uvx nox -s "$NOX_SESSION" --python "$PYTHON_VERSION" --verbose)
+        if [[ -n "$SERVER_IMAGE" ]]; then
+          # Pull and start the server while nox prepares the test environment.
+          (
+            gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+            docker run --detach --name wandb-server \
+              --env CI=1 \
+              --env WANDB_ENABLE_TEST_CONTAINER=true \
+              --publish 8080:8080 \
+              --publish 9015:9015 \
+              "$SERVER_IMAGE"
+            uv run --no-project --with click --with filelock --with pydantic --with requests \
+              tools/local_wandb_server.py start \
+                --hostname localhost \
+                --base-port 8080 \
+                --fixture-port 9015
+          ) &
+          server_pid=$!
+          install_status=0
+          "${nox[@]}" --install-only || install_status=$?
+          wait "$server_pid"
+          if (( install_status != 0 )); then exit "$install_status"; fi
+          nox+=(--reuse-venv=yes --no-install)
+        fi
+        "${nox[@]}"
 
     # Report the results whether the tests passed or failed.
     - name: Summarize test results

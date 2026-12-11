@@ -102,27 +102,7 @@ Before building and running this example, ensure that .NET is installed on your 
 To build and run the example, you can use the following script (located in `examples/Basic/build_and_run.sh`):
 
 ```bash
-#!/bin/bash
-
-# Exit immediately if a command exits with a non-zero status.
-set -e
-
-# Move to the script's directory
-cd "$(dirname "$0")"
-
-# Build the Wandb library
-echo "Building Wandb library..."
-dotnet build ../../src/Wandb/Wandb.csproj
-
-# Build the example project
-echo "Building Basic example..."
-dotnet build Basic.csproj
-
-# Run the example
-echo "Running Basic example..."
-dotnet run --project Basic.csproj
-
-echo "Example completed."
+./experimental/client-csharp/examples/Basic/build_and_run.sh
 ```
 
 ## Available Features
