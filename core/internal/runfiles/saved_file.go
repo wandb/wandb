@@ -20,6 +20,7 @@ type cleanupPolicy uint8
 
 const (
 	cleanupUndecided cleanupPolicy = iota
+	awaitingUploadURL
 	cleanupAfterUpload
 	keepPermanently
 )
@@ -52,7 +53,7 @@ type savedFile struct {
 	// Whether Finish() has been called.
 	isFinished bool
 
-	// Whether a successful upload of the current version can remove the local file.
+	// Whether a successful upload may remove the local file.
 	// Once a path is marked keep-local, it stays protected for the rest of the run.
 	cleanupPolicy cleanupPolicy
 
@@ -68,14 +69,9 @@ type savedFile struct {
 	// HTTP headers to set on the reupload request for the file if
 	// `reuploadScheduled`.
 	reuploadHeaders http.Header
-	reuploadVersion uint64
 
 	// Hash of the last successfully uploaded content (base64 MD5).
 	lastUploadedB64MD5 string
-
-	// Identifies the latest publication, not its bytes: even identical uploads
-	// need the path until the newest transfer has opened and sent the file.
-	uploadVersion uint64
 }
 
 func newSavedFile(
@@ -107,19 +103,29 @@ func (f *savedFile) SetCategory(category filetransfer.RunFileKind) {
 	f.category = category
 }
 
-// reserveUpload prevents older transfers from deleting this file before scheduling starts.
-func (f *savedFile) reserveUpload() uint64 {
+// queueForCleanup coalesces immutable media publications before requesting an upload URL.
+func (f *savedFile) queueForCleanup() bool {
 	f.Lock()
 	defer f.Unlock()
 
-	if f.cleanupPolicy == keepPermanently {
-		return 0
+	if f.cleanupPolicy == awaitingUploadURL ||
+		(f.cleanupPolicy == cleanupAfterUpload && f.reuploadScheduled) {
+		return false
+	}
+	if f.cleanupPolicy != keepPermanently {
+		f.cleanupPolicy = awaitingUploadURL
 	}
 
-	f.cleanupPolicy = cleanupAfterUpload
-	f.uploadVersion++
+	return true
+}
 
-	return f.uploadVersion
+// A failed or filtered URL request leaves the file available for a later publication.
+func (f *savedFile) cancelUploadURL() {
+	f.Lock()
+	defer f.Unlock()
+	if f.cleanupPolicy == awaitingUploadURL {
+		f.cleanupPolicy = cleanupUndecided
+	}
 }
 
 func (f *savedFile) keepLocal() {
@@ -134,37 +140,31 @@ func (f *savedFile) keepLocal() {
 // If there is an ongoing upload operation for the file, the new upload
 // is scheduled to happen after the previous one completes. Files kept locally
 // are only reuploaded if their bytes differ from the last upload.
-func (f *savedFile) Upload(
-	url string,
-	headers http.Header,
-	version uint64,
-) {
+func (f *savedFile) Upload(url string, headers http.Header) {
 	f.Lock()
 	defer f.Unlock()
 
 	if f.isFinished {
 		return
 	}
-	// A newer publication superseded this upload URL while CreateRunFiles was in flight.
-	if f.cleanupPolicy == cleanupAfterUpload && version != f.uploadVersion {
-		return
+	if f.cleanupPolicy == awaitingUploadURL {
+		f.cleanupPolicy = cleanupAfterUpload
 	}
 
 	if f.isUploading {
 		f.reuploadScheduled = true
 		f.reuploadURL = url
 		f.reuploadHeaders = headers
-		f.reuploadVersion = version
 		return
 	}
 
-	f.doUpload(url, headers, version)
+	f.doUpload(url, headers)
 }
 
 // doUpload sends an upload Task to the FileTransferManager.
 //
 // It must be called while a lock is held. It temporarily releases the lock.
-func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header, version uint64) {
+func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 	// Mark as uploading first so concurrent f.Upload calls defer and queue.
 	f.isUploading = true
 
@@ -202,7 +202,7 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header, versio
 	f.wg.Add(1)
 	task.OnComplete = func() {
 		op.Finish()
-		f.onFinishUpload(task, currentB64MD5, version, source)
+		f.onFinishUpload(task, currentB64MD5, source)
 	}
 
 	// Temporarily unlock while we run arbitrary code.
@@ -234,7 +234,7 @@ func (f *savedFile) maybeReupload() {
 	f.isUploading = false
 	if f.reuploadScheduled {
 		f.reuploadScheduled = false
-		f.doUpload(f.reuploadURL, f.reuploadHeaders, f.reuploadVersion)
+		f.doUpload(f.reuploadURL, f.reuploadHeaders)
 	}
 }
 
@@ -244,7 +244,6 @@ func (f *savedFile) maybeReupload() {
 func (f *savedFile) onFinishUpload(
 	task *filetransfer.DefaultUploadTask,
 	preflightB64MD5 string,
-	version uint64,
 	source cleanupSource,
 ) {
 	defer f.wg.Done()
@@ -260,8 +259,7 @@ func (f *savedFile) onFinishUpload(
 	f.Lock()
 	if task.Err == nil {
 		f.lastUploadedB64MD5 = preflightB64MD5
-		if f.cleanupPolicy == cleanupAfterUpload && version == f.uploadVersion &&
-			!f.reuploadScheduled {
+		if f.cleanupPolicy == cleanupAfterUpload && !f.reuploadScheduled {
 			f.removeLocalFile(source)
 		}
 	}

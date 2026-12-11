@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -149,19 +150,19 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 
 		switch file.GetPolicy() {
 		case spb.FilesItem_NOW:
-			var version uint64
-			if file.GetDeleteAfterUpload() && u.settings.IsDeleteMediaAfterUpload() {
-				version = savedFile.reserveUpload()
+			if file.GetDeleteAfterUpload() && u.settings.IsDeleteMediaAfterUpload() &&
+				!savedFile.queueForCleanup() {
+				continue
 			}
-			nowFiles[runPath] = version
+			nowFiles[runPath] = savedFile
 
 		case spb.FilesItem_LIVE:
 			// Upload live files both immediately and at the end.
-			nowFiles[runPath] = 0
+			nowFiles[runPath] = savedFile
 			u.uploadAtEnd[runPath] = struct{}{}
 			savedFile.keepLocal()
 
-			u.watchLiveFile(runPath, file.GetPath())
+			u.watchLiveFile(savedFile, file.GetPath())
 
 		case spb.FilesItem_END:
 			u.uploadAtEnd[runPath] = struct{}{}
@@ -172,9 +173,9 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 	u.uploadBatcher.Add(nowFiles)
 }
 
-func (u *uploader) watchLiveFile(runPath paths.RelativePath, originalPath string) {
-	if err := u.watcher.Watch(u.toRealPath(string(runPath)), func() {
-		u.uploadBatcher.Add(uploadBatch{runPath: 0})
+func (u *uploader) watchLiveFile(file *savedFile, originalPath string) {
+	if err := u.watcher.Watch(u.toRealPath(string(file.runPath)), func() {
+		u.uploadBatcher.Add(uploadBatch{file.runPath: file})
 	}); err != nil {
 		u.logger.CaptureError(
 			"runfiles",
@@ -222,7 +223,7 @@ func (u *uploader) UploadNow(
 	savedFile.SetCategory(category)
 	savedFile.keepLocal()
 
-	u.uploadBatcher.Add(uploadBatch{path: 0})
+	u.uploadBatcher.Add(uploadBatch{path: savedFile})
 }
 
 func (u *uploader) UploadAtEnd(
@@ -251,7 +252,7 @@ func (u *uploader) UploadRemaining() {
 
 	runPaths := make(uploadBatch, len(u.uploadAtEnd))
 	for k := range u.uploadAtEnd {
-		runPaths[k] = 0
+		runPaths[k] = u.knownFile(k)
 	}
 
 	u.uploadBatcher.Add(runPaths)
@@ -322,15 +323,22 @@ func (u *uploader) lockForOperation(method string) error {
 	return nil
 }
 
-// Uploads the given files unless we are offline.
-//
-// This increments `uploadWG` and returns immediately. The wait group is
-// signalled as file uploads finish.
-func (u *uploader) upload(runPaths []paths.RelativePath, versions uploadBatch) {
+// Uploads the batch unless we are offline.
+func (u *uploader) upload(files uploadBatch) {
+	u.uploadWG.Go(func() { u.uploadBatch(files) })
+}
+
+func (u *uploader) uploadBatch(files uploadBatch) {
+	defer func() {
+		for _, file := range files {
+			file.cancelUploadURL()
+		}
+	}()
 	if u.settings.IsOffline() {
 		return
 	}
 
+	runPaths := slices.Collect(maps.Keys(files))
 	u.logger.Debug("runfiles: uploading files", "files", runPaths)
 
 	runUpserter, err := u.runHandle.Upserter()
@@ -342,64 +350,61 @@ func (u *uploader) upload(runPaths []paths.RelativePath, versions uploadBatch) {
 
 	runPaths = u.filterNonExistingAndWarn(runPaths)
 	runPaths = u.filterIgnored(runPaths)
-	u.uploadWG.Add(len(runPaths))
 
 	runSlashPaths := make([]string, len(runPaths))
 	for i, path := range runPaths {
 		runSlashPaths[i] = filepath.ToSlash(string(path))
 	}
 
-	go func() {
-		createRunFilesResponse, err := gql.CreateRunFiles(
-			u.extraWork.BeforeEndCtx(),
-			u.graphQL,
-			runFullID.Entity,
-			runFullID.Project,
-			runFullID.RunID,
-			runSlashPaths,
+	createRunFilesResponse, err := gql.CreateRunFiles(
+		u.extraWork.BeforeEndCtx(),
+		u.graphQL,
+		runFullID.Entity,
+		runFullID.Project,
+		runFullID.RunID,
+		runSlashPaths,
+	)
+	if err != nil {
+		u.logger.CaptureError(
+			"runfiles",
+			fmt.Errorf("runfiles: CreateRunFiles returned error: %v", err),
 		)
-		if err != nil {
-			u.logger.CaptureError(
-				"runfiles",
-				fmt.Errorf("runfiles: CreateRunFiles returned error: %v", err),
-			)
-			u.uploadWG.Add(-len(runPaths))
-			return
-		}
+		return
+	}
 
-		if len(createRunFilesResponse.CreateRunFiles.Files) != len(runPaths) {
-			u.logger.CaptureError(
-				"runfiles",
-				errors.New(
-					"runfiles: CreateRunFiles returned"+
-						" unexpected number of files"),
-				"actual", len(createRunFilesResponse.CreateRunFiles.Files),
-				"expected", len(runPaths),
-			)
-			u.uploadWG.Add(-len(runPaths))
-			return
-		}
+	if len(createRunFilesResponse.CreateRunFiles.Files) != len(runPaths) {
+		u.logger.CaptureError(
+			"runfiles",
+			errors.New(
+				"runfiles: CreateRunFiles returned"+
+					" unexpected number of files"),
+			"actual", len(createRunFilesResponse.CreateRunFiles.Files),
+			"expected", len(runPaths),
+		)
+		return
+	}
 
-		if len(runPaths) != len(versions) {
-			// Only accept versions for paths actually sent to CreateRunFiles.
-			requested := make(uploadBatch, len(runPaths))
-			for _, runPath := range runPaths {
-				requested[runPath] = versions[runPath]
-			}
-			versions = requested
+	if len(runPaths) != len(files) {
+		requested := make(uploadBatch, len(runPaths))
+		for _, path := range runPaths {
+			requested[path] = files[path]
+			delete(files, path)
 		}
+		for _, file := range files {
+			file.cancelUploadURL()
+		}
+		files = requested
+	}
 
-		u.scheduleUploads(createRunFilesResponse, versions)
-	}()
+	u.scheduleUploads(createRunFilesResponse, files)
 }
 
-func (u *uploader) scheduleUploads(response *gql.CreateRunFilesResponse, versions uploadBatch) {
+func (u *uploader) scheduleUploads(response *gql.CreateRunFilesResponse, files uploadBatch) {
 	for _, f := range response.CreateRunFiles.Files {
 		if f.UploadUrl == nil {
 			u.logger.CaptureWarn(
 				"runfiles: CreateRunFiles has empty UploadUrl",
 				"response", response)
-			u.uploadWG.Done()
 			continue
 		}
 
@@ -410,24 +415,21 @@ func (u *uploader) scheduleUploads(response *gql.CreateRunFilesResponse, version
 				fmt.Errorf("runfiles: CreateRunFiles returned unexpected file name: %v", err),
 				"response", response,
 			)
-			u.uploadWG.Done()
 			continue
 		}
 		runPath := *maybeRunPath
-		version, requested := versions[runPath]
+		file, requested := files[runPath]
 		if !requested {
 			u.logger.Warn("runfiles: CreateRunFiles returned unrequested file", "path", f.Name)
-			u.uploadWG.Done()
 			continue
 		}
-		delete(versions, runPath)
+		delete(files, runPath)
 
-		u.scheduleUploadTask(
-			runPath,
-			version,
-			*f.UploadUrl,
-			response.CreateRunFiles.UploadHeaders,
-		)
+		headers, err := filetransfer.ParseHeaders(response.CreateRunFiles.UploadHeaders)
+		if err != nil {
+			u.logger.Warn("runfiles: upload: error parsing headers", "error", err)
+		}
+		file.Upload(*f.UploadUrl, headers)
 	}
 }
 
@@ -468,24 +470,4 @@ outerLoop:
 	}
 
 	return includedPaths
-}
-
-// Schedules a file upload task.
-//
-// Decrements `uploadWG` when the task is complete or fails.
-func (u *uploader) scheduleUploadTask(
-	runPath paths.RelativePath,
-	version uint64,
-	uploadURL string,
-	headers []string,
-) {
-	u.stateMu.Lock()
-	defer u.stateMu.Unlock()
-
-	parsedHeaders, err := filetransfer.ParseHeaders(headers)
-	if err != nil {
-		u.logger.Warn("runfiles: upload: error parsing headers", "error", err)
-	}
-	u.knownFile(runPath).Upload(uploadURL, parsedHeaders, version)
-	u.uploadWG.Done()
 }
