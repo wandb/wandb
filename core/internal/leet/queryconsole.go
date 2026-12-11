@@ -61,11 +61,14 @@ type consoleCursor struct {
 }
 
 // QueryConsole writes the console output of a run as one JSON object with
-// the schema leet.console/1: of the lines that q.Grep and q.Since select,
-// the last q.Last, or with q.Limit or q.After a page of q.Limit from the
-// start or from the cursor q.After. With q.Follow it keeps writing one
-// object per poll with the new lines, and the lines rewritten in place,
-// until the run exits or its file goes q.IdleTimeout without a write.
+// the schema leet.console/1.
+//
+//   - q.Grep and q.Since select the lines.
+//   - q.Last keeps the last q.Last of them. q.Limit or q.After instead
+//     return a page of q.Limit from the start or from the cursor q.After.
+//   - q.Follow keeps writing one object per poll with the new lines, and
+//     the lines rewritten in place, until the run exits or its file goes
+//     q.IdleTimeout without a write.
 //
 // The run is runFile when given, else the run in wandbDir that run names,
 // else the newest run in wandbDir, as resolveQueryRun decides.
@@ -274,7 +277,7 @@ func (s *consoleScan) awaitLines(
 	}
 	if idle > 0 {
 		return true, s.writeObject(w, []any{}, matched, false, true, next,
-			[]string{fmt.Sprintf("no writes for %v", idle.Round(time.Second))})
+			[]string{idleWarning(idle)})
 	}
 	return false, s.scan()
 }
