@@ -1,3 +1,4 @@
+import errno
 import glob
 import io
 import os
@@ -178,6 +179,36 @@ def test_bind_image(
     wb_image = wandb.Image(image)
     wb_image.bind_to_run(mock_run(), "stuff", 10)
     assert wb_image.is_bound()
+
+
+def test_cross_device_image_move_replaces_only_complete_files(mock_run, tmp_path):
+    run = mock_run()
+    image = wandb.Image(np.ones((2, 3)))
+    source = Path(image._path)
+    expected = source.read_bytes()
+    destination = Path(run.dir) / "media/images/frame_0_0.png"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    original = tmp_path / "original.png"
+    original.write_bytes(b"previous")
+    destination.symlink_to(original)
+
+    def interrupted_copy(src, dst, **kwargs):
+        Path(dst).write_bytes(b"partial")
+        raise OSError(errno.ENOSPC, "disk full")
+
+    with mock.patch("os.rename", side_effect=OSError(errno.EXDEV, "cross-device move")):
+        with mock.patch("shutil.copyfile", side_effect=interrupted_copy):
+            with pytest.raises(OSError, match="disk full"):
+                image.bind_to_run(run, "frame", 0, 0)
+        assert source.read_bytes() == expected
+        assert destination.is_symlink()
+        assert destination.read_bytes() == b"previous"
+        image.bind_to_run(run, "frame", 0, 0)
+
+    assert not source.exists()
+    assert not destination.is_symlink()
+    assert destination.read_bytes() == expected
+    assert original.read_bytes() == b"previous"
 
 
 def test_image_accepts_other_images():

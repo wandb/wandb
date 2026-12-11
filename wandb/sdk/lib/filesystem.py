@@ -254,11 +254,29 @@ def safe_copy(source_path: StrPath, target_path: StrPath) -> StrPath:
     # TODO (hugh): check that there is enough free space.
     output_path = Path(target_path).resolve()
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    _copy_and_replace(source_path, output_path)
+    return target_path
+
+
+def _copy_and_replace(source_path: StrPath, output_path: Path) -> None:
+    # Stage beside the destination; replace the directory entry, not its link target.
     with tempfile.TemporaryDirectory(dir=output_path.parent) as tmp_dir:
         tmp_path = (Path(tmp_dir) / Path(source_path).name).with_suffix(".tmp")
         shutil.copy2(source_path, tmp_path)
         tmp_path.replace(output_path)
-    return target_path
+
+
+def copy_media_file(source_path: str, target_path: str) -> None:
+    """Atomically place a run file, preserving shutil.copy's same-file error."""
+    try:
+        same_file = os.path.samefile(source_path, target_path)
+    except FileNotFoundError:
+        same_file = False
+    if same_file:
+        raise shutil.SameFileError(
+            f"{source_path!r} and {target_path!r} are the same file"
+        )
+    _copy_and_replace(source_path, Path(target_path))
 
 
 def _reflink_linux(existing_path: Path, new_path: Path) -> None:
@@ -529,9 +547,7 @@ def link_or_copy(
         else:
             return "hardlink"
 
-    tmp = dst.with_name(dst.name + ".tmp~wandb")
-    shutil.copy2(str(src), str(tmp))
-    os.replace(str(tmp), str(dst))
+    _copy_and_replace(src, dst)
     return "copy"
 
 
