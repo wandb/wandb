@@ -328,7 +328,7 @@ class Registry:
             A `HuggingFaceImport` handle for the created import.
 
         Raises:
-            ValueError: If the entity does not belong to this registry's organization.
+            ValueError: If the entity is not a team in this registry's organization.
             CommError: If the server rejects the request or returns an
                 unexpected response.
 
@@ -360,11 +360,10 @@ class Registry:
         from .huggingface import HuggingFaceImport
 
         info = normalize_exceptions(org_info_from_entity)(self._service_api, entity)
-        if info is None:
-            raise ValueError(f"Entity {entity!r} not found")
-        if info.organization is None:
+        if info is None or info.organization is None:
             raise ValueError(
-                f"Entity {entity!r} must be a team in organization {self.organization!r}."
+                f"Entity {entity!r} was not found or is not a team in organization"
+                f" {self.organization!r}."
             )
         if info.organization.name != self.organization:
             raise ValueError(

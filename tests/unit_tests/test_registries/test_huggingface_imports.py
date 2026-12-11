@@ -174,8 +174,8 @@ class TestImportFromHuggingFace:
     @mark.parametrize(
         "exists,organization,message",
         [
-            (False, None, "Entity 'my-team' not found"),
-            (True, None, "must be a team in organization 'acme'"),
+            (False, None, "was not found or is not a team in organization 'acme'"),
+            (True, None, "was not found or is not a team in organization 'acme'"),
             (True, "another-org", "my-team.*acme"),
         ],
     )
@@ -376,6 +376,108 @@ class TestWait:
         messages = [str(c.args[0]) for c in termlog.call_args_list]
         assert any("huggingface_import" in m and "still running" in m for m in messages)
 
+    def test_comm_error_logs_resume_hint(self, service_api, gql, mocker: MockerFixture):
+        mocker.patch("time.sleep")
+        mocker.patch("time.monotonic")
+        termlog = mocker.patch("wandb.apis.public.registries.huggingface.termlog")
+        imp = make_import(service_api)
+        gql.payloads.append(CommError("connection lost"))
+
+        with raises(CommError, match="connection lost"):
+            imp.wait()
+
+        messages = [str(c.args[0]) for c in termlog.call_args_list]
+        assert any("huggingface_import" in m and "Lost contact" in m for m in messages)
+
+    def test_plain_fragment_loads_events(self, service_api, gql, mocker: MockerFixture):
+        mocker.patch("time.sleep")
+        mocker.patch("time.monotonic")
+        termlog = mocker.patch("wandb.apis.public.registries.huggingface.termlog")
+        imp = HuggingFaceImport(
+            service_api,
+            RegistryHuggingFaceImportFragment.model_validate(
+                import_fragment_dict(state="SUCCEEDED", phase=None)
+            ),
+        )
+        assert imp.events == []
+        gql.payloads.append(
+            {
+                "registryHuggingFaceImport": import_fragment_dict(
+                    state="SUCCEEDED",
+                    phase=None,
+                    events=[event("e1", "done", "all files imported")],
+                )
+            }
+        )
+
+        assert imp.wait() is imp
+
+        assert len(gql.calls) == 1
+        messages = [str(c.args[0]) for c in termlog.call_args_list]
+        assert any("all files imported" in m for m in messages)
+
+    def test_done_single_import_no_refresh(self, service_api, mocker: MockerFixture):
+        mocker.patch("wandb.apis.public.registries.huggingface.termlog")
+        imp = make_import(service_api, state="SUCCEEDED", phase=None)
+
+        assert imp.wait() is imp
+
+        service_api.execute_graphql.assert_not_called()
+
+    def test_plain_fragment_timeout_no_refresh(
+        self, service_api, mocker: MockerFixture
+    ):
+        mocker.patch("time.sleep")
+        mocker.patch("time.monotonic", side_effect=itertools.count(0, 10))
+        mocker.patch("wandb.apis.public.registries.huggingface.termlog")
+        imp = HuggingFaceImport(
+            service_api,
+            RegistryHuggingFaceImportFragment.model_validate(import_fragment_dict()),
+        )
+        assert imp.events == []
+
+        with raises(WaitTimeoutError):
+            imp.wait(timeout=0)
+
+        service_api.execute_graphql.assert_not_called()
+
+    def test_done_plain_fragment_expired_deadline(
+        self, service_api, mocker: MockerFixture
+    ):
+        mocker.patch("time.sleep")
+        mocker.patch("time.monotonic", side_effect=itertools.count(0, 10))
+        mocker.patch("wandb.apis.public.registries.huggingface.termlog")
+        imp = HuggingFaceImport(
+            service_api,
+            RegistryHuggingFaceImportFragment.model_validate(
+                import_fragment_dict(state="SUCCEEDED", phase=None)
+            ),
+        )
+        assert imp.events == []
+
+        assert imp.wait(timeout=0) is imp
+
+        service_api.execute_graphql.assert_not_called()
+
+    def test_done_plain_fragment_refresh_fails(
+        self, service_api, gql, mocker: MockerFixture
+    ):
+        mocker.patch("time.sleep")
+        mocker.patch("time.monotonic")
+        mocker.patch("wandb.apis.public.registries.huggingface.termlog")
+        imp = HuggingFaceImport(
+            service_api,
+            RegistryHuggingFaceImportFragment.model_validate(
+                import_fragment_dict(state="SUCCEEDED", phase=None)
+            ),
+        )
+        assert imp.events == []
+        gql.payloads.append(CommError("connection lost"))
+
+        assert imp.wait() is imp
+
+        assert len(gql.calls) == 1
+
 
 class TestHuggingFaceImports:
     def test_paginates(self, api, service_api, gql):
@@ -488,3 +590,9 @@ class TestArtifactAccessors:
             "org-model:v2",
         )
         service_api.execute_graphql.assert_not_called()
+
+    def test_registry_artifact_bad_ref(self, service_api):
+        imp = make_import(service_api, registryRef="just-a-name:v0")
+
+        with raises(ValueError, match="Unexpected registry ref 'just-a-name:v0'"):
+            imp.registry_artifact()

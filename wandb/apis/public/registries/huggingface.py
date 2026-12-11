@@ -5,6 +5,7 @@ The server performs the import; the client only starts it and polls its state.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from typing_extensions import Self, override
 
 from wandb.apis.normalize import normalize_exceptions
 from wandb.apis.paginator import RelayPaginator
-from wandb.errors import Error
+from wandb.errors import CommError, Error
 from wandb.errors.term import termlog
 from wandb.sdk.artifacts.exceptions import WaitTimeoutError
 
@@ -22,6 +23,9 @@ if TYPE_CHECKING:
     from wandb._pydantic import Connection
     from wandb.apis.public.service_api import ServiceApi
     from wandb.sdk.artifacts._generated import RegistryHuggingFaceImportFragment
+    from wandb.sdk.artifacts._generated.registry_hugging_face_import import (
+        RegistryHuggingFaceImportRegistryHuggingFaceImport,
+    )
     from wandb.sdk.artifacts.artifact import Artifact
 
 HuggingFaceSourceStatus = Literal[
@@ -267,15 +271,9 @@ class HuggingFaceImport:
         """The events recorded for the import, oldest first.
 
         Handles returned by list or create requests have no events until
-        `refresh()` is called. `wait()` refreshes events while polling.
+        `refresh()` is called or `wait()` runs.
         """
-        from wandb.sdk.artifacts._generated.registry_hugging_face_import import (
-            RegistryHuggingFaceImportRegistryHuggingFaceImport,
-        )
-
-        if not isinstance(
-            self._current, RegistryHuggingFaceImportRegistryHuggingFaceImport
-        ):
+        if (current := self._attrs_with_events()) is None:
             return []
         return [
             HuggingFaceImportEvent(
@@ -284,8 +282,22 @@ class HuggingFaceImport:
                 name=edge.node.name,
                 message=edge.node.message,
             )
-            for edge in self._current.events.edges
+            for edge in current.events.edges
         ]
+
+    def _attrs_with_events(
+        self,
+    ) -> RegistryHuggingFaceImportRegistryHuggingFaceImport | None:
+        """The loaded attrs if they include the import's events, else `None`."""
+        from wandb.sdk.artifacts._generated.registry_hugging_face_import import (
+            RegistryHuggingFaceImportRegistryHuggingFaceImport,
+        )
+
+        if isinstance(
+            self._current, RegistryHuggingFaceImportRegistryHuggingFaceImport
+        ):
+            return self._current
+        return None
 
     @property
     def done(self) -> bool:
@@ -324,6 +336,10 @@ class HuggingFaceImport:
     def wait(self, timeout: float | None = None, *, poll_interval: float = 5.0) -> Self:
         """Poll the server until the import reaches a terminal state.
 
+        A finished handle from `Api.huggingface_imports()` or
+        `Registry.import_from_huggingface()` loads its events with one
+        refresh.
+
         Args:
             timeout: Maximum number of seconds to wait. `None` waits
                 indefinitely.
@@ -336,6 +352,8 @@ class HuggingFaceImport:
             ValueError: If `poll_interval` is not positive.
             WaitTimeoutError: If `timeout` elapsed first.
             HuggingFaceImportError: If the import `FAILED` or was `STOPPED`.
+            CommError: If the server cannot be reached. The import may
+                still be running; resume waiting with the command logged.
         """
         if poll_interval <= 0:
             raise ValueError("poll_interval must be positive")
@@ -343,6 +361,7 @@ class HuggingFaceImport:
         logged_phase: str | None = None
         seen_event_ids: set[str] = set()
         try:
+            self._load_finished_events(deadline)
             while True:
                 if self.phase != logged_phase:
                     logged_phase = self.phase
@@ -357,8 +376,14 @@ class HuggingFaceImport:
         except KeyboardInterrupt:
             termlog(
                 f"Hugging Face import {self.id} is still running on the server."
-                " Resume waiting with"
-                f" wandb.Api().huggingface_import({self.id!r}).wait()."
+                f" Resume waiting with {self._resume_command()}."
+            )
+            raise
+        except CommError:
+            termlog(
+                f"Lost contact with Hugging Face import {self.id};"
+                " it may still be running on the server."
+                f" Resume waiting with {self._resume_command()}."
             )
             raise
 
@@ -371,12 +396,26 @@ class HuggingFaceImport:
             )
         return self
 
+    def _resume_command(self) -> str:
+        return f"wandb.Api().huggingface_import({self.id!r}).wait()"
+
     def _log_new_events(self, seen_event_ids: set[str]) -> None:
         for event in self.events:
             if event.id not in seen_event_ids:
                 seen_event_ids.add(event.id)
                 detail = f": {event.message}" if event.message else ""
                 termlog(f"Hugging Face import {self.id}: {event.name}{detail}")
+
+    def _load_finished_events(self, deadline: float | None) -> None:
+        # Best effort: the terminal state is already known, so a failed or
+        # out-of-budget event fetch must not change the outcome of wait().
+        if (
+            self.done
+            and self._attrs_with_events() is None
+            and (deadline is None or time.monotonic() < deadline)
+        ):
+            with contextlib.suppress(CommError):
+                self.refresh()
 
     def _poll(
         self, deadline: float | None, timeout: float | None, poll_interval: float
@@ -418,7 +457,7 @@ class HuggingFaceImport:
 
     def registry_artifact(self) -> Artifact | None:
         """The linked registry version, or `None` until the import produces one."""
-        from wandb.sdk.artifacts._validators import FullArtifactPath
+        from wandb.sdk.artifacts._validators import ArtifactPath, FullArtifactPath
         from wandb.sdk.artifacts.artifact import Artifact
 
         if (
@@ -433,8 +472,12 @@ class HuggingFaceImport:
                 name=f"{collection.name}:v{membership.version_index}",
             )
         elif (ref := self._current.registry_ref) is not None:
-            prefix, project_name, name = ref.split("/", 2)
-            path = FullArtifactPath(prefix=prefix, project=project_name, name=name)
+            parsed = ArtifactPath.from_str(ref)
+            if parsed.prefix is None or parsed.project is None:
+                raise ValueError(f"Unexpected registry ref {ref!r}")
+            path = FullArtifactPath(
+                prefix=parsed.prefix, project=parsed.project, name=parsed.name
+            )
         else:
             return None
         return Artifact._from_name(
