@@ -274,8 +274,7 @@ type EvalTableRecord struct {
 	EvaluationVersionId string `protobuf:"bytes,2,opt,name=evaluation_version_id,json=evaluationVersionId,proto3" json:"evaluation_version_id,omitempty"`
 	// The table's W&B rows file relative to the run's sync directory, if it
 	// has one.
-	WandbRowsFile string       `protobuf:"bytes,3,opt,name=wandb_rows_file,json=wandbRowsFile,proto3" json:"wandb_rows_file,omitempty"`
-	XInfo         *XRecordInfo `protobuf:"bytes,200,opt,name=_info,json=Info,proto3" json:"_info,omitempty"`
+	WandbRowsFile string `protobuf:"bytes,3,opt,name=wandb_rows_file,json=wandbRowsFile,proto3" json:"wandb_rows_file,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -329,13 +328,6 @@ func (x *EvalTableRecord) GetWandbRowsFile() string {
 		return x.WandbRowsFile
 	}
 	return ""
-}
-
-func (x *EvalTableRecord) GetXInfo() *XRecordInfo {
-	if x != nil {
-		return x.XInfo
-	}
-	return nil
 }
 
 type EvalTableData struct {
@@ -844,12 +836,11 @@ const file_wandb_proto_wandb_eval_table_proto_rawDesc = "" +
 	"\n" +
 	"dataset_id\x18\x03 \x01(\tR\tdatasetId\x12,\n" +
 	"\x12dataset_version_id\x18\x04 \x01(\tR\x10datasetVersionId\x12/\n" +
-	"\x05error\x18\x05 \x01(\v2\x19.wandb_internal.ErrorInfoR\x05error\"\xd5\x01\n" +
+	"\x05error\x18\x05 \x01(\v2\x19.wandb_internal.ErrorInfoR\x05error\"\xa2\x01\n" +
 	"\x0fEvalTableRecord\x123\n" +
 	"\x05table\x18\x01 \x01(\v2\x1d.wandb_internal.EvalTableDataR\x05table\x122\n" +
 	"\x15evaluation_version_id\x18\x02 \x01(\tR\x13evaluationVersionId\x12&\n" +
-	"\x0fwandb_rows_file\x18\x03 \x01(\tR\rwandbRowsFile\x121\n" +
-	"\x05_info\x18\xc8\x01 \x01(\v2\x1b.wandb_internal._RecordInfoR\x04Info\"\xb6\x02\n" +
+	"\x0fwandb_rows_file\x18\x03 \x01(\tR\rwandbRowsFile\"\xb6\x02\n" +
 	"\rEvalTableData\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12E\n" +
 	"\x0edataset_fields\x18\x02 \x03(\v2\x1e.wandb_internal.EvalTableFieldR\rdatasetFields\x129\n" +
@@ -924,28 +915,26 @@ var file_wandb_proto_wandb_eval_table_proto_goTypes = []any{
 	(*EvalTableField)(nil),          // 9: wandb_internal.EvalTableField
 	(*EvalTableScorer)(nil),         // 10: wandb_internal.EvalTableScorer
 	(*ErrorInfo)(nil),               // 11: wandb_internal.ErrorInfo
-	(*XRecordInfo)(nil),             // 12: wandb_internal._RecordInfo
 }
 var file_wandb_proto_wandb_eval_table_proto_depIdxs = []int32{
 	5,  // 0: wandb_internal.UploadEvalTableRequest.table:type_name -> wandb_internal.EvalTableData
 	11, // 1: wandb_internal.UploadEvalTableResponse.error:type_name -> wandb_internal.ErrorInfo
 	5,  // 2: wandb_internal.EvalTableRecord.table:type_name -> wandb_internal.EvalTableData
-	12, // 3: wandb_internal.EvalTableRecord._info:type_name -> wandb_internal._RecordInfo
-	9,  // 4: wandb_internal.EvalTableData.dataset_fields:type_name -> wandb_internal.EvalTableField
-	10, // 5: wandb_internal.EvalTableData.scorers:type_name -> wandb_internal.EvalTableScorer
-	6,  // 6: wandb_internal.EvalTableData.rows:type_name -> wandb_internal.EvalTableRow
-	7,  // 7: wandb_internal.EvalTableRow.input:type_name -> wandb_internal.EvalTableRowValues
-	7,  // 8: wandb_internal.EvalTableRow.output:type_name -> wandb_internal.EvalTableRowValues
-	8,  // 9: wandb_internal.EvalTableRow.scores:type_name -> wandb_internal.EvalTableValue
-	8,  // 10: wandb_internal.EvalTableRowValues.values:type_name -> wandb_internal.EvalTableValue
-	1,  // 11: wandb_internal.EvalTableField.source:type_name -> wandb_internal.EvalTableField.Source
-	0,  // 12: wandb_internal.EvalTableField.value_type:type_name -> wandb_internal.EvalTableValueType
-	0,  // 13: wandb_internal.EvalTableScorer.value_type:type_name -> wandb_internal.EvalTableValueType
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	9,  // 3: wandb_internal.EvalTableData.dataset_fields:type_name -> wandb_internal.EvalTableField
+	10, // 4: wandb_internal.EvalTableData.scorers:type_name -> wandb_internal.EvalTableScorer
+	6,  // 5: wandb_internal.EvalTableData.rows:type_name -> wandb_internal.EvalTableRow
+	7,  // 6: wandb_internal.EvalTableRow.input:type_name -> wandb_internal.EvalTableRowValues
+	7,  // 7: wandb_internal.EvalTableRow.output:type_name -> wandb_internal.EvalTableRowValues
+	8,  // 8: wandb_internal.EvalTableRow.scores:type_name -> wandb_internal.EvalTableValue
+	8,  // 9: wandb_internal.EvalTableRowValues.values:type_name -> wandb_internal.EvalTableValue
+	1,  // 10: wandb_internal.EvalTableField.source:type_name -> wandb_internal.EvalTableField.Source
+	0,  // 11: wandb_internal.EvalTableField.value_type:type_name -> wandb_internal.EvalTableValueType
+	0,  // 12: wandb_internal.EvalTableScorer.value_type:type_name -> wandb_internal.EvalTableValueType
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_wandb_proto_wandb_eval_table_proto_init() }

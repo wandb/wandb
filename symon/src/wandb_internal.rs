@@ -1547,8 +1547,6 @@ pub struct EvalTableRecord {
     /// has one.
     #[prost(string, tag = "3")]
     pub wandb_rows_file: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "200")]
-    pub info: ::core::option::Option<RecordInfo>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

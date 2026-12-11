@@ -44,8 +44,6 @@ message EvalTableRecord {
   // The table's W&B rows file relative to the run's sync directory, if it
   // has one.
   string wandb_rows_file = 3;
-
-  _RecordInfo _info = 200;
 }
 
 message EvalTableData {
