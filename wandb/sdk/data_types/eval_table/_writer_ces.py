@@ -107,9 +107,10 @@ def _encode_rows(
 ) -> list[pb.EvalTableRow]:
     """Encode rows of typed cells, keyed by column name, in their columns' order.
 
-    CES derives the example key of a row with inputs from a hash of its whole
-    input, so comparisons match rows with equal inputs. Rows without inputs are
-    keyed by position instead.
+    Rows from a table with a key column use its value as their example key.
+    Otherwise, CES derives the example key of a row with inputs from a hash of
+    its whole input, so comparisons match rows with equal inputs. Rows without
+    inputs are keyed by position instead.
     """
     input_names = [
         field.name
@@ -135,7 +136,13 @@ def _encode_rows(
                 else pb.EvalTableRowValues(values=_ordered(row.output, output_names))
             ),
             scores=_ordered(row.scores, scorer_names),
-            example_key="" if row.inputs else str(row_index + 1),
+            example_key=(
+                row.example_key
+                if row.example_key is not None
+                else ""
+                if row.inputs
+                else str(row_index + 1)
+            ),
         )
         for row_index, row in enumerate(rows)
     ]
@@ -350,7 +357,12 @@ class CESWriter:
                 order=scorer_order,
             )
             normalized_rows.append(
-                WriteRow(inputs=inputs, output=output, scores=scores)
+                WriteRow(
+                    inputs=inputs,
+                    output=output,
+                    scores=scores,
+                    example_key=row.example_key,
+                )
             )
 
         missing_fields = [
