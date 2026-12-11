@@ -43,6 +43,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - System metrics timestamps no longer shift by the time it took to collect the sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
 - Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
+- `wandb.Settings` now preserves its previous values when an assignment conflicts with an existing `resume`, `resume_from`, or `fork_from` setting (@dmitryduev in https://github.com/wandb/wandb/pull/13611)
 - Fixed `run.log()` modifying dicts nested in the logged dict: nested media and DataFrames were replaced with their serialized form, and nested custom charts were removed (@dmitryduev in https://github.com/wandb/wandb/pull/13517)
 - `key in run.summary` and `for key in run.summary` no longer raise `KeyError` (@dmitryduev in https://github.com/wandb/wandb/pull/13547)
 - `Registry.save()` no longer saves other staged changes when a rename is rejected, such as when the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
