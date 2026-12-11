@@ -70,7 +70,10 @@ func ListRuns(wandbDir, runFile string, q RunsQuery, w io.Writer) error {
 	}
 	limit := cmp.Or(q.Limit, defaultRunsLimit)
 
-	file := queryRunFile(wandbDir, runFile)
+	file, err := queryRunFile(wandbDir, runFile)
+	if err != nil {
+		return err
+	}
 	path, err := filepath.Abs(cmp.Or(file, wandbDir))
 	if err != nil {
 		return err

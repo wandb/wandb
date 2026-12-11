@@ -92,9 +92,13 @@ func TestServe_ToolsCall(t *testing.T) {
 		Run: &spb.RunRecord{RunId: "abc", DisplayName: "first"},
 	}}))
 	require.NoError(t, w.Close())
+	notes := filepath.Join(wandbDir, "notes.txt")
+	require.NoError(t, os.WriteFile(notes, []byte("notes"), 0o644))
 
 	call := func(arguments map[string]any) map[string]any {
-		arguments["path"] = wandbDir
+		if arguments["path"] == nil {
+			arguments["path"] = wandbDir
+		}
 		args, _ := json.Marshal(arguments)
 		resps := serve(t, `{"jsonrpc":"2.0","id":1,"method":"tools/call",`+
 			`"params":{"name":"leet_runs","arguments":`+string(args)+`}}`)
@@ -110,7 +114,7 @@ func TestServe_ToolsCall(t *testing.T) {
 	text := res["content"].([]any)[0].(map[string]any)["text"].(string)
 	assert.Contains(t, text, `"schema":"leet.runs/1"`)
 
-	for _, bad := range []map[string]any{{"limit": -1}, {"limitz": 1}} {
+	for _, bad := range []map[string]any{{"limit": -1}, {"limitz": 1}, {"path": notes}} {
 		res := call(bad)
 		assert.Equal(t, true, res["isError"])
 		assert.Equal(t, "bad_request", res["structuredContent"].(map[string]any)["error"])
