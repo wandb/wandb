@@ -9,9 +9,10 @@ import (
 )
 
 type builder struct {
-	ids   map[string]uint32
-	batch *filestreamv1.MetricsBatch
-	size  int
+	ids       map[string]uint32
+	pending   []*Row
+	cellCount int
+	size      int
 }
 
 func newBuilder() *builder {
@@ -22,8 +23,9 @@ func newBuilder() *builder {
 
 func (b *builder) reset() {
 	b.ids = make(map[string]uint32)
-	b.batch = &filestreamv1.MetricsBatch{SeqKey: seqKey}
-	b.size = proto.Size(b.batch) + packedColumnsOverhead
+	b.pending = nil
+	b.cellCount = 0
+	b.size = proto.Size(&filestreamv1.MetricsBatch{SeqKey: seqKey}) + packedColumnsOverhead
 }
 
 // tryAppend appends row if the resulting estimated batch size is at most
@@ -34,8 +36,7 @@ func (b *builder) tryAppend(row *Row, maxBytes int) (fits bool, sizeBytes int) {
 	if size > maxBytes {
 		return false, size
 	}
-	b.appendColumns(row)
-	b.size = size
+	b.appendRow(row, size)
 	return true, size
 }
 
@@ -43,7 +44,7 @@ func (b *builder) tryAppend(row *Row, maxBytes int) (fits bool, sizeBytes int) {
 // without changing the builder.
 func (b *builder) computeAppendSize(row *Row) int {
 	size := b.size
-	nextID := uint32(len(b.batch.Keys))
+	nextID := uint32(len(b.ids))
 	// Prepared rows contain each top-level key at most once.
 	for i := range row.cells {
 		c := &row.cells[i]
@@ -54,51 +55,77 @@ func (b *builder) computeAppendSize(row *Row) int {
 		}
 		size += cellWireSize(c, id, !exists)
 	}
-	return size + rowWireSize(row, uint32(len(b.batch.CellKinds)+len(row.cells)))
+	return size + rowWireSize(row, uint32(b.cellCount+len(row.cells)))
 }
 
-// append adds a prepared row to the batch.
-//
-// New keys get dictionary IDs in the order they appear.
 func (b *builder) append(row *Row) {
-	b.size = b.computeAppendSize(row)
-	b.appendColumns(row)
+	b.appendRow(row, b.computeAppendSize(row))
 }
 
-func (b *builder) appendColumns(row *Row) {
-	batch := b.batch
-	b.reserve(row)
+func (b *builder) appendRow(row *Row, size int) {
 	for i := range row.cells {
-		c := &row.cells[i]
-		id, ok := b.ids[c.key]
-		if !ok {
-			id = uint32(len(batch.Keys))
-			b.ids[c.key] = id
-			batch.Keys = append(batch.Keys, c.key)
-		}
-		batch.CellKeys = append(batch.CellKeys, id)
-		batch.CellKinds = append(batch.CellKinds, c.kind)
-		switch c.kind {
-		case filestreamv1.MetricsBatch_KIND_FLOAT:
-			batch.Floats = append(batch.Floats, c.float)
-		case filestreamv1.MetricsBatch_KIND_INT:
-			batch.Ints = append(batch.Ints, c.int)
-		case filestreamv1.MetricsBatch_KIND_BOOL:
-			batch.Bools = append(batch.Bools, c.bool)
-		case filestreamv1.MetricsBatch_KIND_STRING:
-			batch.Strings = append(batch.Strings, c.text)
-		case filestreamv1.MetricsBatch_KIND_JSON:
-			batch.Jsons = append(batch.Jsons, c.text)
+		key := row.cells[i].key
+		if _, ok := b.ids[key]; !ok {
+			b.ids[key] = uint32(len(b.ids))
 		}
 	}
-	rowEnd := uint32(len(batch.CellKinds))
-	batch.RowEnds = append(batch.RowEnds, rowEnd)
-	batch.Seqs = append(batch.Seqs, row.step)
-	batch.HasSeq = append(batch.HasSeq, row.hasStep)
+	b.pending = append(b.pending, row)
+	b.cellCount += len(row.cells)
+	b.size = size
 }
 
-func (b *builder) reserve(row *Row) {
-	batch := b.batch
+func (b *builder) rows() int {
+	return len(b.pending)
+}
+
+func (b *builder) finish() []*Row {
+	rows := b.pending
+	b.reset()
+	return rows
+}
+
+// Build packs prepared rows into a columnar MetricsBatch.
+func Build(rows []*Row) *filestreamv1.MetricsBatch {
+	batch := &filestreamv1.MetricsBatch{
+		SeqKey:  seqKey,
+		RowEnds: make([]uint32, 0, len(rows)),
+		Seqs:    make([]int64, 0, len(rows)),
+		HasSeq:  make([]bool, 0, len(rows)),
+	}
+	ids := make(map[string]uint32)
+	for _, row := range rows {
+		reserve(batch, row)
+		for i := range row.cells {
+			c := &row.cells[i]
+			id, ok := ids[c.key]
+			if !ok {
+				id = uint32(len(batch.Keys))
+				ids[c.key] = id
+				batch.Keys = append(batch.Keys, c.key)
+			}
+			batch.CellKeys = append(batch.CellKeys, id)
+			batch.CellKinds = append(batch.CellKinds, c.kind)
+			switch c.kind {
+			case filestreamv1.MetricsBatch_KIND_FLOAT:
+				batch.Floats = append(batch.Floats, c.float)
+			case filestreamv1.MetricsBatch_KIND_INT:
+				batch.Ints = append(batch.Ints, c.int)
+			case filestreamv1.MetricsBatch_KIND_BOOL:
+				batch.Bools = append(batch.Bools, c.bool)
+			case filestreamv1.MetricsBatch_KIND_STRING:
+				batch.Strings = append(batch.Strings, c.text)
+			case filestreamv1.MetricsBatch_KIND_JSON:
+				batch.Jsons = append(batch.Jsons, c.text)
+			}
+		}
+		batch.RowEnds = append(batch.RowEnds, uint32(len(batch.CellKinds)))
+		batch.Seqs = append(batch.Seqs, row.step)
+		batch.HasSeq = append(batch.HasSeq, row.hasStep)
+	}
+	return batch
+}
+
+func reserve(batch *filestreamv1.MetricsBatch, row *Row) {
 	batch.CellKeys = slices.Grow(batch.CellKeys, len(row.cells))
 	batch.CellKinds = slices.Grow(batch.CellKinds, len(row.cells))
 	batch.Floats = slices.Grow(batch.Floats, row.counts[filestreamv1.MetricsBatch_KIND_FLOAT])
@@ -106,14 +133,4 @@ func (b *builder) reserve(row *Row) {
 	batch.Bools = slices.Grow(batch.Bools, row.counts[filestreamv1.MetricsBatch_KIND_BOOL])
 	batch.Strings = slices.Grow(batch.Strings, row.counts[filestreamv1.MetricsBatch_KIND_STRING])
 	batch.Jsons = slices.Grow(batch.Jsons, row.counts[filestreamv1.MetricsBatch_KIND_JSON])
-}
-
-func (b *builder) rows() int {
-	return len(b.batch.RowEnds)
-}
-
-func (b *builder) finish() *filestreamv1.MetricsBatch {
-	batch := b.batch
-	b.reset()
-	return batch
 }

@@ -38,11 +38,7 @@ func prepared(t *testing.T, items ...*spb.HistoryItem) *Row {
 
 func build(t *testing.T, rows ...*Row) *filestreamv1.MetricsBatch {
 	t.Helper()
-	b := newBuilder()
-	for _, row := range rows {
-		b.append(row)
-	}
-	return b.finish()
+	return Build(rows)
 }
 
 // typedValue is a decoded cell with its kind.
@@ -189,13 +185,13 @@ func joinedErrors(err error) []error {
 // TestFixtures runs each T16 fixture through SetFromRecord, Prepare,
 // Append, Finish and checkAndDecode.
 func TestFixtures(t *testing.T) {
-	b := newBuilder()
+	input := make([]*Row, 0, len(fixtures))
 	for _, f := range fixtures {
 		item := proto.Clone(f.item).(*spb.HistoryItem)
 		item.Key = "metric"
-		b.append(prepared(t, item))
+		input = append(input, prepared(t, item))
 	}
-	rows := checkAndDecode(t, b.finish())
+	rows := checkAndDecode(t, Build(input))
 	require.Len(t, rows, len(fixtures))
 
 	seen := make(map[filestreamv1.MetricsBatch_Kind]bool)
@@ -349,22 +345,21 @@ func TestEmptyRows(t *testing.T) {
 	}, checkAndDecode(t, batch))
 
 	// A batch with no rows is valid.
-	assert.Empty(t, checkAndDecode(t, newBuilder().finish()))
+	assert.Empty(t, checkAndDecode(t, Build(nil)))
 }
 
 func TestDictionary(t *testing.T) {
-	b := newBuilder()
-	b.append(prepared(t,
-		&spb.HistoryItem{Key: "z", ValueJson: "1"},
-		&spb.HistoryItem{Key: "m", ValueJson: `"s"`},
-	))
-	b.append(prepared(t,
-		&spb.HistoryItem{Key: "z", ValueJson: `"now a string"`},
-		&spb.HistoryItem{Key: "b", ValueJson: "true"},
-		&spb.HistoryItem{Key: "a", ValueJson: "1.5"},
-	))
-	assert.Equal(t, 2, b.rows())
-	batch := b.finish()
+	batch := Build([]*Row{
+		prepared(t,
+			&spb.HistoryItem{Key: "z", ValueJson: "1"},
+			&spb.HistoryItem{Key: "m", ValueJson: `"s"`},
+		),
+		prepared(t,
+			&spb.HistoryItem{Key: "z", ValueJson: `"now a string"`},
+			&spb.HistoryItem{Key: "b", ValueJson: "true"},
+			&spb.HistoryItem{Key: "a", ValueJson: "1.5"},
+		),
+	})
 
 	assert.Equal(t, []string{"m", "z", "a", "b"}, batch.Keys)
 	assert.Equal(t, []uint32{0, 1, 2, 3, 1}, batch.CellKeys)
@@ -501,24 +496,11 @@ func TestOwnership(t *testing.T) {
 	rh.SetString(pathtree.PathOf("obj", "x"), "changed")
 	rh.SetString(pathtree.PathOf("new"), "changed")
 
-	// Append the same row to two builders. The first batch must have the
-	// values from before the history changed.
-	first, second := newBuilder(), newBuilder()
-	first.append(row)
-	second.append(row)
-	batch := first.finish()
+	// Pack the same row twice. The first batch must have the values from before
+	// the history changed, and packing must not mutate the row.
+	batch := Build([]*Row{row})
 	assert.Equal(t, []string{"[1,2]", `{"x":1}`}, batch.Jsons)
-
-	// Finish resets the builder. More appends to the first builder must not
-	// change the batch it already returned.
-	before := proto.Clone(batch)
-	first.append(prepared(t, &spb.HistoryItem{Key: "arr", ValueJson: "3"}))
-	first.finish()
-	assert.True(t, proto.Equal(before, batch))
-
-	// Append must not change the row, so the second builder gives the same
-	// batch as the first.
-	assert.True(t, proto.Equal(batch, second.finish()))
+	assert.True(t, proto.Equal(batch, Build([]*Row{row})))
 	assert.Equal(t, []map[string]typedValue{{
 		"arr": {filestreamv1.MetricsBatch_KIND_JSON, []any{int64(1), int64(2)}},
 		"obj": {filestreamv1.MetricsBatch_KIND_JSON, map[string]any{"x": int64(1)}},

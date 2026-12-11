@@ -49,7 +49,8 @@ func TestBuilderTryAppendRejectsWithoutMutation(t *testing.T) {
 		step:    math.MinInt64,
 		hasStep: true,
 	}
-	before := proto.Clone(b.batch)
+	beforeRows := append([]*Row(nil), b.pending...)
+	beforeCells := b.cellCount
 	ids := maps.Clone(b.ids)
 	size := b.size
 	fits, predicted := b.tryAppend(row, size)
@@ -57,7 +58,8 @@ func TestBuilderTryAppendRejectsWithoutMutation(t *testing.T) {
 	fits, rejectedSize := b.tryAppend(row, predicted-1)
 	require.False(t, fits)
 	require.Equal(t, predicted, rejectedSize)
-	require.True(t, proto.Equal(before, b.batch))
+	require.Equal(t, beforeRows, b.pending)
+	require.Equal(t, beforeCells, b.cellCount)
 	require.Equal(t, ids, b.ids)
 	require.Equal(t, size, b.size)
 
@@ -73,7 +75,7 @@ func TestBuilderTryAppend(t *testing.T) {
 		fits, predicted := b.tryAppend(row, math.MaxInt)
 		require.True(t, fits)
 		require.Equal(t, predicted, b.size)
-		actual := proto.Size(b.batch)
+		actual := proto.Size(Build(b.pending))
 		require.GreaterOrEqual(t, predicted, actual)
 		require.LessOrEqual(t, predicted-actual, packedColumnsOverhead)
 	}
@@ -109,8 +111,8 @@ func TestBuilderTryAppend(t *testing.T) {
 	check(&Row{cells: []cell{wide.cells[0], wide.cells[128], wide.cells[16384]}})
 
 	finishedSize := b.size
-	finished := b.finish()
-	require.Equal(t, proto.Size(b.batch)+packedColumnsOverhead, b.size)
+	finished := Build(b.finish())
+	require.Equal(t, proto.Size(Build(nil))+packedColumnsOverhead, b.size)
 	check(&Row{cells: []cell{wide.cells[16384]}})
 	require.GreaterOrEqual(t, finishedSize, proto.Size(finished))
 	require.LessOrEqual(t, finishedSize-proto.Size(finished), packedColumnsOverhead)

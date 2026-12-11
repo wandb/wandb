@@ -1,14 +1,10 @@
 package metricsbatch
 
-import (
-	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
-)
-
 // HistoryAccumulator batches prepared history rows in arrival order.
 type HistoryAccumulator struct {
 	maxBatchBytes int
 	open          *builder
-	sealed        []*filestreamv1.MetricsBatch
+	sealed        [][]*Row
 }
 
 // NewHistoryAccumulator caps batches at a conservative encoded size, except
@@ -38,20 +34,20 @@ func (a *HistoryAccumulator) seal() {
 	a.sealed = append(a.sealed, a.open.finish())
 }
 
-// Pop returns the oldest sealed batch, or the open batch if none is sealed.
-// It returns nil when there are no rows.
-func (a *HistoryAccumulator) Pop() *filestreamv1.MetricsBatch {
+// Pop returns the oldest sealed batch's rows, or the open batch's rows if none
+// is sealed. It returns nil when there are no rows.
+func (a *HistoryAccumulator) Pop() []*Row {
 	if len(a.sealed) == 0 {
 		if a.open.rows() == 0 {
 			return nil
 		}
 		return a.open.finish()
 	}
-	batch := a.sealed[0]
+	rows := a.sealed[0]
 	a.sealed[0] = nil
 	a.sealed = a.sealed[1:]
 	if len(a.sealed) == 0 {
 		a.sealed = nil
 	}
-	return batch
+	return rows
 }

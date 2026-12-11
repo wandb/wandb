@@ -79,8 +79,9 @@ func historyRow(t *testing.T, step int64, key, value string) *Row {
 
 func popHistoryBatchForTest(t *testing.T, a *HistoryAccumulator) *filestreamv1.MetricsBatch {
 	t.Helper()
-	batch := a.Pop()
-	require.NotNil(t, batch)
+	rows := a.Pop()
+	require.NotNil(t, rows)
+	batch := Build(rows)
 	wire, err := proto.Marshal(batch)
 	require.NoError(t, err)
 	decoded := &filestreamv1.MetricsBatch{}
