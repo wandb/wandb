@@ -3,7 +3,10 @@ package featurechecker
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
+	"sync/atomic"
+	"time"
 
 	"github.com/Khan/genqlient/graphql"
 
@@ -35,13 +38,20 @@ type FeatureProvider struct {
 	// but it is an edge case and this approach is sufficient for correctness.
 	mu chan struct{}
 
-	// boolFeatures is the state of feature flags.
-	//
-	// It is nil until loaded.
-	boolFeatures map[spb.ServerFeature]bool
+	// Readers can use known flags even if a refresh is stuck in GraphQL.
+	cache atomic.Pointer[featureCache]
 
 	graphqlClient graphql.Client
 	logger        *observability.CoreLogger
+}
+
+// A featureCache is immutable once published.
+type featureCache struct {
+	flags map[spb.ServerFeature]bool
+
+	// Zero for a complete list. Otherwise, limit queries for missing flags
+	// to one per minute, even when a flag is checked on every upload.
+	retryAfter time.Time
 }
 
 func New(
@@ -61,28 +71,20 @@ func New(
 // Used for testing.
 func NewPreloaded(features map[spb.ServerFeature]bool) *FeatureProvider {
 	sf := New(nil, observability.NewNoOpLogger())
-
-	if features != nil {
-		sf.boolFeatures = features
-	} else {
-		sf.boolFeatures = make(map[spb.ServerFeature]bool)
-	}
-
+	sf.cache.Store(&featureCache{flags: maps.Clone(features)})
 	return sf
 }
 
-// lockedFeatures returns the cached features or loads them from the server.
-// A partial response can answer this lookup, but only a complete list is cached.
-func (fp *FeatureProvider) lockedFeatures(ctx context.Context) map[spb.ServerFeature]bool {
-	if fp.boolFeatures != nil {
-		return fp.boolFeatures
-	}
-
+// queryFeatures returns the flags the server supplied and whether the list
+// was complete. A nil map means the query failed.
+func (fp *FeatureProvider) queryFeatures(
+	ctx context.Context,
+) (map[spb.ServerFeature]bool, bool) {
 	if fp.graphqlClient == nil {
 		fp.logger.Warn(
 			"featurechecker: GraphQL client is nil, skipping feature loading",
 		)
-		return nil
+		return nil, false
 	}
 
 	// Record whether the server marked this response with its origin header.
@@ -95,22 +97,22 @@ func (fp *FeatureProvider) lockedFeatures(ctx context.Context) map[spb.ServerFea
 	resp, err := gql.ServerFeaturesQuery(ctx, fp.graphqlClient)
 	if err != nil {
 		fp.logger.Error(
-			"featurechecker: failed to load features, all will be disabled",
+			"featurechecker: failed to load features",
 			"error", err)
-		return nil
+		return nil, false
 	}
 
 	if resp.ServerInfo == nil {
 		fp.logger.Error("featurechecker: response serverInfo nil")
-		return nil
+		return nil, false
 	}
 
 	features := make(map[spb.ServerFeature]bool)
-
+	complete := resp.ServerInfo.Features != nil
 	for _, f := range resp.ServerInfo.Features {
 		if f == nil {
-			fp.logger.Error("featurechecker: nil feature in response")
-			return features
+			complete = false
+			continue
 		}
 
 		// Unrecognized names map to SERVER_FEATURE_UNSPECIFIED.
@@ -127,8 +129,10 @@ func (fp *FeatureProvider) lockedFeatures(ctx context.Context) map[spb.ServerFea
 		features[feature] = enabled
 	}
 
-	fp.boolFeatures = features
-	return features
+	if !complete {
+		fp.logger.Error("featurechecker: nil feature in response or missing feature list")
+	}
+	return features, complete
 }
 
 // verifyResponseOriginHeader returns false for RESPONSE_ORIGIN_HEADER if the
@@ -154,8 +158,7 @@ func (fp *FeatureProvider) verifyResponseOriginHeader(
 	return false
 }
 
-// Load loads the features unless they are cached, and reports whether they
-// are cached afterward.
+// Load reports whether the full feature list is cached after loading.
 //
 // It lets a caller load the features ahead of time, so that later lookups
 // don't need GraphQL.
@@ -168,31 +171,54 @@ func (fp *FeatureProvider) Load(ctx context.Context) bool {
 		defer func() { <-fp.mu }()
 	}
 
-	fp.lockedFeatures(ctx)
-	return fp.boolFeatures != nil
+	previous := fp.cache.Load()
+	if previous != nil {
+		if previous.retryAfter.IsZero() {
+			return true
+		}
+		if time.Now().Before(previous.retryAfter) {
+			return false
+		}
+	}
+
+	flags, complete := fp.queryFeatures(ctx)
+	if complete {
+		fp.cache.Store(&featureCache{flags: flags})
+		return true
+	}
+
+	// Missing flags may be in the unreadable part of the response.
+	// Only a complete list can retire previously reported flags.
+	if previous != nil {
+		merged := maps.Clone(previous.flags)
+		maps.Copy(merged, flags)
+		flags = merged
+	}
+	if flags != nil {
+		fp.cache.Store(&featureCache{
+			flags:      flags,
+			retryAfter: time.Now().Add(time.Minute),
+		})
+	}
+	return false
 }
 
 // Enabled returns whether a named feature is enabled.
 //
-// Returns false if the feature is not a boolean feature or if there is
-// an error loading the feature.
+// Returns false if the feature is absent or couldn't be loaded.
 func (fp *FeatureProvider) Enabled(
 	ctx context.Context,
 	feature spb.ServerFeature,
 ) bool {
-	select {
-	case <-ctx.Done():
-		fp.logger.Warn(
-			"featurechecker: failed to get feature",
-			"name", feature.String(),
-			"error", ctx.Err())
-		return false
-
-	case fp.mu <- struct{}{}:
-		defer func() { <-fp.mu }()
+	if cache := fp.cache.Load(); cache != nil {
+		if value, ok := cache.flags[feature]; ok || cache.retryAfter.IsZero() {
+			return value
+		}
 	}
 
-	return fp.lockedFeatures(ctx)[feature]
+	fp.Load(ctx)
+	cache := fp.cache.Load()
+	return cache != nil && cache.flags[feature]
 }
 
 // OrgFeatures returns requested feature values that exist for an organization.
