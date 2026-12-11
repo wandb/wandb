@@ -508,10 +508,10 @@ func (fs *fileStream) trackUploadOperation(
 ) *wboperation.WandbOperation {
 	parts := make([]string, 0, 3)
 
-	if history := data.TypedHistory; history != nil && history.RowCount > 0 {
+	if history := data.TypedHistory; history != nil && len(history.Rows) > 0 {
 		parts = append(parts,
 			fmt.Sprintf("history steps %d-%d",
-				history.Offset, history.Offset+history.RowCount-1))
+				history.Offset, history.Offset+int64(len(history.Rows))-1))
 	} else if history, ok := data.Files[HistoryFileName]; ok && len(history.Content) > 0 {
 		parts = append(parts,
 			fmt.Sprintf("history steps %d-%d",
@@ -551,7 +551,7 @@ func (fs *fileStream) logRequestSummary(data *FileStreamRequestJSON) {
 	if history := data.TypedHistory; history != nil {
 		attrs = append(attrs,
 			"history_offset", history.Offset,
-			"history_lines", history.RowCount)
+			"history_lines", len(history.Rows))
 	} else if history, ok := data.Files[HistoryFileName]; ok {
 		attrs = append(attrs,
 			"history_offset", history.Offset,
