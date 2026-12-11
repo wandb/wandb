@@ -395,16 +395,27 @@ class InterfaceBase(abc.ABC):
     def _publish_summary(self, summary: pb.SummaryRecord) -> None:
         raise NotImplementedError
 
-    def _make_files(self, files_dict: FilesDict) -> pb.FilesRecord:
+    def _make_files(
+        self,
+        files_dict: FilesDict,
+        *,
+        delete_after_upload: bool,
+    ) -> pb.FilesRecord:
         files = pb.FilesRecord()
         for path, policy in files_dict["files"]:
             f = files.files.add()
             f.path = path
             f.policy = file_policy_to_enum(policy)
+            f.delete_after_upload = delete_after_upload
         return files
 
-    def publish_files(self, files_dict: FilesDict) -> None:
-        files = self._make_files(files_dict)
+    def publish_files(
+        self,
+        files_dict: FilesDict,
+        *,
+        delete_after_upload: bool = False,
+    ) -> None:
+        files = self._make_files(files_dict, delete_after_upload=delete_after_upload)
         self._publish_files(files)
 
     @abc.abstractmethod

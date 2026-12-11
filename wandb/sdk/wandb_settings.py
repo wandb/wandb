@@ -281,6 +281,24 @@ class Settings(BaseModel, validate_assignment=True):
     )
     """Path to file for writing temporary access tokens."""
 
+    delete_media_after_upload: bool = False
+    """Whether to delete temporary generated media files after upload.
+
+    If a media path links to a source file elsewhere, cleanup removes only
+    the entry in the run directory.
+
+    If you plan to reuse file-backed media in a table or artifact, keep the
+    original file available and unchanged.
+
+    For media created from in-memory data, cleanup can delete the only local
+    copy. Log the table or add the media to an artifact before logging the
+    media separately. Adding the media to a table row does not copy the
+    underlying file.
+
+    This does nothing in offline mode, since the files are needed by
+    `wandb sync`.
+    """
+
     disable_code: bool = False
     """Whether to disable capturing the code."""
 
