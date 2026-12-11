@@ -16,14 +16,28 @@ const (
 	// each have a one-byte tag and a length prefix of at most five bytes.
 	packedColumnCount     = 8
 	packedColumnsOverhead = packedColumnCount * (1 + maxLengthPrefixBytes)
+
+	// seq_key (field 12) has a 1-byte tag, a 1-byte length prefix, and seqKey.
+	baseBatchSize = 1 + 1 + len(seqKey) + packedColumnsOverhead
 )
+
+// ProtoSizeBound returns a conservative upper bound on the encoded protobuf
+// size of a single-row MetricsBatch containing r: the row's cells, every key
+// it references, its row-level columns, and batch framing overhead.
+func (r *Row) ProtoSizeBound() int {
+	size := baseBatchSize
+	for i := range r.cells {
+		size += cellWireSize(&r.cells[i], uint32(i), true)
+	}
+	return size + rowWireSize(r, uint32(len(r.cells)))
+}
 
 // cellWireSize returns the bytes contributed by a cell, excluding packed
 // column framing. The batch estimate is an upper bound because it charges
 // each packed column for the largest possible length prefix.
-func cellWireSize(c *cell, id uint32, newKey bool) int {
+func cellWireSize(c *cell, id uint32, includeKey bool) int {
 	size := protowire.SizeVarint(uint64(id)) + protowire.SizeVarint(uint64(c.kind))
-	if newKey {
+	if includeKey {
 		size += sizedField(keysField, len(c.key))
 	}
 	switch c.kind {
