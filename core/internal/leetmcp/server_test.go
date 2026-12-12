@@ -140,6 +140,16 @@ func TestServe_ModernRequests(t *testing.T) {
 	call := result(t, resps[2])
 	assert.Equal(t, "complete", call["resultType"])
 	assert.Equal(t, false, call["isError"])
+
+	for _, resp := range serve(t,
+		`{"jsonrpc":"2.0","id":4,"method":"server/discover"}`,
+		`{"jsonrpc":"2.0","id":5,"method":"server/discover","params":{"_meta":`+
+			`{"io.modelcontextprotocol/clientCapabilities":{}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/list","params":{"_meta":`+
+			`{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
+	) {
+		assert.EqualValues(t, -32602, rpcError(t, resp)["code"], resp["id"])
+	}
 }
 
 func TestServe_ToolsCall(t *testing.T) {
@@ -158,6 +168,8 @@ func TestServe_ToolsCall(t *testing.T) {
 		}}))
 	}
 	require.NoError(t, w.Close())
+	notes := filepath.Join(filepath.Dir(path), "notes.txt")
+	require.NoError(t, os.WriteFile(notes, []byte("notes"), 0o644))
 
 	call := func(arguments map[string]any) map[string]any {
 		if _, ok := arguments["path"]; !ok {
@@ -184,6 +196,7 @@ func TestServe_ToolsCall(t *testing.T) {
 		{"keyz": []string{"loss"}},
 		{"keys": []string{"loss"}, "follow": true},
 		{"keys": []string{"loss"}, "Follow": true},
+		{"keys": []string{"loss"}, "path": notes},
 	} {
 		res := call(bad)
 		assert.Equal(t, true, res["isError"])

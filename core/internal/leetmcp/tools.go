@@ -315,7 +315,11 @@ func runSession(_ *server, args json.RawMessage, w io.Writer) error {
 	if _, err := os.Stat(src.path); err != nil {
 		return err
 	}
-	if file := leet.QueryRunFile(src.path, ""); file != "" {
+	file, err := leet.QueryRunFile(src.path, "")
+	if err != nil {
+		return err
+	}
+	if file != "" {
 		src.path = filepath.Dir(filepath.Dir(file))
 	}
 	if len(o.Params) == 0 {
