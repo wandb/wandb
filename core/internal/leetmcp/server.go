@@ -5,14 +5,17 @@ package leetmcp
 import (
 	"bufio"
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/sync/errgroup"
 
@@ -35,13 +38,29 @@ const (
 	errInvalidRequest     = -32600
 	errMethodNotFound     = -32601
 	errInvalidParams      = -32602
+	errResourceNotFound   = -32002
 	errUnsupportedVersion = -32022
 )
 
 var (
-	capabilities = map[string]any{"tools": map[string]any{}}
+	capabilities = map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}
 	serverInfo   = map[string]any{"name": "wandb-leet", "version": version.Version}
 )
+
+// The LEET panel: the MCP App that renders the result of leet_view in a
+// client that declared the extension io.modelcontextprotocol/ui.
+const (
+	panelURI      = "ui://leet/panel"
+	panelMIMEType = "text/html;profile=mcp-app"
+)
+
+var panelMeta = map[string]any{"ui": map[string]any{"prefersBorder": true}}
+
+// panelHTML is the panel's HTML, which draws the runs and charts it reads
+// through leet_history calls that the client proxies to this server.
+//
+//go:embed panel.html
+var panelHTML string
 
 // server answers the requests of one client.
 type server struct {
@@ -52,6 +71,10 @@ type server struct {
 	// appURLs are the URL prefixes of the W&B app pages of that server,
 	// such as https://wandb.ai, which name it too.
 	appURLs []string
+
+	// apps is whether the client declared in initialize that it renders
+	// MCP Apps.
+	apps atomic.Bool
 }
 
 type request struct {
@@ -67,8 +90,10 @@ type params struct {
 		ClientCapabilities json.RawMessage `json:"io.modelcontextprotocol/clientCapabilities"`
 	} `json:"_meta"`
 	ProtocolVersion string          `json:"protocolVersion"`
+	Capabilities    json.RawMessage `json:"capabilities"`
 	Name            string          `json:"name"`
 	Arguments       json.RawMessage `json:"arguments"`
+	URI             string          `json:"uri"`
 }
 
 type response struct {
@@ -185,9 +210,14 @@ func (s *server) handle(req *request) (map[string]any, *rpcError) {
 	}
 
 	modern := p.Meta.ProtocolVersion != ""
+	apps := s.apps.Load()
+	if modern {
+		apps = rendersApps(p.Meta.ClientCapabilities)
+	}
 	var result map[string]any
 	switch req.Method {
 	case "initialize":
+		s.apps.Store(rendersApps(p.Capabilities))
 		protocolVersion := legacyVersions[0]
 		if slices.Contains(legacyVersions, p.ProtocolVersion) {
 			protocolVersion = p.ProtocolVersion
@@ -205,9 +235,17 @@ func (s *server) handle(req *request) (map[string]any, *rpcError) {
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
-		result = listTools()
+		result = listTools(apps)
 	case "tools/call":
 		if result, rpcErr = s.callTool(p.Name, p.Arguments); rpcErr != nil {
+			return nil, rpcErr
+		}
+	case "resources/list":
+		result = map[string]any{"resources": panelResources(apps)}
+	case "resources/templates/list":
+		result = map[string]any{"resourceTemplates": []any{}}
+	case "resources/read":
+		if result, rpcErr = readResource(apps, modern, p.URI); rpcErr != nil {
 			return nil, rpcErr
 		}
 	default:
@@ -259,8 +297,61 @@ func parseParams(raw json.RawMessage) (params, *rpcError) {
 	return p, nil
 }
 
+// panelResources is the list of resources/list: the panel for a client
+// that renders apps, else nothing.
+func panelResources(apps bool) []any {
+	if !apps {
+		return []any{}
+	}
+	return []any{map[string]any{
+		"uri":         panelURI,
+		"name":        "leet_panel",
+		"description": "Charts of the runs that leet_view listed.",
+		"mimeType":    panelMIMEType,
+		"_meta":       panelMeta,
+	}}
+}
+
+// readResource answers resources/read: the panel's HTML for a client that
+// renders apps, else Resource not found with the code of the client's
+// protocol revision.
+func readResource(apps, modern bool, uri string) (map[string]any, *rpcError) {
+	if !apps || uri != panelURI {
+		code := errResourceNotFound
+		if modern {
+			code = errInvalidParams
+		}
+		return nil, &rpcError{
+			Code:    code,
+			Message: "Resource not found",
+			Data:    map[string]any{"uri": uri},
+		}
+	}
+	return map[string]any{"contents": []any{map[string]any{
+		"uri":      panelURI,
+		"mimeType": panelMIMEType,
+		"text":     panelHTML,
+		"_meta":    panelMeta,
+	}}}, nil
+}
+
+// rendersApps is whether a client's capabilities declare the MCP Apps
+// extension for the panel's MIME type.
+func rendersApps(capabilities json.RawMessage) bool {
+	var c struct {
+		Extensions struct {
+			UI struct {
+				MIMETypes []string `json:"mimeTypes"`
+			} `json:"io.modelcontextprotocol/ui"`
+		} `json:"extensions"`
+	}
+	_ = json.Unmarshal(capabilities, &c)
+	return slices.Contains(c.Extensions.UI.MIMETypes, panelMIMEType)
+}
+
 // callTool runs a tool and returns its result: the tool's JSON object as
 // text and as structuredContent, or with isError the leet.error/1 object.
+// The text of a tool with a panel leaves out what only the panel reads.
 func (s *server) callTool(name string, args json.RawMessage) (map[string]any, *rpcError) {
 	i := slices.IndexFunc(tools, func(t tool) bool { return t.name == name })
 	if i < 0 {
@@ -278,6 +369,17 @@ func (s *server) callTool(name string, args json.RawMessage) (map[string]any, *r
 	dec := json.NewDecoder(strings.NewReader(text))
 	dec.UseNumber()
 	_ = dec.Decode(&structured)
+	// The panel draws structuredContent. The model reads the view and the
+	// listing without its runs.
+	if view, ok := structured.(map[string]any); ok && tools[i].ui != "" && err == nil {
+		runs, _ := view["runs"].(map[string]any)
+		listing := maps.Clone(runs)
+		delete(listing, "runs")
+		brief, _ := json.Marshal(map[string]any{
+			"schema": view["schema"], "view": view["view"], "runs": listing,
+		})
+		text = string(brief)
+	}
 	return map[string]any{
 		"content":           []any{map[string]any{"type": "text", "text": text}},
 		"structuredContent": structured,
