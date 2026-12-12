@@ -24,11 +24,11 @@ var runStates = []string{"running", "finished", "failed", "crashed", "unknown"}
 
 // RunsQuery selects the runs ListRuns returns.
 type RunsQuery struct {
-	Filter      string   `json:"filter"`
-	Glob        bool     `json:"glob"`
-	State       []string `json:"state"`
-	SummaryKeys []string `json:"summary_keys"`
-	Limit       int      `json:"limit"`
+	Filter      string   `json:"filter"       doc:"List only the runs matching this filter, in the language of the LEET runs sidebar, e.g. 'name:resnet cfg.lr>=0.001'."`
+	Glob        bool     `json:"glob"         doc:"Match the patterns of the filter as globs instead of regexes."`
+	State       []string `json:"state"        doc:"States to list: running, finished, failed, crashed or unknown."`
+	SummaryKeys []string `json:"summary_keys" doc:"Summary keys or globs with * and ? to return per run, e.g. val/loss or train/*, as updated in the last 2 MiB of the file. A glob never matches keys starting with _. Local paths only; for a W&B URL read the run's summary instead."`
+	Limit       int      `json:"limit"        doc:"Runs to return, 0 for the default of 200."`
 }
 
 func (q RunsQuery) validate() error {
