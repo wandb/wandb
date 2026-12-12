@@ -23,7 +23,7 @@ from wandb.env import error_reporting_enabled, is_debug
 from wandb.errors import AuthenticationError, UsageError, WandbCoreNotAvailableError
 from wandb.sdk import wandb_setup
 from wandb.sdk.lib import urls, wbauth
-from wandb.util import get_core_path
+from wandb.util import api_to_app_url, get_core_path
 
 
 class DefaultCommandGroup(click.Group):
@@ -680,7 +680,9 @@ def mcp() -> None:
 
     The tools are the `wandb leet` query commands with the same JSON, for
     local runs and for the runs of the configured W&B server when you are
-    logged in.
+    logged in. The server is the one `wandb` uses in the working directory
+    (WANDB_BASE_URL, then the settings files), so a client configuration
+    that sets WANDB_API_KEY should set WANDB_BASE_URL too.
 
     An MCP host starts the server. Run in a terminal, the command prints
     the configuration that adds it to a host.
@@ -703,10 +705,12 @@ def mcp() -> None:
     args = _base_args("mcp")
     if "--base-url" not in args:
         args.extend(["--base-url", settings.base_url])
-    if app_urls := _app_urls(settings.base_url):
-        args.extend(["--app-urls", ",".join(app_urls)])
+    args.extend(["--app-urls", ",".join(_app_urls(settings.base_url))])
 
+    # wandb-core gets an API key only when authentication accepts one for
+    # the server.
     env = os.environ.copy()
+    env.pop("WANDB_API_KEY", None)
     try:
         auth = wbauth.authenticate_session(
             host=settings.base_url,
@@ -1031,16 +1035,20 @@ def _create_remote_launch_config(
 
 
 def _app_urls(base_url: str) -> list[str]:
-    """The W&B app URL prefixes whose pages name the API server at base_url."""
-    prefixes = []
+    """The URL prefixes whose pages name the API server at base_url.
+
+    They are the app URL that belongs to base_url, which starts the links
+    the SDK prints, and the other addresses of a W&B deployment behind
+    CoreWeave Forge. An app URL from a settings file is not one of them.
+    """
+    prefixes = [api_to_app_url(base_url)]
     if base_url in (urls.DEFAULT_BASE_URL, "https://api.wandb.ai"):
         prefixes.append("https://wandb.ai")
-    for host, api in urls.FORGE_HOSTS.items():
-        if base_url == f"https://api.{host}":
-            paths = (urls.FORGE_API_PATH, urls.FORGE_APP_PATH, "")
-            prefixes.extend(f"https://{host}{p}" for p in paths)
-            prefixes.append(f"https://{api}")
-    return prefixes
+    if host := urls.forge_host(base_url):
+        paths = (urls.FORGE_API_PATH, urls.FORGE_APP_PATH, "")
+        prefixes.extend(f"https://{host}{p}" for p in paths)
+        prefixes.extend((f"https://api.{host}", f"https://{urls.FORGE_HOSTS[host]}"))
+    return list(dict.fromkeys(prefixes))
 
 
 def _parse_remote_url(path: str) -> tuple[str, str]:
