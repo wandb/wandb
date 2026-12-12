@@ -311,7 +311,7 @@ func (fs *fileStream) Start(
 	)
 
 	state := fs.fetchInitialState(entity, project, offsetMap)
-	if fs.typedHistoryEnabled {
+	if fs.typedHistoryEnabled.Load() {
 		fs.stats.SetWireEncoding(filestreamstats.WireEncodingProtoV1)
 	}
 	transmitChan := fs.startProcessingUpdates(fs.processChan)
