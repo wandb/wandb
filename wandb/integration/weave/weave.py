@@ -110,20 +110,21 @@ def _maybe_suggest_weave_installation() -> None:
     if weave_spec is None:
         # Weave is not installed
         msg = (
-            "Use W&B Weave for improved LLM call tracing. Install Weave with "
+            "Use Weave for improved LLM call tracing. Install Weave with "
             "`pip install weave` then add `import weave` to the top of your script."
         )
     else:
         # Weave is installed but not imported
         msg = (
-            "Use W&B Weave for improved LLM call tracing. Weave is installed "
+            "Use Weave for improved LLM call tracing. Weave is installed "
             "but not imported. Add `import weave` to the top of your script."
         )
 
     wandb.termlog(f"Detected [{', '.join(imported_libs)}] in use.", repeat=False)
     wandb.termlog(msg, repeat=False)
     wandb.termlog(
-        "For more information, check out the docs at: https://weave-docs.wandb.ai",
+        "For more information, check out the docs at: "
+        "https://docs.coreweave.com/products/wandb/weave",
         repeat=False,
     )
 
