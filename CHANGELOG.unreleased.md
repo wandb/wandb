@@ -53,3 +53,8 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `Run.scan_history()` and `wandb leet <run-url>` no longer read a partly downloaded run history file after a download was interrupted or while another process is downloading it (@dmitryduev in https://github.com/wandb/wandb/pull/13554)
 - LEET no longer leaves out metrics logged as nested values named `count`, `size`, `width`, `height`, `path`, `format` or `caption`, which it took for the fields of a media value (@dmitryduev in https://github.com/wandb/wandb/pull/13566)
 - Attempting to perform an invalid state change on sweeps (`wandb sweep --pause` on a PENDING sweep, for example), no longer produces an error with a noisy stack trace (@nathancy-wandb in https://github.com/wandb/wandb/pull/13351)
+- Loading a Table or media object no longer loads saved models (pickled sklearn, PyTorch or Keras objects) that its JSON references; `Artifact.get()` of a saved model is unchanged (@dmitryduev in https://github.com/wandb/wandb/pull/13632)
+- Files downloaded from W&B artifact storage are checked against their manifest digest before they enter the cache or the download directory (@dmitryduev in https://github.com/wandb/wandb/pull/13626)
+- `Artifact.download(skip_cache=True)` no longer changes where later downloads in the same process are written (@dmitryduev in https://github.com/wandb/wandb/pull/13624)
+- Artifact cache files written by wandb-core respect the umask instead of being world-writable (@dmitryduev in https://github.com/wandb/wandb/pull/13630)
+- Launch agents in secure mode reject jobs that set `resource_args.kubernetes.configFile` (@dmitryduev in https://github.com/wandb/wandb/pull/13620)
