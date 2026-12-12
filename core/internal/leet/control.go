@@ -123,7 +123,7 @@ func listenControl() (listener net.Listener, address, token string, err error) {
 	dir := controlSocketDir()
 	_ = os.MkdirAll(dir, 0o700)
 	_ = os.Chmod(dir, 0o700)
-	sock := filepath.Join(dir, fmt.Sprintf("leet-%d.sock", os.Getpid()))
+	sock := filepath.Join(dir, controlSocketName(os.Getpid()))
 	_ = os.Remove(sock)
 	if listener, err = net.Listen("unix", sock); err == nil {
 		_ = os.Chmod(sock, 0o600)
@@ -144,7 +144,15 @@ func listenControl() (listener net.Listener, address, token string, err error) {
 // controlSocketDir is the private directory next to the LEET config file
 // that holds the control sockets.
 func controlSocketDir() string {
-	return filepath.Join(filepath.Dir(leetConfigPath()), "leet-sockets")
+	return filepath.Join(filepath.Dir(leetConfigPath()), controlSocketDirName)
+}
+
+const controlSocketDirName = "leet-sockets"
+
+// controlSocketName is the file name of the control socket of the LEET
+// with the given PID.
+func controlSocketName(pid int) string {
+	return fmt.Sprintf("leet-%d.sock", pid)
 }
 
 // writeControlLock claims path for this LEET, taking it from a LEET that

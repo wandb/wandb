@@ -15,6 +15,15 @@ import (
 	"time"
 )
 
+// isControlSocket reports whether path is a file named as the LEET with
+// the given PID names its control socket, and not a symlink to another.
+func isControlSocket(path string, pid int) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&os.ModeSymlink == 0 &&
+		filepath.Base(filepath.Dir(path)) == controlSocketDirName &&
+		filepath.Base(path) == controlSocketName(pid)
+}
+
 // ErrSessionReplyError is returned by SessionRequest after printing a reply
 // that carries an error.
 var ErrSessionReplyError = errors.New("the request failed")
@@ -80,12 +89,12 @@ func readControlLock(path string) (controlLock, error) {
 	return lock, err
 }
 
-// dialControl connects to the LEET a lock names: a socket in the control
-// socket directory, or a localhost port, where it sends the token first.
-// The timeout covers the dial and the conversation that follows.
+// dialControl connects to the LEET a lock names: its control socket, or a
+// localhost port, where it sends the token first. The timeout covers the
+// dial and the conversation that follows.
 func dialControl(lock controlLock, timeout time.Duration) (net.Conn, error) {
 	network, addr, _ := strings.Cut(lock.Address, ":")
-	leetSocket := network == "unix" && filepath.Dir(addr) == controlSocketDir()
+	leetSocket := network == "unix" && isControlSocket(addr, lock.PID)
 	if !leetSocket && !strings.HasPrefix(lock.Address, "tcp:127.0.0.1:") {
 		return nil, fmt.Errorf("control: bad address %q", lock.Address)
 	}
