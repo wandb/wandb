@@ -465,6 +465,12 @@ func TestDowngradeToJSONL(t *testing.T) {
 			wantTotalSteps: 3,
 		},
 		{
+			name:           "413 with history",
+			rejectStatus:   http.StatusRequestEntityTooLarge,
+			firstKind:      "history",
+			wantTotalSteps: 3,
+		},
+		{
 			name:           "415 heartbeat before history",
 			rejectStatus:   http.StatusUnsupportedMediaType,
 			firstKind:      "heartbeat",

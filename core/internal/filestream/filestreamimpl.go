@@ -228,8 +228,8 @@ func (fs *fileStream) downgradeToJSONL(statusCode int) {
 // sendOnce sends data once using the current wire encoding.
 //
 // It returns true (with a nil error) when a protobuf upload was rejected with
-// HTTP 400 or 415 and the stream was downgraded to JSONL, signaling the caller
-// to resend data as JSONL.
+// HTTP 400, 415, or 413 (with typed history) and the stream was downgraded to
+// JSONL, signaling the caller to resend data as JSONL.
 func (fs *fileStream) sendOnce(
 	data *FileStreamRequestJSON,
 	feedbackChan chan<- map[string]any,
@@ -262,7 +262,8 @@ func (fs *fileStream) sendOnce(
 	contentType := req.Header.Get("Content-Type")
 	if contentType == protoContentType &&
 		(resp.StatusCode == http.StatusBadRequest ||
-			resp.StatusCode == http.StatusUnsupportedMediaType) {
+			resp.StatusCode == http.StatusUnsupportedMediaType ||
+			(resp.StatusCode == http.StatusRequestEntityTooLarge && data.TypedHistory != nil)) {
 		_ = resp.Body.Close()
 		fs.downgradeToJSONL(resp.StatusCode)
 		return true, nil
