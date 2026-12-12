@@ -1,6 +1,7 @@
 package filestream
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"time"
@@ -17,63 +18,55 @@ type HistoryUpdate struct {
 }
 
 func (u *HistoryUpdate) Apply(ctx UpdateContext) error {
+	start := time.Now()
+	row, err := metricsbatch.Prepare(u.Row)
+	if err != nil {
+		ctx.Logger.CaptureWarn("filestream: partially prepared history row", "error", err)
+	}
+
 	if ctx.typedHistory {
-		u.applyTyped(ctx)
+		ctx.Stats.RecordSegment(
+			context.Background(),
+			filestreamstats.SegmentUploadRender,
+			filestreamstats.StreamHistory,
+			time.Since(start),
+		)
+
+		maxLineBytes := maxHistoryLineBytes(ctx)
+		if size := row.ProtoSizeBound(); size > maxLineBytes {
+			skipOversizedHistoryLine(ctx, size, maxLineBytes)
+			return nil
+		}
+
+		ctx.MakeRequest(&FileStreamRequest{
+			typedHistoryRows: []*metricsbatch.Row{row},
+		})
+		ctx.Stats.AddRow(u.Cells)
 		return nil
 	}
 
-	applyTime := time.Now()
-
-	line, err := u.Row.ToExtendedJSON()
-	renderDuration := time.Since(applyTime)
-	if err != nil {
-		return fmt.Errorf(
-			"filestream: failed to serialize history: %v", err)
+	var buf bytes.Buffer
+	if err := row.AppendJSON(&buf); err != nil {
+		return fmt.Errorf("filestream: failed to serialize history: %v", err)
 	}
-
-	ctx.Stats.RecordSegment(
-		context.Background(),
-		filestreamstats.SegmentUploadRender,
-		filestreamstats.StreamHistory,
-		renderDuration,
-	)
-
-	maxLineBytes := maxHistoryLineBytes(ctx)
-	if len(line) > maxLineBytes {
-		skipOversizedHistoryLine(ctx, len(line), maxLineBytes)
-	} else {
-		ctx.MakeRequest(&FileStreamRequest{
-			HistoryLines: []string{string(line)},
-		})
-		ctx.Stats.AddRow(u.Cells)
-	}
-
-	return nil
-}
-
-func (u *HistoryUpdate) applyTyped(ctx UpdateContext) {
-	start := time.Now()
-	row, err := metricsbatch.Prepare(u.Row)
 	ctx.Stats.RecordSegment(
 		context.Background(),
 		filestreamstats.SegmentUploadRender,
 		filestreamstats.StreamHistory,
 		time.Since(start),
 	)
-	if err != nil {
-		ctx.Logger.CaptureWarn("filestream: partially prepared typed history row", "error", err)
-	}
 
 	maxLineBytes := maxHistoryLineBytes(ctx)
-	if size := row.ProtoSizeBound(); size > maxLineBytes {
-		skipOversizedHistoryLine(ctx, size, maxLineBytes)
-		return
+	if buf.Len() > maxLineBytes {
+		skipOversizedHistoryLine(ctx, buf.Len(), maxLineBytes)
+	} else {
+		ctx.MakeRequest(&FileStreamRequest{
+			HistoryLines: []string{buf.String()},
+		})
+		ctx.Stats.AddRow(u.Cells)
 	}
 
-	ctx.MakeRequest(&FileStreamRequest{
-		typedHistoryRows: []*metricsbatch.Row{row},
-	})
-	ctx.Stats.AddRow(u.Cells)
+	return nil
 }
 
 func maxHistoryLineBytes(ctx UpdateContext) int {
