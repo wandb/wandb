@@ -135,7 +135,8 @@ func NewCredentialProvider(
 // given retry settings.
 //
 // It must not use a credential provider: supplying credentials is what the
-// exchange is for.
+// exchange is for. It does not follow redirects, which would resend the
+// credentials in the request body to another URL.
 func newTokenExchangeClient(
 	s *settings.Settings,
 	logger *slog.Logger,
@@ -147,6 +148,9 @@ func newTokenExchangeClient(
 	retry.InsecureDisableSSL = s.IsInsecureDisableSSL()
 	retry.Logger = logger
 	retry.PreRetryLayers = httplayers.DefaultHeaders(s.GetExtraHTTPHeaders())
+	retry.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
 	return NewClient(retry)
 }
 

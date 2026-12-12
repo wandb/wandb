@@ -549,3 +549,24 @@ func TestBrowserLoginIsNotUsedWhenAnAPIKeyIsSet(t *testing.T) {
 	assert.Equal(t, "Basic YXBpOnRlc3QtYXBpLWtleQ==", reqs[0].Header.Get("Authorization"))
 	assert.Equal(t, int64(0), exchanges.Load())
 }
+
+func TestBrowserLoginDoesNotFollowRedirects(t *testing.T) {
+	other := apitest.NewRecordingServer()
+	t.Cleanup(other.Close)
+	server := apitest.NewRecordingServer(apitest.WithHandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+		}))
+	t.Cleanup(server.Close)
+	credentialsFile := writeCredentialsFile(t, t.TempDir(), server.URL, "wb_rt_stored")
+	provider, err := api.NewCredentialProvider(
+		browserLoginSettings(server.URL, credentialsFile),
+		observabilitytest.NewTestLogger(t).Logger,
+	)
+	require.NoError(t, err)
+
+	_, err = httplayerstest.MapRequest(t, provider, exampleGetRequest(t))
+
+	assert.ErrorContains(t, err, "HTTP 307")
+	assert.Empty(t, other.Requests())
+}
