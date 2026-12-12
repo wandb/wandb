@@ -156,6 +156,8 @@ func TestServe_ToolsCall(t *testing.T) {
 		}}))
 	}
 	require.NoError(t, w.Close())
+	notes := filepath.Join(filepath.Dir(path), "notes.txt")
+	require.NoError(t, os.WriteFile(notes, []byte("notes"), 0o644))
 
 	call := func(arguments map[string]any) map[string]any {
 		if _, ok := arguments["path"]; !ok {
@@ -182,6 +184,7 @@ func TestServe_ToolsCall(t *testing.T) {
 		{"keyz": []string{"loss"}},
 		{"keys": []string{"loss"}, "follow": true},
 		{"keys": []string{"loss"}, "Follow": true},
+		{"keys": []string{"loss"}, "path": notes},
 	} {
 		res := call(bad)
 		assert.Equal(t, true, res["isError"])
