@@ -22,14 +22,23 @@ on:
           - pre-release
           - release
 
+# All release modes for the same version share a release branch.
+concurrency:
+  group: release-sdk-${{ inputs.version }}
+  cancel-in-progress: false
+
 env:
   # Pinned for reproducible release artifacts. Keep at or above the largest
   # rust-version in the locked Cargo graphs (symon/Cargo.lock requires 1.88).
   RUST_TOOLCHAIN: "1.88.0"
+  # cibuildwheel installs the repaired wheel in a clean environment before upload.
+  CIBW_TEST_COMMAND: 'python -I "{project}/.github/scripts/smoke_test_wheel.py"'
 
 jobs:
   prepare-release:
     name: Prepare release (${{ inputs.version }})
+    outputs:
+      sha: ${{ steps.release.outputs.sha }}
     runs-on: ubuntu-26.04-2-cores
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -71,9 +80,13 @@ jobs:
           sh -c 'uvx prek run trailing-whitespace --all-files --hook-stage pre-push' || exit 0
 
       - name: Commit and push changes
+        id: release
         run: |
           git commit --no-verify -am "Bump version and update CHANGELOG for release ${{ github.event.inputs.version }}"
           git push --no-verify -f origin release-${{ github.event.inputs.version }}
+          # Another dispatch may move this branch before a failed job is retried.
+          sha=$(git rev-parse --verify HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
   build-linux-wheels:
     name: Build ${{ matrix.libc }} Linux wheel for ${{ matrix.arch }}
@@ -108,7 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
 
       - name: Build wheels
         uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3
@@ -156,7 +169,9 @@ jobs:
             rust_target: x86_64-pc-windows-msvc
           - os: windows-11-arm
             arch: ARM64
-            build: cp310-win_arm64
+            # PyYAML has no cp310-win_arm64 wheel. cibuildwheel reuses the
+            # py3-none wheel built on 3.10 for the smoke test on 3.13.
+            build: cp310-win_arm64 cp313-win_arm64
             rust_target: aarch64-pc-windows-msvc
           - os: macos-latest-xlarge
             arch: x86_64
@@ -170,7 +185,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
 
       ##################################################
       # Install Go
@@ -201,6 +216,7 @@ jobs:
         env:
           CIBW_ARCHS: ${{ matrix.arch }}
           CIBW_BUILD: ${{ matrix.build }}
+          CIBW_TEST_SKIP: cp310-win_arm64
           # cibuildwheel 4 defaults to delvewheel on Windows; keep the previous
           # no-op repair behavior for wandb-core's custom DLL lookup.
           CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: ""
@@ -234,7 +250,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -254,7 +270,7 @@ jobs:
 
   verify-sdist:
     name: Build and smoke-test source distribution
-    needs: build-sdist
+    needs: [prepare-release, build-sdist]
     runs-on: ubuntu-latest-8-cores
     # Cold release-mode builds of both Rust workspaces plus wandb-core; give
     # them headroom since a timeout here blocks publishing.
@@ -270,7 +286,7 @@ jobs:
       - name: Checkout Go version and module checksums
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
           sparse-checkout: |
             core/go.mod
             core/go.sum
@@ -398,7 +414,7 @@ jobs:
   pypi-publish:
     if: ${{ inputs.mode != 'test-release' }}
     name: Publish to PyPI
-    needs: [verify-test-pypi]
+    needs: [build-linux-wheels, build-platform-wheels, verify-test-pypi]
     runs-on: ubuntu-latest
     environment:
       name: release
@@ -425,13 +441,13 @@ jobs:
 
   create-dev-branch:
     name: Create dev branch and PR
-    needs: pypi-publish
+    needs: [prepare-release, pypi-publish]
     runs-on: ubuntu-26.04-2-cores
     if: ${{ inputs.mode == 'release' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
           fetch-depth: 0
 
       - name: Set up Python
@@ -472,14 +488,14 @@ jobs:
 
   publish-release-notes:
     name: Publish Release Notes
-    needs: pypi-publish
+    needs: [prepare-release, pypi-publish]
     runs-on: ubuntu-26.04-2-cores
     if: ${{ inputs.mode == 'release' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
       - name: Create Source Archives
         run: |
           git archive --format=zip --output=wandb-${{ github.event.inputs.version }}.zip HEAD
@@ -494,7 +510,7 @@ jobs:
         with:
           name: v${{ github.event.inputs.version }}
           tag_name: v${{ github.event.inputs.version }}
-          target_commitish: release-${{ github.event.inputs.version }}
+          target_commitish: ${{ needs.prepare-release.outputs.sha }}
           body_path: release_notes.md
           files: |
             wandb-${{ github.event.inputs.version }}.zip

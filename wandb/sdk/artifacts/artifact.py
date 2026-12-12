@@ -2165,6 +2165,21 @@ class Artifact:
         result._set_artifact_source(self, name)
         return result
 
+    @ensure_logged
+    def _get_non_model(self, name: str) -> WBValue | None:
+        """Like `get`, but raise instead of loading a saved model.
+
+        For objects that reference other objects in the artifact by name.
+        """
+        entry, wb_class = self._get_obj_entry(name)
+        if wb_class is not None and issubclass(wb_class, data_types._SavedModel):
+            raise ValueError(f"Expected {name!r} not to be a saved model")
+        if entry is not None and (referenced_id := entry._referenced_artifact_id()):
+            artifact = self._referenced_artifact_from_id(referenced_id)
+            assert artifact is not None
+            return artifact._get_non_model(uri_from_path(entry.ref))
+        return self.get(name)
+
     def get_added_local_path_name(self, local_path: str) -> str | None:
         """Get the artifact relative name of a file added by a local filesystem path.
 

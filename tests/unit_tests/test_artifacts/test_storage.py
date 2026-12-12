@@ -5,7 +5,9 @@ import tempfile
 from multiprocessing import Pool
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
+import responses
 import wandb
 from pydantic import ValidationError
 from pyfakefs.fake_filesystem import FakeFilesystem
@@ -14,6 +16,7 @@ from wandb.sdk.artifacts._generated.enums import ArtifactDigestAlgorithm
 from wandb.sdk.artifacts.artifact import Artifact
 from wandb.sdk.artifacts.artifact_file_cache import ArtifactFileCache
 from wandb.sdk.artifacts.artifact_manifest_entry import ArtifactManifestEntry
+from wandb.sdk.artifacts.artifact_state import ArtifactState
 from wandb.sdk.artifacts.staging import get_staging_dir
 from wandb.sdk.artifacts.storage_handler import StorageHandler, _BaseStorageHandler
 from wandb.sdk.artifacts.storage_handlers.gcs_handler import GCSHandler
@@ -86,9 +89,8 @@ def test_opener_works_across_filesystem_boundaries(
     assert excinfo.value.args[0] == errno.EXDEV
 
     # Now simulate skipping the cache
-    artifact_file_cache._override_cache_path = dest_path
     override_path, _, override_opener = artifact_file_cache.check_digest_obj_path(
-        example_digest, 7
+        example_digest, 7, dest_path=dest_path
     )
 
     with override_opener() as f:
@@ -144,8 +146,9 @@ def test_check_digest_obj_path_xxh128(artifact_file_cache):
 def test_check_digest_obj_path_override(artifact_file_cache):
     md5 = md5_string("hi")
     override_path = os.path.join(artifact_file_cache._cache_dir, "override.cache")
-    artifact_file_cache._override_cache_path = override_path
-    path, exists, _ = artifact_file_cache.check_digest_obj_path(md5, 2)
+    path, exists, _ = artifact_file_cache.check_digest_obj_path(
+        md5, 2, dest_path=override_path
+    )
     assert path == override_path
     assert exists is False
 
@@ -165,8 +168,9 @@ def test_check_etag_obj_path_points_to_opener_dst(artifact_file_cache):
 
 def test_check_etag_obj_path_override(artifact_file_cache):
     override_path = os.path.join(artifact_file_cache._cache_dir, "override.cache")
-    artifact_file_cache._override_cache_path = override_path
-    path, exists, _ = artifact_file_cache.check_etag_obj_path("http://my/url", "abc", 2)
+    path, exists, _ = artifact_file_cache.check_etag_obj_path(
+        "http://my/url", "abc", 2, dest_path=override_path
+    )
     assert path == override_path
     assert exists is False
 
@@ -364,6 +368,40 @@ def test_wandb_storage_policy_load_file_uses_cache_md5(artifact_file_cache, tmp_
     local_path = policy.load_file(empty_artifact, entry)
 
     assert local_path == path
+
+
+def test_wandb_storage_policy_load_file_dest_path_is_per_call(
+    artifact_file_cache, tmp_path
+):
+    digest = "XUFAKrxLKna5cZ2REBfFkg=="  # md5 of "hello"
+    cache_path, _, opener = artifact_file_cache.check_digest_obj_path(digest, size=5)
+    with opener() as f:
+        f.write("hello")
+    dest_path = tmp_path / "dest.txt"
+    dest_path.write_text("hello")
+
+    policy = WandbStoragePolicy(cache=artifact_file_cache)
+    entry = ArtifactManifestEntry(path="file.txt", digest=digest, size=5)
+    artifact = Artifact("test", type="dataset")
+
+    assert policy.load_file(artifact, entry, dest_path=str(dest_path)) == str(dest_path)
+    assert policy.load_file(artifact, entry) == cache_path
+
+
+@responses.activate()
+def test_wandb_storage_policy_load_file_rejects_digest_mismatch(artifact_file_cache):
+    responses.get("https://storage.test/file", body=b"jello")
+    digest = md5_string("hello")
+    entry = ArtifactManifestEntry(path="file.txt", digest=digest, size=5)
+    entry._download_url = "https://storage.test/file"
+
+    policy = WandbStoragePolicy(cache=artifact_file_cache)
+    with raises(ValueError, match="Digest mismatch"):
+        policy.load_file(Artifact("test", type="dataset"), entry)
+
+    _, hit, _ = artifact_file_cache.check_digest_obj_path(digest, 5)
+    assert not hit
+    assert not any(artifact_file_cache._temp_dir.iterdir())
 
 
 def test_wandb_storage_policy_load_file_uses_cache_xxh128(
@@ -602,6 +640,31 @@ def test_wbartifact_handler_load_path_local():
 
     local_path = handler.load_path(manifest_entry, local=True)
     assert local_path == path
+
+
+def test_wbartifact_handler_load_path_to_dest_path(
+    artifact_file_cache, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("WANDB_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    source = tmp_path / "source.txt"
+    source.write_text("hello")
+    dep_artifact = Artifact("dep", type="dataset")
+    dep_artifact.add_reference(source.as_uri(), name="dep.txt")
+    dep_artifact._state = ArtifactState.COMMITTED
+
+    handler = WBArtifactHandler()
+    handler._client = Mock(_artifact_from_id=lambda _: dep_artifact)
+    entry = ArtifactManifestEntry(
+        path="mine.txt", ref="wandb-artifact://deadbeef/dep.txt", digest="x"
+    )
+    dest_path = tmp_path / "dest" / "mine.txt"
+
+    assert handler.load_path(entry, local=True, dest_path=str(dest_path)) == str(
+        dest_path
+    )
+    assert dest_path.read_text() == "hello"
+    assert not artifact_file_cache._obj_dir.exists()
+    assert not (tmp_path / "artifacts").exists()
 
 
 class UnfinishedStoragePolicy(StoragePolicy):
