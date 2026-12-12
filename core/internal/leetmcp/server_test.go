@@ -1,8 +1,12 @@
 package leetmcp_test
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,9 +28,16 @@ const modernMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-
 // end of its input without an error, and returns the decoded responses.
 func serve(t *testing.T, lines ...string) []map[string]any {
 	t.Helper()
+	return serveWith(t, "", nil, lines...)
+}
+
+// serveWith is serve on a server reading the W&B URLs of baseURL and of
+// its app pages under the appURLs prefixes.
+func serveWith(t *testing.T, baseURL string, appURLs []string, lines ...string) []map[string]any {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
 	stdin := strings.NewReader(strings.Join(lines, "\n") + "\n")
-	require.NoError(t, leetmcp.Serve(stdin, &stdout, &stderr))
+	require.NoError(t, leetmcp.Serve(stdin, &stdout, &stderr, baseURL, appURLs))
 
 	var responses []map[string]any
 	for line := range strings.Lines(stdout.String()) {
@@ -106,6 +117,7 @@ func TestServe_ModernRequests(t *testing.T) {
 		`{"jsonrpc":"2.0","id":3,"method":"ping","params":{"_meta":`+
 			`{"io.modelcontextprotocol/protocolVersion":"1900-01-01",`+
 			`"io.modelcontextprotocol/clientCapabilities":{}}}}`,
+		// Last: a tool call is answered when it is done, after later requests.
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"leet_runs",`+
 			`"arguments":`+string(runsArgs)+`,`+modernMeta+`}}`,
 	)
@@ -193,6 +205,9 @@ func TestServe_ToolsCall(t *testing.T) {
 
 	res = call(map[string]any{"keys": "loss"})
 	assert.Equal(t, "keys has the wrong type", res["structuredContent"].(map[string]any)["message"])
+
+	res = call(map[string]any{"keys": []string{"loss"}, "path": "https://wandb.ai/e/p/runs/x"})
+	assert.Equal(t, "not_available", res["structuredContent"].(map[string]any)["error"])
 }
 
 func TestServe_SessionPath(t *testing.T) {
@@ -233,4 +248,71 @@ func TestServe_ParseErrorThenContinues(t *testing.T) {
 	assert.EqualValues(t, -32602, rpcError(t, resps[2])["code"])
 	assert.EqualValues(t, 7, resps[3]["id"])
 	assert.Equal(t, map[string]any{}, result(t, resps[3]))
+}
+
+func TestServe_AnswersWhileToolCallsWait(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-release
+		_, _ = w.Write([]byte(`{"data":{"project":null}}`))
+	}))
+	defer srv.Close()
+	t.Setenv("WANDB_API_KEY", strings.Repeat("k", 40))
+
+	// More calls than run at a time, each held by the W&B server, then a ping.
+	lines := strings.Repeat(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+
+		`{"name":"leet_runs","arguments":{"path":"`+srv.URL+`/e/p"}}}`+"\n", 9) +
+		`{"jsonrpc":"2.0","id":"ping","method":"ping"}` + "\n"
+	stdout, w := io.Pipe()
+	go func() {
+		_ = w.CloseWithError(leetmcp.Serve(strings.NewReader(lines), w, io.Discard, srv.URL, nil))
+	}()
+
+	first, err := bufio.NewReader(stdout).ReadString('\n')
+	close(release)
+	_, _ = io.Copy(io.Discard, stdout)
+	require.NoError(t, err)
+	assert.Contains(t, first, `"id":"ping"`)
+}
+
+func TestServe_RemoteURLHostRule(t *testing.T) {
+	t.Setenv("WANDB_API_KEY", "")
+	call := func(baseURL string, appURLs []string, path string) map[string]any {
+		resps := serveWith(t, baseURL, appURLs, `{"jsonrpc":"2.0","id":1,"method":"tools/call",`+
+			`"params":{"name":"leet_runs","arguments":{"path":"`+path+`"}}}`)
+		require.Len(t, resps, 1)
+		res := result(t, resps[0])
+		require.Equal(t, true, res["isError"])
+		return res["structuredContent"].(map[string]any)
+	}
+	noKey := "no W&B credentials: run wandb login and restart the server"
+	forge := "https://api.forge.coreweave.com"
+	forgeApps := []string{"https://wandb.ai", "https://forge.coreweave.com/wandb"}
+
+	e := call("", nil, "https://api.wandb.ai/e/p")
+	assert.Equal(t, "not_available", e["error"])
+	assert.Equal(t, noKey, e["message"])
+
+	e = call("https://api.wandb.ai", nil, "https://example.com/e/p")
+	assert.Equal(t, "bad_request", e["error"])
+	assert.Equal(t,
+		"URL host example.com is not the configured W&B server https://api.wandb.ai",
+		e["message"])
+
+	e = call(forge, forgeApps, "https://api.wandb.ai/e/p")
+	assert.Equal(t, "bad_request", e["error"])
+	assert.Equal(t, "URL host api.wandb.ai is not the configured W&B server "+forge,
+		e["message"])
+
+	for _, path := range []string{
+		"https://api.forge.coreweave.com/e/p/runs/x",
+		"https://wandb.ai/e/p",
+		"https://WANDB.AI/e/p",
+		"http://wandb.ai/e/p",
+		"https://forge.coreweave.com/wandb/e/p",
+	} {
+		e = call(forge, forgeApps, path)
+		assert.Equal(t, "not_available", e["error"], path)
+		assert.Equal(t, noKey, e["message"], path)
+	}
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/wandb/simplejsonext"
 
 	"github.com/wandb/wandb/core/internal/gql"
-	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runhistoryreader"
 	"github.com/wandb/wandb/core/internal/runhistoryreader/parquet"
 	"github.com/wandb/wandb/core/internal/runhistoryreader/parquet/ffi"
@@ -33,7 +32,7 @@ const remoteHistoryMaxWindows = 20
 // the run's parquet export and live history, or its bins as the server
 // aggregates them.
 func QueryRemoteHistory(params *RemoteRunParams, q HistoryQuery, w io.Writer) error {
-	clients, err := newRemoteClients(params.BaseURL, observability.NewNoOpLogger())
+	clients, err := queryClients(params.BaseURL)
 	if err != nil {
 		return err
 	}
@@ -44,7 +43,7 @@ func QueryRemoteHistory(params *RemoteRunParams, q HistoryQuery, w io.Writer) er
 // W&B run params names, read from the W&B server, which serves system
 // metrics in bins only.
 func QueryRemoteSystem(params *RemoteRunParams, q SystemQuery, w io.Writer) error {
-	clients, err := newRemoteClients(params.BaseURL, observability.NewNoOpLogger())
+	clients, err := queryClients(params.BaseURL)
 	if err != nil {
 		return err
 	}

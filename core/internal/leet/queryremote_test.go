@@ -4,8 +4,13 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -39,6 +44,29 @@ func remoteQuery(t *testing.T, out *bytes.Buffer, err error) map[string]any {
 	var obj map[string]any
 	require.NoError(t, json.Unmarshal(out.Bytes(), &obj), out.String())
 	return obj
+}
+
+func TestListRemoteRuns_SharesConnections(t *testing.T) {
+	var opened atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(
+		func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"data":{"project":null}}`))
+		}))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			opened.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	t.Setenv("WANDB_API_KEY", strings.Repeat("k", 40))
+
+	params := &leet.RemoteRunParams{BaseURL: srv.URL, Entity: "e", Project: "p"}
+	for range 3 {
+		require.Error(t, leet.ListRemoteRuns(params, leet.RunsQuery{}, io.Discard))
+	}
+
+	assert.EqualValues(t, 1, opened.Load())
 }
 
 func TestListRemoteRuns_PagesAndDedupes(t *testing.T) {

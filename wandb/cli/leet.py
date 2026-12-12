@@ -23,7 +23,7 @@ from wandb.env import error_reporting_enabled, is_debug
 from wandb.errors import AuthenticationError, UsageError, WandbCoreNotAvailableError
 from wandb.sdk import wandb_setup
 from wandb.sdk.lib import urls, wbauth
-from wandb.util import get_core_path
+from wandb.util import api_to_app_url, get_core_path
 
 
 class DefaultCommandGroup(click.Group):
@@ -676,15 +676,40 @@ def config() -> None:
 @leet.command()
 @click.help_option("-h", "--help")
 def mcp() -> None:
-    """Serve local W&B runs to an MCP client over stdio.
+    """Serve W&B runs to an MCP client over stdio.
 
-    The tools are the `wandb leet` query commands with the same JSON.
+    The tools are the `wandb leet` query commands with the same JSON, for
+    local runs and for the runs of the configured W&B server when you are
+    logged in. The server is the one `wandb` uses in the working directory
+    (WANDB_BASE_URL, then the settings files), so a client configuration
+    that sets WANDB_API_KEY should set WANDB_BASE_URL too.
 
     \b
     Example client configuration:
         {"mcpServers": {"wandb-leet": {"command": "wandb", "args": ["leet", "mcp"]}}}
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap the example.
-    _run_core(_base_args("mcp"))
+    settings = wandb_setup.singleton().settings
+    args = _base_args("mcp")
+    if "--base-url" not in args:
+        args.extend(["--base-url", settings.base_url])
+    args.extend(["--app-urls", ",".join(_app_urls(settings.base_url))])
+
+    # wandb-core gets an API key only when authentication accepts one for
+    # the server.
+    env = os.environ.copy()
+    env.pop("WANDB_API_KEY", None)
+    try:
+        auth = wbauth.authenticate_session(
+            host=settings.base_url,
+            source="wandb leet mcp",
+            prompt=False,
+            update_session=False,
+        )
+    except AuthenticationError:
+        auth = None
+    if isinstance(auth, wbauth.AuthApiKey):
+        env["WANDB_API_KEY"] = auth.api_key
+    _run_core(args, env)
 
 
 class LaunchConfig:
@@ -994,6 +1019,23 @@ def _create_remote_launch_config(
         raise UsageError("LEET remote runs require API key authentication.")
 
     return RemoteLaunchConfig(remote_url=remote_url, api_key=auth.api_key)
+
+
+def _app_urls(base_url: str) -> list[str]:
+    """The URL prefixes whose pages name the API server at base_url.
+
+    They are the app URL that belongs to base_url, which starts the links
+    the SDK prints, and the other addresses of a W&B deployment behind
+    CoreWeave Forge. An app URL from a settings file is not one of them.
+    """
+    prefixes = [api_to_app_url(base_url)]
+    if base_url in (urls.DEFAULT_BASE_URL, "https://api.wandb.ai"):
+        prefixes.append("https://wandb.ai")
+    if host := urls.forge_host(base_url):
+        paths = (urls.FORGE_API_PATH, urls.FORGE_APP_PATH, "")
+        prefixes.extend(f"https://{host}{p}" for p in paths)
+        prefixes.extend((f"https://api.{host}", f"https://{urls.FORGE_HOSTS[host]}"))
+    return list(dict.fromkeys(prefixes))
 
 
 def _parse_remote_url(path: str) -> tuple[str, str]:
