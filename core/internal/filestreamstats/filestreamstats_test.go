@@ -86,6 +86,7 @@ func TestRecordRequest_ReportsBothBodySizes(t *testing.T) {
 		UncompressedBytes: 8192,
 		CompressedBytes:   1024,
 		Compressed:        true,
+		WireEncoding:      filestreamstats.WireEncodingJSONL,
 		Result:            filestreamstats.RequestResultOK,
 	})
 	require.NoError(t, proxy.Shutdown(context.Background()))
@@ -119,13 +120,17 @@ func TestRecordRequest_FailureIsCountedWithoutSize(t *testing.T) {
 		UncompressedBytes: 8192,
 		CompressedBytes:   1024,
 		Compressed:        true,
+		WireEncoding:      filestreamstats.WireEncodingProtoV1,
 		Result:            filestreamstats.RequestResultError,
 	})
 	require.NoError(t, proxy.Shutdown(context.Background()))
 
 	count, ok := proxy.FindMetricWith(
 		filestreamstats.MetricRequestCount,
-		map[string]string{"request_result": filestreamstats.RequestResultError},
+		map[string]string{
+			"request_result": filestreamstats.RequestResultError,
+			"wire_encoding":  filestreamstats.WireEncodingProtoV1,
+		},
 	)
 	require.True(t, ok)
 	assert.Equal(t, int64(1), count.Value)
@@ -166,16 +171,19 @@ func TestRecordFinish_TagsBytesSentAfterExit(t *testing.T) {
 
 	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
 		CompressedBytes: 512 << 20,
+		WireEncoding:    filestreamstats.WireEncodingJSONL,
 		Result:          filestreamstats.RequestResultOK,
 	})
 	stats.StartFinish()
 	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
 		CompressedBytes: 2 << 20,
+		WireEncoding:    filestreamstats.WireEncodingJSONL,
 		Result:          filestreamstats.RequestResultOK,
 	})
 	// Rejected requests don't count toward the bytes uploaded.
 	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
 		CompressedBytes: 64 << 20,
+		WireEncoding:    filestreamstats.WireEncodingProtoV1,
 		Result:          filestreamstats.RequestResultError,
 	})
 	stats.RecordFinish(t.Context())

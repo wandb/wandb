@@ -257,8 +257,7 @@ func (s *Stats) WireEncoding() string {
 	return *s.wireEncoding.Load()
 }
 
-// SetWireEncoding records that the run switched payload format, which happens
-// when a server rejects the typed format and the run downgrades to JSONL.
+// SetWireEncoding records the run's negotiated or downgraded payload format.
 func (s *Stats) SetWireEncoding(wireEncoding string) {
 	if s == nil {
 		return
@@ -309,6 +308,9 @@ type RequestReport struct {
 	// Compressed reports whether the body was gzipped.
 	Compressed bool
 
+	// WireEncoding is the encoding of this request, not the run's current format.
+	WireEncoding string
+
 	// Result is the request's outcome, one of the RequestResult constants.
 	Result string
 }
@@ -324,12 +326,11 @@ func (s *Stats) RecordRequest(ctx context.Context, report RequestReport) {
 
 	s.requests.Add(1)
 
-	wireEncoding := s.WireEncoding()
 	s.recorder.IncrementCounter(
 		ctx,
 		MetricRequestCount,
 		&analytics.LowCardinalityAttributes{
-			WireEncoding:  wireEncoding,
+			WireEncoding:  report.WireEncoding,
 			RequestResult: report.Result,
 		},
 	)
@@ -350,7 +351,7 @@ func (s *Stats) RecordRequest(ctx context.Context, report RequestReport) {
 		MetricRequestSize,
 		float64(report.CompressedBytes),
 		&analytics.LowCardinalityAttributes{
-			WireEncoding:    wireEncoding,
+			WireEncoding:    report.WireEncoding,
 			ContentEncoding: contentEncoding,
 		},
 	)
@@ -362,7 +363,7 @@ func (s *Stats) RecordRequest(ctx context.Context, report RequestReport) {
 			MetricRequestSize,
 			float64(report.UncompressedBytes),
 			&analytics.LowCardinalityAttributes{
-				WireEncoding:    wireEncoding,
+				WireEncoding:    report.WireEncoding,
 				ContentEncoding: ContentEncodingRaw,
 			},
 		)
