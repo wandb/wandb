@@ -83,30 +83,45 @@ func encodeHop(tb testing.TB, segment string, cells int, format encodeFormat) fu
 			}
 		}
 	case filestreamstats.SegmentUploadRender:
-		histories := make([]HistoryUpdate, 0, len(records))
-		for _, record := range emittedRecords(tb, records, format) {
-			histories = append(histories, HistoryUpdate{
-				Row: readHistory(tb, record), Cells: len(record.GetItem()),
-			})
-		}
-		ctx := UpdateContext{
-			Settings: settings.New(), typedHistory: format.typed,
-			MakeRequest: func(*FileStreamRequest) {},
-		}
-		return func() {
-			for _, update := range histories {
-				if err := update.Apply(ctx); err != nil {
-					tb.Fatal("could not apply history update")
-				}
+		return renderHistoryHop(tb, emittedRecords(tb, records, format), format.typed)
+	default:
+		return encodeRequestHop(tb, segment, emittedRecords(tb, records, format), format.typed)
+	}
+}
+
+func renderHistoryHop(tb testing.TB, records []*spb.HistoryRecord, typed bool) func() {
+	tb.Helper()
+	histories := make([]HistoryUpdate, 0, len(records))
+	for _, record := range records {
+		histories = append(histories, HistoryUpdate{
+			Row: readHistory(tb, record), Cells: len(record.GetItem()),
+		})
+	}
+	ctx := UpdateContext{
+		Settings: settings.New(), typedHistory: typed,
+		MakeRequest: func(*FileStreamRequest) {},
+	}
+	return func() {
+		for _, update := range histories {
+			if err := update.Apply(ctx); err != nil {
+				tb.Fatal("could not apply history update")
 			}
 		}
+	}
+}
+
+func encodeRequestHop(
+	tb testing.TB, segment string, records []*spb.HistoryRecord, typed bool,
+) func() {
+	tb.Helper()
+	switch segment {
 	case filestreamstats.SegmentRequestMarshal:
-		fs := fileStream{typedHistoryEnabled: format.typed}
+		fs := fileStream{typedHistoryEnabled: typed}
 		requests := make([]*FileStreamRequestJSON, 0)
 		drainHistory(
 			tb,
-			emittedRecords(tb, records, format),
-			format.typed,
+			records,
+			typed,
 			defaultMaxRequestSizeBytes,
 			func(request *FileStreamRequestJSON) { requests = append(requests, request) },
 		)
@@ -122,8 +137,8 @@ func encodeHop(tb testing.TB, segment string, cells int, format encodeFormat) fu
 		var bodies [][]byte
 		encodeHistory(
 			tb,
-			emittedRecords(tb, records, format),
-			format.typed,
+			records,
+			typed,
 			defaultMaxRequestSizeBytes,
 			func(body []byte) { bodies = append(bodies, body) },
 		)

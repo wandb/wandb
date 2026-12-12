@@ -42,21 +42,7 @@ func (w encodeWorkload) records(tb testing.TB, cells int) []*spb.HistoryRecord {
 	if w.name == "sparse_mixed" {
 		keySpace = 2048
 	}
-	keys := make([]string, keySpace)
-	for i := range keys {
-		switch w.name {
-		case "whale":
-			keys[i] = whaleKey(i)
-		case "sparse_mixed":
-			keys[i] = fmt.Sprintf("sparse_%04d", i)
-		case "wide_mixed":
-			keys[i] = fmt.Sprintf("wide_%05d", i)
-		case "nested_json":
-			keys[i] = fmt.Sprintf("media_%03d", i)
-		default:
-			keys[i] = fmt.Sprintf("metric_%04d", i)
-		}
-	}
+	keys := w.keys(keySpace)
 
 	records := make([]*spb.HistoryRecord, (cells+width-1)/width)
 	for row := range records {
@@ -87,6 +73,25 @@ func (w encodeWorkload) records(tb testing.TB, cells int) []*spb.HistoryRecord {
 		records[row] = &spb.HistoryRecord{Item: items}
 	}
 	return records
+}
+
+func (w encodeWorkload) keys(keySpace int) []string {
+	keys := make([]string, keySpace)
+	for i := range keys {
+		switch w.name {
+		case "whale":
+			keys[i] = whaleKey(i)
+		case "sparse_mixed":
+			keys[i] = fmt.Sprintf("sparse_%04d", i)
+		case "wide_mixed":
+			keys[i] = fmt.Sprintf("wide_%05d", i)
+		case "nested_json":
+			keys[i] = fmt.Sprintf("media_%03d", i)
+		default:
+			keys[i] = fmt.Sprintf("metric_%04d", i)
+		}
+	}
+	return keys
 }
 
 func (w encodeWorkload) value(row, col, width int, rng *rand.Rand) any {
