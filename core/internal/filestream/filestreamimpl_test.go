@@ -18,10 +18,13 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/wandb/wandb/core/internal/analytics"
+	"github.com/wandb/wandb/core/internal/analyticstest"
 	"github.com/wandb/wandb/core/internal/apitest"
 	"github.com/wandb/wandb/core/internal/featurechecker"
 	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
+	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/gqlmock"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
@@ -237,8 +240,16 @@ func TestSendProtobufHistory(t *testing.T) {
 			baseURL, err := url.Parse(server.URL)
 			require.NoError(t, err)
 			logger, logs := observabilitytest.NewDebugRecordingTestLogger(t)
+			proxy := analyticstest.NewOpenTelemetryProxyTest(t)
+			stats, err := filestreamstats.New(
+				analytics.NewTelemetryRecorder(proxy.OpenTelemetryProxy, analytics.NewTelemetryContext()),
+				filestreamstats.ValueEncodingTyped,
+				filestreamstats.WireEncodingJSONL,
+			)
+			require.NoError(t, err)
 			factory := FileStreamFactory{
 				BaseURL: baseURL,
+				Stats:   stats,
 				FeatureProvider: featurechecker.NewPreloaded(map[spb.ServerFeature]bool{
 					spb.ServerFeature_FILESTREAM_PROTO_V1: true,
 					spb.ServerFeature_FILESTREAM_GZIP:     useGzip,
@@ -254,6 +265,7 @@ func TestSendProtobufHistory(t *testing.T) {
 			fs := factory.New(client, t.Context(), time.Hour, nil).(*fileStream)
 			fs.Start("entity", "project", "run", "", nil)
 			defer fs.FinishWithoutExit()
+			assert.Equal(t, filestreamstats.WireEncodingProtoV1, stats.WireEncoding())
 
 			rh := runhistory.New()
 			rh.SetInt(pathtree.PathOf("private-metric-key"), 1)
@@ -289,6 +301,16 @@ func TestSendProtobufHistory(t *testing.T) {
 			fs.FinishWithoutExit()
 			assert.Equal(t, map[string]any{"stopped": true}, <-feedback)
 			assert.NotContains(t, logs.String(), "private-metric-key")
+			require.NoError(t, proxy.Shutdown(t.Context()))
+			count, ok := proxy.FindMetricWith(
+				filestreamstats.MetricRequestCount,
+				map[string]string{
+					"wire_encoding":  filestreamstats.WireEncodingProtoV1,
+					"request_result": filestreamstats.RequestResultOK,
+				},
+			)
+			require.True(t, ok)
+			assert.Equal(t, int64(1), count.Value)
 
 			require.Len(t, requests, 2)
 			for i, request := range requests {

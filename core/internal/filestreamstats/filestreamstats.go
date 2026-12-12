@@ -258,8 +258,7 @@ func (s *Stats) WireEncoding() string {
 	return *s.wireEncoding.Load()
 }
 
-// SetWireEncoding records that the run switched payload format, which happens
-// when a server rejects the typed format and the run downgrades to JSONL.
+// SetWireEncoding records the run's negotiated or downgraded payload format.
 func (s *Stats) SetWireEncoding(wireEncoding string) {
 	if s == nil {
 		return

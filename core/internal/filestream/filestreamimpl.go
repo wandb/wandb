@@ -416,12 +416,6 @@ func (fs *fileStream) prepareRequest(
 	if err != nil {
 		return nil, err
 	}
-	if contentType == protoContentType {
-		report.WireEncoding = filestreamstats.WireEncodingProtoV1
-	} else {
-		report.WireEncoding = filestreamstats.WireEncodingJSONL
-	}
-
 	useGzip := fs.settings.IsFileStreamGzipEnabled() &&
 		fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_GZIP)
 
@@ -455,6 +449,10 @@ func (fs *fileStream) prepareRequest(
 	report.UncompressedBytes = len(body)
 	report.CompressedBytes = len(requestBody)
 	report.Compressed = useGzip
+	report.WireEncoding = filestreamstats.WireEncodingJSONL
+	if contentType == protoContentType {
+		report.WireEncoding = filestreamstats.WireEncodingProtoV1
+	}
 	return req, nil
 }
 
