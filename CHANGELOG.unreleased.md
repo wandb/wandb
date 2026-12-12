@@ -49,6 +49,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `key in run.summary` and `for key in run.summary` no longer raise `KeyError` (@dmitryduev in https://github.com/wandb/wandb/pull/13547)
 - `Registry.save()` no longer saves other staged changes when a rename is rejected, such as when the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
 - `wandb init` no longer crashes when it asks which project to use (@dmitryduev in https://github.com/wandb/wandb/pull/13577)
+- A `wandb.Api()` object no longer leaves an open connection to the W&B server and its memory behind after it is garbage collected. Connections now close after 90 seconds without use (@dmitryduev in https://github.com/wandb/wandb/pull/13615)
 - A live run keeps attempting to upload run data during temporary W&B server outages. This feature requires server version >=0.88.0 (@guanw in https://github.com/wandb/wandb/pull/13461)
 - `Run.scan_history()` and `wandb leet <run-url>` no longer read a partly downloaded run history file after a download was interrupted or while another process is downloading it (@dmitryduev in https://github.com/wandb/wandb/pull/13554)
 - LEET no longer leaves out metrics logged as nested values named `count`, `size`, `width`, `height`, `path`, `format` or `caption`, which it took for the fields of a media value (@dmitryduev in https://github.com/wandb/wandb/pull/13566)
