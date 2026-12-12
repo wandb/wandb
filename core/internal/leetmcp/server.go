@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -133,7 +134,7 @@ func Serve(stdin io.Reader, stdout, stderr io.Writer, baseURL string, appURLs []
 		return writeJSON(stdout, resp)
 	}
 	var calls errgroup.Group
-	calls.SetLimit(maxToolCalls)
+	slots := make(chan struct{}, maxToolCalls)
 
 	reader := bufio.NewReader(stdin)
 	for {
@@ -142,7 +143,11 @@ func Serve(stdin io.Reader, stdout, stderr io.Writer, baseURL string, appURLs []
 		switch {
 		case req == nil:
 		case req.Method == "tools/call":
-			calls.Go(func() error { return write(s.respond(req)) })
+			calls.Go(func() error {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				return write(s.respond(req))
+			})
 		default:
 			resp = s.respond(req)
 		}
@@ -200,9 +205,15 @@ func (s *server) handle(req *request) (map[string]any, *rpcError) {
 	if rpcErr != nil {
 		return nil, rpcErr
 	}
+	if rpcErr := checkMeta(req.Method, p); rpcErr != nil {
+		return nil, rpcErr
+	}
 
 	modern := p.Meta.ProtocolVersion != ""
-	apps := s.apps.Load() || rendersApps(p.Meta.ClientCapabilities)
+	apps := s.apps.Load()
+	if modern {
+		apps = rendersApps(p.Meta.ClientCapabilities)
+	}
 	var result map[string]any
 	switch req.Method {
 	case "initialize":
@@ -221,7 +232,6 @@ func (s *server) handle(req *request) (map[string]any, *rpcError) {
 			"supportedVersions": supportedVersions,
 			"capabilities":      capabilities,
 		}
-		modern = true
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
@@ -253,6 +263,21 @@ func (s *server) handle(req *request) (map[string]any, *rpcError) {
 		}
 	}
 	return result, nil
+}
+
+// checkMeta returns an error for a request of the 2026-07-28 revision, or
+// any server/discover, whose _meta lacks the protocol version or the
+// client's capabilities.
+func checkMeta(method string, p params) *rpcError {
+	modern := p.Meta.ProtocolVersion != ""
+	if (modern || method == "server/discover") &&
+		(!modern || len(p.Meta.ClientCapabilities) == 0) {
+		return &rpcError{
+			Code:    errInvalidParams,
+			Message: "_meta needs a protocol version and client capabilities",
+		}
+	}
+	return nil
 }
 
 // parseParams decodes a request's params. A request that carries a
@@ -344,16 +369,14 @@ func (s *server) callTool(name string, args json.RawMessage) (map[string]any, *r
 	dec := json.NewDecoder(strings.NewReader(text))
 	dec.UseNumber()
 	_ = dec.Decode(&structured)
-	// The panel draws structuredContent. The model reads the view and how
-	// many runs it lists, not the runs.
+	// The panel draws structuredContent. The model reads the view and the
+	// listing without its runs.
 	if view, ok := structured.(map[string]any); ok && tools[i].ui != "" && err == nil {
 		runs, _ := view["runs"].(map[string]any)
+		listing := maps.Clone(runs)
+		delete(listing, "runs")
 		brief, _ := json.Marshal(map[string]any{
-			"schema": view["schema"],
-			"view":   view["view"],
-			"runs": map[string]any{
-				"source": runs["source"], "states": runs["states"], "total": runs["total"],
-			},
+			"schema": view["schema"], "view": view["view"], "runs": listing,
 		})
 		text = string(brief)
 	}

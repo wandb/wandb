@@ -77,6 +77,7 @@ const PALETTE = ["#4c78a8", "#f58518", "#e45756", "#72b7b2", "#54a24b",
   "#eeca3b", "#b279a2", "#ff9da6", "#9d755d", "#bab0ac"];
 const MARGIN = {left: 48, right: 10, top: 8, bottom: 20};
 const REFRESH_MS = 15000;
+const REQUEST_MS = 120000;
 
 const runsEl = document.getElementById("runs");
 const chartsEl = document.getElementById("charts");
@@ -103,6 +104,10 @@ function request(method, params) {
     const id = nextId++;
     pending.set(id, {resolve, reject});
     post({id, method, params});
+    // A request the host does not answer fails.
+    setTimeout(() => {
+      if (pending.delete(id)) reject(new Error("no reply from the host"));
+    }, REQUEST_MS);
   });
 }
 
@@ -359,16 +364,21 @@ function drawChart(canvas, key) {
     const byKey = series.get(runKey);
     const points = [];
     for (const b of (byKey && byKey[key]) || []) {
-      if (!b || !Number.isFinite(b.avg) || !Number.isFinite(b.x0) || !Number.isFinite(b.x1)) continue;
+      if (!b || !Number.isFinite(b.x0) || !Number.isFinite(b.x1)) continue;
       const x = (b.x0 + b.x1) / 2;
-      points.push([x, b.avg]);
+      // A bin with no finite value has no avg.
+      const y = Number.isFinite(b.avg) ? b.avg : NaN;
+      points.push([x, y, Boolean(b.has_nan)]);
       x0 = Math.min(x0, x);
       x1 = Math.max(x1, x);
-      y0 = Math.min(y0, b.avg);
-      y1 = Math.max(y1, b.avg);
+      if (Number.isFinite(y)) {
+        y0 = Math.min(y0, y);
+        y1 = Math.max(y1, y);
+      }
     }
     if (points.length) lines.push({color: colorOf(runKey), points});
   }
+  if (y0 > y1) y0 = y1 = 0;
   if (!lines.length) {
     ctx.fillStyle = color("--muted");
     ctx.textAlign = "center";
@@ -417,14 +427,18 @@ function drawChart(canvas, key) {
   for (const line of lines) {
     ctx.strokeStyle = ctx.fillStyle = line.color;
     ctx.beginPath();
-    line.points.forEach(([x, y], i) => (i ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y))));
+    const finite = (i) => Number.isFinite((line.points[i] || [])[1]);
+    line.points.forEach(([x, y, nan], i) => {
+      // A bin with a NaN or Inf sample gets a tick on the x axis.
+      if (nan) ctx.fillRect(px(x) - 1, bottom - 4, 2, 4);
+      // The line breaks at a bin with no finite value.
+      if (!finite(i)) return;
+      if (finite(i - 1)) ctx.lineTo(px(x), py(y));
+      else ctx.moveTo(px(x), py(y));
+      // A line through one point draws nothing.
+      if (!finite(i - 1) && !finite(i + 1)) ctx.fillRect(px(x) - 1.5, py(y) - 1.5, 3, 3);
+    });
     ctx.stroke();
-    // A line through one point draws nothing.
-    if (line.points.length === 1) {
-      ctx.beginPath();
-      ctx.arc(px(line.points[0][0]), py(line.points[0][1]), 2, 0, 2 * Math.PI);
-      ctx.fill();
-    }
   }
 }
 
