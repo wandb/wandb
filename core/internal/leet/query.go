@@ -126,25 +126,33 @@ func HasRuns(dir string) bool {
 
 // QueryRunFile returns the one .wandb file a query names: runFile when
 // given, else wandbDir itself when it is a file, else the .wandb file of
-// the run directory wandbDir names, else "".
-func QueryRunFile(wandbDir, runFile string) string {
+// the run directory wandbDir names, else "". A wandbDir that is neither a
+// directory nor a regular .wandb file is a bad_request error.
+func QueryRunFile(wandbDir, runFile string) (string, error) {
 	if runFile != "" {
-		return runFile
+		return runFile, nil
 	}
 	if info, err := os.Stat(wandbDir); err == nil && !info.IsDir() {
-		return wandbDir
+		if !info.Mode().IsRegular() || filepath.Ext(wandbDir) != ".wandb" {
+			return "", badRequest("not a .wandb file: %s", wandbDir)
+		}
+		return wandbDir, nil
 	}
 	if id := extractRunID(filepath.Base(wandbDir)); id != "" {
-		return filepath.Join(wandbDir, "run-"+id+".wandb")
+		return filepath.Join(wandbDir, "run-"+id+".wandb"), nil
 	}
-	return ""
+	return "", nil
 }
 
 // resolveQueryRun returns the .wandb file a query reads: the one
 // QueryRunFile names, else the run in wandbDir that run names by its
 // directory, its ID or its display name, else the newest run in wandbDir.
 func resolveQueryRun(wandbDir, runFile, run string) (string, error) {
-	if runFile := QueryRunFile(wandbDir, runFile); runFile != "" {
+	runFile, err := QueryRunFile(wandbDir, runFile)
+	if err != nil {
+		return "", err
+	}
+	if runFile != "" {
 		if run != "" {
 			return "", badRequest("run cannot be used with a run's path")
 		}

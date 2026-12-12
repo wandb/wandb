@@ -165,6 +165,7 @@ func newRoundTripper(opts ClientOptions) http.RoundTripper {
 	transport := &http.Transport{
 		Proxy:              opts.Proxy,
 		ProxyConnectHeader: opts.ProxyConnectHeader,
+		IdleConnTimeout:    90 * time.Second,
 	}
 
 	if opts.InsecureDisableSSL {

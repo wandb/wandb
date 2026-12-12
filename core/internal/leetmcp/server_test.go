@@ -1,8 +1,12 @@
 package leetmcp_test
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -136,6 +140,16 @@ func TestServe_ModernRequests(t *testing.T) {
 	call := result(t, resps[2])
 	assert.Equal(t, "complete", call["resultType"])
 	assert.Equal(t, false, call["isError"])
+
+	for _, resp := range serve(t,
+		`{"jsonrpc":"2.0","id":4,"method":"server/discover"}`,
+		`{"jsonrpc":"2.0","id":5,"method":"server/discover","params":{"_meta":`+
+			`{"io.modelcontextprotocol/clientCapabilities":{}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/list","params":{"_meta":`+
+			`{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
+	) {
+		assert.EqualValues(t, -32602, rpcError(t, resp)["code"], resp["id"])
+	}
 }
 
 func TestServe_ToolsCall(t *testing.T) {
@@ -154,6 +168,8 @@ func TestServe_ToolsCall(t *testing.T) {
 		}}))
 	}
 	require.NoError(t, w.Close())
+	notes := filepath.Join(filepath.Dir(path), "notes.txt")
+	require.NoError(t, os.WriteFile(notes, []byte("notes"), 0o644))
 
 	call := func(arguments map[string]any) map[string]any {
 		if _, ok := arguments["path"]; !ok {
@@ -180,6 +196,7 @@ func TestServe_ToolsCall(t *testing.T) {
 		{"keyz": []string{"loss"}},
 		{"keys": []string{"loss"}, "follow": true},
 		{"keys": []string{"loss"}, "Follow": true},
+		{"keys": []string{"loss"}, "path": notes},
 	} {
 		res := call(bad)
 		assert.Equal(t, true, res["isError"])
@@ -276,6 +293,31 @@ func TestServe_ParseErrorThenContinues(t *testing.T) {
 	assert.EqualValues(t, -32602, rpcError(t, resps[2])["code"])
 	assert.EqualValues(t, 7, resps[3]["id"])
 	assert.Equal(t, map[string]any{}, result(t, resps[3]))
+}
+
+func TestServe_AnswersWhileToolCallsWait(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-release
+		_, _ = w.Write([]byte(`{"data":{"project":null}}`))
+	}))
+	defer srv.Close()
+	t.Setenv("WANDB_API_KEY", strings.Repeat("k", 40))
+
+	// More calls than run at a time, each held by the W&B server, then a ping.
+	lines := strings.Repeat(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+
+		`{"name":"leet_runs","arguments":{"path":"`+srv.URL+`/e/p"}}}`+"\n", 9) +
+		`{"jsonrpc":"2.0","id":"ping","method":"ping"}` + "\n"
+	stdout, w := io.Pipe()
+	go func() {
+		_ = w.CloseWithError(leetmcp.Serve(strings.NewReader(lines), w, io.Discard, srv.URL, nil))
+	}()
+
+	first, err := bufio.NewReader(stdout).ReadString('\n')
+	close(release)
+	_, _ = io.Copy(io.Discard, stdout)
+	require.NoError(t, err)
+	assert.Contains(t, first, `"id":"ping"`)
 }
 
 func TestServe_RemoteURLHostRule(t *testing.T) {
