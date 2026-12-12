@@ -331,8 +331,13 @@ var controlHandlers = map[string]func(*Model, json.RawMessage) (ControlReply, te
 	},
 }
 
-// ControlMethods are the methods of the control channel.
-var ControlMethods = slices.Sorted(maps.Keys(controlHandlers))
+// ControlMethods are the methods of the control channel in any view.
+var ControlMethods = func() []string {
+	methods := slices.Collect(maps.Keys(controlHandlers))
+	methods = slices.AppendSeq(methods, maps.Keys(compassControlHandlers))
+	slices.Sort(methods)
+	return slices.Compact(methods)
+}()
 
 // handleControl answers a control request on the current view and returns
 // the commands its changes need.
