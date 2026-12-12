@@ -17,6 +17,9 @@ import (
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
+const modernMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+	`"io.modelcontextprotocol/clientCapabilities":{}}`
+
 // serve answers the request lines on a fresh server, which must stop at the
 // end of its input without an error, and returns the decoded responses.
 func serve(t *testing.T, lines ...string) []map[string]any {
@@ -94,6 +97,47 @@ func TestServe_LegacyHandshake(t *testing.T) {
 	assert.ElementsMatch(t, leet.ControlMethods, method["enum"])
 	assert.Equal(t, []any{"method"}, session["required"])
 	assert.Equal(t, false, byName["leet_session"]["annotations"].(map[string]any)["readOnlyHint"])
+}
+
+func TestServe_ModernRequests(t *testing.T) {
+	runsArgs, _ := json.Marshal(map[string]any{"path": t.TempDir()})
+	resps := serve(t,
+		`{"jsonrpc":"2.0","id":"a","method":"server/discover","params":{`+modernMeta+`}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"ping","params":{"_meta":`+
+			`{"io.modelcontextprotocol/protocolVersion":"1900-01-01",`+
+			`"io.modelcontextprotocol/clientCapabilities":{}}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"leet_runs",`+
+			`"arguments":`+string(runsArgs)+`,`+modernMeta+`}}`,
+	)
+	require.Len(t, resps, 3)
+	supported := []any{"2026-07-28", "2025-11-25", "2025-06-18"}
+
+	assert.Equal(t, "a", resps[0]["id"])
+	discover := result(t, resps[0])
+	assert.Equal(t, supported, discover["supportedVersions"])
+	assert.Equal(t, "complete", discover["resultType"])
+	assert.EqualValues(t, 0, discover["ttlMs"])
+	assert.Equal(t, "private", discover["cacheScope"])
+	serverInfo := discover["_meta"].(map[string]any)["io.modelcontextprotocol/serverInfo"]
+	assert.Equal(t, "wandb-leet", serverInfo.(map[string]any)["name"])
+
+	rpcErr := rpcError(t, resps[1])
+	assert.EqualValues(t, -32022, rpcErr["code"])
+	assert.Equal(t, supported, rpcErr["data"].(map[string]any)["supported"])
+
+	call := result(t, resps[2])
+	assert.Equal(t, "complete", call["resultType"])
+	assert.Equal(t, false, call["isError"])
+
+	for _, resp := range serve(t,
+		`{"jsonrpc":"2.0","id":4,"method":"server/discover"}`,
+		`{"jsonrpc":"2.0","id":5,"method":"server/discover","params":{"_meta":`+
+			`{"io.modelcontextprotocol/clientCapabilities":{}}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/list","params":{"_meta":`+
+			`{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
+	) {
+		assert.EqualValues(t, -32602, rpcError(t, resp)["code"], resp["id"])
+	}
 }
 
 func TestServe_ToolsCall(t *testing.T) {
