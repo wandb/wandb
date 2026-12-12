@@ -232,6 +232,51 @@ func TestServe_SessionPath(t *testing.T) {
 	assert.Equal(t, "path_not_found", call(filepath.Join(wandbDir, "nope"))["error"])
 }
 
+func TestServe_FindsTheWandbDirectory(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	t.Setenv("WANDB_DIR", "")
+	t.Chdir(root)
+	runs := func(arguments map[string]any) map[string]any {
+		args, _ := json.Marshal(arguments)
+		resps := serve(t, `{"jsonrpc":"2.0","id":1,"method":"tools/call",`+
+			`"params":{"name":"leet_runs","arguments":`+string(args)+`}}`)
+		require.Len(t, resps, 1)
+		return result(t, resps[0])["structuredContent"].(map[string]any)
+	}
+	path := func(res map[string]any) any { return res["source"].(map[string]any)["path"] }
+
+	assert.Equal(t, "path_not_found", runs(map[string]any{})["error"])
+
+	// A wandb directory without run directories, such as a Python package,
+	// is not one.
+	pkg := filepath.Join(root, "exp", "pkg", "wandb", "run-scripts")
+	require.NoError(t, os.MkdirAll(pkg, 0o755))
+	a := filepath.Join(root, "exp", "a", "wandb")
+	require.NoError(t, os.MkdirAll(filepath.Join(a, "run-20250101_000000-a"), 0o755))
+	assert.Equal(t, a, path(runs(map[string]any{})))
+	assert.Equal(t, a, path(runs(map[string]any{"path": filepath.Dir(a)})))
+
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(root, link))
+	t.Setenv("WANDB_DIR", link)
+	assert.Equal(t, a, path(runs(map[string]any{})))
+	t.Setenv("WANDB_DIR", "")
+
+	b := filepath.Join(root, "exp", "b", "wandb")
+	require.NoError(t, os.MkdirAll(filepath.Join(b, "offline-run-20250101_000000-b"), 0o755))
+	res := runs(map[string]any{})
+	assert.Equal(t, "bad_request", res["error"])
+	assert.Contains(t, res["message"], a+", "+b)
+
+	c := filepath.Join(root, "wandb")
+	require.NoError(t, os.MkdirAll(filepath.Join(c, "run-20250101_000000-c"), 0o755))
+	assert.Equal(t, c, path(runs(map[string]any{})))
+
+	t.Chdir(c)
+	assert.Equal(t, c, path(runs(map[string]any{})))
+}
+
 func TestServe_ParseErrorThenContinues(t *testing.T) {
 	resps := serve(t,
 		`not json`,

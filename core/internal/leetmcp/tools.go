@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -137,9 +138,10 @@ var tools = []tool{
 var followInputs = []string{"follow", "idle_timeout"}
 
 // pathDoc documents the path input of every tool.
-const pathDoc = "A wandb directory, run directory, .wandb file, or a W&B URL" +
-	" (https://<host>/<entity>/<project>, or /runs/<id> for one run). Defaults to the" +
-	" wandb directory under $WANDB_DIR or the working directory."
+const pathDoc = "A project directory, its wandb directory, a run directory, a .wandb" +
+	" file, or a W&B URL (https://<host>/<entity>/<project>, or /runs/<id> for one run)." +
+	" Defaults to the wandb directory of $WANDB_DIR or of the server's working directory," +
+	" else the only one found below it."
 
 // controlMethod is a method of the control channel, for the method enum of
 // the leet_session schema.
@@ -181,7 +183,8 @@ func decodeArguments(args json.RawMessage, options any, perRun bool) (source, er
 
 	switch {
 	case src.path == "":
-		src.path = defaultPath()
+		err := src.findDefault()
+		return src, err
 	case strings.HasPrefix(src.path, "http://"), strings.HasPrefix(src.path, "https://"):
 		if src.run != "" {
 			return src, badRequest("run cannot be used with a URL")
@@ -192,6 +195,7 @@ func decodeArguments(args json.RawMessage, options any, perRun bool) (source, er
 	if path, err := filepath.EvalSymlinks(src.path); err == nil {
 		src.path = path
 	}
+	src.path = leet.WandbDir(src.path)
 	return src, nil
 }
 
@@ -272,14 +276,79 @@ func (s *server) remoteSource(rawURL string) (*leet.RemoteRunParams, error) {
 	return params, nil
 }
 
-// defaultPath is the wandb directory of the working directory, or of
-// $WANDB_DIR, as wandb.init writes it.
-func defaultPath() string {
-	root := cmp.Or(os.Getenv("WANDB_DIR"), ".")
-	if info, err := os.Stat(filepath.Join(root, ".wandb")); err == nil && info.IsDir() {
-		return filepath.Join(root, ".wandb")
+// searchDepth is how many levels below the working directory a call
+// without a path looks for wandb directories, and searchEntries how many
+// files and directories it looks at before it gives up.
+const (
+	searchDepth   = 3
+	searchEntries = 20000
+)
+
+// findDefault sets the path of a call that gave none: $WANDB_DIR or the
+// working directory when it holds runs, else its wandb directory with
+// runs, as wandb.init writes it, else the only one up to searchDepth
+// levels below. The file system root and the home directory are not
+// searched.
+func (src *source) findDefault() error {
+	root, err := filepath.Abs(cmp.Or(os.Getenv("WANDB_DIR"), "."))
+	if err != nil {
+		return err
 	}
-	return filepath.Join(root, "wandb")
+	// The search does not enter a root that is a symlink.
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+	if src.path = leet.WandbDir(root); src.path != root || leet.HasRuns(root) {
+		return nil
+	}
+	var found []string
+	all := true
+	if home, _ := os.UserHomeDir(); root != home && root != filepath.Dir(root) {
+		found, all = findWandbDirs(root)
+	}
+	switch {
+	case len(found) == 1 && all:
+		src.path = found[0]
+		return nil
+	case len(found) == 0:
+		reason := "no wandb directory with runs in"
+		if !all {
+			reason = "too many files to search for a wandb directory in"
+		}
+		return &leet.QueryError{Code: "path_not_found", Message: fmt.Sprintf(
+			"%s %s: pass path, a project directory or its wandb directory", reason, root)}
+	}
+	return badRequest("pass path, one of the wandb directories under %s: %s",
+		root, strings.Join(found[:min(len(found), 10)], ", "))
+}
+
+// findWandbDirs returns the wandb directories with runs up to searchDepth
+// levels below root, without entering hidden directories, and whether it
+// looked at all of them before running out of searchEntries.
+func findWandbDirs(root string) (found []string, all bool) {
+	entries := 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		entries++
+		if entries > searchEntries {
+			return errors.New("too many entries")
+		}
+		if err != nil || !d.IsDir() || path == root {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, path)
+		switch name := d.Name(); {
+		case name == "wandb" || name == ".wandb":
+			if leet.WandbDir(filepath.Dir(path)) == path {
+				found = append(found, path)
+			}
+			return filepath.SkipDir
+		case strings.HasPrefix(name, "."), name == "node_modules",
+			strings.Count(rel, string(filepath.Separator)) >= searchDepth-1:
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	return found, err == nil
 }
 
 func badRequest(format string, args ...any) error {

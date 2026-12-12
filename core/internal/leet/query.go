@@ -101,6 +101,29 @@ func decodeCursor(s string, c any) error {
 	return nil
 }
 
+// WandbDir returns the wandb directory of dir: its .wandb or wandb
+// subdirectory, as wandb.init writes it, when that holds run directories
+// and dir holds none, else dir itself.
+func WandbDir(dir string) string {
+	if dir == "" {
+		return dir
+	}
+	for _, d := range []string{dir, filepath.Join(dir, ".wandb"), filepath.Join(dir, "wandb")} {
+		if HasRuns(d) {
+			return d
+		}
+	}
+	return dir
+}
+
+// HasRuns reports whether dir holds run directories.
+func HasRuns(dir string) bool {
+	entries, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		return e.IsDir() && !parseRunDirTimestamp(e.Name()).IsZero()
+	})
+}
+
 // QueryRunFile returns the one .wandb file a query names: runFile when
 // given, else wandbDir itself when it is a file, else the .wandb file of
 // the run directory wandbDir names, else "". A wandbDir that is neither a
