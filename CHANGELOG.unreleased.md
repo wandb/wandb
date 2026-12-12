@@ -41,6 +41,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Fixed
 
+- The SDK retries server feature discovery if it receives an incomplete list of features (@dmitryduev in https://github.com/wandb/wandb/pull/13588)
 - System metrics timestamps no longer shift by the time it took to collect the sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
 - Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - `wandb.Settings` now preserves its previous values when an assignment conflicts with an existing `resume`, `resume_from`, or `fork_from` setting (@dmitryduev in https://github.com/wandb/wandb/pull/13611)
