@@ -302,6 +302,11 @@ func (fs *fileStream) Start(
 	)
 
 	state := fs.fetchInitialState(entity, project, offsetMap)
+	requestedEncoding := filestreamstats.WireEncodingJSONL
+	if fs.settings.IsFileStreamHistoryProtoV1() {
+		requestedEncoding = filestreamstats.WireEncodingProtoV1
+	}
+	fs.stats.SetWireEncodingRequested(requestedEncoding)
 	if fs.typedHistoryEnabled.Load() {
 		fs.stats.SetWireEncoding(filestreamstats.WireEncodingProtoV1)
 	}
