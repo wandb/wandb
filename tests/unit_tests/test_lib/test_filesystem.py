@@ -299,6 +299,28 @@ def test_safe_write_complete_exclusive_writes(binary, mode):
         assert list(tmp_dir.iterdir()) == [original_file]
 
 
+@pytest.mark.skipif(
+    platform.system() == "Windows",
+    reason="Windows does not use POSIX file permission bits",
+)
+def test_safe_open_applies_permissions(tmp_path: Path):
+    target = tmp_path / "secret.json"
+
+    with safe_open(target, "w", encoding="utf-8", permissions=0o600) as f:
+        f.write("{}")
+
+    assert target.stat().st_mode & 0o777 == 0o600
+
+
+def test_safe_open_rejects_permissions_in_read_mode(tmp_path: Path):
+    target = tmp_path / "file.txt"
+    target.write_text("hello", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="read-only"):
+        with safe_open(target, "r", permissions=0o600):
+            pass
+
+
 def test_safe_copy_missing_source_file(tmp_path: Path):
     source_path = tmp_path / "missing.txt"
     target_path = tmp_path / "target.txt"
