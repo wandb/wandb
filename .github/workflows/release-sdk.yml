@@ -22,6 +22,11 @@ on:
           - pre-release
           - release
 
+# All release modes for the same version share a release branch.
+concurrency:
+  group: release-sdk-${{ inputs.version }}
+  cancel-in-progress: false
+
 env:
   # Pinned for reproducible release artifacts. Keep at or above the largest
   # rust-version in the locked Cargo graphs (symon/Cargo.lock requires 1.88).
@@ -32,6 +37,8 @@ env:
 jobs:
   prepare-release:
     name: Prepare release (${{ inputs.version }})
+    outputs:
+      sha: ${{ steps.release.outputs.sha }}
     runs-on: ubuntu-26.04-2-cores
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -73,9 +80,13 @@ jobs:
           sh -c 'uvx prek run trailing-whitespace --all-files --hook-stage pre-push' || exit 0
 
       - name: Commit and push changes
+        id: release
         run: |
           git commit --no-verify -am "Bump version and update CHANGELOG for release ${{ github.event.inputs.version }}"
           git push --no-verify -f origin release-${{ github.event.inputs.version }}
+          # Another dispatch may move this branch before a failed job is retried.
+          sha=$(git rev-parse --verify HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
   build-linux-wheels:
     name: Build ${{ matrix.libc }} Linux wheel for ${{ matrix.arch }}
@@ -110,7 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
 
       - name: Build wheels
         uses: pypa/cibuildwheel@f9b966cfadf4109556cadc5bb39ddb72d0ce664e # v4.3
@@ -174,7 +185,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
 
       ##################################################
       # Install Go
@@ -239,7 +250,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -259,7 +270,7 @@ jobs:
 
   verify-sdist:
     name: Build and smoke-test source distribution
-    needs: build-sdist
+    needs: [prepare-release, build-sdist]
     runs-on: ubuntu-latest-8-cores
     # Cold release-mode builds of both Rust workspaces plus wandb-core; give
     # them headroom since a timeout here blocks publishing.
@@ -275,7 +286,7 @@ jobs:
       - name: Checkout Go version and module checksums
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
           sparse-checkout: |
             core/go.mod
             core/go.sum
@@ -430,13 +441,13 @@ jobs:
 
   create-dev-branch:
     name: Create dev branch and PR
-    needs: pypi-publish
+    needs: [prepare-release, pypi-publish]
     runs-on: ubuntu-26.04-2-cores
     if: ${{ inputs.mode == 'release' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
           fetch-depth: 0
 
       - name: Set up Python
@@ -477,14 +488,14 @@ jobs:
 
   publish-release-notes:
     name: Publish Release Notes
-    needs: pypi-publish
+    needs: [prepare-release, pypi-publish]
     runs-on: ubuntu-26.04-2-cores
     if: ${{ inputs.mode == 'release' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: release-${{ github.event.inputs.version }}
+          ref: ${{ needs.prepare-release.outputs.sha }}
       - name: Create Source Archives
         run: |
           git archive --format=zip --output=wandb-${{ github.event.inputs.version }}.zip HEAD
@@ -499,7 +510,7 @@ jobs:
         with:
           name: v${{ github.event.inputs.version }}
           tag_name: v${{ github.event.inputs.version }}
-          target_commitish: release-${{ github.event.inputs.version }}
+          target_commitish: ${{ needs.prepare-release.outputs.sha }}
           body_path: release_notes.md
           files: |
             wandb-${{ github.event.inputs.version }}.zip
