@@ -14,6 +14,13 @@ QUEUE_NAME = "test_queue"
 def _setup_agent(monkeypatch, pop_func):
     monkeypatch.setattr("wandb.sdk.launch.agent.LaunchAgent.pop_from_queue", pop_func)
 
+    async def get_launch_agent_async(self, agent_id):
+        return self.get_launch_agent(agent_id)
+
+    monkeypatch.setattr(
+        "wandb.sdk.launch.api.LaunchApi.get_launch_agent_async", get_launch_agent_async
+    )
+
     monkeypatch.setattr(
         "wandb.init", lambda project, entity, settings, id, job_type: None
     )

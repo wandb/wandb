@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
+from concurrent.futures import Future
 from typing import Any
 
 import wandb
@@ -13,9 +15,26 @@ from wandb.errors import CommError
 from wandb.proto.wandb_api_pb2 import (
     ApiRequest,
     CreateRunQueueRequest,
+    GraphQLRequest,
     RunQueueOperationRequest,
     StopRunRequest,
 )
+from wandb.sdk import wandb_setup
+from wandb.sdk.lib.service.service_connection import WandbApiFailedError
+
+_LAUNCH_AGENT_QUERY = """
+    query LaunchAgent($agentId: ID!) {
+        launchAgent(id: $agentId) {
+            id
+            name
+            runQueues
+            hostname
+            agentStatus
+            stopPolling
+            heartbeatAt
+        }
+    }
+"""
 
 
 class LaunchApi(Api):
@@ -491,29 +510,79 @@ class LaunchApi(Api):
                 }
             }
             """
-        result: dict = self._service_api.execute_graphql(
-            mutation, {"agentId": agent_id, "agentStatus": status}
-        )["updateLaunchAgent"]
+        try:
+            result: dict = self._service_api.execute_graphql(
+                mutation, {"agentId": agent_id, "agentStatus": status}
+            )["updateLaunchAgent"]
+        except WandbApiFailedError as error:
+            # Preserve the wait timeout when this error is reraised during shutdown.
+            if error.response is None and isinstance(error.__context__, TimeoutError):
+                raise error from error.__context__
+            raise
         return result
 
     @normalize_exceptions
     def get_launch_agent(self, agent_id: str) -> dict:
-        query = """
-            query LaunchAgent($agentId: ID!) {
-                launchAgent(id: $agentId) {
-                    id
-                    name
-                    runQueues
-                    hostname
-                    agentStatus
-                    stopPolling
-                    heartbeatAt
-                }
-            }
-            """
-        result: dict = self._service_api.execute_graphql(query, {"agentId": agent_id})[
-            "launchAgent"
-        ]
+        result: dict = self._service_api.execute_graphql(
+            _LAUNCH_AGENT_QUERY, {"agentId": agent_id}
+        )["launchAgent"]
+        return result
+
+    async def get_launch_agent_async(self, agent_id: str) -> dict:
+        """Read agent status without blocking the agent loop or its shutdown."""
+        # Session initialization is synchronous, so do it before entering the
+        # SDK loop. The agent normally initializes it during registration.
+        self._service_api._get_api_session()
+        result: Future[dict] = Future()
+
+        async def request() -> None:
+            if result.cancelled():
+                return
+            task = asyncio.current_task()
+            assert task is not None
+            sdk_loop = asyncio.get_running_loop()
+
+            def cancel_if_requested(future: Future[dict]) -> None:
+                if future.cancelled():
+                    sdk_loop.call_soon_threadsafe(task.cancel)
+
+            result.add_done_callback(cancel_if_requested)
+            try:
+                response = await self._read_launch_agent(agent_id)
+            except asyncio.CancelledError:
+                result.cancel()
+                raise
+            except Exception as error:
+                if result.set_running_or_notify_cancel():
+                    result.set_exception(error)
+            else:
+                if result.set_running_or_notify_cancel():
+                    result.set_result(response)
+
+        wandb_setup.singleton().asyncer.run_soon(request)
+        return await asyncio.wrap_future(result)
+
+    async def _read_launch_agent(self, agent_id: str) -> dict:
+        """Send and await a status request on the SDK service loop."""
+        handle = await self._service_api.send_api_request_async(
+            ApiRequest(
+                graphql_request=GraphQLRequest(
+                    query=_LAUNCH_AGENT_QUERY,
+                    variables_json=json.dumps({"agentId": agent_id}),
+                )
+            )
+        )
+        try:
+            response = await handle.wait_async(timeout=self._timeout)
+        except TimeoutError as error:
+            raise WandbApiFailedError(
+                "Timed out reading Launch agent status"
+            ) from error
+        if response.HasField("api_error_response"):
+            raise WandbApiFailedError(
+                response.api_error_response.message, response.api_error_response
+            )
+        result: dict = json.loads(response.graphql_response.data_json)["launchAgent"]
         return result
 
     @normalize_exceptions

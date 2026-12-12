@@ -32,6 +32,9 @@ def _setup(mocker):
     mocker.api = MagicMock()
     mock_agent_response = {"name": "test-name", "stopPolling": False}
     mocker.api.get_launch_agent = MagicMock(return_value=mock_agent_response)
+    mocker.api.get_launch_agent_async = AsyncMock(
+        side_effect=lambda agent_id: mocker.api.get_launch_agent(agent_id)
+    )
     mocker.api.fail_run_queue_item = MagicMock(side_effect=KeyboardInterrupt)
     mocker.termlog = MagicMock()
     mocker.termwarn = MagicMock()
