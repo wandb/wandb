@@ -1,11 +1,13 @@
-// Command wandb-core provides the W&B SDK core service and the "leet" terminal UI
-// in a single binary. The default mode runs the core service; the `leet` subcommand
-// launches the local TUI for inspecting a run.
+// Command wandb-core provides the W&B SDK core service, the "leet" terminal UI
+// and the "mcp" server in a single binary. The default mode runs the core
+// service; the `leet` subcommand launches the local TUI for inspecting a run
+// and the `mcp` subcommand serves local runs to an MCP client over stdio.
 //
 // Usage:
 //
 //	wandb-core [service flags]
 //	wandb-core leet [<command>] [flags] [<wandb-directory>]
+//	wandb-core mcp [flags]
 //
 // Service flags: see `wandb-core -h`.
 // Leet commands: see `wandb-core leet -h`.
@@ -20,6 +22,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -32,6 +35,7 @@ import (
 
 	"github.com/wandb/wandb/core/internal/analytics"
 	"github.com/wandb/wandb/core/internal/leet"
+	"github.com/wandb/wandb/core/internal/leetmcp"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/pprof"
 	"github.com/wandb/wandb/core/internal/processlib"
@@ -66,8 +70,13 @@ func main() {
 }
 
 func run(args []string) int {
-	if len(args) > 0 && args[0] == "leet" {
-		return leetMain(args[1:])
+	if len(args) > 0 {
+		switch args[0] {
+		case "leet":
+			return leetMain(args[1:])
+		case "mcp":
+			return mcpMain(args[1:])
+		}
 	}
 	return serviceMain()
 }
@@ -262,7 +271,7 @@ func leetMain(args []string) int {
 	if cmd.isScript {
 		logLevel = 0
 	}
-	logger, closeLogger, err := newLeetLogger(logLevel, recorder)
+	logger, closeLogger, err := newLeetLogger(logLevel, recorder, leet.DebugLogPath())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		return exitCodeErrorInternal
@@ -288,6 +297,61 @@ func leetMain(args []string) int {
 	sessionAttributes["exit_code"] = strconv.Itoa(exitCode)
 	logger.RecordTelemetry("leet_session", sessionAttributes)
 	return exitCode
+}
+
+// mcpMain serves the wandb leet query verbs as MCP tools on stdin and
+// stdout until stdin ends.
+func mcpMain(args []string) int {
+	opts := &leetOptions{}
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	bindLeetCommonFlags(fs, opts)
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), "Serve local W&B runs to an MCP client over stdio.\n\n"+
+			"Usage:\n  wandb-core mcp [flags]\n\nFlags:\n")
+		fs.PrintDefaults()
+	}
+	switch err := fs.Parse(args); {
+	case errors.Is(err, flag.ErrHelp):
+		return exitCodeSuccess
+	case err != nil:
+		return exitCodeErrorArgs
+	case fs.NArg() > 0:
+		fmt.Fprintf(os.Stderr, "Error: unexpected argument %q\n", fs.Arg(0))
+		fs.Usage()
+		return exitCodeErrorArgs
+	}
+
+	pprofStop, err := startLeetPprof(opts.pprofAddr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "pprof:", err)
+		return exitCodeErrorArgs
+	}
+	defer stopLeetPprof(pprofStop)
+
+	recorder, stopTelemetry := leet.ConfigureTelemetry(leet.TelemetryParams{
+		Disabled: opts.disableAnalytics,
+		Mode:     "mcp",
+		Commit:   commit,
+		BaseURL:  opts.baseURL,
+	})
+	defer stopTelemetry()
+
+	logger, closeLogger, err := newLeetLogger(opts.logLevel, recorder,
+		filepath.Join(filepath.Dir(leet.DebugLogPath()), "wandb-mcp.debug.log"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		return exitCodeErrorInternal
+	}
+	defer closeLogger()
+	analytics.ConfigureOTelErrorHandler(logger.Logger)
+	slog.SetDefault(logger.Logger)
+	logger.RecordTelemetry("leet_launch", nil)
+
+	if err := leetmcp.Serve(os.Stdin, os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		return exitCodeErrorInternal
+	}
+	return exitCodeSuccess
 }
 
 type leetOptions struct {
@@ -533,7 +597,7 @@ func bindLeetCommonFlags(fs *flag.FlagSet, opts *leetOptions) {
 		"log-level",
 		0,
 		"Specifies the log level to use for logging. -4: debug, 0: info, 4: warn, 8: error."+
-			" Debug logs are written to wandb-leet.debug.log next to the LEET config file.",
+			" Debug logs are written next to the LEET config file.",
 	)
 	fs.BoolVar(
 		&opts.disableAnalytics,
@@ -806,9 +870,12 @@ func stopLeetPprof(pprofStop func(context.Context) error) {
 	_ = pprofStop(ctx)
 }
 
+// newLeetLogger returns a logger that writes to the file at debugLogPath
+// with --log-level -4 and discards its logs otherwise.
 func newLeetLogger(
 	logLevel int,
 	recorder *analytics.TelemetryRecorder,
+	debugLogPath string,
 ) (*observability.CoreLogger, func(), error) {
 	logWriter := io.Discard
 	closeLogWriter := func() {}
@@ -816,7 +883,7 @@ func newLeetLogger(
 	// TODO: Create a log file not only if debug logging is requested.
 	if logLevel == -4 {
 		loggerFile, err := os.OpenFile(
-			leet.DebugLogPath(),
+			debugLogPath,
 			os.O_WRONLY|os.O_CREATE|os.O_TRUNC,
 			0o644,
 		)

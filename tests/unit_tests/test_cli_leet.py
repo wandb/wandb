@@ -104,6 +104,13 @@ def test_leet_offline_disables_telemetry(
     ]
 
 
+def test_mcp_execs_core(runner, core_calls):
+    result = runner.invoke(cli.cli, ["leet", "mcp"])
+
+    assert result.exit_code == 0
+    assert core_calls == [["wandb-core", "mcp", "--base-url", _BASE_URL]]
+
+
 def test_leet_summary_hands_a_url_to_core(runner, core_calls, monkeypatch):
     key = "X" * 40
     url = "https://api.forge.coreweave.com/entity/project/runs/id"
