@@ -39,28 +39,31 @@ func BenchmarkEncode(b *testing.B) {
 		for _, cells := range encodeSizes {
 			for _, format := range encodeFormats {
 				b.Run(workload.name+"/"+strconv.Itoa(cells)+"/"+format.name, func(b *testing.B) {
-					records := emittedRecords(b, workload.records(b, cells), format)
-					var sample func()
-					if *encodePeak {
-						runtime.GC()
-						var finish func() uint64
-						sample, finish = sampleEncodeHeap()
-						defer func() { b.ReportMetric(float64(finish()), "peak-heap-B") }()
-					}
-					var bytes int
-					for b.Loop() {
-						bytes = encodeHistory(b, records, format.typed, defaultMaxRequestSizeBytes,
-							func(body []byte) {
-								if sample != nil {
-									sample()
-								}
-							})
-					}
-					b.ReportMetric(float64(bytes), "wire-B/op")
+					benchmarkEncodeCase(b, workload, cells, format)
 				})
 			}
 		}
 	}
+}
+
+func benchmarkEncodeCase(b *testing.B, workload encodeWorkload, cells int, format encodeFormat) {
+	records := emittedRecords(b, workload.records(b, cells), format)
+	var sample func()
+	if *encodePeak {
+		runtime.GC()
+		var finish func() uint64
+		sample, finish = sampleEncodeHeap()
+		defer func() { b.ReportMetric(float64(finish()), "peak-heap-B") }()
+	}
+	var bytes int
+	for b.Loop() {
+		bytes = encodeHistory(b, records, format.typed, defaultMaxRequestSizeBytes, func([]byte) {
+			if sample != nil {
+				sample()
+			}
+		})
+	}
+	b.ReportMetric(float64(bytes), "wire-B/op")
 }
 
 func readHistory(tb testing.TB, record *spb.HistoryRecord) *runhistory.RunHistory {
