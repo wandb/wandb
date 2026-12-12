@@ -1,6 +1,7 @@
 package filestream
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -16,7 +17,7 @@ const protoContentType = "application/vnd.wandb.filestream.proto+v1"
 
 func (fs *fileStream) marshalRequest(data *FileStreamRequestJSON) ([]byte, string, error) {
 	if data.TypedHistory != nil {
-		if !fs.typedHistoryEnabled {
+		if !fs.typedHistoryEnabled.Load() {
 			return nil, "", fmt.Errorf("filestream: typed history was not negotiated")
 		}
 		if _, ok := data.Files[HistoryFileName]; ok {
@@ -24,7 +25,7 @@ func (fs *fileStream) marshalRequest(data *FileStreamRequestJSON) ([]byte, strin
 		}
 	}
 
-	if fs.typedHistoryEnabled {
+	if fs.typedHistoryEnabled.Load() {
 		body, err := proto.Marshal(data.toProto())
 		if err != nil {
 			return nil, "", fmt.Errorf("filestream: protobuf marshal error in send(): %w", err)
@@ -37,6 +38,97 @@ func (fs *fileStream) marshalRequest(data *FileStreamRequestJSON) ([]byte, strin
 		return nil, "", fmt.Errorf("filestream: json marshal error in send(): %w", err)
 	}
 	return body, "application/json", nil
+}
+
+func forEachDowngradedJSONL(
+	data *FileStreamRequestJSON,
+	maxBytes int,
+	emit func(*FileStreamRequestJSON) error,
+) error {
+	if data.TypedHistory == nil {
+		return emit(data)
+	}
+	if _, ok := data.Files[HistoryFileName]; ok {
+		return fmt.Errorf("filestream: request contains both typed and JSONL history")
+	}
+
+	otherBytes := totalFileBytes(data.Files)
+
+	chunkOffset := int(data.TypedHistory.Offset)
+	var chunk []string
+	chunkBytes := 0
+	var buf bytes.Buffer
+
+	for _, row := range data.TypedHistory.Rows {
+		buf.Reset()
+		if err := row.AppendJSON(&buf); err != nil {
+			return err
+		}
+		line := buf.String()
+		if len(chunk) > 0 && chunkBytes+len(line) > maxBytes {
+			err := emit(&FileStreamRequestJSON{
+				Files: map[string]OffsetAndContent{
+					HistoryFileName: {Offset: chunkOffset, Content: chunk},
+				},
+			})
+			if err != nil {
+				return err
+			}
+			chunkOffset += len(chunk)
+			chunk = nil
+			chunkBytes = 0
+		}
+		chunk = append(chunk, line)
+		chunkBytes += len(line)
+	}
+
+	return emitDowngradedTail(data, chunkOffset, chunk, chunkBytes, otherBytes, maxBytes, emit)
+}
+
+func totalFileBytes(files map[string]OffsetAndContent) int {
+	total := 0
+	for _, chunk := range files {
+		for _, line := range chunk.Content {
+			total += len(line)
+		}
+	}
+	return total
+}
+
+func emitDowngradedTail(
+	data *FileStreamRequestJSON,
+	chunkOffset int,
+	chunk []string,
+	chunkBytes, otherBytes, maxBytes int,
+	emit func(*FileStreamRequestJSON) error,
+) error {
+	if len(chunk) == 0 {
+		req := *data
+		req.TypedHistory = nil
+		return emit(&req)
+	}
+
+	lastHistory := OffsetAndContent{Offset: chunkOffset, Content: chunk}
+	if otherBytes > 0 && chunkBytes+otherBytes > maxBytes {
+		err := emit(&FileStreamRequestJSON{
+			Files: map[string]OffsetAndContent{HistoryFileName: lastHistory},
+		})
+		if err != nil {
+			return err
+		}
+		tail := *data
+		tail.TypedHistory = nil
+		return emit(&tail)
+	}
+
+	tail := *data
+	tail.TypedHistory = nil
+	tail.Files = maps.Clone(data.Files)
+	if tail.Files == nil {
+		tail.Files = make(map[string]OffsetAndContent, 1)
+	}
+	tail.Files[HistoryFileName] = lastHistory
+	return emit(&tail)
 }
 
 func (r *FileStreamRequestJSON) toProto() *filestreamv1.FileStreamUpload {
