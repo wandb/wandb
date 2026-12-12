@@ -36,8 +36,10 @@ func TestServe_PanelForClientsThatRenderApps(t *testing.T) {
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"resources/list"}`,
 		`{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"ui://leet/panel"}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/list","params":{`+modernMeta+`}}`,
 	)
-	require.Len(t, resps, 4)
+	require.Len(t, resps, 5)
+	assert.NotContains(t, toolsByName(t, resps[4]), "leet_view")
 
 	tools := toolsByName(t, resps[1])
 	require.Contains(t, tools, "leet_view")
@@ -116,7 +118,7 @@ func TestServe_ViewTool(t *testing.T) {
 		res := result(t, resps[0])
 		require.Equal(t, false, res["isError"], res)
 		text := res["content"].([]any)[0].(map[string]any)["text"].(string)
-		assert.Contains(t, text, `"total":`)
+		assert.Contains(t, text, `"truncated":`)
 		assert.NotContains(t, text, `"run_id"`)
 		return res["structuredContent"].(map[string]any)
 	}

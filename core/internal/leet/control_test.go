@@ -219,6 +219,9 @@ func TestServeControl_AnswersAndCleansUp(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"jsonrpc":"2.0","id":7,"result":{"ok":true}}`, out.String())
 
+	err = leet.SessionRequest(wandbDir, `{"jsonrpc":"2.0","id":7,"method":"other"}`, &out)
+	require.ErrorContains(t, err, `unknown method "other"`)
+
 	stop()
 	_, err = os.Stat(filepath.Join(wandbDir, ".wandb-leet.lock"))
 	require.ErrorIs(t, err, os.ErrNotExist)
