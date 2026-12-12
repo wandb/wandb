@@ -242,7 +242,10 @@ func TestSendProtobufHistory(t *testing.T) {
 			logger, logs := observabilitytest.NewDebugRecordingTestLogger(t)
 			proxy := analyticstest.NewOpenTelemetryProxyTest(t)
 			stats, err := filestreamstats.New(
-				analytics.NewTelemetryRecorder(proxy.OpenTelemetryProxy, analytics.NewTelemetryContext()),
+				analytics.NewTelemetryRecorder(
+					proxy.OpenTelemetryProxy,
+					analytics.NewTelemetryContext(),
+				),
 				filestreamstats.ValueEncodingTyped,
 				filestreamstats.WireEncodingJSONL,
 			)
