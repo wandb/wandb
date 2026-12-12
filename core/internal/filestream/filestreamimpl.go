@@ -449,6 +449,10 @@ func (fs *fileStream) prepareRequest(
 	report.UncompressedBytes = len(body)
 	report.CompressedBytes = len(requestBody)
 	report.Compressed = useGzip
+	report.WireEncoding = filestreamstats.WireEncodingJSONL
+	if contentType == protoContentType {
+		report.WireEncoding = filestreamstats.WireEncodingProtoV1
+	}
 	return req, nil
 }
 
