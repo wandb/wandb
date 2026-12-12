@@ -17,6 +17,56 @@ from wandb.sdk.lib import wbauth
 from wandb.sdk.lib.service.service_connection import WandbApiFailedError
 
 
+@pytest.mark.usefixtures("patch_apikey", "skip_verify_login")
+@pytest.mark.parametrize("collection", [False, True])
+@pytest.mark.parametrize("status", [0, 408, 429, 500, 502, 503, 504, 507, 599])
+def test_artifact_existence_checks_propagate_transient_service_errors(
+    mocker, collection, status
+):
+    api = Api()
+    response = apb.ApiErrorResponse(
+        message="temporarily unavailable", http_status=status
+    )
+    error = wandb.errors.CommError(
+        response.message, WandbApiFailedError(response.message, response)
+    )
+    mocker.patch.object(
+        api, "artifact_collection" if collection else "_artifact", side_effect=error
+    )
+
+    with pytest.raises(wandb.errors.CommError) as raised:
+        if collection:
+            api.artifact_collection_exists("entity/project/collection", "dataset")
+        else:
+            api.artifact_exists("entity/project/artifact:v0")
+
+    assert raised.value is error
+
+
+@pytest.mark.usefixtures("patch_apikey", "skip_verify_login")
+@pytest.mark.parametrize("collection", [False, True])
+def test_artifact_existence_checks_return_false_for_missing_artifacts(
+    mocker, collection
+):
+    api = Api()
+    response = apb.ApiErrorResponse(message="not found", http_status=404)
+    mocker.patch.object(
+        api,
+        "artifact_collection" if collection else "_artifact",
+        side_effect=wandb.errors.CommError(
+            response.message, WandbApiFailedError(response.message, response)
+        ),
+    )
+
+    if collection:
+        assert (
+            api.artifact_collection_exists("entity/project/collection", "dataset")
+            is False
+        )
+    else:
+        assert api.artifact_exists("entity/project/artifact:v0") is False
+
+
 def test_api_auto_login_no_tty():
     with mock.patch.object(sys, "stdin", None):
         with pytest.raises(UsageError):

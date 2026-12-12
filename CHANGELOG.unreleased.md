@@ -41,6 +41,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Fixed
 
+- Public API errors preserve HTTP status codes after retries are exhausted and report terminal credential failures ahead of earlier retry errors. Artifact existence checks continue to raise during temporary server failures (@nicholaspun-wandb in https://github.com/wandb/wandb/pull/13581)
 - System metrics timestamps no longer shift by the time it took to collect the sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
 - Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - `wandb.Settings` now preserves its previous values when an assignment conflicts with an existing `resume`, `resume_from`, or `fork_from` setting (@dmitryduev in https://github.com/wandb/wandb/pull/13611)
