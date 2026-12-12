@@ -344,6 +344,18 @@ impl GpuSample {
     }
 }
 
+/// The URL without credentials, query or fragment, for logging.
+fn redact(url: &str) -> String {
+    let Ok(mut url) = Url::parse(url) else {
+        return "<invalid URL>".to_string();
+    };
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
+    url.to_string()
+}
+
 async fn request(
     client: &Client,
     url: impl IntoUrl,
@@ -357,7 +369,7 @@ async fn request(
         .send()
         .await
         .and_then(|response| response.error_for_status())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.without_url().to_string())
 }
 
 /// The GPU samples of every query of a DCGM exporter URL.
@@ -375,7 +387,7 @@ async fn query_dcgm(
             .await?
             .json()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.without_url().to_string())?;
         if response.status != "success" {
             return Err(format!("{}: {}", response.error_type, response.error));
         }
@@ -446,10 +458,11 @@ impl Scraper {
                 Some(value)
             }
             Err(e) => {
+                let shown = redact(url);
                 if failing.insert(url.to_string()) {
-                    warn!("Failed to scrape {url}: {e}");
+                    warn!("Failed to scrape {shown}: {e}");
                 } else {
-                    debug!("Failed to scrape {url}: {e}");
+                    debug!("Failed to scrape {shown}: {e}");
                 }
                 None
             }
@@ -501,7 +514,7 @@ impl Collector for Scraper {
                         .await?
                         .text()
                         .await
-                        .map_err(|e| e.to_string())
+                        .map_err(|e| e.without_url().to_string())
                 })
             })
             .collect();
@@ -696,6 +709,15 @@ untyped_metric 3
         let labels = parse_labels(r#"a="x,y", b="say \"hi\"""#).unwrap();
         assert_eq!(labels["a"], "x,y");
         assert_eq!(labels["b"], "say \"hi\"");
+    }
+
+    #[test]
+    fn redact_drops_credentials_and_query() {
+        assert_eq!(
+            redact("https://user:secret@host:9400/metrics?token=secret#x"),
+            "https://host:9400/metrics"
+        );
+        assert_eq!(redact("not a url secret"), "<invalid URL>");
     }
 
     #[test]
