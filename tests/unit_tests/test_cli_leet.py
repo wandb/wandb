@@ -32,6 +32,7 @@ def core_calls(monkeypatch) -> list[list[str]]:
     monkeypatch.setattr(leet, "_run_core", lambda args, env=None: calls.append(args))
     monkeypatch.setattr(leet.wandb_setup, "singleton", lambda: _StubSingleton())
     monkeypatch.setattr(leet.wbauth, "authenticate_session", lambda **kwargs: None)
+    monkeypatch.setattr(leet.os, "isatty", lambda fd: False)
 
     return calls
 
@@ -169,6 +170,21 @@ def test_mcp_passes_the_api_key_only_when_found(runner, core_calls, monkeypatch)
     )
     assert runner.invoke(cli.cli, ["leet", "mcp"]).exit_code == 0
     assert "WANDB_API_KEY" not in envs[2]
+
+
+def test_mcp_on_a_terminal_prints_its_configuration(runner, core_calls, monkeypatch):
+    monkeypatch.setattr(leet.os, "isatty", lambda fd: True)
+
+    result = runner.invoke(cli.cli, ["leet", "mcp"])
+
+    assert result.exit_code == 0
+    assert core_calls == []
+    config = json.loads(result.stdout[result.stdout.index("{") :])
+    safe_path = ["-P"] if leet.sys.version_info >= (3, 11) else []
+    assert config["mcpServers"]["wandb-leet"] == {
+        "command": leet.sys.executable,
+        "args": [*safe_path, "-m", "wandb", "leet", "mcp"],
+    }
 
 
 def test_leet_summary_hands_a_url_to_core(runner, core_calls, monkeypatch):

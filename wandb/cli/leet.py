@@ -684,10 +684,23 @@ def mcp() -> None:
     (WANDB_BASE_URL, then the settings files), so a client configuration
     that sets WANDB_API_KEY should set WANDB_BASE_URL too.
 
-    \b
-    Example client configuration:
-        {"mcpServers": {"wandb-leet": {"command": "wandb", "args": ["leet", "mcp"]}}}
-    """  # noqa: D301 -- the \b escape is click's marker to not rewrap the example.
+    An MCP host starts the server. Run in a terminal, the command prints
+    the configuration that adds it to a host.
+    """
+    if os.isatty(0):
+        safe_path = ["-P"] if sys.version_info >= (3, 11) else []
+        server = {
+            "command": sys.executable,
+            "args": [*safe_path, "-m", "wandb", "leet", "mcp"],
+        }
+        click.echo(
+            "wandb leet mcp is an MCP server: an MCP host starts it and talks to"
+            " it over stdin and stdout.\nTo add it to a host, put this in the"
+            " host's MCP configuration:\n\n"
+            + json.dumps({"mcpServers": {"wandb-leet": server}}, indent=2)
+        )
+        return
+
     settings = wandb_setup.singleton().settings
     args = _base_args("mcp")
     if "--base-url" not in args:
