@@ -1,6 +1,8 @@
-# We don't use the buf CLI yet, but this file allows buf-lsp to
-# correctly resolve import paths, improving the IDE experience.
 version: v2
+
+# Released SDKs persist these messages in .wandb files.
+breaking:
+  use: [WIRE]
 
 lint:
   except:
