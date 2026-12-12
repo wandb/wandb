@@ -27,6 +27,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `wandb leet system` prints the system metrics of a run (CPU, memory, GPU, disk, network) from its local `.wandb` file as one JSON object: the samples over time, or with `--bins N` their min, max, average and last value per bin with each metric's title and unit. `--keys 'system.gpu.*'`, `--since 10m` and `--last N` select samples (@dmitryduev in https://github.com/wandb/wandb/pull/13237)
 - `wandb leet session` steers the LEET a user has open on a wandb directory, so a script or an agent can show what it found: `wandb leet session runs.select --params '{"filter": "cfg.lr>=0.001"}'` selects runs, `filter.set`, `metrics.focus`, `step.goto` and `runs.open` set a filter, focus a chart, put the crosshair on a step and open a run, `action` presses a key binding by name, and `status` reports what LEET shows (@dmitryduev in https://github.com/wandb/wandb/pull/13238)
 - `wandb leet runs`, `wandb leet summary` and `wandb leet console` accept the URL of a W&B project or run and read it from the W&B server, so the same JSON works for local and remote runs (@dmitryduev in https://github.com/wandb/wandb/pull/13241)
+- `wandb leet history` accepts the URL of a W&B run and reads its metrics from the W&B server (@dmitryduev in https://github.com/wandb/wandb/pull/13242)
 
 ### Changed
 
