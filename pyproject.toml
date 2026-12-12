@@ -121,6 +121,15 @@ eval-table = [ # wandb.EvalTable support (private testing only)
 # dependencies (and probably make weave support moviepy>=2).
 eval-table-video-support = ["weave[video_support]>=0.52.41"]
 
+[tool.uv]
+# The ty hook runs `uv check`, which resolves every extra. For packages without
+# a source distribution, require wheels for CI and common development platforms.
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64' and platform_python_implementation == 'CPython'",
+    "sys_platform == 'win32' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython'",
+]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
