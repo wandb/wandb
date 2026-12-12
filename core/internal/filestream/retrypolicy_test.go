@@ -457,7 +457,7 @@ func (s *featuresTestServer) setFailStatus(status int) {
 //
 // Filestream loads the features at start to check for summary deltas, and
 // Start waits for that load. A 404 fails it without retries, whereas a
-// retried failure would hold Start for summaryDeltaQueryTimeout.
+// retried failure would hold Start for startupQueryTimeout.
 //
 // It must be called before the filestream starts.
 func (s *featuresTestServer) failStartupLoad() {

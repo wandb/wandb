@@ -30,9 +30,8 @@ const (
 	defaultHeartbeatInterval = 30 * time.Second
 	defaultTransmitInterval  = 15 * time.Second
 
-	// How long to wait for the backend to say whether it accepts
-	// incremental summaries before sending full summaries.
-	summaryDeltaQueryTimeout = 10 * time.Second
+	// How long to wait for filestream capability checks before uploading.
+	startupQueryTimeout = 10 * time.Second
 
 	// Maximum line length for filestream jsonl files, imposed by the back-end.
 	//
@@ -137,6 +136,7 @@ type fileStream struct {
 	// incremental summaries.
 	graphqlClient graphql.Client
 
+	typedHistoryEnabled bool
 	// The client for making API requests.
 	apiClient api.RetryableClient
 	baseURL   *url.URL
@@ -293,6 +293,9 @@ func (fs *fileStream) Start(
 	)
 
 	state := fs.fetchInitialState(entity, project, offsetMap)
+	if fs.typedHistoryEnabled {
+		fs.stats.SetWireEncoding(filestreamstats.WireEncodingProtoV1)
+	}
 	transmitChan := fs.startProcessingUpdates(fs.processChan)
 	feedbackChan := fs.startTransmitting(transmitChan, state)
 	fs.startProcessingFeedback(feedbackChan, fs.feedbackWait)
