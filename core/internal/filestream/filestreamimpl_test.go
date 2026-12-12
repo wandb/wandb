@@ -118,14 +118,16 @@ func TestFetchInitialState_SummaryDelta(t *testing.T) {
 	}
 }
 
-func TestFetchInitialState_SlowFeatureLookupFallsBackToFull(t *testing.T) {
+func TestFetchInitialState_SlowFeatureLookupFallsBackToFullAndJSONL(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client := gqlmock.NewMockClient()
 		client.StubMatchHang(gqlmock.WithOpName("ServerFeaturesQuery"))
 		logger := observabilitytest.NewTestLogger(t)
 		fs := &fileStream{
 			beforeRunEndCtx: t.Context(),
-			settings:        settings.New(),
+			settings: settings.From(&spb.Settings{
+				XFileStreamHistoryEncoding: wrapperspb.String("proto+v1"),
+			}),
 			logger:          logger,
 			graphqlClient:   client,
 			featureProvider: featurechecker.New(client, logger),
@@ -134,7 +136,8 @@ func TestFetchInitialState_SlowFeatureLookupFallsBackToFull(t *testing.T) {
 		start := time.Now()
 		state := fs.fetchInitialState("entity", "project", nil)
 		assert.False(t, state.IncrementalSummaries)
-		assert.Equal(t, summaryDeltaQueryTimeout, time.Since(start))
+		assert.False(t, fs.typedHistoryEnabled)
+		assert.Equal(t, startupQueryTimeout, time.Since(start))
 		assert.Len(t, client.AllRequests(), 1)
 	})
 }

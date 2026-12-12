@@ -64,14 +64,15 @@ func (fs *fileStream) startProcessingUpdates(
 	return requests
 }
 
-// fetchInitialState returns the state for starting to transmit.
-//
-// It asks the backend whether to send incremental summaries.
+// fetchInitialState negotiates typed history and returns the initial transmit state.
 func (fs *fileStream) fetchInitialState(
 	entity string,
 	project string,
 	initialOffsets FileStreamOffsetMap,
 ) *FileStreamState {
+	ctx, cancel := context.WithTimeout(fs.beforeRunEndCtx, startupQueryTimeout)
+	defer cancel()
+
 	state := &FileStreamState{
 		MaxRequestSizeBytes: max(
 			int(fs.settings.GetFileStreamMaxBytes()),
@@ -81,7 +82,7 @@ func (fs *fileStream) fetchInitialState(
 			int(fs.settings.GetFileStreamMaxLineBytes()),
 			defaultMaxFileLineBytes,
 		),
-		IncrementalSummaries: fs.acceptsSummaryDelta(entity, project),
+		IncrementalSummaries: fs.acceptsSummaryDelta(ctx, entity, project),
 	}
 
 	if initialOffsets != nil {
@@ -91,6 +92,10 @@ func (fs *fileStream) fetchInitialState(
 		state.ConsoleLineOffset = initialOffsets[OutputChunk]
 	}
 
+	fs.typedHistoryEnabled = fs.settings.IsFileStreamHistoryProtoV1() &&
+		ctx.Err() == nil &&
+		fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_PROTO_V1) &&
+		ctx.Err() == nil
 	return state
 }
 
@@ -98,14 +103,7 @@ func (fs *fileStream) fetchInitialState(
 // summaries for the project.
 //
 // Returns false if this cannot be determined.
-func (fs *fileStream) acceptsSummaryDelta(entity, project string) bool {
-	// Uploads wait for the answer, so don't let retries hold them up.
-	ctx, cancel := context.WithTimeout(
-		fs.beforeRunEndCtx,
-		summaryDeltaQueryTimeout,
-	)
-	defer cancel()
-
+func (fs *fileStream) acceptsSummaryDelta(ctx context.Context, entity, project string) bool {
 	if !fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_SUMMARY_DELTA) {
 		return false
 	}
