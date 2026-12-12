@@ -101,11 +101,11 @@ func decodeCursor(s string, c any) error {
 	return nil
 }
 
-// queryRunFile returns the one .wandb file a query names: runFile when
+// QueryRunFile returns the one .wandb file a query names: runFile when
 // given, else wandbDir itself when it is a file, else the .wandb file of
 // the run directory wandbDir names, else "". A wandbDir that is neither a
 // directory nor a regular .wandb file is a bad_request error.
-func queryRunFile(wandbDir, runFile string) (string, error) {
+func QueryRunFile(wandbDir, runFile string) (string, error) {
 	if runFile != "" {
 		return runFile, nil
 	}
@@ -122,10 +122,10 @@ func queryRunFile(wandbDir, runFile string) (string, error) {
 }
 
 // resolveQueryRun returns the .wandb file a query reads: the one
-// queryRunFile names, else the run in wandbDir that run names by its
+// QueryRunFile names, else the run in wandbDir that run names by its
 // directory, its ID or its display name, else the newest run in wandbDir.
 func resolveQueryRun(wandbDir, runFile, run string) (string, error) {
-	runFile, err := queryRunFile(wandbDir, runFile)
+	runFile, err := QueryRunFile(wandbDir, runFile)
 	if err != nil {
 		return "", err
 	}

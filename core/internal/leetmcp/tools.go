@@ -101,6 +101,16 @@ var tools = []tool{
 		readOnly: true,
 		run:      perRun(leet.QuerySystem),
 	},
+	{
+		name: "leet_session",
+		description: "Steer the LEET a user has open on a wandb directory: select, pin or" +
+			" open runs, set a filter, focus a chart, put the crosshair on a step, press a" +
+			" key binding by name, or report what it shows with status. Fails with" +
+			" no_session when no LEET shows the directory.",
+		options:  sessionOptions{},
+		required: []string{"method"},
+		run:      runSession,
+	},
 }
 
 // followInputs are the options of the follow mode of a verb, which a tool
@@ -110,6 +120,16 @@ var followInputs = []string{"follow", "idle_timeout"}
 // pathDoc documents the path input of every tool.
 const pathDoc = "A wandb directory, run directory or .wandb file. Defaults to the wandb" +
 	" directory under $WANDB_DIR or the working directory."
+
+// controlMethod is a method of the control channel, for the method enum of
+// the leet_session schema.
+type controlMethod string
+
+// sessionOptions are the inputs of leet_session besides path.
+type sessionOptions struct {
+	Method controlMethod   `json:"method" doc:"What LEET should do or report."`
+	Params json.RawMessage `json:"params" doc:"The parameters of the method as an object, e.g. {\"filter\": \"cfg.lr>=0.001\"} for runs.select."`
+}
 
 // source is the run a tool call reads: the path of its wandb directory, run
 // directory or .wandb file, and the run selected within a directory.
@@ -210,6 +230,57 @@ func perRun[Q any](
 	}
 }
 
+// runSession sends a request to the LEET showing the wandb directory of
+// the path and writes its result. An error reply is a bad_request, or
+// not_available while LEET waits for user input.
+func runSession(args json.RawMessage, w io.Writer) error {
+	var o sessionOptions
+	src, err := decodeArguments(args, &o, false)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(src.path); err != nil {
+		return err
+	}
+	file, err := leet.QueryRunFile(src.path, "")
+	if err != nil {
+		return err
+	}
+	if file != "" {
+		src.path = filepath.Dir(filepath.Dir(file))
+	}
+	if len(o.Params) == 0 {
+		o.Params = json.RawMessage("{}")
+	}
+	request, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": o.Method, "params": o.Params,
+	})
+	var reply bytes.Buffer
+	err = leet.SessionRequest(src.path, string(request), &reply)
+	if err != nil && !errors.Is(err, leet.ErrSessionReplyError) {
+		return err
+	}
+	var parsed struct {
+		Result json.RawMessage    `json:"result"`
+		Error  *leet.ControlError `json:"error"`
+	}
+	if err := json.Unmarshal(reply.Bytes(), &parsed); err != nil {
+		return err
+	}
+	if parsed.Error != nil {
+		code := "bad_request"
+		switch parsed.Error.Code {
+		case -32000:
+			code = "internal"
+		case -32001:
+			code = "not_available"
+		}
+		return &leet.QueryError{Code: code, Message: parsed.Error.Message}
+	}
+	_, err = w.Write(parsed.Result)
+	return err
+}
+
 // listTools returns the result of tools/list.
 func listTools() map[string]any {
 	list := make([]any, 0, len(tools))
@@ -263,6 +334,10 @@ func property(f reflect.StructField) map[string]any {
 		p["type"] = "boolean"
 	case reflect.TypeFor[[]string]():
 		p["type"], p["items"] = "array", map[string]any{"type": "string"}
+	case reflect.TypeFor[json.RawMessage]():
+		p["type"] = "object"
+	case reflect.TypeFor[controlMethod]():
+		p["type"], p["enum"] = "string", leet.ControlMethods
 	default:
 		panic(fmt.Sprintf("leetmcp: no JSON schema for %s %s", f.Name, f.Type))
 	}

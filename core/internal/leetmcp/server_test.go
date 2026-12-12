@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wandb/wandb/core/internal/leet"
 	"github.com/wandb/wandb/core/internal/leetmcp"
 	"github.com/wandb/wandb/core/internal/transactionlog"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
@@ -87,6 +88,12 @@ func TestServe_LegacyHandshake(t *testing.T) {
 	runs := byName["leet_runs"]["inputSchema"].(map[string]any)
 	assert.NotContains(t, runs["properties"], "run")
 	assert.NotContains(t, runs, "required")
+
+	session := byName["leet_session"]["inputSchema"].(map[string]any)
+	method := session["properties"].(map[string]any)["method"].(map[string]any)
+	assert.ElementsMatch(t, leet.ControlMethods, method["enum"])
+	assert.Equal(t, []any{"method"}, session["required"])
+	assert.Equal(t, false, byName["leet_session"]["annotations"].(map[string]any)["readOnlyHint"])
 }
 
 func TestServe_ToolsCall(t *testing.T) {
@@ -142,6 +149,28 @@ func TestServe_ToolsCall(t *testing.T) {
 
 	res = call(map[string]any{"keys": "loss"})
 	assert.Equal(t, "keys has the wrong type", res["structuredContent"].(map[string]any)["message"])
+}
+
+func TestServe_SessionPath(t *testing.T) {
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	wandbDir := filepath.Join(tmp, "wandb")
+	runDir := filepath.Join(wandbDir, "run-20260611_143629-7pkb4mck")
+	require.NoError(t, os.MkdirAll(runDir, 0o755))
+	require.NoError(t, os.Symlink(runDir, filepath.Join(wandbDir, "latest-run")))
+
+	call := func(path string) map[string]any {
+		args, _ := json.Marshal(map[string]any{"path": path, "method": "status"})
+		resps := serve(t, `{"jsonrpc":"2.0","id":1,"method":"tools/call",`+
+			`"params":{"name":"leet_session","arguments":`+string(args)+`}}`)
+		require.Len(t, resps, 1)
+		return result(t, resps[0])["structuredContent"].(map[string]any)
+	}
+
+	res := call(filepath.Join(wandbDir, "latest-run"))
+	assert.Equal(t, "no_session", res["error"])
+	assert.Contains(t, res["message"], `"`+wandbDir+`"`)
+	assert.Equal(t, "path_not_found", call(filepath.Join(wandbDir, "nope"))["error"])
 }
 
 func TestServe_ParseErrorThenContinues(t *testing.T) {
