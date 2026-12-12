@@ -128,18 +128,18 @@ func TestHistoryEncodingTelemetry(t *testing.T) {
 			}
 
 			downgrades := proxy.FindMetrics(filestreamstats.MetricDowngradeCount)
-			if tc.reject {
-				require.Len(t, downgrades, 1)
-				assert.Equal(t, "415", downgrades[0].Attributes["rejection_status"])
-				assert.Equal(t, int64(1), downgrades[0].Value)
-				_, ok := proxy.FindMetricWith(filestreamstats.MetricRequestCount, map[string]string{
-					"wire_encoding":  "proto_v1",
-					"request_result": "error",
-				})
-				assert.True(t, ok, "rejected protobuf request")
-			} else {
+			if !tc.reject {
 				assert.Empty(t, downgrades)
+				return
 			}
+			require.Len(t, downgrades, 1)
+			assert.Equal(t, "415", downgrades[0].Attributes["rejection_status"])
+			assert.Equal(t, int64(1), downgrades[0].Value)
+			_, ok = proxy.FindMetricWith(filestreamstats.MetricRequestCount, map[string]string{
+				"wire_encoding":  "proto_v1",
+				"request_result": "error",
+			})
+			assert.True(t, ok, "rejected protobuf request")
 		})
 	}
 }
