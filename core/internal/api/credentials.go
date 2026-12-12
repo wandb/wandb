@@ -176,8 +176,6 @@ func (c *apiKeyCredentialProvider) WrapHTTP(
 	send httplayers.HTTPDoFunc,
 ) httplayers.HTTPDoFunc {
 	return func(req *http.Request) (*http.Response, error) {
-		// Clone so that retries and redirects of req do not inherit the header.
-		req = req.Clone(req.Context())
 		_ = c.apply(req)
 		return send(req)
 	}
@@ -685,8 +683,6 @@ func (c *oauth2CredentialProvider) WrapHTTP(
 	send httplayers.HTTPDoFunc,
 ) httplayers.HTTPDoFunc {
 	return func(req *http.Request) (*http.Response, error) {
-		// Clone so that retries and redirects of req do not inherit the header.
-		req = req.Clone(req.Context())
 		err := c.apply(req)
 		if err != nil {
 			return nil, httplayers.URLError(req, err)
