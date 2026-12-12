@@ -23,7 +23,7 @@ from wandb.env import error_reporting_enabled, is_debug
 from wandb.errors import AuthenticationError, UsageError, WandbCoreNotAvailableError
 from wandb.sdk import wandb_setup
 from wandb.sdk.lib import urls, wbauth
-from wandb.util import get_core_path
+from wandb.util import api_to_app_url, get_core_path
 
 
 class DefaultCommandGroup(click.Group):
@@ -692,8 +692,7 @@ def mcp() -> None:
     args = _base_args("mcp")
     if "--base-url" not in args:
         args.extend(["--base-url", settings.base_url])
-    app_urls = _app_urls(settings.base_url, settings.app_url)
-    args.extend(["--app-urls", ",".join(app_urls)])
+    args.extend(["--app-urls", ",".join(_app_urls(settings.base_url))])
 
     # wandb-core gets an API key only when authentication accepts one for
     # the server.
@@ -1022,13 +1021,14 @@ def _create_remote_launch_config(
     return RemoteLaunchConfig(remote_url=remote_url, api_key=auth.api_key)
 
 
-def _app_urls(base_url: str, app_url: str) -> list[str]:
+def _app_urls(base_url: str) -> list[str]:
     """The URL prefixes whose pages name the API server at base_url.
 
-    They are the server's app URL, which starts the links the SDK prints,
-    and the other addresses of a W&B deployment behind CoreWeave Forge.
+    They are the app URL that belongs to base_url, which starts the links
+    the SDK prints, and the other addresses of a W&B deployment behind
+    CoreWeave Forge. An app URL from a settings file is not one of them.
     """
-    prefixes = [app_url.rstrip("/")]
+    prefixes = [api_to_app_url(base_url)]
     if base_url in (urls.DEFAULT_BASE_URL, "https://api.wandb.ai"):
         prefixes.append("https://wandb.ai")
     if host := urls.forge_host(base_url):

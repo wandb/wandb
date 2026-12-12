@@ -19,7 +19,6 @@ def core_calls(monkeypatch) -> list[list[str]]:
 
     class _StubSettings:
         base_url = _BASE_URL
-        app_url = "https://forge.coreweave.com/wandb"
         _offline = False
         _noop = False
         login_timeout = None
@@ -110,7 +109,6 @@ def test_mcp_execs_core(runner, core_calls):
     settings = leet.wandb_setup.singleton().settings
     assert runner.invoke(cli.cli, ["leet", "mcp"]).exit_code == 0
     settings.base_url = "https://api.acme.invalid"
-    settings.app_url = "https://app.acme.invalid/"
     assert runner.invoke(cli.cli, ["leet", "mcp"]).exit_code == 0
 
     core = ["wandb-core", "mcp", "--base-url"]
