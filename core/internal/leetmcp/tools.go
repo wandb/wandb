@@ -76,7 +76,8 @@ var tools = []tool{
 		name: "leet_summary",
 		description: "A run's state, exit code, last step, latest metrics, config, the keys" +
 			" it logged with their count, last value and last step, and its last 50" +
-			" console lines as JSON, from a local file or a W&B run URL.",
+			" console lines as JSON, from a local file or a W&B run URL. For a URL," +
+			" exit_code and history_keys are null.",
 		options:  leet.SummaryQuery{},
 		perRun:   true,
 		readOnly: true,
@@ -314,7 +315,11 @@ func runSession(_ *server, args json.RawMessage, w io.Writer) error {
 	if _, err := os.Stat(src.path); err != nil {
 		return err
 	}
-	if file := leet.QueryRunFile(src.path, ""); file != "" {
+	file, err := leet.QueryRunFile(src.path, "")
+	if err != nil {
+		return err
+	}
+	if file != "" {
 		src.path = filepath.Dir(filepath.Dir(file))
 	}
 	if len(o.Params) == 0 {

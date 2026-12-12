@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+from unittest import mock
 
 import pytest
 from wandb.cli import cli, leet
@@ -105,11 +106,24 @@ def test_leet_offline_disables_telemetry(
 
 
 def test_mcp_execs_core(runner, core_calls):
-    result = runner.invoke(cli.cli, ["leet", "mcp"])
+    settings = leet.wandb_setup.singleton().settings
+    assert runner.invoke(cli.cli, ["leet", "mcp"]).exit_code == 0
+    settings.base_url = "https://api.acme.invalid"
+    assert runner.invoke(cli.cli, ["leet", "mcp"]).exit_code == 0
 
-    assert result.exit_code == 0
+    core = ["wandb-core", "mcp", "--base-url"]
+    forge = "https://forge.coreweave.com"
+    app_urls = [
+        f"{forge}/wandb",
+        "https://wandb.ai",
+        f"{forge}/api/wandb",
+        forge,
+        "https://api.forge.coreweave.com",
+        "https://api.wandb.ai",
+    ]
     assert core_calls == [
-        ["wandb-core", "mcp", "--base-url", _BASE_URL, "--app-urls", "https://wandb.ai"]
+        [*core, _BASE_URL, "--app-urls", ",".join(app_urls)],
+        [*core, settings.base_url, "--app-urls", "https://app.acme.invalid"],
     ]
 
 
@@ -146,6 +160,15 @@ def test_mcp_passes_the_api_key_only_when_found(runner, core_calls, monkeypatch)
     )
     assert envs[0]["WANDB_API_KEY"] == key
     assert "WANDB_API_KEY" not in envs[1]
+
+    monkeypatch.setenv("WANDB_API_KEY", "rejected")
+    monkeypatch.setattr(
+        leet.wbauth,
+        "authenticate_session",
+        mock.Mock(side_effect=leet.AuthenticationError("rejected")),
+    )
+    assert runner.invoke(cli.cli, ["leet", "mcp"]).exit_code == 0
+    assert "WANDB_API_KEY" not in envs[2]
 
 
 def test_leet_summary_hands_a_url_to_core(runner, core_calls, monkeypatch):
