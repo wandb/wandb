@@ -19,7 +19,6 @@ import (
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/wboperation"
-	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
 const (
@@ -31,9 +30,8 @@ const (
 	defaultHeartbeatInterval = 30 * time.Second
 	defaultTransmitInterval  = 15 * time.Second
 
-	// How long to wait for the backend to say whether it accepts
-	// incremental summaries before sending full summaries.
-	summaryDeltaQueryTimeout = 10 * time.Second
+	// How long to wait for filestream capability checks before uploading.
+	startupQueryTimeout = 10 * time.Second
 
 	// Maximum line length for filestream jsonl files, imposed by the back-end.
 	//
@@ -295,10 +293,6 @@ func (fs *fileStream) Start(
 	)
 
 	state := fs.fetchInitialState(entity, project, offsetMap)
-	fs.typedHistoryEnabled = fs.settings.IsFileStreamHistoryProtoV1() &&
-		fs.featureProvider.Enabled(
-			fs.beforeRunEndCtx, spb.ServerFeature_FILESTREAM_PROTO_V1,
-		)
 	transmitChan := fs.startProcessingUpdates(fs.processChan)
 	feedbackChan := fs.startTransmitting(transmitChan, state)
 	fs.startProcessingFeedback(feedbackChan, fs.feedbackWait)
