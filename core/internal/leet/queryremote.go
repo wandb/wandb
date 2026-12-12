@@ -331,6 +331,7 @@ func queryRemoteSummary(
 	if step := maxStepFromSummary(info.runSummary); step >= 0 {
 		out["step"] = step
 	}
+	out["warnings"] = append(out["warnings"].([]string), capSummaryStrings(out)...)
 	return encodeJSON(w, out, "")
 }
 

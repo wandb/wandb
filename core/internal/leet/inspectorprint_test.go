@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -416,4 +417,11 @@ func TestQuerySummary(t *testing.T) {
 		"stats.count": map[string]any{"count": 1.0, "last": 4.0, "last_step": 1.0},
 	}, some["history_keys"])
 	assert.Equal(t, []any{`no key matches "nope"`}, some["warnings"])
+
+	long := strings.Repeat("é", 3000)
+	path = txnlogtest.WandbFile(t, records[0],
+		summaryRecord(&spb.SummaryItem{Key: "prompt", ValueJson: `"` + long + `"`}))
+	cut := querySummary(leet.SummaryQuery{})
+	assert.Equal(t, long[:2048]+"... (6000 bytes)", cut["summary"].(map[string]any)["prompt"])
+	assert.Equal(t, []any{"strings cut to their first 2048 bytes: 1"}, cut["warnings"])
 }
