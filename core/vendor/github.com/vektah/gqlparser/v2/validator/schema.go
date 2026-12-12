@@ -9,6 +9,8 @@ import (
 	. "github.com/vektah/gqlparser/v2/ast" //nolint:staticcheck // bad, yeah
 	"github.com/vektah/gqlparser/v2/gqlerror"
 	"github.com/vektah/gqlparser/v2/parser"
+	"github.com/vektah/gqlparser/v2/validator/core"
+	"github.com/vektah/gqlparser/v2/validator/internal/literal"
 )
 
 func LoadSchema(inputs ...*Source) (*Schema, error) {
@@ -423,7 +425,7 @@ func validateDirective(schema *Schema, def *DirectiveDefinition) *gqlerror.Error
 		return err
 	}
 
-	return validateArgs(schema, def.Arguments, def)
+	return validateArgs(schema, defaultOwner{directive: def.Name}, def.Arguments, def)
 }
 
 func validateDefinition(schema *Schema, def *Definition) *gqlerror.Error {
@@ -438,6 +440,14 @@ func validateDefinition(schema *Schema, def *Definition) *gqlerror.Error {
 		if err := validateInputFieldNames(field.DefaultValue); err != nil {
 			return err
 		}
+		if err := validateDefaultValue(
+			schema,
+			defaultOwner{typeName: def.Name, field: field.Name},
+			field.Type,
+			field.DefaultValue,
+		); err != nil {
+			return err
+		}
 		if dup := duplicateArg(field.Arguments); dup != nil {
 			return gqlerror.ErrorPosf(
 				dup.Position,
@@ -447,7 +457,12 @@ func validateDefinition(schema *Schema, def *Definition) *gqlerror.Error {
 				dup.Name,
 			)
 		}
-		if err := validateArgs(schema, field.Arguments, nil); err != nil {
+		if err := validateArgs(
+			schema,
+			defaultOwner{typeName: def.Name, field: field.Name},
+			field.Arguments,
+			nil,
+		); err != nil {
 			return err
 		}
 		wantDirLocation := LocationFieldDefinition
@@ -573,6 +588,28 @@ func validateDefinition(schema *Schema, def *Definition) *gqlerror.Error {
 				}
 			}
 		}
+		// A oneOf value sets exactly one field, so no field can be required or defaulted.
+		// https://spec.graphql.org/September2025/#sec-Input-Objects.Type-Validation
+		if def.Directives.ForName("oneOf") != nil {
+			for _, field := range def.Fields {
+				if field.Type.NonNull {
+					return gqlerror.ErrorPosf(
+						field.Type.Position,
+						"OneOf input field %s.%s must be nullable.",
+						def.Name,
+						field.Name,
+					)
+				}
+				if field.DefaultValue != nil {
+					return gqlerror.ErrorPosf(
+						field.Position,
+						"OneOf input field %s.%s cannot have a default value.",
+						def.Name,
+						field.Name,
+					)
+				}
+			}
+		}
 	case Union:
 		if len(def.Types) == 0 {
 			return gqlerror.WrapPos(
@@ -648,7 +685,12 @@ func validateDefinition(schema *Schema, def *Definition) *gqlerror.Error {
 
 func validateTypeRef(schema *Schema, typ *Type) *gqlerror.Error {
 	if schema.Types[typ.Name()] == nil {
-		return gqlerror.ErrorPosf(typ.Position, "Undefined type %s.", typ.Name())
+		// Point at the name itself, not the list brackets around it, like graphql-js.
+		named := typ
+		for named.Elem != nil {
+			named = named.Elem
+		}
+		return gqlerror.ErrorPosf(named.Position, "Undefined type %s.", typ.Name())
 	}
 	return nil
 }
@@ -669,6 +711,7 @@ func duplicateArg(args ArgumentDefinitionList) *ArgumentDefinition {
 
 func validateArgs(
 	schema *Schema,
+	owner defaultOwner,
 	args ArgumentDefinitionList,
 	currentDirective *DirectiveDefinition,
 ) *gqlerror.Error {
@@ -681,6 +724,16 @@ func validateArgs(
 			return err
 		}
 		if err := validateInputFieldNames(arg.DefaultValue); err != nil {
+			return err
+		}
+		argOwner := owner
+		argOwner.arg = arg.Name
+		if err := validateDefaultValue(
+			schema,
+			argOwner,
+			arg.Type,
+			arg.DefaultValue,
+		); err != nil {
 			return err
 		}
 		def := schema.Types[arg.Type.Name()]
@@ -832,9 +885,76 @@ func validateInputFieldNames(value *Value) *gqlerror.Error {
 	return nil
 }
 
+// defaultOwner names the input field or argument a default value belongs to. It is a value
+// rather than a string so that the name is only built when a default is invalid.
+type defaultOwner struct {
+	typeName  string // type that declares field; "" for a directive argument
+	field     string // the input field, or the field the argument belongs to
+	directive string // directive the argument belongs to; "" otherwise
+	arg       string // argument name; "" for an input field
+}
+
+// String formats the owner as graphql-js does: "Bar.value" for an input field,
+// "Query.f(arg:)" for a field argument and "@bar(arg:)" for a directive argument.
+func (o defaultOwner) String() string {
+	var name string
+	if o.directive != "" {
+		name = "@" + o.directive
+	} else {
+		name = o.typeName + "." + o.field
+	}
+	if o.arg != "" {
+		name += "(" + o.arg + ":)"
+	}
+	return name
+}
+
+// validateDefaultValue checks a schema default value with the same literal checks the
+// ValuesOfCorrectType rule applies to values in operations, so a default is held to the same
+// input coercion rules as a value a client sends.
+//
+// Requires: typ names a defined type; validateTypeRef has already run.
+// Ensures:  returns nil when value is nil, valid, or typed by something other than an input type
+// (validateArgs and validateDefinition report those); otherwise the first error, at the
+// offending value and prefixed with "<owner> has invalid default value: ". value is only read.
+func validateDefaultValue(
+	schema *Schema,
+	owner defaultOwner,
+	typ *Type,
+	value *Value,
+) *gqlerror.Error {
+	if value == nil {
+		return nil
+	}
+	def := schema.Types[typ.Name()]
+	if !def.IsInputType() {
+		return nil
+	}
+
+	// Schema validation stops at the first error, so later ones are not kept. graphql-js 17
+	// suggests enum values and field names for defaults as it does for operations.
+	const suggest = true
+	var first *gqlerror.Error
+	literal.Check(schema, typ, value, suggest, func(options ...core.ErrorOption) {
+		if first != nil {
+			return
+		}
+		first = &gqlerror.Error{}
+		for _, o := range options {
+			o(first)
+		}
+	})
+	if first == nil {
+		return nil
+	}
+
+	first.Message = owner.String() + " has invalid default value: " + first.Message
+	return first
+}
+
 func validateImplements(schema *Schema, def *Definition, intfName string) *gqlerror.Error {
 	// see validation rules at the bottom of
-	// https://spec.graphql.org/October2021/#sec-Objects
+	// https://spec.graphql.org/September2025/#sec-Objects
 	intf := schema.Types[intfName]
 	if intf == nil {
 		return gqlerror.ErrorPosf(def.Position, "Undefined type %s.", strconv.Quote(intfName))
@@ -884,7 +1004,7 @@ func validateImplements(schema *Schema, def *Definition, intfName string) *gqler
 				)
 			}
 
-			if !requiredArg.Type.IsCompatible(foundArg.Type) {
+			if !isEqualType(requiredArg.Type, foundArg.Type) {
 				return gqlerror.ErrorPosf(
 					foundArg.Position,
 					`For %s to implement %s the field %s must have the same arguments but %s has the wrong type.`,
@@ -907,6 +1027,14 @@ func validateImplements(schema *Schema, def *Definition, intfName string) *gqler
 					foundArgs.Name,
 				)
 			}
+		}
+		if foundField.Directives.ForName("deprecated") != nil &&
+			requiredField.Directives.ForName("deprecated") == nil {
+			return gqlerror.ErrorPosf(
+				foundField.Position,
+				`Field %s.%s is deprecated, but interface field %s.%s is not.`,
+				def.Name, foundField.Name, intf.Name, requiredField.Name,
+			)
 		}
 	}
 	return validateTypeImplementsAncestors(schema, def, intfName)
@@ -962,6 +1090,19 @@ func isCovariant(schema *Schema, required, actual *Type) bool {
 	}
 
 	return isCovariant(schema, required.Elem, actual.Elem)
+}
+
+// isEqualType reports whether a and b are the same type, including every list
+// and non-null wrapper. Interface field arguments are invariant, so an
+// implementation must use exactly the same type for each of them.
+func isEqualType(a, b *Type) bool {
+	if a.NonNull != b.NonNull || a.NamedType != b.NamedType {
+		return false
+	}
+	if a.Elem == nil || b.Elem == nil {
+		return a.Elem == nil && b.Elem == nil
+	}
+	return isEqualType(a.Elem, b.Elem)
 }
 
 func validateName(pos *Position, name string) *gqlerror.Error {
