@@ -20,7 +20,7 @@ from typing_extensions import Never
 
 from wandb.analytics import get_telemetry_recorder
 from wandb.env import error_reporting_enabled, is_debug
-from wandb.errors import WandbCoreNotAvailableError
+from wandb.errors import AuthenticationError, UsageError, WandbCoreNotAvailableError
 from wandb.sdk import wandb_setup
 from wandb.sdk.lib import urls, wbauth
 from wandb.util import get_core_path
@@ -80,7 +80,7 @@ def leet() -> None:
         wandb leet symon              View live local system metrics
         wandb leet inspect [PATH]     Browse the raw records in a .wandb log
         wandb leet inspect --summary  Print the latest run's state and metrics
-        wandb leet runs [PATH]        List the runs of a wandb directory as JSON
+        wandb leet runs [PATH]        List the runs of a directory or project as JSON
         wandb leet history --keys K   Print a run's metric series as JSON
         wandb leet summary [PATH]     Print a run's state, metrics and console as JSON
         wandb leet console --last 50  Print the last console lines of a run as JSON
@@ -236,7 +236,7 @@ def runs(
     summary_keys: str = "",
     limit: int | None = None,
 ) -> None:
-    """List the runs of a wandb directory as JSON.
+    """List the runs of a wandb directory or a W&B project as JSON.
 
     Prints one JSON object with how many runs are in each state and the
     runs newest first: each run's ID, name, project, state, exit code, last
@@ -250,10 +250,11 @@ def runs(
         wandb leet runs --state failed,crashed
         wandb leet runs --summary-keys 'val/loss,train/*'
         wandb leet runs ./wandb/run-20260623_234844-2w7tm747
+        wandb leet runs https://wandb.ai/<entity>/<project>
 
-    PATH can be a wandb directory, or a run directory or a .wandb file to
-    list that one run. If PATH is not provided, the configured wandb
-    directory is used.
+    PATH can be a wandb directory, a run directory or a .wandb file to list
+    that one run, or the URL of a W&B project to list its runs from the
+    server. If PATH is not provided, the configured wandb directory is used.
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
     launch_query(
         "runs",
@@ -789,7 +790,10 @@ def _run_core(args: list[str], env: dict[str, str] | None = None) -> Never:
 def launch(path: str | None, pprof: str) -> Never:
     """Launch the LEET TUI."""
     if path is not None and (path.startswith("https://") or path.startswith("http://")):
-        config = _create_remote_launch_config(path)
+        try:
+            config = _create_remote_launch_config(path)
+        except (ValueError, UsageError, AuthenticationError) as e:
+            _fatal(str(e))
     else:
         config = _resolve_path(path)
 
@@ -839,18 +843,18 @@ def launch_inspect(
 def launch_query(
     command: str, path: str | None, **flags: str | int | bool | None
 ) -> Never:
-    """Run a wandb-core leet query command on a local run.
+    """Run a wandb-core leet query command on a local run or a W&B URL.
 
     Each flag is passed to wandb-core under its own name with underscores
     replaced by dashes; flags that are unset, empty or False are left out.
     """
+    env = None
     if path is not None and path.startswith(("https://", "http://")):
-        _fatal(f"`wandb leet {command}` requires a local .wandb file.")
-    if path and not os.path.exists(path):
-        _fatal_json("path_not_found", f"path does not exist: {path}")
-    if path and os.path.isfile(path) and not path.endswith(".wandb"):
-        _fatal_json("bad_request", f"not a .wandb file: {path}")
-    config = _resolve_path(path)
+        if command in ("history", "system"):
+            _fatal(f"`wandb leet {command}` requires a local .wandb file.")
+        source_args, env = _remote_query_source(path, flags)
+    else:
+        source_args = _local_query_source(path)
 
     args = _base_args(command)
     for name, value in flags.items():
@@ -861,9 +865,34 @@ def launch_query(
             args.append(flag)
         else:
             args.extend([flag, str(value)])
-    args.extend(_get_local_launch_args(config))
+    args.extend(source_args)
 
-    _run_core(args)
+    _run_core(args, env)
+
+
+def _remote_query_source(
+    path: str, flags: dict[str, str | int | bool | None]
+) -> tuple[list[str], dict[str, str]]:
+    """The source arguments and environment of a query on a W&B URL."""
+    if flags.get("run"):
+        _fatal_json("bad_request", "run cannot be used with a URL")
+    try:
+        remote = _create_remote_launch_config(path, prompt=False)
+    except ValueError as e:
+        _fatal_json("bad_request", str(e))
+    except (UsageError, AuthenticationError) as e:
+        _fatal_json("not_available", str(e))
+    env = os.environ | {"WANDB_API_KEY": remote.api_key}
+    return _get_remote_launch_args(remote), env
+
+
+def _local_query_source(path: str | None) -> list[str]:
+    """The source arguments of a query on a local run."""
+    if path and not os.path.exists(path):
+        _fatal_json("path_not_found", f"path does not exist: {path}")
+    if path and os.path.isfile(path) and not path.endswith(".wandb"):
+        _fatal_json("bad_request", f"not a .wandb file: {path}")
+    return _get_local_launch_args(_resolve_path(path))
 
 
 def launch_session(path: str | None, request: dict[str, Any]) -> Never:
@@ -915,8 +944,15 @@ def _get_remote_launch_args(config: RemoteLaunchConfig) -> list[str]:
     return ["--remote-url", config.remote_url]
 
 
-def _create_remote_launch_config(path: str) -> RemoteLaunchConfig:
-    """Create a LEET launch configuration for a remote project or run."""
+def _create_remote_launch_config(
+    path: str, *, prompt: bool = True
+) -> RemoteLaunchConfig:
+    """Create a LEET launch configuration for a remote project or run.
+
+    Raises ValueError for an invalid URL and UsageError or
+    AuthenticationError when no API key is found for its server, which
+    with prompt is after asking for one.
+    """
     base_url, remote_url = _parse_remote_url(path)
 
     auth = wbauth.authenticate_session(
@@ -924,9 +960,13 @@ def _create_remote_launch_config(path: str) -> RemoteLaunchConfig:
         source="wandb-cli",
         no_offline=True,
         input_timeout=wandb_setup.singleton().settings.login_timeout,
+        update_session=False,
+        prompt=prompt,
     )
+    if auth is None:
+        raise UsageError("No API key configured. Use `wandb login` to log in.")
     if not isinstance(auth, wbauth.AuthApiKey):
-        _fatal("LEET remote runs require API key authentication.")
+        raise UsageError("LEET remote runs require API key authentication.")
 
     return RemoteLaunchConfig(remote_url=remote_url, api_key=auth.api_key)
 
@@ -935,19 +975,21 @@ def _parse_remote_url(path: str) -> tuple[str, str]:
     """Validate a W&B project or run URL and return (base_url, canonical_url).
 
     Canonicalization maps W&B app URLs to their API base URLs and keeps only
-    the entity, the project and, for a run page, the run ID.
+    the entity, the project and, for a run page, the run ID. Raises
+    ValueError for any other URL.
     """
+    invalid = ValueError(
+        f"Invalid remote URL: {path!r}."
+        " Expected format: https://<host>/<entity>/<project>"
+        " or https://<host>/<entity>/<project>/runs/<run_id>"
+    )
     parsed_url = urllib.parse.urlparse(path)
     if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
-        _fatal(
-            f"Invalid remote URL: {path!r}."
-            " Expected format: https://<host>/<entity>/<project>"
-            " or https://<host>/<entity>/<project>/runs/<run_id>"
-        )
+        raise invalid
 
     base_url = f"{parsed_url.scheme}://{parsed_url.netloc}"
     run_path = parsed_url.path
-    if parsed_url.netloc == "wandb.ai":
+    if parsed_url.hostname == "wandb.ai":
         base_url = urls.DEFAULT_BASE_URL
     elif parsed_url.hostname in urls.FORGE_HOSTS:
         base_url = f"https://api.{parsed_url.hostname}"
@@ -958,11 +1000,7 @@ def _parse_remote_url(path: str) -> tuple[str, str]:
 
     parts = run_path.strip("/").split("/")
     if len(parts) < 2 or not all(parts[:2]):
-        _fatal(
-            f"Invalid remote URL: {path!r}."
-            " Expected format: https://<host>/<entity>/<project>"
-            " or https://<host>/<entity>/<project>/runs/<run_id>"
-        )
+        raise invalid
 
     remote_url = f"{base_url}/{parts[0]}/{parts[1]}"
     if len(parts) >= 4 and parts[2] == "runs" and parts[3]:
