@@ -6,10 +6,14 @@ type UnionString string
 
 func (UnionString) ImplementsCaseFieldValueUnionParam()                                      {}
 func (UnionString) ImplementsCaseValueUnionParam()                                           {}
+func (UnionString) ImplementsEvaluationRowSearchParamsColumnsUnion()                         {}
 func (UnionString) ImplementsEvaluationQueryResultListResponseRowsGroupUnion()               {}
 func (UnionString) ImplementsEvaluationQueryResultListResponseRowsMetricsValueUnion()        {}
 func (UnionString) ImplementsEvaluationVersionQueryResultListResponseRowsGroupUnion()        {}
 func (UnionString) ImplementsEvaluationVersionQueryResultListResponseRowsMetricsValueUnion() {}
+func (UnionString) ImplementsEvaluationVersionRowSearchParamsColumnsUnion()                  {}
+func (UnionString) ImplementsEvalTableRowSearchParamsColumnsUnion()                          {}
+func (UnionString) ImplementsEvalTableVersionRowSearchParamsColumnsUnion()                   {}
 
 type UnionBool bool
 
