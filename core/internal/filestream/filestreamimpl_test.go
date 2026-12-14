@@ -637,11 +637,11 @@ func TestDowngradeSplitResend(t *testing.T) {
 	fs.Start("entity", "project", "run", "", nil)
 	defer fs.FinishWithoutExit()
 
-	acc := metricsbatch.NewHistoryAccumulator(1024)
+	var b metricsbatch.Builder
 	for i := range 3 {
-		acc.Append(historyRow(t, int64(i), "metric", strings.Repeat("x", 40)))
+		b.Append(historyRow(t, int64(i), "metric", strings.Repeat("x", 40)))
 	}
-	rows, _ := acc.Pop()
+	rows, _ := b.Pop(1024)
 	data := &FileStreamRequestJSON{
 		TypedHistory: &TypedHistoryChunk{
 			Offset: 20,
