@@ -240,7 +240,7 @@ class WandbBackendProxy:
 
         return response
 
-    async def _post_ces(self, request: fastapi.Request, path: str) -> fastapi.Response:
+    async def _post_ces(self, request: fastapi.Request) -> fastapi.Response:
         """Handle a request to the fake CES, which only exists with a spy."""
         with self._lock:
             spy = self._spy
@@ -250,7 +250,6 @@ class WandbBackendProxy:
 
         return spy.post_ces(
             await request.body(),
-            method=request.method,
             path=request.url.path,
             idempotency_key=request.headers.get("idempotency-key"),
         )

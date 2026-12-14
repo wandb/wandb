@@ -98,9 +98,7 @@ func DumpRecords(
 				return err
 			}
 			if idle > 0 {
-				return note(fmt.Sprintf(
-					"no writes for %v; the run may have crashed",
-					idle.Round(time.Second)))
+				return note(idleWarning(idle) + "; the run may have crashed")
 			}
 			continue
 
@@ -129,6 +127,12 @@ func DumpRecords(
 		}
 		num++
 	}
+}
+
+// idleWarning says how long a followed run's file has gone without a
+// write, when that ends the follow.
+func idleWarning(idle time.Duration) string {
+	return fmt.Sprintf("no writes for %v", idle.Round(time.Second))
 }
 
 // awaitWrite, at the end of a live run's file, resets reader to read what

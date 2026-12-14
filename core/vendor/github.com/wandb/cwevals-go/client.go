@@ -17,17 +17,18 @@ import (
 // interacting with the CoreWeave Evaluations API. You should not instantiate this
 // client directly, and instead use the [NewClient] method instead.
 type Client struct {
-	Options      []option.RequestOption
-	Service      *ServiceService
-	Verification *VerificationService
-	Datasets     *DatasetService
-	Cases        *CaseService
-	Tags         *TagService
-	Comparisons  *ComparisonService
-	Scorers      *ScorerService
-	Scores       *ScoreService
-	Evaluations  *EvaluationService
-	EvalTables   *EvalTableService
+	Options         []option.RequestOption
+	Service         *ServiceService
+	Verification    *VerificationService
+	Datasets        *DatasetService
+	Cases           *CaseService
+	Tags            *TagService
+	Comparisons     *ComparisonService
+	Scorers         *ScorerService
+	Scores          *ScoreService
+	EvaluationViews *EvaluationViewService
+	Evaluations     *EvaluationService
+	EvalTables      *EvalTableService
 }
 
 // DefaultClientOptions read from the environment (WANDB_API_KEY,
@@ -77,6 +78,7 @@ func NewClient(opts ...option.RequestOption) (r *Client) {
 	r.Comparisons = NewComparisonService(opts...)
 	r.Scorers = NewScorerService(opts...)
 	r.Scores = NewScoreService(opts...)
+	r.EvaluationViews = NewEvaluationViewService(opts...)
 	r.Evaluations = NewEvaluationService(opts...)
 	r.EvalTables = NewEvalTableService(opts...)
 

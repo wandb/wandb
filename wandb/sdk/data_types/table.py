@@ -18,6 +18,7 @@ from . import _dtypes
 from ._private import MEDIA_TMP
 from .base_types.media import Media, _numpy_arrays_to_lists
 from .base_types.wb_value import WBValue
+from .saved_model import _SavedModel
 from .table_decorators import (
     allow_incremental_logging_after_append,
     allow_relogging_after_mutation,
@@ -141,7 +142,7 @@ class _ForeignKeyType(_dtypes.Type):
                 "_ForeignKeyType does not support deserialization without an artifact"
             )
         else:
-            table = artifact.get(json_dict["params"]["table"])
+            table = artifact._get_non_model(json_dict["params"]["table"])
             col_name = json_dict["params"]["col_name"]
 
         if table is None:
@@ -200,7 +201,7 @@ class _ForeignIndexType(_dtypes.Type):
                 "_ForeignIndexType does not support deserialization without an artifact"
             )
         else:
-            table = artifact.get(json_dict["params"]["table"])
+            table = artifact._get_non_model(json_dict["params"]["table"])
 
         if table is None:
             raise AssertionError("Unable to deserialize referenced table")
@@ -1214,7 +1215,7 @@ class _PartitionTablePartEntry:
 
     def get_part(self):
         if self._part is None:
-            self._part = self.source_artifact.get(self.entry.path)
+            self._part = self.source_artifact._get_non_model(self.entry.path)
         return self._part
 
     def free(self):
@@ -1343,11 +1344,11 @@ class JoinedTable(Media):
 
     @classmethod
     def from_json(cls, json_obj, source_artifact):
-        t1 = source_artifact.get(json_obj["table1"])
+        t1 = source_artifact._get_non_model(json_obj["table1"])
         if t1 is None:
             t1 = json_obj["table1"]
 
-        t2 = source_artifact.get(json_obj["table2"])
+        t2 = source_artifact._get_non_model(json_obj["table2"])
         if t2 is None:
             t2 = json_obj["table2"]
 
@@ -1594,6 +1595,10 @@ def _process_table_row(
         elif (
             isinstance(item, dict)
             and "_type" in item
+            # Leave saved models as raw JSON instead of loading the model.
+            and not issubclass(
+                WBValue.type_mapping().get(item["_type"], WBValue), _SavedModel
+            )
             and (obj := WBValue.init_from_json(item, source_artifact))
         ):
             cell = obj
