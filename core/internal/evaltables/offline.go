@@ -32,24 +32,24 @@ func NewRecord(
 	runPath runbranch.RunPath,
 	syncDir string,
 ) (*spb.EvalTableRecord, error) {
-	table, err := Encode(ctx, data, runPath)
-	if err != nil {
+	if err := validate(ctx, data, runPath); err != nil {
 		return nil, err
 	}
-	if err := table.Close(); err != nil {
+	evaluationVersionID, err := newEvaluationVersionID()
+	if err != nil {
 		return nil, err
 	}
 
 	record := &spb.EvalTableRecord{
 		Table:               proto.CloneOf(data),
-		EvaluationVersionId: table.evaluationVersionID,
+		EvaluationVersionId: evaluationVersionID,
 	}
 
 	if path := data.GetWandbRowsFilePath(); path != "" {
 		record.Table.WandbRowsFilePath = ""
 		record.WandbRowsFile = filepath.Join(
 			recordRowsDir,
-			table.evaluationVersionID+".wandb-rows.gz",
+			evaluationVersionID+".wandb-rows.gz",
 		)
 
 		dst := filepath.Join(syncDir, record.WandbRowsFile)
@@ -88,10 +88,5 @@ func EncodeRecord(
 		return nil, errors.New("evaltables: record has no evaluation version ID")
 	}
 
-	table, err := Encode(ctx, data, runPath)
-	if err != nil {
-		return nil, err
-	}
-	table.evaluationVersionID = record.GetEvaluationVersionId()
-	return table, nil
+	return encode(ctx, data, runPath, record.GetEvaluationVersionId())
 }

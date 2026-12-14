@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -177,17 +178,21 @@ func Encode(
 	data *spb.EvalTableData,
 	runPath runbranch.RunPath,
 ) (*EncodedTable, error) {
-	wandbRowsPath := data.GetWandbRowsFilePath()
-	if len(data.GetRows()) > 0 && wandbRowsPath != "" {
-		return nil, errors.New("evaltables: request has both rows and a W&B rows file")
-	}
-
-	columns, encoder, err := encodeColumns(data, runPath)
-	if err != nil {
-		return nil, usageError{err}
-	}
-
 	evaluationVersionID, err := newEvaluationVersionID()
+	if err != nil {
+		return nil, err
+	}
+	return encode(ctx, data, runPath, evaluationVersionID)
+}
+
+// encode is Encode with the ID of the table's first version.
+func encode(
+	ctx context.Context,
+	data *spb.EvalTableData,
+	runPath runbranch.RunPath,
+	evaluationVersionID string,
+) (*EncodedTable, error) {
+	columns, rows, err := encodeTable(ctx, data, runPath)
 	if err != nil {
 		return nil, err
 	}
@@ -199,16 +204,16 @@ func Encode(
 		evaluationVersionID: evaluationVersionID,
 	}
 
-	if wandbRowsPath != "" {
+	if wandbRowsPath := data.GetWandbRowsFilePath(); wandbRowsPath != "" {
 		table.cesRowsPath, table.nrows, err =
-			writeCESRowsFile(ctx, encoder, wandbRowsPath)
+			writeCESRowsFile(filepath.Dir(wandbRowsPath), rows)
 		if err != nil {
 			return nil, err
 		}
 		return table, nil
 	}
 
-	for rowJSON, err := range encoder.encodeRows(inlineRows(data.GetRows())) {
+	for rowJSON, err := range rows {
 		if err != nil {
 			return nil, err
 		}
@@ -216,6 +221,49 @@ func Encode(
 	}
 	table.nrows = len(table.cesRows)
 	return table, nil
+}
+
+// validate checks a table like Encode, but discards its encoded rows
+// instead of keeping them in memory or a CES rows file.
+func validate(
+	ctx context.Context,
+	data *spb.EvalTableData,
+	runPath runbranch.RunPath,
+) error {
+	_, rows, err := encodeTable(ctx, data, runPath)
+	if err != nil {
+		return err
+	}
+	for _, err := range rows {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// encodeTable returns the CES request declaring the table's columns, and
+// an iterator that encodes its rows, from its W&B rows file if it has one.
+func encodeTable(
+	ctx context.Context,
+	data *spb.EvalTableData,
+	runPath runbranch.RunPath,
+) (ces.EvalTableColumnNewParams, iter.Seq2[[]byte, error], error) {
+	wandbRowsPath := data.GetWandbRowsFilePath()
+	if len(data.GetRows()) > 0 && wandbRowsPath != "" {
+		return ces.EvalTableColumnNewParams{}, nil,
+			errors.New("evaltables: request has both rows and a W&B rows file")
+	}
+
+	columns, encoder, err := encodeColumns(data, runPath)
+	if err != nil {
+		return ces.EvalTableColumnNewParams{}, nil, usageError{err}
+	}
+
+	if wandbRowsPath != "" {
+		return columns, encoder.encodeRows(wandbRowsFromFile(ctx, wandbRowsPath)), nil
+	}
+	return columns, encoder.encodeRows(inlineRows(data.GetRows())), nil
 }
 
 // inlineRows returns rows as an iterator for rowEncoder.encodeRows.
