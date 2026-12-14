@@ -370,6 +370,7 @@ def test_wandb_storage_policy_load_file_uses_cache_md5(artifact_file_cache, tmp_
     assert local_path == path
 
 
+@responses.activate()
 def test_wandb_storage_policy_load_file_dest_path_is_per_call(
     artifact_file_cache, tmp_path
 ):
@@ -378,14 +379,31 @@ def test_wandb_storage_policy_load_file_dest_path_is_per_call(
     with opener() as f:
         f.write("hello")
     dest_path = tmp_path / "dest.txt"
-    dest_path.write_text("hello")
+    url = "https://storage.test/file"
+    responses.get(url, body=b"hello")
 
     policy = WandbStoragePolicy(cache=artifact_file_cache)
     entry = ArtifactManifestEntry(path="file.txt", digest=digest, size=5)
+    entry._download_url = url
     artifact = Artifact("test", type="dataset")
 
     assert policy.load_file(artifact, entry, dest_path=str(dest_path)) == str(dest_path)
     assert policy.load_file(artifact, entry) == cache_path
+
+
+@responses.activate()
+def test_download_skip_cache_replaces_same_size_stale_file(
+    artifact_file_cache, tmp_path
+):
+    dest_path = tmp_path / "file.txt"
+    dest_path.write_bytes(b"stale")
+    entry = ArtifactManifestEntry(path="file.txt", digest=md5_string("fresh"), size=5)
+    entry._parent_artifact = Artifact("test", type="dataset")
+    entry._download_url = "https://storage.test/file"
+    responses.get(entry._download_url, body=b"fresh")
+
+    assert entry.download(root=str(tmp_path), skip_cache=True) == str(dest_path)
+    assert dest_path.read_bytes() == b"fresh"
 
 
 @responses.activate()
