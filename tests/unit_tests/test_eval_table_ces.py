@@ -486,11 +486,11 @@ def test_ces_eval_table_infers_key_column_as_a_column(deliver_upload_eval_table,
 @pytest.mark.parametrize(
     ("key", "message"),
     [
-        (1.0, "strings or integers; row 1 has a float"),
-        (True, "strings or integers; row 1 has a bool"),
-        (None, "strings or integers; row 1 has a NoneType"),
+        (1.0, "strings or integers, but row 1 has a float"),
+        (True, "strings or integers, but row 1 has a bool"),
+        (None, "strings or integers, but row 1 has a NoneType"),
         ("", "empty string in row 1"),
-        ("k" * 2049, "at most 2048 characters; row 1 has 2049"),
+        ("k" * 2049, "at most 2048 characters, but row 1 has 2049"),
     ],
 )
 def test_ces_eval_table_rejects_invalid_keys_before_network(
@@ -515,8 +515,8 @@ def test_ces_eval_table_rejects_invalid_keys_before_network(
 @pytest.mark.parametrize(
     ("columns", "score_columns", "message"),
     [
-        (["answer", "correct"], ["correct"], "Key column 'id' does not exist"),
-        (["id", "answer"], ["id"], "Key column 'id' cannot be a score column"),
+        (["answer", "correct"], ["correct"], "key column 'id' does not exist"),
+        (["id", "answer"], ["id"], "key column 'id' cannot be a score column"),
     ],
 )
 def test_ces_eval_table_rejects_invalid_key_columns_before_network(
@@ -534,7 +534,19 @@ def test_ces_eval_table_rejects_invalid_key_columns_before_network(
         backend="ces",
     )
 
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(UsageError, match=message):
+        run.log({"eval": et})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
+def test_ces_eval_table_rejects_key_column_as_only_column(
+    deliver_upload_eval_table,
+    run,
+):
+    et = wandb.EvalTable(columns=["id"], data=[["q1"]], key_column="id")
+
+    with pytest.raises(UsageError, match="key column 'id' is its only column"):
         run.log({"eval": et})
 
     deliver_upload_eval_table.assert_not_called()

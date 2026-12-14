@@ -47,6 +47,7 @@ def _media_write_rows(column, media):
             inputs={column: media},
             output=None,
             scores={},
+            example_key=None,
         )
     ]
 
@@ -807,6 +808,7 @@ def test_image_score_is_rejected_as_non_primitive(run_factory, tmp_path):
             inputs={"value": "x"},
             output=None,
             scores={"image": image},
+            example_key=None,
         )
     ]
 
