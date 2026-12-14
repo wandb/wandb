@@ -113,7 +113,7 @@ def _ces_value(field: FieldDescriptor, value: Any) -> Any:
     return name.removeprefix("SOURCE_").removeprefix("EVAL_TABLE_VALUE_TYPE_").lower()
 
 
-def test_ces_eval_table_writes_columns_rows_and_version(
+def test_ces_eval_table_sends_upload_request(
     deliver_upload_eval_table,
     run,
 ):
@@ -264,7 +264,7 @@ def test_ces_writer_validates_cells_during_construction():
         )
 
 
-def test_ces_eval_table_rejects_total_row_count_before_network(
+def test_ces_eval_table_rejects_total_row_count_before_upload(
     deliver_upload_eval_table,
     run,
     monkeypatch,
@@ -419,7 +419,7 @@ def test_ces_eval_table_serializes_nan_as_typed_null(deliver_upload_eval_table, 
         ([[{"nested": True}]], "only primitive values"),
     ],
 )
-def test_ces_eval_table_rejects_invalid_columns_before_network(
+def test_ces_eval_table_rejects_invalid_columns_before_upload(
     deliver_upload_eval_table,
     run,
     data,
@@ -461,7 +461,7 @@ def _image_and_audio_values(tmp_path):
         (_image_and_audio_values, "mixes 'image-file' and 'audio-file'"),
     ],
 )
-def test_ces_eval_table_rejects_mixed_types_with_permissive_dtype_before_network(
+def test_ces_eval_table_rejects_mixed_types_with_permissive_dtype_before_upload(
     deliver_upload_eval_table,
     run,
     tmp_path,
@@ -497,7 +497,7 @@ def test_ces_eval_table_rejects_mixed_types_with_permissive_dtype_before_network
         ("x" * 257, ["value"], None, None, None, "EvalTable names"),
     ],
 )
-def test_ces_eval_table_rejects_invalid_name_lengths_before_network(
+def test_ces_eval_table_rejects_invalid_name_lengths_before_upload(
     deliver_upload_eval_table,
     run,
     key,
@@ -560,11 +560,11 @@ def test_ces_error_uses_original_integer_column(deliver_upload_eval_table, run):
 
 
 @pytest.mark.parametrize(
-    ("code", "error_type", "message"),
+    ("code", "error_type"),
     [
-        (bpb.ErrorInfo.USAGE, UsageError, "^failed$"),
-        (bpb.ErrorInfo.UNSUPPORTED, UnsupportedError, "^failed$"),
-        (bpb.ErrorInfo.UNKNOWN, Error, "^failed$"),
+        (bpb.ErrorInfo.USAGE, UsageError),
+        (bpb.ErrorInfo.UNSUPPORTED, UnsupportedError),
+        (bpb.ErrorInfo.UNKNOWN, Error),
     ],
 )
 def test_ces_eval_table_upload_error_allows_retry(
@@ -572,7 +572,6 @@ def test_ces_eval_table_upload_error_allows_retry(
     run,
     code,
     error_type,
-    message,
 ):
     wait_or = deliver_upload_eval_table.return_value.wait_or
     wait_or.side_effect = [_upload_error(code, "failed"), wait_or.return_value]
@@ -582,10 +581,10 @@ def test_ces_eval_table_upload_error_allows_retry(
         output_columns=["value"],
         backend="ces",
     )
-    et.bind_to_run(run, "eval", 7)
 
-    with pytest.raises(error_type, match=message) as exc_info:
-        et.to_json(run)
+    with pytest.raises(error_type, match="^failed$") as exc_info:
+        run.log({"eval": et})
+    run.log({"eval": et})
 
     assert type(exc_info.value) is error_type
     assert et.to_json(run)["evaluation_version_id"] == "evaluation-version-1"

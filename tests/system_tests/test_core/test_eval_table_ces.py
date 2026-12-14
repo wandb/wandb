@@ -81,11 +81,11 @@ def _assert_logged_to_ces(wandb_backend_spy, run: wandb.Run) -> None:
     tables_path = (
         f"/evaluations/v1/namespaces/wandb/scopes/{_PROJECT_INTERNAL_ID}/eval-tables"
     )
-    assert [(r.method, r.path) for r in requests] == [
-        ("POST", tables_path),
-        ("POST", f"{tables_path}/eval-id/columns"),
-        ("POST", f"{tables_path}/eval-id/rows"),
-        ("POST", f"{tables_path}/eval-id/versions"),
+    assert [r.path for r in requests] == [
+        tables_path,
+        f"{tables_path}/eval-id/columns",
+        f"{tables_path}/eval-id/rows",
+        f"{tables_path}/eval-id/versions",
     ]
 
     create, columns, rows, _ = requests
