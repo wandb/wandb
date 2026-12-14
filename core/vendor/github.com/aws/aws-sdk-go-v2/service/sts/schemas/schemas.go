@@ -7,1642 +7,1464 @@ import (
 	smithytraits "github.com/aws/smithy-go/traits"
 )
 
-var (
-	eAssumeRole                                                                smithy.SchemaExtensions
-	eAssumeRoleWithSAML                                                        smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentity                                                 smithy.SchemaExtensions
-	eAssumeRoot                                                                smithy.SchemaExtensions
-	eDecodeAuthorizationMessage                                                smithy.SchemaExtensions
-	eGetAccessKeyInfo                                                          smithy.SchemaExtensions
-	eGetCallerIdentity                                                         smithy.SchemaExtensions
-	eGetCertificate                                                            smithy.SchemaExtensions
-	eGetDelegatedAccessToken                                                   smithy.SchemaExtensions
-	eGetFederationToken                                                        smithy.SchemaExtensions
-	eGetScopedCredentials                                                      smithy.SchemaExtensions
-	eGetSessionToken                                                           smithy.SchemaExtensions
-	eGetTrustBundles                                                           smithy.SchemaExtensions
-	eGetWebIdentityToken                                                       smithy.SchemaExtensions
-	eIssueWorkloadIdentityContext                                              smithy.SchemaExtensions
-	e_AWSSecurityTokenServiceV20110615                                         smithy.SchemaExtensions
-	e_accessKeyIdType                                                          smithy.SchemaExtensions
-	e_accessKeySecretType                                                      smithy.SchemaExtensions
-	e_accountType                                                              smithy.SchemaExtensions
-	e_arnType                                                                  smithy.SchemaExtensions
-	e_assertionAudienceType                                                    smithy.SchemaExtensions
-	e_assumedRoleIdType                                                        smithy.SchemaExtensions
-	eAssumedRoleUser                                                           smithy.SchemaExtensions
-	eAssumedRoleUser_AssumedRoleId                                             smithy.SchemaExtensions
-	eAssumedRoleUser_Arn                                                       smithy.SchemaExtensions
-	e_attestationDocumentType                                                  smithy.SchemaExtensions
-	e_Audience                                                                 smithy.SchemaExtensions
-	e_certificateBodyType                                                      smithy.SchemaExtensions
-	e_certificateSigningRequestType                                            smithy.SchemaExtensions
-	e_clientTokenType                                                          smithy.SchemaExtensions
-	e_contextAssertionType                                                     smithy.SchemaExtensions
-	eCredentials                                                               smithy.SchemaExtensions
-	eCredentials_AccessKeyId                                                   smithy.SchemaExtensions
-	eCredentials_SecretAccessKey                                               smithy.SchemaExtensions
-	eCredentials_SessionToken                                                  smithy.SchemaExtensions
-	eCredentials_Expiration                                                    smithy.SchemaExtensions
-	e_dateType                                                                 smithy.SchemaExtensions
-	e_decodedMessageType                                                       smithy.SchemaExtensions
-	e_durationSecondsType                                                      smithy.SchemaExtensions
-	e_encodedMessageType                                                       smithy.SchemaExtensions
-	e_expiredIdentityTokenMessage                                              smithy.SchemaExtensions
-	eExpiredTokenException                                                     smithy.SchemaExtensions
-	eExpiredTokenException_message                                             smithy.SchemaExtensions
-	eExpiredTradeInTokenException                                              smithy.SchemaExtensions
-	eExpiredTradeInTokenException_message                                      smithy.SchemaExtensions
-	e_expiredTradeInTokenExceptionMessage                                      smithy.SchemaExtensions
-	e_externalIdType                                                           smithy.SchemaExtensions
-	e_federatedIdType                                                          smithy.SchemaExtensions
-	eFederatedUser                                                             smithy.SchemaExtensions
-	eFederatedUser_FederatedUserId                                             smithy.SchemaExtensions
-	eFederatedUser_Arn                                                         smithy.SchemaExtensions
-	eIDPCommunicationErrorException                                            smithy.SchemaExtensions
-	eIDPCommunicationErrorException_message                                    smithy.SchemaExtensions
-	e_idpCommunicationErrorMessage                                             smithy.SchemaExtensions
-	eIDPRejectedClaimException                                                 smithy.SchemaExtensions
-	eIDPRejectedClaimException_message                                         smithy.SchemaExtensions
-	e_idpRejectedClaimMessage                                                  smithy.SchemaExtensions
-	eInsufficientSessionLifetimeException                                      smithy.SchemaExtensions
-	eInsufficientSessionLifetimeException_message                              smithy.SchemaExtensions
-	e_insufficientSessionLifetimeMessage                                       smithy.SchemaExtensions
-	eInvalidAttestationDocumentException                                       smithy.SchemaExtensions
-	eInvalidAttestationDocumentException_message                               smithy.SchemaExtensions
-	eInvalidAttestationDocumentException_reason                                smithy.SchemaExtensions
-	e_invalidAttestationDocumentMessage                                        smithy.SchemaExtensions
-	einvalidAttestationDocumentReason                                          smithy.SchemaExtensions
-	einvalidAttestationDocumentReason_PROVIDER_NOT_FOUND                       smithy.SchemaExtensions
-	einvalidAttestationDocumentReason_CANNOT_PARSE                             smithy.SchemaExtensions
-	einvalidAttestationDocumentReason_DUPLICATE_KEY                            smithy.SchemaExtensions
-	einvalidAttestationDocumentReason_INVALID_KEY                              smithy.SchemaExtensions
-	einvalidAttestationDocumentReason_INVALID_VALUE                            smithy.SchemaExtensions
-	einvalidAttestationDocumentReason_TOO_LARGE                                smithy.SchemaExtensions
-	einvalidAttestationDocumentReason_UNEXPECTED_ATTESTATION                   smithy.SchemaExtensions
-	einvalidAttestationDocumentReason_UNRESOLVED_TEMPLATE_VARIABLE             smithy.SchemaExtensions
-	e_invalidAuthorizationMessage                                              smithy.SchemaExtensions
-	eInvalidAuthorizationMessageException                                      smithy.SchemaExtensions
-	eInvalidAuthorizationMessageException_message                              smithy.SchemaExtensions
-	eInvalidContextAssertionException                                          smithy.SchemaExtensions
-	eInvalidContextAssertionException_message                                  smithy.SchemaExtensions
-	e_InvalidContextAssertionMessage                                           smithy.SchemaExtensions
-	eInvalidIdentityTokenException                                             smithy.SchemaExtensions
-	eInvalidIdentityTokenException_message                                     smithy.SchemaExtensions
-	e_invalidIdentityTokenMessage                                              smithy.SchemaExtensions
-	eInvalidSubjectCredentialsException                                        smithy.SchemaExtensions
-	eInvalidSubjectCredentialsException_message                                smithy.SchemaExtensions
-	e_InvalidSubjectCredentialsMessage                                         smithy.SchemaExtensions
-	eInvalidWorkloadIdentityConfigurationException                             smithy.SchemaExtensions
-	eInvalidWorkloadIdentityConfigurationException_message                     smithy.SchemaExtensions
-	eInvalidWorkloadIdentityConfigurationException_reason                      smithy.SchemaExtensions
-	e_invalidWorkloadIdentityConfigurationMessage                              smithy.SchemaExtensions
-	einvalidWorkloadIdentityConfigurationReason                                smithy.SchemaExtensions
-	einvalidWorkloadIdentityConfigurationReason_UNRENDERABLE_TEMPLATE          smithy.SchemaExtensions
-	einvalidWorkloadIdentityConfigurationReason_IDENTIFIER_TOO_LARGE           smithy.SchemaExtensions
-	einvalidWorkloadIdentityConfigurationReason_CASE_ONLY_DUPLICATE_TAG_KEYS   smithy.SchemaExtensions
-	einvalidWorkloadIdentityConfigurationReason_UNSUPPORTED_TAG_KEY_CHARACTERS smithy.SchemaExtensions
-	e_Issuer                                                                   smithy.SchemaExtensions
-	e_jwtAlgorithmType                                                         smithy.SchemaExtensions
-	eJWTPayloadSizeExceededException                                           smithy.SchemaExtensions
-	eJWTPayloadSizeExceededException_message                                   smithy.SchemaExtensions
-	e_JWTPayloadSizeExceededException2                                         smithy.SchemaExtensions
-	eMalformedCertificateSigningRequestException                               smithy.SchemaExtensions
-	eMalformedCertificateSigningRequestException_message                       smithy.SchemaExtensions
-	e_malformedCertificateSigningRequestMessage                                smithy.SchemaExtensions
-	eMalformedPolicyDocumentException                                          smithy.SchemaExtensions
-	eMalformedPolicyDocumentException_message                                  smithy.SchemaExtensions
-	e_malformedPolicyDocumentMessage                                           smithy.SchemaExtensions
-	e_minimumSessionTokenSizeType                                              smithy.SchemaExtensions
-	e_NameQualifier                                                            smithy.SchemaExtensions
-	e_nonNegativeIntegerType                                                   smithy.SchemaExtensions
-	eOriginIdentity                                                            smithy.SchemaExtensions
-	eOriginIdentity_Subject                                                    smithy.SchemaExtensions
-	eOriginIdentity_SubjectType                                                smithy.SchemaExtensions
-	eOriginIdentity_Issuer                                                     smithy.SchemaExtensions
-	eOriginIdentity_FederatedProviderArn                                       smithy.SchemaExtensions
-	e_originIdentityIssuerType                                                 smithy.SchemaExtensions
-	e_originIdentitySubjectType                                                smithy.SchemaExtensions
-	e_originIdentitySubjectTypeType                                            smithy.SchemaExtensions
-	eOutboundWebIdentityFederationDisabledException                            smithy.SchemaExtensions
-	eOutboundWebIdentityFederationDisabledException_message                    smithy.SchemaExtensions
-	e_OutboundWebIdentityFederationDisabledException2                          smithy.SchemaExtensions
-	ePackedPolicyTooLargeException                                             smithy.SchemaExtensions
-	ePackedPolicyTooLargeException_message                                     smithy.SchemaExtensions
-	e_packedPolicyTooLargeMessage                                              smithy.SchemaExtensions
-	e_policyDescriptorListType                                                 smithy.SchemaExtensions
-	e_policyDescriptorListType_member                                          smithy.SchemaExtensions
-	ePolicyDescriptorType                                                      smithy.SchemaExtensions
-	ePolicyDescriptorType_arn                                                  smithy.SchemaExtensions
-	eProvidedContext                                                           smithy.SchemaExtensions
-	eProvidedContext_ProviderArn                                               smithy.SchemaExtensions
-	eProvidedContext_ContextAssertion                                          smithy.SchemaExtensions
-	e_ProvidedContextsListType                                                 smithy.SchemaExtensions
-	e_ProvidedContextsListType_member                                          smithy.SchemaExtensions
-	eRegionalSignerUnavailableException                                        smithy.SchemaExtensions
-	eRegionalSignerUnavailableException_message                                smithy.SchemaExtensions
-	e_regionalSignerUnavailableMessage                                         smithy.SchemaExtensions
-	eRegionDisabledException                                                   smithy.SchemaExtensions
-	eRegionDisabledException_message                                           smithy.SchemaExtensions
-	e_regionDisabledMessage                                                    smithy.SchemaExtensions
-	e_resourceIdType                                                           smithy.SchemaExtensions
-	eResourceNotFoundException                                                 smithy.SchemaExtensions
-	eResourceNotFoundException_message                                         smithy.SchemaExtensions
-	eResourceNotFoundException_ResourceId                                      smithy.SchemaExtensions
-	eResourceNotFoundException_ResourceType                                    smithy.SchemaExtensions
-	e_resourceNotFoundMessage                                                  smithy.SchemaExtensions
-	e_resourceTypeType                                                         smithy.SchemaExtensions
-	e_roleDurationSecondsType                                                  smithy.SchemaExtensions
-	e_roleSessionNameType                                                      smithy.SchemaExtensions
-	e_RootDurationSecondsType                                                  smithy.SchemaExtensions
-	e_SAMLAssertionType                                                        smithy.SchemaExtensions
-	e_scopedCredentialDurationSecondsType                                      smithy.SchemaExtensions
-	e_scopedPoliciesCountType                                                  smithy.SchemaExtensions
-	eScopedSession                                                             smithy.SchemaExtensions
-	eScopedSession_ScopedSessionId                                             smithy.SchemaExtensions
-	eScopedSession_Arn                                                         smithy.SchemaExtensions
-	e_scopedSessionDescriptionType                                             smithy.SchemaExtensions
-	e_scopedSessionIdType                                                      smithy.SchemaExtensions
-	e_serialNumberType                                                         smithy.SchemaExtensions
-	eSessionDurationEscalationException                                        smithy.SchemaExtensions
-	eSessionDurationEscalationException_message                                smithy.SchemaExtensions
-	e_SessionDurationEscalationException2                                      smithy.SchemaExtensions
-	e_sessionPolicyDocumentType                                                smithy.SchemaExtensions
-	e_sessionTokenSizeType                                                     smithy.SchemaExtensions
-	e_sessionTokenUtilizationType                                              smithy.SchemaExtensions
-	eSignerNotConfiguredException                                              smithy.SchemaExtensions
-	eSignerNotConfiguredException_message                                      smithy.SchemaExtensions
-	e_signerNotConfiguredMessage                                               smithy.SchemaExtensions
-	e_sourceIdentityType                                                       smithy.SchemaExtensions
-	e_Subject                                                                  smithy.SchemaExtensions
-	e_SubjectType                                                              smithy.SchemaExtensions
-	eTag                                                                       smithy.SchemaExtensions
-	eTag_Key                                                                   smithy.SchemaExtensions
-	eTag_Value                                                                 smithy.SchemaExtensions
-	e_tagKeyListType                                                           smithy.SchemaExtensions
-	e_tagKeyListType_member                                                    smithy.SchemaExtensions
-	e_tagKeyType                                                               smithy.SchemaExtensions
-	e_tagListType                                                              smithy.SchemaExtensions
-	e_tagListType_member                                                       smithy.SchemaExtensions
-	e_tagValueType                                                             smithy.SchemaExtensions
-	e_TargetPrincipalType                                                      smithy.SchemaExtensions
-	e_tokenCodeType                                                            smithy.SchemaExtensions
-	e_tokenType                                                                smithy.SchemaExtensions
-	e_tradeInTokenType                                                         smithy.SchemaExtensions
-	eTransactionContext                                                        smithy.SchemaExtensions
-	eTransactionContext_IdentityProvider                                       smithy.SchemaExtensions
-	e_transactionContextIdentityProviderMapType                                smithy.SchemaExtensions
-	e_transactionContextIdentityProviderMapType_key                            smithy.SchemaExtensions
-	e_transactionContextIdentityProviderMapType_value                          smithy.SchemaExtensions
-	e_transactionContextKeyType                                                smithy.SchemaExtensions
-	e_transactionContextValueType                                              smithy.SchemaExtensions
-	e_trustBundleDocumentType                                                  smithy.SchemaExtensions
-	eTrustBundleEntry                                                          smithy.SchemaExtensions
-	eTrustBundleEntry_TrustDomain                                              smithy.SchemaExtensions
-	eTrustBundleEntry_Bundle                                                   smithy.SchemaExtensions
-	e_trustBundleListType                                                      smithy.SchemaExtensions
-	e_trustBundleListType_member                                               smithy.SchemaExtensions
-	e_trustDomainType                                                          smithy.SchemaExtensions
-	eTrustedIdentityPropagationContext                                         smithy.SchemaExtensions
-	eTrustedIdentityPropagationContext_OriginIdentity                          smithy.SchemaExtensions
-	eTrustedIdentityPropagationContext_TransactionContext                      smithy.SchemaExtensions
-	e_unrestrictedSessionPolicyDocumentType                                    smithy.SchemaExtensions
-	e_urlType                                                                  smithy.SchemaExtensions
-	e_userIdType                                                               smithy.SchemaExtensions
-	e_userNameType                                                             smithy.SchemaExtensions
-	e_webIdentitySubjectType                                                   smithy.SchemaExtensions
-	e_webIdentityTokenAudienceListType                                         smithy.SchemaExtensions
-	e_webIdentityTokenAudienceListType_member                                  smithy.SchemaExtensions
-	e_webIdentityTokenAudienceStringType                                       smithy.SchemaExtensions
-	e_webIdentityTokenDurationSecondsType                                      smithy.SchemaExtensions
-	e_webIdentityTokenScopeType                                                smithy.SchemaExtensions
-	ewebIdentityTokenSubjectModeType                                           smithy.SchemaExtensions
-	ewebIdentityTokenSubjectModeType_AWS_IDENTITY                              smithy.SchemaExtensions
-	ewebIdentityTokenSubjectModeType_ORIGIN_IDENTITY                           smithy.SchemaExtensions
-	e_webIdentityTokenType                                                     smithy.SchemaExtensions
-	ewebIdentityTokenTypeType                                                  smithy.SchemaExtensions
-	ewebIdentityTokenTypeType_AWS_IDENTITY                                     smithy.SchemaExtensions
-	ewebIdentityTokenTypeType_JWT_SVID                                         smithy.SchemaExtensions
-	e_workloadIdentityCertificateMaxDurationSecondsType                        smithy.SchemaExtensions
-	e_workloadIdentityContextDurationSecondsType                               smithy.SchemaExtensions
-	e_workloadIdentitySessionDurationSecondsType                               smithy.SchemaExtensions
-	e_workloadIdentitySubjectType                                              smithy.SchemaExtensions
-	e_workloadIdentityTemplateArnType                                          smithy.SchemaExtensions
-	eAssumeRoleRequest                                                         smithy.SchemaExtensions
-	eAssumeRoleRequest_RoleArn                                                 smithy.SchemaExtensions
-	eAssumeRoleRequest_RoleSessionName                                         smithy.SchemaExtensions
-	eAssumeRoleRequest_PolicyArns                                              smithy.SchemaExtensions
-	eAssumeRoleRequest_Policy                                                  smithy.SchemaExtensions
-	eAssumeRoleRequest_DurationSeconds                                         smithy.SchemaExtensions
-	eAssumeRoleRequest_Tags                                                    smithy.SchemaExtensions
-	eAssumeRoleRequest_TransitiveTagKeys                                       smithy.SchemaExtensions
-	eAssumeRoleRequest_ExternalId                                              smithy.SchemaExtensions
-	eAssumeRoleRequest_SerialNumber                                            smithy.SchemaExtensions
-	eAssumeRoleRequest_TokenCode                                               smithy.SchemaExtensions
-	eAssumeRoleRequest_SourceIdentity                                          smithy.SchemaExtensions
-	eAssumeRoleRequest_ProvidedContexts                                        smithy.SchemaExtensions
-	eAssumeRoleRequest_MinimumSessionTokenSize                                 smithy.SchemaExtensions
-	eAssumeRoleResponse                                                        smithy.SchemaExtensions
-	eAssumeRoleResponse_Credentials                                            smithy.SchemaExtensions
-	eAssumeRoleResponse_AssumedRoleUser                                        smithy.SchemaExtensions
-	eAssumeRoleResponse_PackedPolicySize                                       smithy.SchemaExtensions
-	eAssumeRoleResponse_SourceIdentity                                         smithy.SchemaExtensions
-	eAssumeRoleResponse_SessionTokenUtilization                                smithy.SchemaExtensions
-	eAssumeRoleResponse_SessionTokenSize                                       smithy.SchemaExtensions
-	eAssumeRoleWithSAMLRequest                                                 smithy.SchemaExtensions
-	eAssumeRoleWithSAMLRequest_RoleArn                                         smithy.SchemaExtensions
-	eAssumeRoleWithSAMLRequest_PrincipalArn                                    smithy.SchemaExtensions
-	eAssumeRoleWithSAMLRequest_SAMLAssertion                                   smithy.SchemaExtensions
-	eAssumeRoleWithSAMLRequest_PolicyArns                                      smithy.SchemaExtensions
-	eAssumeRoleWithSAMLRequest_Policy                                          smithy.SchemaExtensions
-	eAssumeRoleWithSAMLRequest_DurationSeconds                                 smithy.SchemaExtensions
-	eAssumeRoleWithSAMLRequest_MinimumSessionTokenSize                         smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse                                                smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_Credentials                                    smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_AssumedRoleUser                                smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_PackedPolicySize                               smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_Subject                                        smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_SubjectType                                    smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_Issuer                                         smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_Audience                                       smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_NameQualifier                                  smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_SourceIdentity                                 smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_SessionTokenUtilization                        smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_SessionTokenSize                               smithy.SchemaExtensions
-	eAssumeRoleWithSAMLResponse_TrustedIdentityPropagationContext              smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityRequest                                          smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityRequest_RoleArn                                  smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityRequest_RoleSessionName                          smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityRequest_WebIdentityToken                         smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityRequest_ProviderId                               smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityRequest_PolicyArns                               smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityRequest_Policy                                   smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityRequest_DurationSeconds                          smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityRequest_MinimumSessionTokenSize                  smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityResponse                                         smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityResponse_Credentials                             smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityResponse_SubjectFromWebIdentityToken             smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityResponse_AssumedRoleUser                         smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityResponse_PackedPolicySize                        smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityResponse_Provider                                smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityResponse_Audience                                smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityResponse_SourceIdentity                          smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityResponse_SessionTokenUtilization                 smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityResponse_SessionTokenSize                        smithy.SchemaExtensions
-	eAssumeRoleWithWebIdentityResponse_TrustedIdentityPropagationContext       smithy.SchemaExtensions
-	eAssumeRootRequest                                                         smithy.SchemaExtensions
-	eAssumeRootRequest_TargetPrincipal                                         smithy.SchemaExtensions
-	eAssumeRootRequest_TaskPolicyArn                                           smithy.SchemaExtensions
-	eAssumeRootRequest_DurationSeconds                                         smithy.SchemaExtensions
-	eAssumeRootRequest_MinimumSessionTokenSize                                 smithy.SchemaExtensions
-	eAssumeRootResponse                                                        smithy.SchemaExtensions
-	eAssumeRootResponse_Credentials                                            smithy.SchemaExtensions
-	eAssumeRootResponse_SourceIdentity                                         smithy.SchemaExtensions
-	eAssumeRootResponse_SessionTokenUtilization                                smithy.SchemaExtensions
-	eAssumeRootResponse_SessionTokenSize                                       smithy.SchemaExtensions
-	eDecodeAuthorizationMessageRequest                                         smithy.SchemaExtensions
-	eDecodeAuthorizationMessageRequest_EncodedMessage                          smithy.SchemaExtensions
-	eDecodeAuthorizationMessageResponse                                        smithy.SchemaExtensions
-	eDecodeAuthorizationMessageResponse_DecodedMessage                         smithy.SchemaExtensions
-	eGetAccessKeyInfoRequest                                                   smithy.SchemaExtensions
-	eGetAccessKeyInfoRequest_AccessKeyId                                       smithy.SchemaExtensions
-	eGetAccessKeyInfoResponse                                                  smithy.SchemaExtensions
-	eGetAccessKeyInfoResponse_Account                                          smithy.SchemaExtensions
-	eGetCallerIdentityRequest                                                  smithy.SchemaExtensions
-	eGetCallerIdentityResponse                                                 smithy.SchemaExtensions
-	eGetCallerIdentityResponse_UserId                                          smithy.SchemaExtensions
-	eGetCallerIdentityResponse_Account                                         smithy.SchemaExtensions
-	eGetCallerIdentityResponse_Arn                                             smithy.SchemaExtensions
-	eGetCertificateRequest                                                     smithy.SchemaExtensions
-	eGetCertificateRequest_CertificateSigningRequest                           smithy.SchemaExtensions
-	eGetCertificateRequest_MaxDurationSeconds                                  smithy.SchemaExtensions
-	eGetCertificateResponse                                                    smithy.SchemaExtensions
-	eGetCertificateResponse_Certificate                                        smithy.SchemaExtensions
-	eGetCertificateResponse_CertificateChain                                   smithy.SchemaExtensions
-	eGetCertificateResponse_NotBefore                                          smithy.SchemaExtensions
-	eGetCertificateResponse_NotAfter                                           smithy.SchemaExtensions
-	eGetCertificateResponse_Subject                                            smithy.SchemaExtensions
-	eGetDelegatedAccessTokenRequest                                            smithy.SchemaExtensions
-	eGetDelegatedAccessTokenRequest_TradeInToken                               smithy.SchemaExtensions
-	eGetDelegatedAccessTokenResponse                                           smithy.SchemaExtensions
-	eGetDelegatedAccessTokenResponse_Credentials                               smithy.SchemaExtensions
-	eGetDelegatedAccessTokenResponse_PackedPolicySize                          smithy.SchemaExtensions
-	eGetDelegatedAccessTokenResponse_AssumedPrincipal                          smithy.SchemaExtensions
-	eGetFederationTokenRequest                                                 smithy.SchemaExtensions
-	eGetFederationTokenRequest_Name                                            smithy.SchemaExtensions
-	eGetFederationTokenRequest_Policy                                          smithy.SchemaExtensions
-	eGetFederationTokenRequest_PolicyArns                                      smithy.SchemaExtensions
-	eGetFederationTokenRequest_DurationSeconds                                 smithy.SchemaExtensions
-	eGetFederationTokenRequest_Tags                                            smithy.SchemaExtensions
-	eGetFederationTokenRequest_MinimumSessionTokenSize                         smithy.SchemaExtensions
-	eGetFederationTokenResponse                                                smithy.SchemaExtensions
-	eGetFederationTokenResponse_Credentials                                    smithy.SchemaExtensions
-	eGetFederationTokenResponse_FederatedUser                                  smithy.SchemaExtensions
-	eGetFederationTokenResponse_PackedPolicySize                               smithy.SchemaExtensions
-	eGetFederationTokenResponse_SessionTokenUtilization                        smithy.SchemaExtensions
-	eGetFederationTokenResponse_SessionTokenSize                               smithy.SchemaExtensions
-	eGetScopedCredentialsRequest                                               smithy.SchemaExtensions
-	eGetScopedCredentialsRequest_Policy                                        smithy.SchemaExtensions
-	eGetScopedCredentialsRequest_DurationSeconds                               smithy.SchemaExtensions
-	eGetScopedCredentialsRequest_MinimumSessionTokenSize                       smithy.SchemaExtensions
-	eGetScopedCredentialsRequest_ScopedSessionDescription                      smithy.SchemaExtensions
-	eGetScopedCredentialsResponse                                              smithy.SchemaExtensions
-	eGetScopedCredentialsResponse_Credentials                                  smithy.SchemaExtensions
-	eGetScopedCredentialsResponse_SessionInfo                                  smithy.SchemaExtensions
-	eGetScopedCredentialsResponse_SessionTokenUtilization                      smithy.SchemaExtensions
-	eGetScopedCredentialsResponse_SessionTokenSize                             smithy.SchemaExtensions
-	eGetScopedCredentialsResponse_ScopedPoliciesCount                          smithy.SchemaExtensions
-	eGetScopedCredentialsResponse_SourceIdentity                               smithy.SchemaExtensions
-	eGetSessionTokenRequest                                                    smithy.SchemaExtensions
-	eGetSessionTokenRequest_DurationSeconds                                    smithy.SchemaExtensions
-	eGetSessionTokenRequest_SerialNumber                                       smithy.SchemaExtensions
-	eGetSessionTokenRequest_TokenCode                                          smithy.SchemaExtensions
-	eGetSessionTokenRequest_MinimumSessionTokenSize                            smithy.SchemaExtensions
-	eGetSessionTokenResponse                                                   smithy.SchemaExtensions
-	eGetSessionTokenResponse_Credentials                                       smithy.SchemaExtensions
-	eGetSessionTokenResponse_SessionTokenUtilization                           smithy.SchemaExtensions
-	eGetSessionTokenResponse_SessionTokenSize                                  smithy.SchemaExtensions
-	eGetTrustBundlesRequest                                                    smithy.SchemaExtensions
-	eGetTrustBundlesRequest_ProviderArn                                        smithy.SchemaExtensions
-	eGetTrustBundlesResponse                                                   smithy.SchemaExtensions
-	eGetTrustBundlesResponse_TrustBundles                                      smithy.SchemaExtensions
-	eGetWebIdentityTokenRequest                                                smithy.SchemaExtensions
-	eGetWebIdentityTokenRequest_Audience                                       smithy.SchemaExtensions
-	eGetWebIdentityTokenRequest_DurationSeconds                                smithy.SchemaExtensions
-	eGetWebIdentityTokenRequest_SigningAlgorithm                               smithy.SchemaExtensions
-	eGetWebIdentityTokenRequest_Scope                                          smithy.SchemaExtensions
-	eGetWebIdentityTokenRequest_SubjectMode                                    smithy.SchemaExtensions
-	eGetWebIdentityTokenRequest_Tags                                           smithy.SchemaExtensions
-	eGetWebIdentityTokenRequest_TokenType                                      smithy.SchemaExtensions
-	eGetWebIdentityTokenResponse                                               smithy.SchemaExtensions
-	eGetWebIdentityTokenResponse_WebIdentityToken                              smithy.SchemaExtensions
-	eGetWebIdentityTokenResponse_Expiration                                    smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextRequest                                       smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextRequest_WorkloadIdentityTemplateArn           smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextRequest_AttestationDocument                   smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextRequest_TargetRoleArn                         smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextRequest_DurationSeconds                       smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextRequest_SessionDurationSeconds                smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextResponse                                      smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextResponse_ProvidedContext                      smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextResponse_Subject                              smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextResponse_Audience                             smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextResponse_Expiration                           smithy.SchemaExtensions
-	eIssueWorkloadIdentityContextResponse_SessionExpiration                    smithy.SchemaExtensions
+const ns = "com.amazonaws.sts"
+
+const (
+	ke = smithy.ShapeTypeEnum
+	ki = smithy.ShapeTypeInteger
+	kL = smithy.ShapeTypeList
+	kM = smithy.ShapeTypeMap
+	kO = smithy.ShapeTypeOperation
+	kV = smithy.ShapeTypeService
+	ks = smithy.ShapeTypeString
+	kT = smithy.ShapeTypeStructure
+	kt = smithy.ShapeTypeTimestamp
 )
 
-var (
-	iAssumeRole                                         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRole"}
-	iAssumeRoleWithSAML                                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRoleWithSAML"}
-	iAssumeRoleWithWebIdentity                          = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRoleWithWebIdentity"}
-	iAssumeRoot                                         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRoot"}
-	iDecodeAuthorizationMessage                         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "DecodeAuthorizationMessage"}
-	iGetAccessKeyInfo                                   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetAccessKeyInfo"}
-	iGetCallerIdentity                                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetCallerIdentity"}
-	iGetCertificate                                     = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetCertificate"}
-	iGetDelegatedAccessToken                            = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetDelegatedAccessToken"}
-	iGetFederationToken                                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetFederationToken"}
-	iGetScopedCredentials                               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetScopedCredentials"}
-	iGetSessionToken                                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetSessionToken"}
-	iGetTrustBundles                                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetTrustBundles"}
-	iGetWebIdentityToken                                = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetWebIdentityToken"}
-	iIssueWorkloadIdentityContext                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "IssueWorkloadIdentityContext"}
-	i_AWSSecurityTokenServiceV20110615                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AWSSecurityTokenServiceV20110615"}
-	i_accessKeyIdType                                   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "accessKeyIdType"}
-	i_accessKeySecretType                               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "accessKeySecretType"}
-	i_accountType                                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "accountType"}
-	i_arnType                                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "arnType"}
-	i_assertionAudienceType                             = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "assertionAudienceType"}
-	i_assumedRoleIdType                                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "assumedRoleIdType"}
-	iAssumedRoleUser                                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumedRoleUser"}
-	i_attestationDocumentType                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "attestationDocumentType"}
-	i_Audience                                          = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "Audience"}
-	i_certificateBodyType                               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "certificateBodyType"}
-	i_certificateSigningRequestType                     = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "certificateSigningRequestType"}
-	i_clientTokenType                                   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "clientTokenType"}
-	i_contextAssertionType                              = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "contextAssertionType"}
-	iCredentials                                        = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "Credentials"}
-	i_dateType                                          = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "dateType"}
-	i_decodedMessageType                                = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "decodedMessageType"}
-	i_durationSecondsType                               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "durationSecondsType"}
-	i_encodedMessageType                                = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "encodedMessageType"}
-	i_expiredIdentityTokenMessage                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "expiredIdentityTokenMessage"}
-	iExpiredTokenException                              = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "ExpiredTokenException"}
-	iExpiredTradeInTokenException                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "ExpiredTradeInTokenException"}
-	i_expiredTradeInTokenExceptionMessage               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "expiredTradeInTokenExceptionMessage"}
-	i_externalIdType                                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "externalIdType"}
-	i_federatedIdType                                   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "federatedIdType"}
-	iFederatedUser                                      = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "FederatedUser"}
-	iIDPCommunicationErrorException                     = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "IDPCommunicationErrorException"}
-	i_idpCommunicationErrorMessage                      = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "idpCommunicationErrorMessage"}
-	iIDPRejectedClaimException                          = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "IDPRejectedClaimException"}
-	i_idpRejectedClaimMessage                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "idpRejectedClaimMessage"}
-	iInsufficientSessionLifetimeException               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "InsufficientSessionLifetimeException"}
-	i_insufficientSessionLifetimeMessage                = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "insufficientSessionLifetimeMessage"}
-	iInvalidAttestationDocumentException                = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "InvalidAttestationDocumentException"}
-	i_invalidAttestationDocumentMessage                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "invalidAttestationDocumentMessage"}
-	iinvalidAttestationDocumentReason                   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "invalidAttestationDocumentReason"}
-	i_invalidAuthorizationMessage                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "invalidAuthorizationMessage"}
-	iInvalidAuthorizationMessageException               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "InvalidAuthorizationMessageException"}
-	iInvalidContextAssertionException                   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "InvalidContextAssertionException"}
-	i_InvalidContextAssertionMessage                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "InvalidContextAssertionMessage"}
-	iInvalidIdentityTokenException                      = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "InvalidIdentityTokenException"}
-	i_invalidIdentityTokenMessage                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "invalidIdentityTokenMessage"}
-	iInvalidSubjectCredentialsException                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "InvalidSubjectCredentialsException"}
-	i_InvalidSubjectCredentialsMessage                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "InvalidSubjectCredentialsMessage"}
-	iInvalidWorkloadIdentityConfigurationException      = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "InvalidWorkloadIdentityConfigurationException"}
-	i_invalidWorkloadIdentityConfigurationMessage       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "invalidWorkloadIdentityConfigurationMessage"}
-	iinvalidWorkloadIdentityConfigurationReason         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "invalidWorkloadIdentityConfigurationReason"}
-	i_Issuer                                            = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "Issuer"}
-	i_jwtAlgorithmType                                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "jwtAlgorithmType"}
-	iJWTPayloadSizeExceededException                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "JWTPayloadSizeExceededException"}
-	i_JWTPayloadSizeExceededException2                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "JWTPayloadSizeExceededException2"}
-	iMalformedCertificateSigningRequestException        = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "MalformedCertificateSigningRequestException"}
-	i_malformedCertificateSigningRequestMessage         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "malformedCertificateSigningRequestMessage"}
-	iMalformedPolicyDocumentException                   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "MalformedPolicyDocumentException"}
-	i_malformedPolicyDocumentMessage                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "malformedPolicyDocumentMessage"}
-	i_minimumSessionTokenSizeType                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "minimumSessionTokenSizeType"}
-	i_NameQualifier                                     = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "NameQualifier"}
-	i_nonNegativeIntegerType                            = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "nonNegativeIntegerType"}
-	iOriginIdentity                                     = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "OriginIdentity"}
-	i_originIdentityIssuerType                          = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "originIdentityIssuerType"}
-	i_originIdentitySubjectType                         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "originIdentitySubjectType"}
-	i_originIdentitySubjectTypeType                     = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "originIdentitySubjectTypeType"}
-	iOutboundWebIdentityFederationDisabledException     = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "OutboundWebIdentityFederationDisabledException"}
-	i_OutboundWebIdentityFederationDisabledException2   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "OutboundWebIdentityFederationDisabledException2"}
-	iPackedPolicyTooLargeException                      = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "PackedPolicyTooLargeException"}
-	i_packedPolicyTooLargeMessage                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "packedPolicyTooLargeMessage"}
-	i_policyDescriptorListType                          = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "policyDescriptorListType"}
-	iPolicyDescriptorType                               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "PolicyDescriptorType"}
-	iProvidedContext                                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "ProvidedContext"}
-	i_ProvidedContextsListType                          = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "ProvidedContextsListType"}
-	iRegionalSignerUnavailableException                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "RegionalSignerUnavailableException"}
-	i_regionalSignerUnavailableMessage                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "regionalSignerUnavailableMessage"}
-	iRegionDisabledException                            = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "RegionDisabledException"}
-	i_regionDisabledMessage                             = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "regionDisabledMessage"}
-	i_resourceIdType                                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "resourceIdType"}
-	iResourceNotFoundException                          = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "ResourceNotFoundException"}
-	i_resourceNotFoundMessage                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "resourceNotFoundMessage"}
-	i_resourceTypeType                                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "resourceTypeType"}
-	i_roleDurationSecondsType                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "roleDurationSecondsType"}
-	i_roleSessionNameType                               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "roleSessionNameType"}
-	i_RootDurationSecondsType                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "RootDurationSecondsType"}
-	i_SAMLAssertionType                                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "SAMLAssertionType"}
-	i_scopedCredentialDurationSecondsType               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "scopedCredentialDurationSecondsType"}
-	i_scopedPoliciesCountType                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "scopedPoliciesCountType"}
-	iScopedSession                                      = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "ScopedSession"}
-	i_scopedSessionDescriptionType                      = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "scopedSessionDescriptionType"}
-	i_scopedSessionIdType                               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "scopedSessionIdType"}
-	i_serialNumberType                                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "serialNumberType"}
-	iSessionDurationEscalationException                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "SessionDurationEscalationException"}
-	i_SessionDurationEscalationException2               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "SessionDurationEscalationException2"}
-	i_sessionPolicyDocumentType                         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "sessionPolicyDocumentType"}
-	i_sessionTokenSizeType                              = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "sessionTokenSizeType"}
-	i_sessionTokenUtilizationType                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "sessionTokenUtilizationType"}
-	iSignerNotConfiguredException                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "SignerNotConfiguredException"}
-	i_signerNotConfiguredMessage                        = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "signerNotConfiguredMessage"}
-	i_sourceIdentityType                                = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "sourceIdentityType"}
-	i_Subject                                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "Subject"}
-	i_SubjectType                                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "SubjectType"}
-	iTag                                                = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "Tag"}
-	i_tagKeyListType                                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "tagKeyListType"}
-	i_tagKeyType                                        = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "tagKeyType"}
-	i_tagListType                                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "tagListType"}
-	i_tagValueType                                      = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "tagValueType"}
-	i_TargetPrincipalType                               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "TargetPrincipalType"}
-	i_tokenCodeType                                     = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "tokenCodeType"}
-	i_tokenType                                         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "tokenType"}
-	i_tradeInTokenType                                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "tradeInTokenType"}
-	iTransactionContext                                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "TransactionContext"}
-	i_transactionContextIdentityProviderMapType         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "transactionContextIdentityProviderMapType"}
-	i_transactionContextKeyType                         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "transactionContextKeyType"}
-	i_transactionContextValueType                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "transactionContextValueType"}
-	i_trustBundleDocumentType                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "trustBundleDocumentType"}
-	iTrustBundleEntry                                   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "TrustBundleEntry"}
-	i_trustBundleListType                               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "trustBundleListType"}
-	i_trustDomainType                                   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "trustDomainType"}
-	iTrustedIdentityPropagationContext                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "TrustedIdentityPropagationContext"}
-	i_unrestrictedSessionPolicyDocumentType             = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "unrestrictedSessionPolicyDocumentType"}
-	i_urlType                                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "urlType"}
-	i_userIdType                                        = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "userIdType"}
-	i_userNameType                                      = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "userNameType"}
-	i_webIdentitySubjectType                            = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "webIdentitySubjectType"}
-	i_webIdentityTokenAudienceListType                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "webIdentityTokenAudienceListType"}
-	i_webIdentityTokenAudienceStringType                = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "webIdentityTokenAudienceStringType"}
-	i_webIdentityTokenDurationSecondsType               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "webIdentityTokenDurationSecondsType"}
-	i_webIdentityTokenScopeType                         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "webIdentityTokenScopeType"}
-	iwebIdentityTokenSubjectModeType                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "webIdentityTokenSubjectModeType"}
-	i_webIdentityTokenType                              = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "webIdentityTokenType"}
-	iwebIdentityTokenTypeType                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "webIdentityTokenTypeType"}
-	i_workloadIdentityCertificateMaxDurationSecondsType = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "workloadIdentityCertificateMaxDurationSecondsType"}
-	i_workloadIdentityContextDurationSecondsType        = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "workloadIdentityContextDurationSecondsType"}
-	i_workloadIdentitySessionDurationSecondsType        = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "workloadIdentitySessionDurationSecondsType"}
-	i_workloadIdentitySubjectType                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "workloadIdentitySubjectType"}
-	i_workloadIdentityTemplateArnType                   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "workloadIdentityTemplateArnType"}
-	iAssumeRoleRequest                                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRoleRequest"}
-	iAssumeRoleResponse                                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRoleResponse"}
-	iAssumeRoleWithSAMLRequest                          = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRoleWithSAMLRequest"}
-	iAssumeRoleWithSAMLResponse                         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRoleWithSAMLResponse"}
-	iAssumeRoleWithWebIdentityRequest                   = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRoleWithWebIdentityRequest"}
-	iAssumeRoleWithWebIdentityResponse                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRoleWithWebIdentityResponse"}
-	iAssumeRootRequest                                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRootRequest"}
-	iAssumeRootResponse                                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "AssumeRootResponse"}
-	iDecodeAuthorizationMessageRequest                  = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "DecodeAuthorizationMessageRequest"}
-	iDecodeAuthorizationMessageResponse                 = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "DecodeAuthorizationMessageResponse"}
-	iGetAccessKeyInfoRequest                            = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetAccessKeyInfoRequest"}
-	iGetAccessKeyInfoResponse                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetAccessKeyInfoResponse"}
-	iGetCallerIdentityRequest                           = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetCallerIdentityRequest"}
-	iGetCallerIdentityResponse                          = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetCallerIdentityResponse"}
-	iGetCertificateRequest                              = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetCertificateRequest"}
-	iGetCertificateResponse                             = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetCertificateResponse"}
-	iGetDelegatedAccessTokenRequest                     = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetDelegatedAccessTokenRequest"}
-	iGetDelegatedAccessTokenResponse                    = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetDelegatedAccessTokenResponse"}
-	iGetFederationTokenRequest                          = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetFederationTokenRequest"}
-	iGetFederationTokenResponse                         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetFederationTokenResponse"}
-	iGetScopedCredentialsRequest                        = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetScopedCredentialsRequest"}
-	iGetScopedCredentialsResponse                       = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetScopedCredentialsResponse"}
-	iGetSessionTokenRequest                             = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetSessionTokenRequest"}
-	iGetSessionTokenResponse                            = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetSessionTokenResponse"}
-	iGetTrustBundlesRequest                             = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetTrustBundlesRequest"}
-	iGetTrustBundlesResponse                            = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetTrustBundlesResponse"}
-	iGetWebIdentityTokenRequest                         = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetWebIdentityTokenRequest"}
-	iGetWebIdentityTokenResponse                        = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "GetWebIdentityTokenResponse"}
-	iIssueWorkloadIdentityContextRequest                = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "IssueWorkloadIdentityContextRequest"}
-	iIssueWorkloadIdentityContextResponse               = smithy.ShapeName{Namespace: "com.amazonaws.sts", Name: "IssueWorkloadIdentityContextResponse"}
-	pUnit                                               = smithy.ShapeName{Namespace: "smithy.api", Name: "Unit"}
-)
+func n(name string) smithy.ShapeName { return smithy.ShapeName{Namespace: ns, Name: name} }
+func p(name string) smithy.ShapeName { return smithy.ShapeName{Namespace: "smithy.api", Name: name} }
 
-var t0 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.XMLNamespace{URI: "https://sts.amazonaws.com/doc/2011-06-15/"}}, DirectMask: 0x8000}
-var t1 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.Sensitive{}}, DirectMask: 0x100}
-var t2 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.Sensitive{}}}
-var t3 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "ExpiredTokenException",
+func s(id *smithy.ShapeName, ms *smithy.SchemaMembers, ts *smithy.TraitSet, t smithy.ShapeType, e *smithy.SchemaExtensions) smithy.Schema {
+	return smithy.NewStaticSchema(smithy.StaticSchema{ID: id, Members: ms, Traits: ts, Type: t, Ext: e})
+}
+
+func f(member string, id *smithy.ShapeName, ms *smithy.SchemaMembers, ts *smithy.TraitSet, t smithy.ShapeType, e *smithy.SchemaExtensions) smithy.Schema {
+	return smithy.NewStaticSchema(smithy.StaticSchema{Member: member, ID: id, Members: ms, Traits: ts, Type: t, Ext: e})
+}
+
+func l(list ...*smithy.Schema) smithy.SchemaMembers { return smithy.SchemaMembers{List: list} }
+func lh(h *smithy.MemberHash, list ...*smithy.Schema) smithy.SchemaMembers {
+	return smithy.SchemaMembers{List: list, Hash: h}
+}
+
+var eK6he,
+	eAk4i,
+	eNVUZ,
+	e6Gb0,
+	eQ7z5,
+	es1Qz,
+	eHckv,
+	eIrln,
+	esFqo,
+	evwIa,
+	e2weI,
+	eG2YH,
+	eNKDo,
+	ekLo4,
+	emm6N,
+	eTsMS,
+	elSzL,
+	e7YHe,
+	efunF,
+	ez7c3,
+	e8YgO,
+	eVdOA,
+	eBwMw, eEe5R, exDsR,
+	eNVDE,
+	e1DF8,
+	edSgA,
+	epHN2,
+	egMby,
+	eFv5f,
+	eC5T6, evZVe, euueI, eiFkh, eNEgl,
+	eH8bJ,
+	eccOA,
+	egJkG,
+	ej0vi,
+	eXjx4,
+	esqvO, ecNb3,
+	eQEx3, ej8EU,
+	ecNrg,
+	ePQTN,
+	ehQS8,
+	eeLr7, eCqvi, efZhm,
+	eb1Hl, e1KjP,
+	e8LvV,
+	emsYe, e0F5K,
+	ekYFH,
+	e2l3u, elJRh,
+	epstk,
+	e4OdG, eoZmv, eoCxX,
+	e3FZR,
+	ezZ0S, eC0sq, ei2Rs, ew6GP, eBanw, eZGdP, ex77u, eCPwY, e8noq,
+	e3yNt,
+	eOCfz, eYExY,
+	eQJW9, eVaFE,
+	e3bu4,
+	ekWeD, efkbt,
+	erkNJ,
+	eYNIN, ekyFN,
+	eBL04,
+	eM290, eQAE1, eKU8M,
+	e4gAa,
+	el1vf, e1l5L, eFoa1, e2ssV, e0IlZ,
+	e5R13,
+	eunzF,
+	eyXOI, emyRu,
+	eBLal,
+	eMUmX, egSz2,
+	eiZpM,
+	eKoCC, eJjdu,
+	eTxNh,
+	eD7ov,
+	emfwO,
+	e09MM,
+	e25WK, eMmqC, eu9s1, e5vVm, edPfU,
+	e7sVD,
+	ePUkn,
+	eC8jD,
+	eUeDQ, e6SAX,
+	eQ76d,
+	e39wT, e3KrF,
+	e1uTK,
+	e0PwW, ehFvp,
+	eCksl, e01tB,
+	egxab, eWuBx, e8lvn,
+	eMJAF, ewJMt,
+	eF8Pm, eQ6hB,
+	eIWE3,
+	eckkM, ewn3W,
+	ef35c,
+	eYebi,
+	evunP, ezfzD, ePVt0, ezgDS,
+	egCsi,
+	em33t,
+	eqAlt,
+	eXdA4,
+	eQ6w4,
+	eXdw4,
+	e0B2o,
+	ehehA,
+	eac9N, eVtkB, ebXM7,
+	e9rkP,
+	eLV42,
+	e7Csh,
+	efwjs, eJrHc,
+	eldYy,
+	eXujX,
+	eB8MZ,
+	ewRJN,
+	eggO6, eEqcw,
+	e19H5,
+	eAjVw,
+	e4NBK,
+	e9qFi,
+	e40B7, etmIz, eevSQ,
+	eSoEU, eh1Tm,
+	ebGvt,
+	e3UoH, ePwKq,
+	eA9hW,
+	eeESG,
+	env5h,
+	efGGn,
+	exMBI,
+	e87Wl, e6GHc,
+	eB6LD, eKOBh, ebX6C,
+	eyQpK,
+	erqmM,
+	eaONR,
+	eBWOw, eD70I, eiI8U,
+	eLM24, eROw1,
+	eP42M,
+	eRlX2, eTlnj, estGr,
+	eYJAq,
+	eM22y,
+	eNags,
+	e04aY,
+	ecsrO,
+	er5Vo, exy3W,
+	excIt,
+	eDtfw,
+	exgCs,
+	eNx03, edSAE, e6m17,
+	e1QLp,
+	eZYEv, et2LK, ePm3p,
+	enYdO,
+	erecF,
+	eg0kb,
+	enPO2,
+	ev2Mj,
+	e2o8K, eTIQC, eKCiC, eOcpv, esrpd, ecIea, e2Hop, e2Gh4, eQvPM, echrs, emuOE, eJ4XL, evZOA, eLCCy,
+	esZDY, eBXgX, eiDTJ, eXOut, eXZvH, e2FeX, eYGFu,
+	eTbW8, eLoBm, ehAjQ, eybHq, eTyG3, exPce, eho4E, eITWQ,
+	eUbOO, ejRnn, e47ab, eD31r, eBpcU, eDRfE, eBhB3, ediOl, e794k, eg1G9, eo17c, eq5y1, eDjqb,
+	euPw6, ekLxO, eTHsw, e9mAa, eQB1U, erPHc, eZlRS, eaS8b, eaa9f,
+	evdHf, eKKrk, e3Hp9, eQTaQ, ejT5D, eHnNs, et1LA, elm9Q, e41If, evFkX, eatOV,
+	eLN82, ekr9n, eOTVR, ePBgR, extJu,
+	eB9pq, emmiA, emf26, e7GGR, eETdE,
+	eZD86, eoKKF,
+	egok4, eMvIY,
+	eaaid, egoHs,
+	e8WH0, e6Opc,
+	emU7V,
+	eXNEZ, eiNLa, emfOR, e2Oc4,
+	eRWT7, eJrRo, e695l,
+	e3Smj, eakfv, eGkML, eYuzE, eFQSU, eZloS,
+	eDosw, eMAM5,
+	eH7ft, eha5z, egyGb, eRpSL,
+	eJFVm, eDUZ8, eJc4a, epPPk, eEawJ, e4NH7, e1khv,
+	eVoms, eDqbe, eAe8t, e54eL, erXC9, esYDt,
+	eJriB, exymi, e0iNG, efWZ3, e70Hy,
+	eoSzH, erbWu, eM2ft, eyEYo, egs66, e63iW, etbCr,
+	eFET3, eBpt2, e4Trc, e3Dk4, eK0y4,
+	eFfE6, eXmY5, epipu, eewYl,
+	e0bUP, eiSCL,
+	eQPXJ, eVGOO,
+	eGavb, eBbHT, emGIW, eVTfy, e45gD, efN1f, efeif, eF6ws,
+	ejssu, eNcln, eY3J1,
+	eWUIo, eG33s, eV6dm, eQpvK, e0qtV, eDJOB,
+	eBjMX, e5jRr, ewbFb, eH07b, eq630, e67qw smithy.SchemaExtensions
+
+var iK6he = n("AssumeRole")
+var iAk4i = n("AssumeRoleWithSAML")
+var iNVUZ = n("AssumeRoleWithWebIdentity")
+var i6Gb0 = n("AssumeRoot")
+var iQ7z5 = n("DecodeAuthorizationMessage")
+var is1Qz = n("GetAccessKeyInfo")
+var iHckv = n("GetCallerIdentity")
+var iIrln = n("GetCertificate")
+var isFqo = n("GetDelegatedAccessToken")
+var ivwIa = n("GetFederationToken")
+var i2weI = n("GetScopedCredentials")
+var iG2YH = n("GetSessionToken")
+var iNKDo = n("GetTrustBundles")
+var ikLo4 = n("GetWebIdentityToken")
+var imm6N = n("IssueWorkloadIdentityContext")
+var iTsMS = n("AWSSecurityTokenServiceV20110615")
+var ilSzL = n("accessKeyIdType")
+var i7YHe = n("accessKeySecretType")
+var ifunF = n("accountType")
+var iz7c3 = n("arnType")
+var i8YgO = n("assertionAudienceType")
+var iVdOA = n("assumedRoleIdType")
+var iBwMw = n("AssumedRoleUser")
+var iNVDE = n("attestationDocumentType")
+var i1DF8 = n("Audience")
+var idSgA = n("certificateBodyType")
+var ipHN2 = n("certificateSigningRequestType")
+var igMby = n("clientTokenType")
+var iFv5f = n("contextAssertionType")
+var iC5T6 = n("Credentials")
+var iH8bJ = n("dateType")
+var iccOA = n("decodedMessageType")
+var igJkG = n("durationSecondsType")
+var ij0vi = n("encodedMessageType")
+var iXjx4 = n("expiredIdentityTokenMessage")
+var isqvO = n("ExpiredTokenException")
+var iQEx3 = n("ExpiredTradeInTokenException")
+var icNrg = n("expiredTradeInTokenExceptionMessage")
+var iPQTN = n("externalIdType")
+var ihQS8 = n("federatedIdType")
+var ieLr7 = n("FederatedUser")
+var ib1Hl = n("IDPCommunicationErrorException")
+var i8LvV = n("idpCommunicationErrorMessage")
+var imsYe = n("IDPRejectedClaimException")
+var ikYFH = n("idpRejectedClaimMessage")
+var i2l3u = n("InsufficientSessionLifetimeException")
+var ipstk = n("insufficientSessionLifetimeMessage")
+var i4OdG = n("InvalidAttestationDocumentException")
+var i3FZR = n("invalidAttestationDocumentMessage")
+var izZ0S = n("invalidAttestationDocumentReason")
+var i3yNt = n("invalidAuthorizationMessage")
+var iOCfz = n("InvalidAuthorizationMessageException")
+var iQJW9 = n("InvalidContextAssertionException")
+var i3bu4 = n("InvalidContextAssertionMessage")
+var ikWeD = n("InvalidIdentityTokenException")
+var irkNJ = n("invalidIdentityTokenMessage")
+var iYNIN = n("InvalidSubjectCredentialsException")
+var iBL04 = n("InvalidSubjectCredentialsMessage")
+var iM290 = n("InvalidWorkloadIdentityConfigurationException")
+var i4gAa = n("invalidWorkloadIdentityConfigurationMessage")
+var il1vf = n("invalidWorkloadIdentityConfigurationReason")
+var i5R13 = n("Issuer")
+var iunzF = n("jwtAlgorithmType")
+var iyXOI = n("JWTPayloadSizeExceededException")
+var iBLal = n("JWTPayloadSizeExceededException2")
+var iMUmX = n("MalformedCertificateSigningRequestException")
+var iiZpM = n("malformedCertificateSigningRequestMessage")
+var iKoCC = n("MalformedPolicyDocumentException")
+var iTxNh = n("malformedPolicyDocumentMessage")
+var iD7ov = n("minimumSessionTokenSizeType")
+var imfwO = n("NameQualifier")
+var i09MM = n("nonNegativeIntegerType")
+var i25WK = n("OriginIdentity")
+var i7sVD = n("originIdentityIssuerType")
+var iPUkn = n("originIdentitySubjectType")
+var iC8jD = n("originIdentitySubjectTypeType")
+var iUeDQ = n("OutboundWebIdentityFederationDisabledException")
+var iQ76d = n("OutboundWebIdentityFederationDisabledException2")
+var i39wT = n("PackedPolicyTooLargeException")
+var i1uTK = n("packedPolicyTooLargeMessage")
+var i0PwW = n("policyDescriptorListType")
+var iCksl = n("PolicyDescriptorType")
+var igxab = n("ProvidedContext")
+var iMJAF = n("ProvidedContextsListType")
+var iF8Pm = n("RegionalSignerUnavailableException")
+var iIWE3 = n("regionalSignerUnavailableMessage")
+var ickkM = n("RegionDisabledException")
+var if35c = n("regionDisabledMessage")
+var iYebi = n("resourceIdType")
+var ivunP = n("ResourceNotFoundException")
+var igCsi = n("resourceNotFoundMessage")
+var im33t = n("resourceTypeType")
+var iqAlt = n("roleDurationSecondsType")
+var iXdA4 = n("roleSessionNameType")
+var iQ6w4 = n("RootDurationSecondsType")
+var iXdw4 = n("SAMLAssertionType")
+var i0B2o = n("scopedCredentialDurationSecondsType")
+var ihehA = n("scopedPoliciesCountType")
+var iac9N = n("ScopedSession")
+var i9rkP = n("scopedSessionDescriptionType")
+var iLV42 = n("scopedSessionIdType")
+var i7Csh = n("serialNumberType")
+var ifwjs = n("SessionDurationEscalationException")
+var ildYy = n("SessionDurationEscalationException2")
+var iXujX = n("sessionPolicyDocumentType")
+var iB8MZ = n("sessionTokenSizeType")
+var iwRJN = n("sessionTokenUtilizationType")
+var iggO6 = n("SignerNotConfiguredException")
+var i19H5 = n("signerNotConfiguredMessage")
+var iAjVw = n("sourceIdentityType")
+var i4NBK = n("Subject")
+var i9qFi = n("SubjectType")
+var i40B7 = n("Tag")
+var iSoEU = n("tagKeyListType")
+var ibGvt = n("tagKeyType")
+var i3UoH = n("tagListType")
+var iA9hW = n("tagValueType")
+var ieESG = n("TargetPrincipalType")
+var inv5h = n("tokenCodeType")
+var ifGGn = n("tokenType")
+var ixMBI = n("tradeInTokenType")
+var i87Wl = n("TransactionContext")
+var iB6LD = n("transactionContextIdentityProviderMapType")
+var iyQpK = n("transactionContextKeyType")
+var irqmM = n("transactionContextValueType")
+var iaONR = n("trustBundleDocumentType")
+var iBWOw = n("TrustBundleEntry")
+var iLM24 = n("trustBundleListType")
+var iP42M = n("trustDomainType")
+var iRlX2 = n("TrustedIdentityPropagationContext")
+var iYJAq = n("unrestrictedSessionPolicyDocumentType")
+var iM22y = n("urlType")
+var iNags = n("userIdType")
+var i04aY = n("userNameType")
+var icsrO = n("webIdentitySubjectType")
+var ir5Vo = n("webIdentityTokenAudienceListType")
+var ixcIt = n("webIdentityTokenAudienceStringType")
+var iDtfw = n("webIdentityTokenDurationSecondsType")
+var ixgCs = n("webIdentityTokenScopeType")
+var iNx03 = n("webIdentityTokenSubjectModeType")
+var i1QLp = n("webIdentityTokenType")
+var iZYEv = n("webIdentityTokenTypeType")
+var inYdO = n("workloadIdentityCertificateMaxDurationSecondsType")
+var irecF = n("workloadIdentityContextDurationSecondsType")
+var ig0kb = n("workloadIdentitySessionDurationSecondsType")
+var inPO2 = n("workloadIdentitySubjectType")
+var iv2Mj = n("workloadIdentityTemplateArnType")
+var i2o8K = n("AssumeRoleRequest")
+var isZDY = n("AssumeRoleResponse")
+var iTbW8 = n("AssumeRoleWithSAMLRequest")
+var iUbOO = n("AssumeRoleWithSAMLResponse")
+var iuPw6 = n("AssumeRoleWithWebIdentityRequest")
+var ivdHf = n("AssumeRoleWithWebIdentityResponse")
+var iLN82 = n("AssumeRootRequest")
+var iB9pq = n("AssumeRootResponse")
+var iZD86 = n("DecodeAuthorizationMessageRequest")
+var igok4 = n("DecodeAuthorizationMessageResponse")
+var iaaid = n("GetAccessKeyInfoRequest")
+var i8WH0 = n("GetAccessKeyInfoResponse")
+var imU7V = n("GetCallerIdentityRequest")
+var iXNEZ = n("GetCallerIdentityResponse")
+var iRWT7 = n("GetCertificateRequest")
+var i3Smj = n("GetCertificateResponse")
+var iDosw = n("GetDelegatedAccessTokenRequest")
+var iH7ft = n("GetDelegatedAccessTokenResponse")
+var iJFVm = n("GetFederationTokenRequest")
+var iVoms = n("GetFederationTokenResponse")
+var iJriB = n("GetScopedCredentialsRequest")
+var ioSzH = n("GetScopedCredentialsResponse")
+var iFET3 = n("GetSessionTokenRequest")
+var iFfE6 = n("GetSessionTokenResponse")
+var i0bUP = n("GetTrustBundlesRequest")
+var iQPXJ = n("GetTrustBundlesResponse")
+var iGavb = n("GetWebIdentityTokenRequest")
+var ijssu = n("GetWebIdentityTokenResponse")
+var iWUIo = n("IssueWorkloadIdentityContextRequest")
+var iBjMX = n("IssueWorkloadIdentityContextResponse")
+var pUnit = p("Unit")
+
+var t1 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.XMLNamespace{URI: "https://sts.amazonaws.com/doc/2011-06-15/"}}, DirectMask: 0x8000}
+var t2 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.Sensitive{}}, DirectMask: 0x100}
+var t3 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.Sensitive{}}}
+var t4 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "ExpiredTokenException",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t4 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "ExpiredTradeInTokenException",
+var t5 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "ExpiredTradeInTokenException",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t5 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "IDPCommunicationError",
+var t6 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "IDPCommunicationError",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t6 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 403}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "IDPRejectedClaim",
+var t7 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 403}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "IDPRejectedClaim",
 	StatusCode: 403}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t7 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InsufficientSessionLifetime",
+var t8 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InsufficientSessionLifetime",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t8 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidAttestationDocument",
+var t9 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidAttestationDocument",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t9 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, &smithytraits.XMLName{Name: "Message"}}, DirectMask: 0x8}
-var t10 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidAuthorizationMessageException",
+var t10 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, &smithytraits.XMLName{Name: "Message"}}, DirectMask: 0x8}
+var t11 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidAuthorizationMessageException",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t11 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidContextAssertion",
+var t12 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidContextAssertion",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t12 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidIdentityToken",
+var t13 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidIdentityToken",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t13 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidSubjectCredentials",
+var t14 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidSubjectCredentials",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t14 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidWorkloadIdentityConfiguration",
+var t15 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "InvalidWorkloadIdentityConfiguration",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t15 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "JWTPayloadSizeExceededException",
+var t16 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "JWTPayloadSizeExceededException",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t16 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "MalformedCertificateSigningRequestException",
+var t17 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "MalformedCertificateSigningRequestException",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t17 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "MalformedPolicyDocument",
+var t18 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "MalformedPolicyDocument",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t18 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 403}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "OutboundWebIdentityFederationDisabledException",
+var t19 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 403}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "OutboundWebIdentityFederationDisabledException",
 	StatusCode: 403}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t19 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "PackedPolicyTooLarge",
+var t20 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "PackedPolicyTooLarge",
 	StatusCode: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t20 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 404}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "RegionalSignerUnavailableException",
+var t21 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 404}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "RegionalSignerUnavailableException",
 	StatusCode: 404}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t21 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 403}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "RegionDisabledException",
+var t22 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 403}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "RegionDisabledException",
 	StatusCode: 403}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t22 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 404}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "ResourceNotFoundException",
+var t23 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 404}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "ResourceNotFoundException",
 	StatusCode: 404}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t23 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 403}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "SessionDurationEscalationException",
+var t24 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 403}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "SessionDurationEscalationException",
 	StatusCode: 403}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
-var t24 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 404}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "SignerNotConfiguredException",
+var t25 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 404}, nil, nil, &smithytraits.AWSQueryError{ErrorCode: "SignerNotConfiguredException",
 	StatusCode: 404}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x240}
 
-var mAssumedRoleUser = smithy.SchemaMembers{List: []*smithy.Schema{&sAssumedRoleUser_AssumedRoleId, &sAssumedRoleUser_Arn}}
-var mCredentials = smithy.SchemaMembers{List: []*smithy.Schema{&sCredentials_AccessKeyId, &sCredentials_SecretAccessKey, &sCredentials_SessionToken, &sCredentials_Expiration}}
-var mExpiredTokenException = smithy.SchemaMembers{List: []*smithy.Schema{&sExpiredTokenException_message}}
-var mExpiredTradeInTokenException = smithy.SchemaMembers{List: []*smithy.Schema{&sExpiredTradeInTokenException_message}}
-var mFederatedUser = smithy.SchemaMembers{List: []*smithy.Schema{&sFederatedUser_FederatedUserId, &sFederatedUser_Arn}}
-var mIDPCommunicationErrorException = smithy.SchemaMembers{List: []*smithy.Schema{&sIDPCommunicationErrorException_message}}
-var mIDPRejectedClaimException = smithy.SchemaMembers{List: []*smithy.Schema{&sIDPRejectedClaimException_message}}
-var mInsufficientSessionLifetimeException = smithy.SchemaMembers{List: []*smithy.Schema{&sInsufficientSessionLifetimeException_message}}
-var mInvalidAttestationDocumentException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidAttestationDocumentException_message, &sInvalidAttestationDocumentException_reason}}
-var minvalidAttestationDocumentReason = smithy.SchemaMembers{List: []*smithy.Schema{&sinvalidAttestationDocumentReason_PROVIDER_NOT_FOUND, &sinvalidAttestationDocumentReason_CANNOT_PARSE, &sinvalidAttestationDocumentReason_DUPLICATE_KEY, &sinvalidAttestationDocumentReason_INVALID_KEY, &sinvalidAttestationDocumentReason_INVALID_VALUE, &sinvalidAttestationDocumentReason_TOO_LARGE, &sinvalidAttestationDocumentReason_UNEXPECTED_ATTESTATION, &sinvalidAttestationDocumentReason_UNRESOLVED_TEMPLATE_VARIABLE}}
-var mInvalidAuthorizationMessageException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidAuthorizationMessageException_message}}
-var mInvalidContextAssertionException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidContextAssertionException_message}}
-var mInvalidIdentityTokenException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidIdentityTokenException_message}}
-var mInvalidSubjectCredentialsException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidSubjectCredentialsException_message}}
-var mInvalidWorkloadIdentityConfigurationException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidWorkloadIdentityConfigurationException_message, &sInvalidWorkloadIdentityConfigurationException_reason}}
-var minvalidWorkloadIdentityConfigurationReason = smithy.SchemaMembers{List: []*smithy.Schema{&sinvalidWorkloadIdentityConfigurationReason_UNRENDERABLE_TEMPLATE, &sinvalidWorkloadIdentityConfigurationReason_IDENTIFIER_TOO_LARGE, &sinvalidWorkloadIdentityConfigurationReason_CASE_ONLY_DUPLICATE_TAG_KEYS, &sinvalidWorkloadIdentityConfigurationReason_UNSUPPORTED_TAG_KEY_CHARACTERS}}
-var mJWTPayloadSizeExceededException = smithy.SchemaMembers{List: []*smithy.Schema{&sJWTPayloadSizeExceededException_message}}
-var mMalformedCertificateSigningRequestException = smithy.SchemaMembers{List: []*smithy.Schema{&sMalformedCertificateSigningRequestException_message}}
-var mMalformedPolicyDocumentException = smithy.SchemaMembers{List: []*smithy.Schema{&sMalformedPolicyDocumentException_message}}
-var mOriginIdentity = smithy.SchemaMembers{List: []*smithy.Schema{&sOriginIdentity_Subject, &sOriginIdentity_SubjectType, &sOriginIdentity_Issuer, &sOriginIdentity_FederatedProviderArn}}
-var mOutboundWebIdentityFederationDisabledException = smithy.SchemaMembers{List: []*smithy.Schema{&sOutboundWebIdentityFederationDisabledException_message}}
-var mPackedPolicyTooLargeException = smithy.SchemaMembers{List: []*smithy.Schema{&sPackedPolicyTooLargeException_message}}
-var m_policyDescriptorListType = smithy.SchemaMembers{List: []*smithy.Schema{&s_policyDescriptorListType_member}}
-var mPolicyDescriptorType = smithy.SchemaMembers{List: []*smithy.Schema{&sPolicyDescriptorType_arn}}
-var mProvidedContext = smithy.SchemaMembers{List: []*smithy.Schema{&sProvidedContext_ProviderArn, &sProvidedContext_ContextAssertion}}
-var m_ProvidedContextsListType = smithy.SchemaMembers{List: []*smithy.Schema{&s_ProvidedContextsListType_member}}
-var mRegionalSignerUnavailableException = smithy.SchemaMembers{List: []*smithy.Schema{&sRegionalSignerUnavailableException_message}}
-var mRegionDisabledException = smithy.SchemaMembers{List: []*smithy.Schema{&sRegionDisabledException_message}}
-var mResourceNotFoundException = smithy.SchemaMembers{List: []*smithy.Schema{&sResourceNotFoundException_message, &sResourceNotFoundException_ResourceId, &sResourceNotFoundException_ResourceType}}
-var mScopedSession = smithy.SchemaMembers{List: []*smithy.Schema{&sScopedSession_ScopedSessionId, &sScopedSession_Arn}}
-var mSessionDurationEscalationException = smithy.SchemaMembers{List: []*smithy.Schema{&sSessionDurationEscalationException_message}}
-var mSignerNotConfiguredException = smithy.SchemaMembers{List: []*smithy.Schema{&sSignerNotConfiguredException_message}}
-var mTag = smithy.SchemaMembers{List: []*smithy.Schema{&sTag_Key, &sTag_Value}}
-var m_tagKeyListType = smithy.SchemaMembers{List: []*smithy.Schema{&s_tagKeyListType_member}}
-var m_tagListType = smithy.SchemaMembers{List: []*smithy.Schema{&s_tagListType_member}}
-var mTransactionContext = smithy.SchemaMembers{List: []*smithy.Schema{&sTransactionContext_IdentityProvider}}
-var m_transactionContextIdentityProviderMapType = smithy.SchemaMembers{List: []*smithy.Schema{&s_transactionContextIdentityProviderMapType_key, &s_transactionContextIdentityProviderMapType_value}}
-var mTrustBundleEntry = smithy.SchemaMembers{List: []*smithy.Schema{&sTrustBundleEntry_TrustDomain, &sTrustBundleEntry_Bundle}}
-var m_trustBundleListType = smithy.SchemaMembers{List: []*smithy.Schema{&s_trustBundleListType_member}}
-var mTrustedIdentityPropagationContext = smithy.SchemaMembers{List: []*smithy.Schema{&sTrustedIdentityPropagationContext_OriginIdentity, &sTrustedIdentityPropagationContext_TransactionContext}}
-var m_webIdentityTokenAudienceListType = smithy.SchemaMembers{List: []*smithy.Schema{&s_webIdentityTokenAudienceListType_member}}
-var mwebIdentityTokenSubjectModeType = smithy.SchemaMembers{List: []*smithy.Schema{&swebIdentityTokenSubjectModeType_AWS_IDENTITY, &swebIdentityTokenSubjectModeType_ORIGIN_IDENTITY}}
-var mwebIdentityTokenTypeType = smithy.SchemaMembers{List: []*smithy.Schema{&swebIdentityTokenTypeType_AWS_IDENTITY, &swebIdentityTokenTypeType_JWT_SVID}}
-var mAssumeRoleRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sAssumeRoleRequest_RoleArn, &sAssumeRoleRequest_RoleSessionName, &sAssumeRoleRequest_PolicyArns, &sAssumeRoleRequest_Policy, &sAssumeRoleRequest_DurationSeconds, &sAssumeRoleRequest_Tags, &sAssumeRoleRequest_TransitiveTagKeys, &sAssumeRoleRequest_ExternalId, &sAssumeRoleRequest_SerialNumber, &sAssumeRoleRequest_TokenCode, &sAssumeRoleRequest_SourceIdentity, &sAssumeRoleRequest_ProvidedContexts, &sAssumeRoleRequest_MinimumSessionTokenSize}, Hash: &hAssumeRoleRequest}
-var mAssumeRoleResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sAssumeRoleResponse_Credentials, &sAssumeRoleResponse_AssumedRoleUser, &sAssumeRoleResponse_PackedPolicySize, &sAssumeRoleResponse_SourceIdentity, &sAssumeRoleResponse_SessionTokenUtilization, &sAssumeRoleResponse_SessionTokenSize}}
-var mAssumeRoleWithSAMLRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sAssumeRoleWithSAMLRequest_RoleArn, &sAssumeRoleWithSAMLRequest_PrincipalArn, &sAssumeRoleWithSAMLRequest_SAMLAssertion, &sAssumeRoleWithSAMLRequest_PolicyArns, &sAssumeRoleWithSAMLRequest_Policy, &sAssumeRoleWithSAMLRequest_DurationSeconds, &sAssumeRoleWithSAMLRequest_MinimumSessionTokenSize}}
-var mAssumeRoleWithSAMLResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sAssumeRoleWithSAMLResponse_Credentials, &sAssumeRoleWithSAMLResponse_AssumedRoleUser, &sAssumeRoleWithSAMLResponse_PackedPolicySize, &sAssumeRoleWithSAMLResponse_Subject, &sAssumeRoleWithSAMLResponse_SubjectType, &sAssumeRoleWithSAMLResponse_Issuer, &sAssumeRoleWithSAMLResponse_Audience, &sAssumeRoleWithSAMLResponse_NameQualifier, &sAssumeRoleWithSAMLResponse_SourceIdentity, &sAssumeRoleWithSAMLResponse_SessionTokenUtilization, &sAssumeRoleWithSAMLResponse_SessionTokenSize, &sAssumeRoleWithSAMLResponse_TrustedIdentityPropagationContext}, Hash: &hAssumeRoleWithSAMLResponse}
-var mAssumeRoleWithWebIdentityRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sAssumeRoleWithWebIdentityRequest_RoleArn, &sAssumeRoleWithWebIdentityRequest_RoleSessionName, &sAssumeRoleWithWebIdentityRequest_WebIdentityToken, &sAssumeRoleWithWebIdentityRequest_ProviderId, &sAssumeRoleWithWebIdentityRequest_PolicyArns, &sAssumeRoleWithWebIdentityRequest_Policy, &sAssumeRoleWithWebIdentityRequest_DurationSeconds, &sAssumeRoleWithWebIdentityRequest_MinimumSessionTokenSize}}
-var mAssumeRoleWithWebIdentityResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sAssumeRoleWithWebIdentityResponse_Credentials, &sAssumeRoleWithWebIdentityResponse_SubjectFromWebIdentityToken, &sAssumeRoleWithWebIdentityResponse_AssumedRoleUser, &sAssumeRoleWithWebIdentityResponse_PackedPolicySize, &sAssumeRoleWithWebIdentityResponse_Provider, &sAssumeRoleWithWebIdentityResponse_Audience, &sAssumeRoleWithWebIdentityResponse_SourceIdentity, &sAssumeRoleWithWebIdentityResponse_SessionTokenUtilization, &sAssumeRoleWithWebIdentityResponse_SessionTokenSize, &sAssumeRoleWithWebIdentityResponse_TrustedIdentityPropagationContext}, Hash: &hAssumeRoleWithWebIdentityResponse}
-var mAssumeRootRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sAssumeRootRequest_TargetPrincipal, &sAssumeRootRequest_TaskPolicyArn, &sAssumeRootRequest_DurationSeconds, &sAssumeRootRequest_MinimumSessionTokenSize}}
-var mAssumeRootResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sAssumeRootResponse_Credentials, &sAssumeRootResponse_SourceIdentity, &sAssumeRootResponse_SessionTokenUtilization, &sAssumeRootResponse_SessionTokenSize}}
-var mDecodeAuthorizationMessageRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sDecodeAuthorizationMessageRequest_EncodedMessage}}
-var mDecodeAuthorizationMessageResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sDecodeAuthorizationMessageResponse_DecodedMessage}}
-var mGetAccessKeyInfoRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sGetAccessKeyInfoRequest_AccessKeyId}}
-var mGetAccessKeyInfoResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sGetAccessKeyInfoResponse_Account}}
-var mGetCallerIdentityResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sGetCallerIdentityResponse_UserId, &sGetCallerIdentityResponse_Account, &sGetCallerIdentityResponse_Arn}}
-var mGetCertificateRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sGetCertificateRequest_CertificateSigningRequest, &sGetCertificateRequest_MaxDurationSeconds}}
-var mGetCertificateResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sGetCertificateResponse_Certificate, &sGetCertificateResponse_CertificateChain, &sGetCertificateResponse_NotBefore, &sGetCertificateResponse_NotAfter, &sGetCertificateResponse_Subject}}
-var mGetDelegatedAccessTokenRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sGetDelegatedAccessTokenRequest_TradeInToken}}
-var mGetDelegatedAccessTokenResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sGetDelegatedAccessTokenResponse_Credentials, &sGetDelegatedAccessTokenResponse_PackedPolicySize, &sGetDelegatedAccessTokenResponse_AssumedPrincipal}}
-var mGetFederationTokenRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sGetFederationTokenRequest_Name, &sGetFederationTokenRequest_Policy, &sGetFederationTokenRequest_PolicyArns, &sGetFederationTokenRequest_DurationSeconds, &sGetFederationTokenRequest_Tags, &sGetFederationTokenRequest_MinimumSessionTokenSize}}
-var mGetFederationTokenResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sGetFederationTokenResponse_Credentials, &sGetFederationTokenResponse_FederatedUser, &sGetFederationTokenResponse_PackedPolicySize, &sGetFederationTokenResponse_SessionTokenUtilization, &sGetFederationTokenResponse_SessionTokenSize}}
-var mGetScopedCredentialsRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sGetScopedCredentialsRequest_Policy, &sGetScopedCredentialsRequest_DurationSeconds, &sGetScopedCredentialsRequest_MinimumSessionTokenSize, &sGetScopedCredentialsRequest_ScopedSessionDescription}}
-var mGetScopedCredentialsResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sGetScopedCredentialsResponse_Credentials, &sGetScopedCredentialsResponse_SessionInfo, &sGetScopedCredentialsResponse_SessionTokenUtilization, &sGetScopedCredentialsResponse_SessionTokenSize, &sGetScopedCredentialsResponse_ScopedPoliciesCount, &sGetScopedCredentialsResponse_SourceIdentity}}
-var mGetSessionTokenRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sGetSessionTokenRequest_DurationSeconds, &sGetSessionTokenRequest_SerialNumber, &sGetSessionTokenRequest_TokenCode, &sGetSessionTokenRequest_MinimumSessionTokenSize}}
-var mGetSessionTokenResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sGetSessionTokenResponse_Credentials, &sGetSessionTokenResponse_SessionTokenUtilization, &sGetSessionTokenResponse_SessionTokenSize}}
-var mGetTrustBundlesRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sGetTrustBundlesRequest_ProviderArn}}
-var mGetTrustBundlesResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sGetTrustBundlesResponse_TrustBundles}}
-var mGetWebIdentityTokenRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sGetWebIdentityTokenRequest_Audience, &sGetWebIdentityTokenRequest_DurationSeconds, &sGetWebIdentityTokenRequest_SigningAlgorithm, &sGetWebIdentityTokenRequest_Scope, &sGetWebIdentityTokenRequest_SubjectMode, &sGetWebIdentityTokenRequest_Tags, &sGetWebIdentityTokenRequest_TokenType}}
-var mGetWebIdentityTokenResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sGetWebIdentityTokenResponse_WebIdentityToken, &sGetWebIdentityTokenResponse_Expiration}}
-var mIssueWorkloadIdentityContextRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sIssueWorkloadIdentityContextRequest_WorkloadIdentityTemplateArn, &sIssueWorkloadIdentityContextRequest_AttestationDocument, &sIssueWorkloadIdentityContextRequest_TargetRoleArn, &sIssueWorkloadIdentityContextRequest_DurationSeconds, &sIssueWorkloadIdentityContextRequest_SessionDurationSeconds}}
-var mIssueWorkloadIdentityContextResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sIssueWorkloadIdentityContextResponse_ProvidedContext, &sIssueWorkloadIdentityContextResponse_Subject, &sIssueWorkloadIdentityContextResponse_Audience, &sIssueWorkloadIdentityContextResponse_Expiration, &sIssueWorkloadIdentityContextResponse_SessionExpiration}}
+var mBwMw = l(&sEe5R, &sxDsR)
+var mC5T6 = l(&svZVe, &suueI, &siFkh, &sNEgl)
+var msqvO = l(&scNb3)
+var mQEx3 = l(&sj8EU)
+var meLr7 = l(&sCqvi, &sfZhm)
+var mb1Hl = l(&s1KjP)
+var mmsYe = l(&s0F5K)
+var m2l3u = l(&slJRh)
+var m4OdG = l(&soZmv, &soCxX)
+var mzZ0S = l(&sC0sq, &si2Rs, &sw6GP, &sBanw, &sZGdP, &sx77u, &sCPwY, &s8noq)
+var mOCfz = l(&sYExY)
+var mQJW9 = l(&sVaFE)
+var mkWeD = l(&sfkbt)
+var mYNIN = l(&skyFN)
+var mM290 = l(&sQAE1, &sKU8M)
+var ml1vf = l(&s1l5L, &sFoa1, &s2ssV, &s0IlZ)
+var myXOI = l(&smyRu)
+var mMUmX = l(&sgSz2)
+var mKoCC = l(&sJjdu)
+var m25WK = l(&sMmqC, &su9s1, &s5vVm, &sdPfU)
+var mUeDQ = l(&s6SAX)
+var m39wT = l(&s3KrF)
+var m0PwW = l(&shFvp)
+var mCksl = l(&s01tB)
+var mgxab = l(&sWuBx, &s8lvn)
+var mMJAF = l(&swJMt)
+var mF8Pm = l(&sQ6hB)
+var mckkM = l(&swn3W)
+var mvunP = l(&szfzD, &sPVt0, &szgDS)
+var mac9N = l(&sVtkB, &sbXM7)
+var mfwjs = l(&sJrHc)
+var mggO6 = l(&sEqcw)
+var m40B7 = l(&stmIz, &sevSQ)
+var mSoEU = l(&sh1Tm)
+var m3UoH = l(&sPwKq)
+var m87Wl = l(&s6GHc)
+var mB6LD = l(&sKOBh, &sbX6C)
+var mBWOw = l(&sD70I, &siI8U)
+var mLM24 = l(&sROw1)
+var mRlX2 = l(&sTlnj, &sstGr)
+var mr5Vo = l(&sxy3W)
+var mNx03 = l(&sdSAE, &s6m17)
+var mZYEv = l(&st2LK, &sPm3p)
+var m2o8K = lh(&h2o8K, &sTIQC, &sKCiC, &sOcpv, &ssrpd, &scIea, &s2Hop, &s2Gh4, &sQvPM, &schrs, &smuOE, &sJ4XL, &svZOA, &sLCCy)
+var msZDY = l(&sBXgX, &siDTJ, &sXOut, &sXZvH, &s2FeX, &sYGFu)
+var mTbW8 = l(&sLoBm, &shAjQ, &sybHq, &sTyG3, &sxPce, &sho4E, &sITWQ)
+var mUbOO = lh(&hUbOO, &sjRnn, &s47ab, &sD31r, &sBpcU, &sDRfE, &sBhB3, &sdiOl, &s794k, &sg1G9, &so17c, &sq5y1, &sDjqb)
+var muPw6 = l(&skLxO, &sTHsw, &s9mAa, &sQB1U, &srPHc, &sZlRS, &saS8b, &saa9f)
+var mvdHf = lh(&hvdHf, &sKKrk, &s3Hp9, &sQTaQ, &sjT5D, &sHnNs, &st1LA, &slm9Q, &s41If, &svFkX, &satOV)
+var mLN82 = l(&skr9n, &sOTVR, &sPBgR, &sxtJu)
+var mB9pq = l(&smmiA, &smf26, &s7GGR, &sETdE)
+var mZD86 = l(&soKKF)
+var mgok4 = l(&sMvIY)
+var maaid = l(&sgoHs)
+var m8WH0 = l(&s6Opc)
+var mXNEZ = l(&siNLa, &smfOR, &s2Oc4)
+var mRWT7 = l(&sJrRo, &s695l)
+var m3Smj = l(&sakfv, &sGkML, &sYuzE, &sFQSU, &sZloS)
+var mDosw = l(&sMAM5)
+var mH7ft = l(&sha5z, &sgyGb, &sRpSL)
+var mJFVm = l(&sDUZ8, &sJc4a, &spPPk, &sEawJ, &s4NH7, &s1khv)
+var mVoms = l(&sDqbe, &sAe8t, &s54eL, &srXC9, &ssYDt)
+var mJriB = l(&sxymi, &s0iNG, &sfWZ3, &s70Hy)
+var moSzH = l(&srbWu, &sM2ft, &syEYo, &sgs66, &s63iW, &stbCr)
+var mFET3 = l(&sBpt2, &s4Trc, &s3Dk4, &sK0y4)
+var mFfE6 = l(&sXmY5, &spipu, &sewYl)
+var m0bUP = l(&siSCL)
+var mQPXJ = l(&sVGOO)
+var mGavb = l(&sBbHT, &smGIW, &sVTfy, &s45gD, &sfN1f, &sfeif, &sF6ws)
+var mjssu = l(&sNcln, &sY3J1)
+var mWUIo = l(&sG33s, &sV6dm, &sQpvK, &s0qtV, &sDJOB)
+var mBjMX = l(&s5jRr, &swbFb, &sH07b, &sq630, &s67qw)
 
-var hAssumeRoleRequest = smithy.MemberHash{Seed: 9, Slots: []uint16{
+var h2o8K = smithy.MemberHash{Seed: 9, Slots: []uint16{
 	2, 0, 0, 8, 0, 12, 0, 7, 0, 11, 0, 9, 6, 0, 10, 0, 0, 0, 0, 1, 0, 0, 0, 4,
 	0, 0, 5, 13, 0, 3, 0, 0,
 }}
-var hAssumeRoleWithSAMLResponse = smithy.MemberHash{Seed: 18, Slots: []uint16{
+var hUbOO = smithy.MemberHash{Seed: 18, Slots: []uint16{
 	3, 0, 0, 0, 11, 0, 0, 2, 0, 12, 0, 4, 8, 1, 0, 0, 0, 0, 10, 0, 0, 0, 0, 7,
 	0, 0, 5, 6, 0, 0, 9, 0,
 }}
-var hAssumeRoleWithWebIdentityResponse = smithy.MemberHash{Seed: 15, Slots: []uint16{
+var hvdHf = smithy.MemberHash{Seed: 15, Slots: []uint16{
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 9, 0, 1, 8, 0, 0, 0, 5, 10, 0, 0, 0, 0,
 	0, 0, 0, 4, 7, 3, 0, 2,
 }}
 
-var sAssumeRole = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRole, Type: smithy.ShapeTypeOperation, Ext: &eAssumeRole})
-var sAssumeRoleWithSAML = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRoleWithSAML, Type: smithy.ShapeTypeOperation, Ext: &eAssumeRoleWithSAML})
-var sAssumeRoleWithWebIdentity = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRoleWithWebIdentity, Type: smithy.ShapeTypeOperation, Ext: &eAssumeRoleWithWebIdentity})
-var sAssumeRoot = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRoot, Type: smithy.ShapeTypeOperation, Ext: &eAssumeRoot})
-var sDecodeAuthorizationMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iDecodeAuthorizationMessage, Type: smithy.ShapeTypeOperation, Ext: &eDecodeAuthorizationMessage})
-var sGetAccessKeyInfo = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetAccessKeyInfo, Type: smithy.ShapeTypeOperation, Ext: &eGetAccessKeyInfo})
-var sGetCallerIdentity = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetCallerIdentity, Type: smithy.ShapeTypeOperation, Ext: &eGetCallerIdentity})
-var sGetCertificate = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetCertificate, Type: smithy.ShapeTypeOperation, Ext: &eGetCertificate})
-var sGetDelegatedAccessToken = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetDelegatedAccessToken, Type: smithy.ShapeTypeOperation, Ext: &eGetDelegatedAccessToken})
-var sGetFederationToken = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetFederationToken, Type: smithy.ShapeTypeOperation, Ext: &eGetFederationToken})
-var sGetScopedCredentials = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetScopedCredentials, Type: smithy.ShapeTypeOperation, Ext: &eGetScopedCredentials})
-var sGetSessionToken = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetSessionToken, Type: smithy.ShapeTypeOperation, Ext: &eGetSessionToken})
-var sGetTrustBundles = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetTrustBundles, Type: smithy.ShapeTypeOperation, Ext: &eGetTrustBundles})
-var sGetWebIdentityToken = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetWebIdentityToken, Type: smithy.ShapeTypeOperation, Ext: &eGetWebIdentityToken})
-var sIssueWorkloadIdentityContext = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iIssueWorkloadIdentityContext, Type: smithy.ShapeTypeOperation, Ext: &eIssueWorkloadIdentityContext})
-var s_AWSSecurityTokenServiceV20110615 = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_AWSSecurityTokenServiceV20110615, Traits: &t0, Type: smithy.ShapeTypeService, Ext: &e_AWSSecurityTokenServiceV20110615})
-var s_accessKeyIdType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_accessKeyIdType, Type: smithy.ShapeTypeString, Ext: &e_accessKeyIdType})
-var s_accessKeySecretType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_accessKeySecretType, Traits: &t1, Type: smithy.ShapeTypeString, Ext: &e_accessKeySecretType})
-var s_accountType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_accountType, Type: smithy.ShapeTypeString, Ext: &e_accountType})
-var s_arnType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &e_arnType})
-var s_assertionAudienceType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_assertionAudienceType, Type: smithy.ShapeTypeString, Ext: &e_assertionAudienceType})
-var s_assumedRoleIdType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_assumedRoleIdType, Type: smithy.ShapeTypeString, Ext: &e_assumedRoleIdType})
-var sAssumedRoleUser = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumedRoleUser, Members: &mAssumedRoleUser, Type: smithy.ShapeTypeStructure, Ext: &eAssumedRoleUser})
-var sAssumedRoleUser_AssumedRoleId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "AssumedRoleId", ID: &i_assumedRoleIdType, Type: smithy.ShapeTypeString, Ext: &eAssumedRoleUser_AssumedRoleId})
-var sAssumedRoleUser_Arn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Arn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eAssumedRoleUser_Arn})
-var s_attestationDocumentType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_attestationDocumentType, Type: smithy.ShapeTypeString, Ext: &e_attestationDocumentType})
-var s_Audience = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_Audience, Type: smithy.ShapeTypeString, Ext: &e_Audience})
-var s_certificateBodyType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_certificateBodyType, Type: smithy.ShapeTypeString, Ext: &e_certificateBodyType})
-var s_certificateSigningRequestType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_certificateSigningRequestType, Type: smithy.ShapeTypeString, Ext: &e_certificateSigningRequestType})
-var s_clientTokenType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_clientTokenType, Traits: &t1, Type: smithy.ShapeTypeString, Ext: &e_clientTokenType})
-var s_contextAssertionType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_contextAssertionType, Type: smithy.ShapeTypeString, Ext: &e_contextAssertionType})
-var sCredentials = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iCredentials, Members: &mCredentials, Type: smithy.ShapeTypeStructure, Ext: &eCredentials})
-var sCredentials_AccessKeyId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "AccessKeyId", ID: &i_accessKeyIdType, Type: smithy.ShapeTypeString, Ext: &eCredentials_AccessKeyId})
-var sCredentials_SecretAccessKey = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SecretAccessKey", ID: &i_accessKeySecretType, Traits: &t2, Type: smithy.ShapeTypeString, Ext: &eCredentials_SecretAccessKey})
-var sCredentials_SessionToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionToken", ID: &i_tokenType, Type: smithy.ShapeTypeString, Ext: &eCredentials_SessionToken})
-var sCredentials_Expiration = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Expiration", ID: &i_dateType, Type: smithy.ShapeTypeTimestamp, Ext: &eCredentials_Expiration})
-var s_dateType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_dateType, Type: smithy.ShapeTypeTimestamp, Ext: &e_dateType})
-var s_decodedMessageType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_decodedMessageType, Type: smithy.ShapeTypeString, Ext: &e_decodedMessageType})
-var s_durationSecondsType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_durationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &e_durationSecondsType})
-var s_encodedMessageType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_encodedMessageType, Type: smithy.ShapeTypeString, Ext: &e_encodedMessageType})
-var s_expiredIdentityTokenMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_expiredIdentityTokenMessage, Type: smithy.ShapeTypeString, Ext: &e_expiredIdentityTokenMessage})
-var sExpiredTokenException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iExpiredTokenException, Members: &mExpiredTokenException, Traits: &t3, Type: smithy.ShapeTypeStructure, Ext: &eExpiredTokenException})
-var sExpiredTokenException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_expiredIdentityTokenMessage, Type: smithy.ShapeTypeString, Ext: &eExpiredTokenException_message})
-var sExpiredTradeInTokenException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iExpiredTradeInTokenException, Members: &mExpiredTradeInTokenException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eExpiredTradeInTokenException})
-var sExpiredTradeInTokenException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_expiredTradeInTokenExceptionMessage, Type: smithy.ShapeTypeString, Ext: &eExpiredTradeInTokenException_message})
-var s_expiredTradeInTokenExceptionMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_expiredTradeInTokenExceptionMessage, Type: smithy.ShapeTypeString, Ext: &e_expiredTradeInTokenExceptionMessage})
-var s_externalIdType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_externalIdType, Type: smithy.ShapeTypeString, Ext: &e_externalIdType})
-var s_federatedIdType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_federatedIdType, Type: smithy.ShapeTypeString, Ext: &e_federatedIdType})
-var sFederatedUser = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iFederatedUser, Members: &mFederatedUser, Type: smithy.ShapeTypeStructure, Ext: &eFederatedUser})
-var sFederatedUser_FederatedUserId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "FederatedUserId", ID: &i_federatedIdType, Type: smithy.ShapeTypeString, Ext: &eFederatedUser_FederatedUserId})
-var sFederatedUser_Arn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Arn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eFederatedUser_Arn})
-var sIDPCommunicationErrorException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iIDPCommunicationErrorException, Members: &mIDPCommunicationErrorException, Traits: &t5, Type: smithy.ShapeTypeStructure, Ext: &eIDPCommunicationErrorException})
-var sIDPCommunicationErrorException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_idpCommunicationErrorMessage, Type: smithy.ShapeTypeString, Ext: &eIDPCommunicationErrorException_message})
-var s_idpCommunicationErrorMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_idpCommunicationErrorMessage, Type: smithy.ShapeTypeString, Ext: &e_idpCommunicationErrorMessage})
-var sIDPRejectedClaimException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iIDPRejectedClaimException, Members: &mIDPRejectedClaimException, Traits: &t6, Type: smithy.ShapeTypeStructure, Ext: &eIDPRejectedClaimException})
-var sIDPRejectedClaimException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_idpRejectedClaimMessage, Type: smithy.ShapeTypeString, Ext: &eIDPRejectedClaimException_message})
-var s_idpRejectedClaimMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_idpRejectedClaimMessage, Type: smithy.ShapeTypeString, Ext: &e_idpRejectedClaimMessage})
-var sInsufficientSessionLifetimeException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInsufficientSessionLifetimeException, Members: &mInsufficientSessionLifetimeException, Traits: &t7, Type: smithy.ShapeTypeStructure, Ext: &eInsufficientSessionLifetimeException})
-var sInsufficientSessionLifetimeException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_insufficientSessionLifetimeMessage, Type: smithy.ShapeTypeString, Ext: &eInsufficientSessionLifetimeException_message})
-var s_insufficientSessionLifetimeMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_insufficientSessionLifetimeMessage, Type: smithy.ShapeTypeString, Ext: &e_insufficientSessionLifetimeMessage})
-var sInvalidAttestationDocumentException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidAttestationDocumentException, Members: &mInvalidAttestationDocumentException, Traits: &t8, Type: smithy.ShapeTypeStructure, Ext: &eInvalidAttestationDocumentException})
-var sInvalidAttestationDocumentException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_invalidAttestationDocumentMessage, Traits: &t9, Type: smithy.ShapeTypeString, Ext: &eInvalidAttestationDocumentException_message})
-var sInvalidAttestationDocumentException_reason = smithy.NewStaticSchema(smithy.StaticSchema{Member: "reason", ID: &iinvalidAttestationDocumentReason, Members: &minvalidAttestationDocumentReason, Type: smithy.ShapeTypeEnum, Ext: &eInvalidAttestationDocumentException_reason})
-var s_invalidAttestationDocumentMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_invalidAttestationDocumentMessage, Type: smithy.ShapeTypeString, Ext: &e_invalidAttestationDocumentMessage})
-var sinvalidAttestationDocumentReason = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iinvalidAttestationDocumentReason, Members: &minvalidAttestationDocumentReason, Type: smithy.ShapeTypeEnum, Ext: &einvalidAttestationDocumentReason})
-var sinvalidAttestationDocumentReason_PROVIDER_NOT_FOUND = smithy.NewStaticSchema(smithy.StaticSchema{Member: "PROVIDER_NOT_FOUND", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidAttestationDocumentReason_PROVIDER_NOT_FOUND})
-var sinvalidAttestationDocumentReason_CANNOT_PARSE = smithy.NewStaticSchema(smithy.StaticSchema{Member: "CANNOT_PARSE", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidAttestationDocumentReason_CANNOT_PARSE})
-var sinvalidAttestationDocumentReason_DUPLICATE_KEY = smithy.NewStaticSchema(smithy.StaticSchema{Member: "DUPLICATE_KEY", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidAttestationDocumentReason_DUPLICATE_KEY})
-var sinvalidAttestationDocumentReason_INVALID_KEY = smithy.NewStaticSchema(smithy.StaticSchema{Member: "INVALID_KEY", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidAttestationDocumentReason_INVALID_KEY})
-var sinvalidAttestationDocumentReason_INVALID_VALUE = smithy.NewStaticSchema(smithy.StaticSchema{Member: "INVALID_VALUE", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidAttestationDocumentReason_INVALID_VALUE})
-var sinvalidAttestationDocumentReason_TOO_LARGE = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TOO_LARGE", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidAttestationDocumentReason_TOO_LARGE})
-var sinvalidAttestationDocumentReason_UNEXPECTED_ATTESTATION = smithy.NewStaticSchema(smithy.StaticSchema{Member: "UNEXPECTED_ATTESTATION", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidAttestationDocumentReason_UNEXPECTED_ATTESTATION})
-var sinvalidAttestationDocumentReason_UNRESOLVED_TEMPLATE_VARIABLE = smithy.NewStaticSchema(smithy.StaticSchema{Member: "UNRESOLVED_TEMPLATE_VARIABLE", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidAttestationDocumentReason_UNRESOLVED_TEMPLATE_VARIABLE})
-var s_invalidAuthorizationMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_invalidAuthorizationMessage, Type: smithy.ShapeTypeString, Ext: &e_invalidAuthorizationMessage})
-var sInvalidAuthorizationMessageException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidAuthorizationMessageException, Members: &mInvalidAuthorizationMessageException, Traits: &t10, Type: smithy.ShapeTypeStructure, Ext: &eInvalidAuthorizationMessageException})
-var sInvalidAuthorizationMessageException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_invalidAuthorizationMessage, Type: smithy.ShapeTypeString, Ext: &eInvalidAuthorizationMessageException_message})
-var sInvalidContextAssertionException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidContextAssertionException, Members: &mInvalidContextAssertionException, Traits: &t11, Type: smithy.ShapeTypeStructure, Ext: &eInvalidContextAssertionException})
-var sInvalidContextAssertionException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_InvalidContextAssertionMessage, Type: smithy.ShapeTypeString, Ext: &eInvalidContextAssertionException_message})
-var s_InvalidContextAssertionMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_InvalidContextAssertionMessage, Type: smithy.ShapeTypeString, Ext: &e_InvalidContextAssertionMessage})
-var sInvalidIdentityTokenException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidIdentityTokenException, Members: &mInvalidIdentityTokenException, Traits: &t12, Type: smithy.ShapeTypeStructure, Ext: &eInvalidIdentityTokenException})
-var sInvalidIdentityTokenException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_invalidIdentityTokenMessage, Type: smithy.ShapeTypeString, Ext: &eInvalidIdentityTokenException_message})
-var s_invalidIdentityTokenMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_invalidIdentityTokenMessage, Type: smithy.ShapeTypeString, Ext: &e_invalidIdentityTokenMessage})
-var sInvalidSubjectCredentialsException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidSubjectCredentialsException, Members: &mInvalidSubjectCredentialsException, Traits: &t13, Type: smithy.ShapeTypeStructure, Ext: &eInvalidSubjectCredentialsException})
-var sInvalidSubjectCredentialsException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_InvalidSubjectCredentialsMessage, Type: smithy.ShapeTypeString, Ext: &eInvalidSubjectCredentialsException_message})
-var s_InvalidSubjectCredentialsMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_InvalidSubjectCredentialsMessage, Type: smithy.ShapeTypeString, Ext: &e_InvalidSubjectCredentialsMessage})
-var sInvalidWorkloadIdentityConfigurationException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidWorkloadIdentityConfigurationException, Members: &mInvalidWorkloadIdentityConfigurationException, Traits: &t14, Type: smithy.ShapeTypeStructure, Ext: &eInvalidWorkloadIdentityConfigurationException})
-var sInvalidWorkloadIdentityConfigurationException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_invalidWorkloadIdentityConfigurationMessage, Traits: &t9, Type: smithy.ShapeTypeString, Ext: &eInvalidWorkloadIdentityConfigurationException_message})
-var sInvalidWorkloadIdentityConfigurationException_reason = smithy.NewStaticSchema(smithy.StaticSchema{Member: "reason", ID: &iinvalidWorkloadIdentityConfigurationReason, Members: &minvalidWorkloadIdentityConfigurationReason, Type: smithy.ShapeTypeEnum, Ext: &eInvalidWorkloadIdentityConfigurationException_reason})
-var s_invalidWorkloadIdentityConfigurationMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_invalidWorkloadIdentityConfigurationMessage, Type: smithy.ShapeTypeString, Ext: &e_invalidWorkloadIdentityConfigurationMessage})
-var sinvalidWorkloadIdentityConfigurationReason = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iinvalidWorkloadIdentityConfigurationReason, Members: &minvalidWorkloadIdentityConfigurationReason, Type: smithy.ShapeTypeEnum, Ext: &einvalidWorkloadIdentityConfigurationReason})
-var sinvalidWorkloadIdentityConfigurationReason_UNRENDERABLE_TEMPLATE = smithy.NewStaticSchema(smithy.StaticSchema{Member: "UNRENDERABLE_TEMPLATE", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidWorkloadIdentityConfigurationReason_UNRENDERABLE_TEMPLATE})
-var sinvalidWorkloadIdentityConfigurationReason_IDENTIFIER_TOO_LARGE = smithy.NewStaticSchema(smithy.StaticSchema{Member: "IDENTIFIER_TOO_LARGE", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidWorkloadIdentityConfigurationReason_IDENTIFIER_TOO_LARGE})
-var sinvalidWorkloadIdentityConfigurationReason_CASE_ONLY_DUPLICATE_TAG_KEYS = smithy.NewStaticSchema(smithy.StaticSchema{Member: "CASE_ONLY_DUPLICATE_TAG_KEYS", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidWorkloadIdentityConfigurationReason_CASE_ONLY_DUPLICATE_TAG_KEYS})
-var sinvalidWorkloadIdentityConfigurationReason_UNSUPPORTED_TAG_KEY_CHARACTERS = smithy.NewStaticSchema(smithy.StaticSchema{Member: "UNSUPPORTED_TAG_KEY_CHARACTERS", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &einvalidWorkloadIdentityConfigurationReason_UNSUPPORTED_TAG_KEY_CHARACTERS})
-var s_Issuer = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_Issuer, Type: smithy.ShapeTypeString, Ext: &e_Issuer})
-var s_jwtAlgorithmType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_jwtAlgorithmType, Type: smithy.ShapeTypeString, Ext: &e_jwtAlgorithmType})
-var sJWTPayloadSizeExceededException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iJWTPayloadSizeExceededException, Members: &mJWTPayloadSizeExceededException, Traits: &t15, Type: smithy.ShapeTypeStructure, Ext: &eJWTPayloadSizeExceededException})
-var sJWTPayloadSizeExceededException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_JWTPayloadSizeExceededException2, Type: smithy.ShapeTypeString, Ext: &eJWTPayloadSizeExceededException_message})
-var s_JWTPayloadSizeExceededException2 = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_JWTPayloadSizeExceededException2, Type: smithy.ShapeTypeString, Ext: &e_JWTPayloadSizeExceededException2})
-var sMalformedCertificateSigningRequestException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iMalformedCertificateSigningRequestException, Members: &mMalformedCertificateSigningRequestException, Traits: &t16, Type: smithy.ShapeTypeStructure, Ext: &eMalformedCertificateSigningRequestException})
-var sMalformedCertificateSigningRequestException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_malformedCertificateSigningRequestMessage, Type: smithy.ShapeTypeString, Ext: &eMalformedCertificateSigningRequestException_message})
-var s_malformedCertificateSigningRequestMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_malformedCertificateSigningRequestMessage, Type: smithy.ShapeTypeString, Ext: &e_malformedCertificateSigningRequestMessage})
-var sMalformedPolicyDocumentException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iMalformedPolicyDocumentException, Members: &mMalformedPolicyDocumentException, Traits: &t17, Type: smithy.ShapeTypeStructure, Ext: &eMalformedPolicyDocumentException})
-var sMalformedPolicyDocumentException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_malformedPolicyDocumentMessage, Type: smithy.ShapeTypeString, Ext: &eMalformedPolicyDocumentException_message})
-var s_malformedPolicyDocumentMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_malformedPolicyDocumentMessage, Type: smithy.ShapeTypeString, Ext: &e_malformedPolicyDocumentMessage})
-var s_minimumSessionTokenSizeType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_minimumSessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &e_minimumSessionTokenSizeType})
-var s_NameQualifier = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_NameQualifier, Type: smithy.ShapeTypeString, Ext: &e_NameQualifier})
-var s_nonNegativeIntegerType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_nonNegativeIntegerType, Type: smithy.ShapeTypeInteger, Ext: &e_nonNegativeIntegerType})
-var sOriginIdentity = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iOriginIdentity, Members: &mOriginIdentity, Type: smithy.ShapeTypeStructure, Ext: &eOriginIdentity})
-var sOriginIdentity_Subject = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Subject", ID: &i_originIdentitySubjectType, Traits: &t2, Type: smithy.ShapeTypeString, Ext: &eOriginIdentity_Subject})
-var sOriginIdentity_SubjectType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SubjectType", ID: &i_originIdentitySubjectTypeType, Traits: &t2, Type: smithy.ShapeTypeString, Ext: &eOriginIdentity_SubjectType})
-var sOriginIdentity_Issuer = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Issuer", ID: &i_originIdentityIssuerType, Traits: &t2, Type: smithy.ShapeTypeString, Ext: &eOriginIdentity_Issuer})
-var sOriginIdentity_FederatedProviderArn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "FederatedProviderArn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eOriginIdentity_FederatedProviderArn})
-var s_originIdentityIssuerType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_originIdentityIssuerType, Traits: &t1, Type: smithy.ShapeTypeString, Ext: &e_originIdentityIssuerType})
-var s_originIdentitySubjectType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_originIdentitySubjectType, Traits: &t1, Type: smithy.ShapeTypeString, Ext: &e_originIdentitySubjectType})
-var s_originIdentitySubjectTypeType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_originIdentitySubjectTypeType, Traits: &t1, Type: smithy.ShapeTypeString, Ext: &e_originIdentitySubjectTypeType})
-var sOutboundWebIdentityFederationDisabledException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iOutboundWebIdentityFederationDisabledException, Members: &mOutboundWebIdentityFederationDisabledException, Traits: &t18, Type: smithy.ShapeTypeStructure, Ext: &eOutboundWebIdentityFederationDisabledException})
-var sOutboundWebIdentityFederationDisabledException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_OutboundWebIdentityFederationDisabledException2, Type: smithy.ShapeTypeString, Ext: &eOutboundWebIdentityFederationDisabledException_message})
-var s_OutboundWebIdentityFederationDisabledException2 = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_OutboundWebIdentityFederationDisabledException2, Type: smithy.ShapeTypeString, Ext: &e_OutboundWebIdentityFederationDisabledException2})
-var sPackedPolicyTooLargeException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iPackedPolicyTooLargeException, Members: &mPackedPolicyTooLargeException, Traits: &t19, Type: smithy.ShapeTypeStructure, Ext: &ePackedPolicyTooLargeException})
-var sPackedPolicyTooLargeException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_packedPolicyTooLargeMessage, Type: smithy.ShapeTypeString, Ext: &ePackedPolicyTooLargeException_message})
-var s_packedPolicyTooLargeMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_packedPolicyTooLargeMessage, Type: smithy.ShapeTypeString, Ext: &e_packedPolicyTooLargeMessage})
-var s_policyDescriptorListType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_policyDescriptorListType, Members: &m_policyDescriptorListType, Type: smithy.ShapeTypeList, Ext: &e_policyDescriptorListType})
-var s_policyDescriptorListType_member = smithy.NewStaticSchema(smithy.StaticSchema{Member: "member", ID: &iPolicyDescriptorType, Members: &mPolicyDescriptorType, Type: smithy.ShapeTypeStructure, Ext: &e_policyDescriptorListType_member})
-var sPolicyDescriptorType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iPolicyDescriptorType, Members: &mPolicyDescriptorType, Type: smithy.ShapeTypeStructure, Ext: &ePolicyDescriptorType})
-var sPolicyDescriptorType_arn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "arn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &ePolicyDescriptorType_arn})
-var sProvidedContext = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iProvidedContext, Members: &mProvidedContext, Type: smithy.ShapeTypeStructure, Ext: &eProvidedContext})
-var sProvidedContext_ProviderArn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ProviderArn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eProvidedContext_ProviderArn})
-var sProvidedContext_ContextAssertion = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ContextAssertion", ID: &i_contextAssertionType, Type: smithy.ShapeTypeString, Ext: &eProvidedContext_ContextAssertion})
-var s_ProvidedContextsListType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_ProvidedContextsListType, Members: &m_ProvidedContextsListType, Type: smithy.ShapeTypeList, Ext: &e_ProvidedContextsListType})
-var s_ProvidedContextsListType_member = smithy.NewStaticSchema(smithy.StaticSchema{Member: "member", ID: &iProvidedContext, Members: &mProvidedContext, Type: smithy.ShapeTypeStructure, Ext: &e_ProvidedContextsListType_member})
-var sRegionalSignerUnavailableException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iRegionalSignerUnavailableException, Members: &mRegionalSignerUnavailableException, Traits: &t20, Type: smithy.ShapeTypeStructure, Ext: &eRegionalSignerUnavailableException})
-var sRegionalSignerUnavailableException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_regionalSignerUnavailableMessage, Type: smithy.ShapeTypeString, Ext: &eRegionalSignerUnavailableException_message})
-var s_regionalSignerUnavailableMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_regionalSignerUnavailableMessage, Type: smithy.ShapeTypeString, Ext: &e_regionalSignerUnavailableMessage})
-var sRegionDisabledException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iRegionDisabledException, Members: &mRegionDisabledException, Traits: &t21, Type: smithy.ShapeTypeStructure, Ext: &eRegionDisabledException})
-var sRegionDisabledException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_regionDisabledMessage, Type: smithy.ShapeTypeString, Ext: &eRegionDisabledException_message})
-var s_regionDisabledMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_regionDisabledMessage, Type: smithy.ShapeTypeString, Ext: &e_regionDisabledMessage})
-var s_resourceIdType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_resourceIdType, Type: smithy.ShapeTypeString, Ext: &e_resourceIdType})
-var sResourceNotFoundException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iResourceNotFoundException, Members: &mResourceNotFoundException, Traits: &t22, Type: smithy.ShapeTypeStructure, Ext: &eResourceNotFoundException})
-var sResourceNotFoundException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_resourceNotFoundMessage, Type: smithy.ShapeTypeString, Ext: &eResourceNotFoundException_message})
-var sResourceNotFoundException_ResourceId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ResourceId", ID: &i_resourceIdType, Type: smithy.ShapeTypeString, Ext: &eResourceNotFoundException_ResourceId})
-var sResourceNotFoundException_ResourceType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ResourceType", ID: &i_resourceTypeType, Type: smithy.ShapeTypeString, Ext: &eResourceNotFoundException_ResourceType})
-var s_resourceNotFoundMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_resourceNotFoundMessage, Type: smithy.ShapeTypeString, Ext: &e_resourceNotFoundMessage})
-var s_resourceTypeType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_resourceTypeType, Type: smithy.ShapeTypeString, Ext: &e_resourceTypeType})
-var s_roleDurationSecondsType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_roleDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &e_roleDurationSecondsType})
-var s_roleSessionNameType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_roleSessionNameType, Type: smithy.ShapeTypeString, Ext: &e_roleSessionNameType})
-var s_RootDurationSecondsType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_RootDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &e_RootDurationSecondsType})
-var s_SAMLAssertionType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_SAMLAssertionType, Traits: &t1, Type: smithy.ShapeTypeString, Ext: &e_SAMLAssertionType})
-var s_scopedCredentialDurationSecondsType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_scopedCredentialDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &e_scopedCredentialDurationSecondsType})
-var s_scopedPoliciesCountType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_scopedPoliciesCountType, Type: smithy.ShapeTypeInteger, Ext: &e_scopedPoliciesCountType})
-var sScopedSession = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iScopedSession, Members: &mScopedSession, Type: smithy.ShapeTypeStructure, Ext: &eScopedSession})
-var sScopedSession_ScopedSessionId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ScopedSessionId", ID: &i_scopedSessionIdType, Type: smithy.ShapeTypeString, Ext: &eScopedSession_ScopedSessionId})
-var sScopedSession_Arn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Arn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eScopedSession_Arn})
-var s_scopedSessionDescriptionType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_scopedSessionDescriptionType, Type: smithy.ShapeTypeString, Ext: &e_scopedSessionDescriptionType})
-var s_scopedSessionIdType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_scopedSessionIdType, Type: smithy.ShapeTypeString, Ext: &e_scopedSessionIdType})
-var s_serialNumberType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_serialNumberType, Type: smithy.ShapeTypeString, Ext: &e_serialNumberType})
-var sSessionDurationEscalationException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iSessionDurationEscalationException, Members: &mSessionDurationEscalationException, Traits: &t23, Type: smithy.ShapeTypeStructure, Ext: &eSessionDurationEscalationException})
-var sSessionDurationEscalationException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_SessionDurationEscalationException2, Type: smithy.ShapeTypeString, Ext: &eSessionDurationEscalationException_message})
-var s_SessionDurationEscalationException2 = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_SessionDurationEscalationException2, Type: smithy.ShapeTypeString, Ext: &e_SessionDurationEscalationException2})
-var s_sessionPolicyDocumentType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_sessionPolicyDocumentType, Type: smithy.ShapeTypeString, Ext: &e_sessionPolicyDocumentType})
-var s_sessionTokenSizeType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_sessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &e_sessionTokenSizeType})
-var s_sessionTokenUtilizationType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_sessionTokenUtilizationType, Type: smithy.ShapeTypeInteger, Ext: &e_sessionTokenUtilizationType})
-var sSignerNotConfiguredException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iSignerNotConfiguredException, Members: &mSignerNotConfiguredException, Traits: &t24, Type: smithy.ShapeTypeStructure, Ext: &eSignerNotConfiguredException})
-var sSignerNotConfiguredException_message = smithy.NewStaticSchema(smithy.StaticSchema{Member: "message", ID: &i_signerNotConfiguredMessage, Type: smithy.ShapeTypeString, Ext: &eSignerNotConfiguredException_message})
-var s_signerNotConfiguredMessage = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_signerNotConfiguredMessage, Type: smithy.ShapeTypeString, Ext: &e_signerNotConfiguredMessage})
-var s_sourceIdentityType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_sourceIdentityType, Type: smithy.ShapeTypeString, Ext: &e_sourceIdentityType})
-var s_Subject = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_Subject, Type: smithy.ShapeTypeString, Ext: &e_Subject})
-var s_SubjectType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_SubjectType, Type: smithy.ShapeTypeString, Ext: &e_SubjectType})
-var sTag = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iTag, Members: &mTag, Type: smithy.ShapeTypeStructure, Ext: &eTag})
-var sTag_Key = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Key", ID: &i_tagKeyType, Type: smithy.ShapeTypeString, Ext: &eTag_Key})
-var sTag_Value = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Value", ID: &i_tagValueType, Type: smithy.ShapeTypeString, Ext: &eTag_Value})
-var s_tagKeyListType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_tagKeyListType, Members: &m_tagKeyListType, Type: smithy.ShapeTypeList, Ext: &e_tagKeyListType})
-var s_tagKeyListType_member = smithy.NewStaticSchema(smithy.StaticSchema{Member: "member", ID: &i_tagKeyType, Type: smithy.ShapeTypeString, Ext: &e_tagKeyListType_member})
-var s_tagKeyType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_tagKeyType, Type: smithy.ShapeTypeString, Ext: &e_tagKeyType})
-var s_tagListType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_tagListType, Members: &m_tagListType, Type: smithy.ShapeTypeList, Ext: &e_tagListType})
-var s_tagListType_member = smithy.NewStaticSchema(smithy.StaticSchema{Member: "member", ID: &iTag, Members: &mTag, Type: smithy.ShapeTypeStructure, Ext: &e_tagListType_member})
-var s_tagValueType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_tagValueType, Type: smithy.ShapeTypeString, Ext: &e_tagValueType})
-var s_TargetPrincipalType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_TargetPrincipalType, Type: smithy.ShapeTypeString, Ext: &e_TargetPrincipalType})
-var s_tokenCodeType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_tokenCodeType, Type: smithy.ShapeTypeString, Ext: &e_tokenCodeType})
-var s_tokenType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_tokenType, Type: smithy.ShapeTypeString, Ext: &e_tokenType})
-var s_tradeInTokenType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_tradeInTokenType, Traits: &t1, Type: smithy.ShapeTypeString, Ext: &e_tradeInTokenType})
-var sTransactionContext = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iTransactionContext, Members: &mTransactionContext, Type: smithy.ShapeTypeStructure, Ext: &eTransactionContext})
-var sTransactionContext_IdentityProvider = smithy.NewStaticSchema(smithy.StaticSchema{Member: "IdentityProvider", ID: &i_transactionContextIdentityProviderMapType, Members: &m_transactionContextIdentityProviderMapType, Type: smithy.ShapeTypeMap, Ext: &eTransactionContext_IdentityProvider})
-var s_transactionContextIdentityProviderMapType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_transactionContextIdentityProviderMapType, Members: &m_transactionContextIdentityProviderMapType, Type: smithy.ShapeTypeMap, Ext: &e_transactionContextIdentityProviderMapType})
-var s_transactionContextIdentityProviderMapType_key = smithy.NewStaticSchema(smithy.StaticSchema{Member: "key", ID: &i_transactionContextKeyType, Type: smithy.ShapeTypeString, Ext: &e_transactionContextIdentityProviderMapType_key})
-var s_transactionContextIdentityProviderMapType_value = smithy.NewStaticSchema(smithy.StaticSchema{Member: "value", ID: &i_transactionContextValueType, Traits: &t2, Type: smithy.ShapeTypeString, Ext: &e_transactionContextIdentityProviderMapType_value})
-var s_transactionContextKeyType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_transactionContextKeyType, Type: smithy.ShapeTypeString, Ext: &e_transactionContextKeyType})
-var s_transactionContextValueType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_transactionContextValueType, Traits: &t1, Type: smithy.ShapeTypeString, Ext: &e_transactionContextValueType})
-var s_trustBundleDocumentType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_trustBundleDocumentType, Type: smithy.ShapeTypeString, Ext: &e_trustBundleDocumentType})
-var sTrustBundleEntry = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iTrustBundleEntry, Members: &mTrustBundleEntry, Type: smithy.ShapeTypeStructure, Ext: &eTrustBundleEntry})
-var sTrustBundleEntry_TrustDomain = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TrustDomain", ID: &i_trustDomainType, Type: smithy.ShapeTypeString, Ext: &eTrustBundleEntry_TrustDomain})
-var sTrustBundleEntry_Bundle = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Bundle", ID: &i_trustBundleDocumentType, Type: smithy.ShapeTypeString, Ext: &eTrustBundleEntry_Bundle})
-var s_trustBundleListType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_trustBundleListType, Members: &m_trustBundleListType, Type: smithy.ShapeTypeList, Ext: &e_trustBundleListType})
-var s_trustBundleListType_member = smithy.NewStaticSchema(smithy.StaticSchema{Member: "member", ID: &iTrustBundleEntry, Members: &mTrustBundleEntry, Type: smithy.ShapeTypeStructure, Ext: &e_trustBundleListType_member})
-var s_trustDomainType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_trustDomainType, Type: smithy.ShapeTypeString, Ext: &e_trustDomainType})
-var sTrustedIdentityPropagationContext = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iTrustedIdentityPropagationContext, Members: &mTrustedIdentityPropagationContext, Traits: &t1, Type: smithy.ShapeTypeStructure, Ext: &eTrustedIdentityPropagationContext})
-var sTrustedIdentityPropagationContext_OriginIdentity = smithy.NewStaticSchema(smithy.StaticSchema{Member: "OriginIdentity", ID: &iOriginIdentity, Members: &mOriginIdentity, Type: smithy.ShapeTypeStructure, Ext: &eTrustedIdentityPropagationContext_OriginIdentity})
-var sTrustedIdentityPropagationContext_TransactionContext = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TransactionContext", ID: &iTransactionContext, Members: &mTransactionContext, Type: smithy.ShapeTypeStructure, Ext: &eTrustedIdentityPropagationContext_TransactionContext})
-var s_unrestrictedSessionPolicyDocumentType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_unrestrictedSessionPolicyDocumentType, Type: smithy.ShapeTypeString, Ext: &e_unrestrictedSessionPolicyDocumentType})
-var s_urlType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_urlType, Type: smithy.ShapeTypeString, Ext: &e_urlType})
-var s_userIdType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_userIdType, Type: smithy.ShapeTypeString, Ext: &e_userIdType})
-var s_userNameType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_userNameType, Type: smithy.ShapeTypeString, Ext: &e_userNameType})
-var s_webIdentitySubjectType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_webIdentitySubjectType, Type: smithy.ShapeTypeString, Ext: &e_webIdentitySubjectType})
-var s_webIdentityTokenAudienceListType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_webIdentityTokenAudienceListType, Members: &m_webIdentityTokenAudienceListType, Type: smithy.ShapeTypeList, Ext: &e_webIdentityTokenAudienceListType})
-var s_webIdentityTokenAudienceListType_member = smithy.NewStaticSchema(smithy.StaticSchema{Member: "member", ID: &i_webIdentityTokenAudienceStringType, Type: smithy.ShapeTypeString, Ext: &e_webIdentityTokenAudienceListType_member})
-var s_webIdentityTokenAudienceStringType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_webIdentityTokenAudienceStringType, Type: smithy.ShapeTypeString, Ext: &e_webIdentityTokenAudienceStringType})
-var s_webIdentityTokenDurationSecondsType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_webIdentityTokenDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &e_webIdentityTokenDurationSecondsType})
-var s_webIdentityTokenScopeType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_webIdentityTokenScopeType, Type: smithy.ShapeTypeString, Ext: &e_webIdentityTokenScopeType})
-var swebIdentityTokenSubjectModeType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iwebIdentityTokenSubjectModeType, Members: &mwebIdentityTokenSubjectModeType, Type: smithy.ShapeTypeEnum, Ext: &ewebIdentityTokenSubjectModeType})
-var swebIdentityTokenSubjectModeType_AWS_IDENTITY = smithy.NewStaticSchema(smithy.StaticSchema{Member: "AWS_IDENTITY", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &ewebIdentityTokenSubjectModeType_AWS_IDENTITY})
-var swebIdentityTokenSubjectModeType_ORIGIN_IDENTITY = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ORIGIN_IDENTITY", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &ewebIdentityTokenSubjectModeType_ORIGIN_IDENTITY})
-var s_webIdentityTokenType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_webIdentityTokenType, Traits: &t1, Type: smithy.ShapeTypeString, Ext: &e_webIdentityTokenType})
-var swebIdentityTokenTypeType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iwebIdentityTokenTypeType, Members: &mwebIdentityTokenTypeType, Type: smithy.ShapeTypeEnum, Ext: &ewebIdentityTokenTypeType})
-var swebIdentityTokenTypeType_AWS_IDENTITY = smithy.NewStaticSchema(smithy.StaticSchema{Member: "AWS_IDENTITY", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &ewebIdentityTokenTypeType_AWS_IDENTITY})
-var swebIdentityTokenTypeType_JWT_SVID = smithy.NewStaticSchema(smithy.StaticSchema{Member: "JWT_SVID", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &ewebIdentityTokenTypeType_JWT_SVID})
-var s_workloadIdentityCertificateMaxDurationSecondsType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_workloadIdentityCertificateMaxDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &e_workloadIdentityCertificateMaxDurationSecondsType})
-var s_workloadIdentityContextDurationSecondsType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_workloadIdentityContextDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &e_workloadIdentityContextDurationSecondsType})
-var s_workloadIdentitySessionDurationSecondsType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_workloadIdentitySessionDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &e_workloadIdentitySessionDurationSecondsType})
-var s_workloadIdentitySubjectType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_workloadIdentitySubjectType, Type: smithy.ShapeTypeString, Ext: &e_workloadIdentitySubjectType})
-var s_workloadIdentityTemplateArnType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_workloadIdentityTemplateArnType, Type: smithy.ShapeTypeString, Ext: &e_workloadIdentityTemplateArnType})
-var sAssumeRoleRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRoleRequest, Members: &mAssumeRoleRequest, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleRequest})
-var sAssumeRoleRequest_RoleArn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "RoleArn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleRequest_RoleArn})
-var sAssumeRoleRequest_RoleSessionName = smithy.NewStaticSchema(smithy.StaticSchema{Member: "RoleSessionName", ID: &i_roleSessionNameType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleRequest_RoleSessionName})
-var sAssumeRoleRequest_PolicyArns = smithy.NewStaticSchema(smithy.StaticSchema{Member: "PolicyArns", ID: &i_policyDescriptorListType, Members: &m_policyDescriptorListType, Type: smithy.ShapeTypeList, Ext: &eAssumeRoleRequest_PolicyArns})
-var sAssumeRoleRequest_Policy = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Policy", ID: &i_unrestrictedSessionPolicyDocumentType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleRequest_Policy})
-var sAssumeRoleRequest_DurationSeconds = smithy.NewStaticSchema(smithy.StaticSchema{Member: "DurationSeconds", ID: &i_roleDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleRequest_DurationSeconds})
-var sAssumeRoleRequest_Tags = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Tags", ID: &i_tagListType, Members: &m_tagListType, Type: smithy.ShapeTypeList, Ext: &eAssumeRoleRequest_Tags})
-var sAssumeRoleRequest_TransitiveTagKeys = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TransitiveTagKeys", ID: &i_tagKeyListType, Members: &m_tagKeyListType, Type: smithy.ShapeTypeList, Ext: &eAssumeRoleRequest_TransitiveTagKeys})
-var sAssumeRoleRequest_ExternalId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ExternalId", ID: &i_externalIdType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleRequest_ExternalId})
-var sAssumeRoleRequest_SerialNumber = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SerialNumber", ID: &i_serialNumberType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleRequest_SerialNumber})
-var sAssumeRoleRequest_TokenCode = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TokenCode", ID: &i_tokenCodeType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleRequest_TokenCode})
-var sAssumeRoleRequest_SourceIdentity = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SourceIdentity", ID: &i_sourceIdentityType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleRequest_SourceIdentity})
-var sAssumeRoleRequest_ProvidedContexts = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ProvidedContexts", ID: &i_ProvidedContextsListType, Members: &m_ProvidedContextsListType, Type: smithy.ShapeTypeList, Ext: &eAssumeRoleRequest_ProvidedContexts})
-var sAssumeRoleRequest_MinimumSessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "MinimumSessionTokenSize", ID: &i_minimumSessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleRequest_MinimumSessionTokenSize})
-var sAssumeRoleResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRoleResponse, Members: &mAssumeRoleResponse, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleResponse})
-var sAssumeRoleResponse_Credentials = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Credentials", ID: &iCredentials, Members: &mCredentials, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleResponse_Credentials})
-var sAssumeRoleResponse_AssumedRoleUser = smithy.NewStaticSchema(smithy.StaticSchema{Member: "AssumedRoleUser", ID: &iAssumedRoleUser, Members: &mAssumedRoleUser, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleResponse_AssumedRoleUser})
-var sAssumeRoleResponse_PackedPolicySize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "PackedPolicySize", ID: &i_nonNegativeIntegerType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleResponse_PackedPolicySize})
-var sAssumeRoleResponse_SourceIdentity = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SourceIdentity", ID: &i_sourceIdentityType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleResponse_SourceIdentity})
-var sAssumeRoleResponse_SessionTokenUtilization = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenUtilization", ID: &i_sessionTokenUtilizationType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleResponse_SessionTokenUtilization})
-var sAssumeRoleResponse_SessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenSize", ID: &i_sessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleResponse_SessionTokenSize})
-var sAssumeRoleWithSAMLRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRoleWithSAMLRequest, Members: &mAssumeRoleWithSAMLRequest, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleWithSAMLRequest})
-var sAssumeRoleWithSAMLRequest_RoleArn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "RoleArn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithSAMLRequest_RoleArn})
-var sAssumeRoleWithSAMLRequest_PrincipalArn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "PrincipalArn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithSAMLRequest_PrincipalArn})
-var sAssumeRoleWithSAMLRequest_SAMLAssertion = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SAMLAssertion", ID: &i_SAMLAssertionType, Traits: &t2, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithSAMLRequest_SAMLAssertion})
-var sAssumeRoleWithSAMLRequest_PolicyArns = smithy.NewStaticSchema(smithy.StaticSchema{Member: "PolicyArns", ID: &i_policyDescriptorListType, Members: &m_policyDescriptorListType, Type: smithy.ShapeTypeList, Ext: &eAssumeRoleWithSAMLRequest_PolicyArns})
-var sAssumeRoleWithSAMLRequest_Policy = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Policy", ID: &i_sessionPolicyDocumentType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithSAMLRequest_Policy})
-var sAssumeRoleWithSAMLRequest_DurationSeconds = smithy.NewStaticSchema(smithy.StaticSchema{Member: "DurationSeconds", ID: &i_roleDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleWithSAMLRequest_DurationSeconds})
-var sAssumeRoleWithSAMLRequest_MinimumSessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "MinimumSessionTokenSize", ID: &i_minimumSessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleWithSAMLRequest_MinimumSessionTokenSize})
-var sAssumeRoleWithSAMLResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRoleWithSAMLResponse, Members: &mAssumeRoleWithSAMLResponse, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleWithSAMLResponse})
-var sAssumeRoleWithSAMLResponse_Credentials = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Credentials", ID: &iCredentials, Members: &mCredentials, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleWithSAMLResponse_Credentials})
-var sAssumeRoleWithSAMLResponse_AssumedRoleUser = smithy.NewStaticSchema(smithy.StaticSchema{Member: "AssumedRoleUser", ID: &iAssumedRoleUser, Members: &mAssumedRoleUser, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleWithSAMLResponse_AssumedRoleUser})
-var sAssumeRoleWithSAMLResponse_PackedPolicySize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "PackedPolicySize", ID: &i_nonNegativeIntegerType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleWithSAMLResponse_PackedPolicySize})
-var sAssumeRoleWithSAMLResponse_Subject = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Subject", ID: &i_Subject, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithSAMLResponse_Subject})
-var sAssumeRoleWithSAMLResponse_SubjectType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SubjectType", ID: &i_SubjectType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithSAMLResponse_SubjectType})
-var sAssumeRoleWithSAMLResponse_Issuer = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Issuer", ID: &i_Issuer, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithSAMLResponse_Issuer})
-var sAssumeRoleWithSAMLResponse_Audience = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Audience", ID: &i_Audience, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithSAMLResponse_Audience})
-var sAssumeRoleWithSAMLResponse_NameQualifier = smithy.NewStaticSchema(smithy.StaticSchema{Member: "NameQualifier", ID: &i_NameQualifier, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithSAMLResponse_NameQualifier})
-var sAssumeRoleWithSAMLResponse_SourceIdentity = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SourceIdentity", ID: &i_sourceIdentityType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithSAMLResponse_SourceIdentity})
-var sAssumeRoleWithSAMLResponse_SessionTokenUtilization = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenUtilization", ID: &i_sessionTokenUtilizationType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleWithSAMLResponse_SessionTokenUtilization})
-var sAssumeRoleWithSAMLResponse_SessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenSize", ID: &i_sessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleWithSAMLResponse_SessionTokenSize})
-var sAssumeRoleWithSAMLResponse_TrustedIdentityPropagationContext = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TrustedIdentityPropagationContext", ID: &iTrustedIdentityPropagationContext, Members: &mTrustedIdentityPropagationContext, Traits: &t2, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleWithSAMLResponse_TrustedIdentityPropagationContext})
-var sAssumeRoleWithWebIdentityRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRoleWithWebIdentityRequest, Members: &mAssumeRoleWithWebIdentityRequest, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleWithWebIdentityRequest})
-var sAssumeRoleWithWebIdentityRequest_RoleArn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "RoleArn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithWebIdentityRequest_RoleArn})
-var sAssumeRoleWithWebIdentityRequest_RoleSessionName = smithy.NewStaticSchema(smithy.StaticSchema{Member: "RoleSessionName", ID: &i_roleSessionNameType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithWebIdentityRequest_RoleSessionName})
-var sAssumeRoleWithWebIdentityRequest_WebIdentityToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "WebIdentityToken", ID: &i_clientTokenType, Traits: &t2, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithWebIdentityRequest_WebIdentityToken})
-var sAssumeRoleWithWebIdentityRequest_ProviderId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ProviderId", ID: &i_urlType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithWebIdentityRequest_ProviderId})
-var sAssumeRoleWithWebIdentityRequest_PolicyArns = smithy.NewStaticSchema(smithy.StaticSchema{Member: "PolicyArns", ID: &i_policyDescriptorListType, Members: &m_policyDescriptorListType, Type: smithy.ShapeTypeList, Ext: &eAssumeRoleWithWebIdentityRequest_PolicyArns})
-var sAssumeRoleWithWebIdentityRequest_Policy = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Policy", ID: &i_sessionPolicyDocumentType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithWebIdentityRequest_Policy})
-var sAssumeRoleWithWebIdentityRequest_DurationSeconds = smithy.NewStaticSchema(smithy.StaticSchema{Member: "DurationSeconds", ID: &i_roleDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleWithWebIdentityRequest_DurationSeconds})
-var sAssumeRoleWithWebIdentityRequest_MinimumSessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "MinimumSessionTokenSize", ID: &i_minimumSessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleWithWebIdentityRequest_MinimumSessionTokenSize})
-var sAssumeRoleWithWebIdentityResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRoleWithWebIdentityResponse, Members: &mAssumeRoleWithWebIdentityResponse, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleWithWebIdentityResponse})
-var sAssumeRoleWithWebIdentityResponse_Credentials = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Credentials", ID: &iCredentials, Members: &mCredentials, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleWithWebIdentityResponse_Credentials})
-var sAssumeRoleWithWebIdentityResponse_SubjectFromWebIdentityToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SubjectFromWebIdentityToken", ID: &i_webIdentitySubjectType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithWebIdentityResponse_SubjectFromWebIdentityToken})
-var sAssumeRoleWithWebIdentityResponse_AssumedRoleUser = smithy.NewStaticSchema(smithy.StaticSchema{Member: "AssumedRoleUser", ID: &iAssumedRoleUser, Members: &mAssumedRoleUser, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleWithWebIdentityResponse_AssumedRoleUser})
-var sAssumeRoleWithWebIdentityResponse_PackedPolicySize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "PackedPolicySize", ID: &i_nonNegativeIntegerType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleWithWebIdentityResponse_PackedPolicySize})
-var sAssumeRoleWithWebIdentityResponse_Provider = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Provider", ID: &i_Issuer, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithWebIdentityResponse_Provider})
-var sAssumeRoleWithWebIdentityResponse_Audience = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Audience", ID: &i_Audience, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithWebIdentityResponse_Audience})
-var sAssumeRoleWithWebIdentityResponse_SourceIdentity = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SourceIdentity", ID: &i_sourceIdentityType, Type: smithy.ShapeTypeString, Ext: &eAssumeRoleWithWebIdentityResponse_SourceIdentity})
-var sAssumeRoleWithWebIdentityResponse_SessionTokenUtilization = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenUtilization", ID: &i_sessionTokenUtilizationType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleWithWebIdentityResponse_SessionTokenUtilization})
-var sAssumeRoleWithWebIdentityResponse_SessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenSize", ID: &i_sessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRoleWithWebIdentityResponse_SessionTokenSize})
-var sAssumeRoleWithWebIdentityResponse_TrustedIdentityPropagationContext = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TrustedIdentityPropagationContext", ID: &iTrustedIdentityPropagationContext, Members: &mTrustedIdentityPropagationContext, Traits: &t2, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRoleWithWebIdentityResponse_TrustedIdentityPropagationContext})
-var sAssumeRootRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRootRequest, Members: &mAssumeRootRequest, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRootRequest})
-var sAssumeRootRequest_TargetPrincipal = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TargetPrincipal", ID: &i_TargetPrincipalType, Type: smithy.ShapeTypeString, Ext: &eAssumeRootRequest_TargetPrincipal})
-var sAssumeRootRequest_TaskPolicyArn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TaskPolicyArn", ID: &iPolicyDescriptorType, Members: &mPolicyDescriptorType, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRootRequest_TaskPolicyArn})
-var sAssumeRootRequest_DurationSeconds = smithy.NewStaticSchema(smithy.StaticSchema{Member: "DurationSeconds", ID: &i_RootDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRootRequest_DurationSeconds})
-var sAssumeRootRequest_MinimumSessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "MinimumSessionTokenSize", ID: &i_minimumSessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRootRequest_MinimumSessionTokenSize})
-var sAssumeRootResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAssumeRootResponse, Members: &mAssumeRootResponse, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRootResponse})
-var sAssumeRootResponse_Credentials = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Credentials", ID: &iCredentials, Members: &mCredentials, Type: smithy.ShapeTypeStructure, Ext: &eAssumeRootResponse_Credentials})
-var sAssumeRootResponse_SourceIdentity = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SourceIdentity", ID: &i_sourceIdentityType, Type: smithy.ShapeTypeString, Ext: &eAssumeRootResponse_SourceIdentity})
-var sAssumeRootResponse_SessionTokenUtilization = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenUtilization", ID: &i_sessionTokenUtilizationType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRootResponse_SessionTokenUtilization})
-var sAssumeRootResponse_SessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenSize", ID: &i_sessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eAssumeRootResponse_SessionTokenSize})
-var sDecodeAuthorizationMessageRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iDecodeAuthorizationMessageRequest, Members: &mDecodeAuthorizationMessageRequest, Type: smithy.ShapeTypeStructure, Ext: &eDecodeAuthorizationMessageRequest})
-var sDecodeAuthorizationMessageRequest_EncodedMessage = smithy.NewStaticSchema(smithy.StaticSchema{Member: "EncodedMessage", ID: &i_encodedMessageType, Type: smithy.ShapeTypeString, Ext: &eDecodeAuthorizationMessageRequest_EncodedMessage})
-var sDecodeAuthorizationMessageResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iDecodeAuthorizationMessageResponse, Members: &mDecodeAuthorizationMessageResponse, Type: smithy.ShapeTypeStructure, Ext: &eDecodeAuthorizationMessageResponse})
-var sDecodeAuthorizationMessageResponse_DecodedMessage = smithy.NewStaticSchema(smithy.StaticSchema{Member: "DecodedMessage", ID: &i_decodedMessageType, Type: smithy.ShapeTypeString, Ext: &eDecodeAuthorizationMessageResponse_DecodedMessage})
-var sGetAccessKeyInfoRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetAccessKeyInfoRequest, Members: &mGetAccessKeyInfoRequest, Type: smithy.ShapeTypeStructure, Ext: &eGetAccessKeyInfoRequest})
-var sGetAccessKeyInfoRequest_AccessKeyId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "AccessKeyId", ID: &i_accessKeyIdType, Type: smithy.ShapeTypeString, Ext: &eGetAccessKeyInfoRequest_AccessKeyId})
-var sGetAccessKeyInfoResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetAccessKeyInfoResponse, Members: &mGetAccessKeyInfoResponse, Type: smithy.ShapeTypeStructure, Ext: &eGetAccessKeyInfoResponse})
-var sGetAccessKeyInfoResponse_Account = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Account", ID: &i_accountType, Type: smithy.ShapeTypeString, Ext: &eGetAccessKeyInfoResponse_Account})
-var sGetCallerIdentityRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetCallerIdentityRequest, Type: smithy.ShapeTypeStructure, Ext: &eGetCallerIdentityRequest})
-var sGetCallerIdentityResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetCallerIdentityResponse, Members: &mGetCallerIdentityResponse, Type: smithy.ShapeTypeStructure, Ext: &eGetCallerIdentityResponse})
-var sGetCallerIdentityResponse_UserId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "UserId", ID: &i_userIdType, Type: smithy.ShapeTypeString, Ext: &eGetCallerIdentityResponse_UserId})
-var sGetCallerIdentityResponse_Account = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Account", ID: &i_accountType, Type: smithy.ShapeTypeString, Ext: &eGetCallerIdentityResponse_Account})
-var sGetCallerIdentityResponse_Arn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Arn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eGetCallerIdentityResponse_Arn})
-var sGetCertificateRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetCertificateRequest, Members: &mGetCertificateRequest, Type: smithy.ShapeTypeStructure, Ext: &eGetCertificateRequest})
-var sGetCertificateRequest_CertificateSigningRequest = smithy.NewStaticSchema(smithy.StaticSchema{Member: "CertificateSigningRequest", ID: &i_certificateSigningRequestType, Type: smithy.ShapeTypeString, Ext: &eGetCertificateRequest_CertificateSigningRequest})
-var sGetCertificateRequest_MaxDurationSeconds = smithy.NewStaticSchema(smithy.StaticSchema{Member: "MaxDurationSeconds", ID: &i_workloadIdentityCertificateMaxDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &eGetCertificateRequest_MaxDurationSeconds})
-var sGetCertificateResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetCertificateResponse, Members: &mGetCertificateResponse, Type: smithy.ShapeTypeStructure, Ext: &eGetCertificateResponse})
-var sGetCertificateResponse_Certificate = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Certificate", ID: &i_certificateBodyType, Type: smithy.ShapeTypeString, Ext: &eGetCertificateResponse_Certificate})
-var sGetCertificateResponse_CertificateChain = smithy.NewStaticSchema(smithy.StaticSchema{Member: "CertificateChain", ID: &i_certificateBodyType, Type: smithy.ShapeTypeString, Ext: &eGetCertificateResponse_CertificateChain})
-var sGetCertificateResponse_NotBefore = smithy.NewStaticSchema(smithy.StaticSchema{Member: "NotBefore", ID: &i_dateType, Type: smithy.ShapeTypeTimestamp, Ext: &eGetCertificateResponse_NotBefore})
-var sGetCertificateResponse_NotAfter = smithy.NewStaticSchema(smithy.StaticSchema{Member: "NotAfter", ID: &i_dateType, Type: smithy.ShapeTypeTimestamp, Ext: &eGetCertificateResponse_NotAfter})
-var sGetCertificateResponse_Subject = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Subject", ID: &i_workloadIdentitySubjectType, Type: smithy.ShapeTypeString, Ext: &eGetCertificateResponse_Subject})
-var sGetDelegatedAccessTokenRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetDelegatedAccessTokenRequest, Members: &mGetDelegatedAccessTokenRequest, Type: smithy.ShapeTypeStructure, Ext: &eGetDelegatedAccessTokenRequest})
-var sGetDelegatedAccessTokenRequest_TradeInToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TradeInToken", ID: &i_tradeInTokenType, Traits: &t2, Type: smithy.ShapeTypeString, Ext: &eGetDelegatedAccessTokenRequest_TradeInToken})
-var sGetDelegatedAccessTokenResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetDelegatedAccessTokenResponse, Members: &mGetDelegatedAccessTokenResponse, Type: smithy.ShapeTypeStructure, Ext: &eGetDelegatedAccessTokenResponse})
-var sGetDelegatedAccessTokenResponse_Credentials = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Credentials", ID: &iCredentials, Members: &mCredentials, Type: smithy.ShapeTypeStructure, Ext: &eGetDelegatedAccessTokenResponse_Credentials})
-var sGetDelegatedAccessTokenResponse_PackedPolicySize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "PackedPolicySize", ID: &i_nonNegativeIntegerType, Type: smithy.ShapeTypeInteger, Ext: &eGetDelegatedAccessTokenResponse_PackedPolicySize})
-var sGetDelegatedAccessTokenResponse_AssumedPrincipal = smithy.NewStaticSchema(smithy.StaticSchema{Member: "AssumedPrincipal", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eGetDelegatedAccessTokenResponse_AssumedPrincipal})
-var sGetFederationTokenRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetFederationTokenRequest, Members: &mGetFederationTokenRequest, Type: smithy.ShapeTypeStructure, Ext: &eGetFederationTokenRequest})
-var sGetFederationTokenRequest_Name = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Name", ID: &i_userNameType, Type: smithy.ShapeTypeString, Ext: &eGetFederationTokenRequest_Name})
-var sGetFederationTokenRequest_Policy = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Policy", ID: &i_sessionPolicyDocumentType, Type: smithy.ShapeTypeString, Ext: &eGetFederationTokenRequest_Policy})
-var sGetFederationTokenRequest_PolicyArns = smithy.NewStaticSchema(smithy.StaticSchema{Member: "PolicyArns", ID: &i_policyDescriptorListType, Members: &m_policyDescriptorListType, Type: smithy.ShapeTypeList, Ext: &eGetFederationTokenRequest_PolicyArns})
-var sGetFederationTokenRequest_DurationSeconds = smithy.NewStaticSchema(smithy.StaticSchema{Member: "DurationSeconds", ID: &i_durationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &eGetFederationTokenRequest_DurationSeconds})
-var sGetFederationTokenRequest_Tags = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Tags", ID: &i_tagListType, Members: &m_tagListType, Type: smithy.ShapeTypeList, Ext: &eGetFederationTokenRequest_Tags})
-var sGetFederationTokenRequest_MinimumSessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "MinimumSessionTokenSize", ID: &i_minimumSessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eGetFederationTokenRequest_MinimumSessionTokenSize})
-var sGetFederationTokenResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetFederationTokenResponse, Members: &mGetFederationTokenResponse, Type: smithy.ShapeTypeStructure, Ext: &eGetFederationTokenResponse})
-var sGetFederationTokenResponse_Credentials = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Credentials", ID: &iCredentials, Members: &mCredentials, Type: smithy.ShapeTypeStructure, Ext: &eGetFederationTokenResponse_Credentials})
-var sGetFederationTokenResponse_FederatedUser = smithy.NewStaticSchema(smithy.StaticSchema{Member: "FederatedUser", ID: &iFederatedUser, Members: &mFederatedUser, Type: smithy.ShapeTypeStructure, Ext: &eGetFederationTokenResponse_FederatedUser})
-var sGetFederationTokenResponse_PackedPolicySize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "PackedPolicySize", ID: &i_nonNegativeIntegerType, Type: smithy.ShapeTypeInteger, Ext: &eGetFederationTokenResponse_PackedPolicySize})
-var sGetFederationTokenResponse_SessionTokenUtilization = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenUtilization", ID: &i_sessionTokenUtilizationType, Type: smithy.ShapeTypeInteger, Ext: &eGetFederationTokenResponse_SessionTokenUtilization})
-var sGetFederationTokenResponse_SessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenSize", ID: &i_sessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eGetFederationTokenResponse_SessionTokenSize})
-var sGetScopedCredentialsRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetScopedCredentialsRequest, Members: &mGetScopedCredentialsRequest, Type: smithy.ShapeTypeStructure, Ext: &eGetScopedCredentialsRequest})
-var sGetScopedCredentialsRequest_Policy = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Policy", ID: &i_sessionPolicyDocumentType, Type: smithy.ShapeTypeString, Ext: &eGetScopedCredentialsRequest_Policy})
-var sGetScopedCredentialsRequest_DurationSeconds = smithy.NewStaticSchema(smithy.StaticSchema{Member: "DurationSeconds", ID: &i_scopedCredentialDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &eGetScopedCredentialsRequest_DurationSeconds})
-var sGetScopedCredentialsRequest_MinimumSessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "MinimumSessionTokenSize", ID: &i_minimumSessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eGetScopedCredentialsRequest_MinimumSessionTokenSize})
-var sGetScopedCredentialsRequest_ScopedSessionDescription = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ScopedSessionDescription", ID: &i_scopedSessionDescriptionType, Type: smithy.ShapeTypeString, Ext: &eGetScopedCredentialsRequest_ScopedSessionDescription})
-var sGetScopedCredentialsResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetScopedCredentialsResponse, Members: &mGetScopedCredentialsResponse, Type: smithy.ShapeTypeStructure, Ext: &eGetScopedCredentialsResponse})
-var sGetScopedCredentialsResponse_Credentials = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Credentials", ID: &iCredentials, Members: &mCredentials, Type: smithy.ShapeTypeStructure, Ext: &eGetScopedCredentialsResponse_Credentials})
-var sGetScopedCredentialsResponse_SessionInfo = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionInfo", ID: &iScopedSession, Members: &mScopedSession, Type: smithy.ShapeTypeStructure, Ext: &eGetScopedCredentialsResponse_SessionInfo})
-var sGetScopedCredentialsResponse_SessionTokenUtilization = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenUtilization", ID: &i_sessionTokenUtilizationType, Type: smithy.ShapeTypeInteger, Ext: &eGetScopedCredentialsResponse_SessionTokenUtilization})
-var sGetScopedCredentialsResponse_SessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenSize", ID: &i_sessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eGetScopedCredentialsResponse_SessionTokenSize})
-var sGetScopedCredentialsResponse_ScopedPoliciesCount = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ScopedPoliciesCount", ID: &i_scopedPoliciesCountType, Type: smithy.ShapeTypeInteger, Ext: &eGetScopedCredentialsResponse_ScopedPoliciesCount})
-var sGetScopedCredentialsResponse_SourceIdentity = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SourceIdentity", ID: &i_sourceIdentityType, Type: smithy.ShapeTypeString, Ext: &eGetScopedCredentialsResponse_SourceIdentity})
-var sGetSessionTokenRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetSessionTokenRequest, Members: &mGetSessionTokenRequest, Type: smithy.ShapeTypeStructure, Ext: &eGetSessionTokenRequest})
-var sGetSessionTokenRequest_DurationSeconds = smithy.NewStaticSchema(smithy.StaticSchema{Member: "DurationSeconds", ID: &i_durationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &eGetSessionTokenRequest_DurationSeconds})
-var sGetSessionTokenRequest_SerialNumber = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SerialNumber", ID: &i_serialNumberType, Type: smithy.ShapeTypeString, Ext: &eGetSessionTokenRequest_SerialNumber})
-var sGetSessionTokenRequest_TokenCode = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TokenCode", ID: &i_tokenCodeType, Type: smithy.ShapeTypeString, Ext: &eGetSessionTokenRequest_TokenCode})
-var sGetSessionTokenRequest_MinimumSessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "MinimumSessionTokenSize", ID: &i_minimumSessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eGetSessionTokenRequest_MinimumSessionTokenSize})
-var sGetSessionTokenResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetSessionTokenResponse, Members: &mGetSessionTokenResponse, Type: smithy.ShapeTypeStructure, Ext: &eGetSessionTokenResponse})
-var sGetSessionTokenResponse_Credentials = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Credentials", ID: &iCredentials, Members: &mCredentials, Type: smithy.ShapeTypeStructure, Ext: &eGetSessionTokenResponse_Credentials})
-var sGetSessionTokenResponse_SessionTokenUtilization = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenUtilization", ID: &i_sessionTokenUtilizationType, Type: smithy.ShapeTypeInteger, Ext: &eGetSessionTokenResponse_SessionTokenUtilization})
-var sGetSessionTokenResponse_SessionTokenSize = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionTokenSize", ID: &i_sessionTokenSizeType, Type: smithy.ShapeTypeInteger, Ext: &eGetSessionTokenResponse_SessionTokenSize})
-var sGetTrustBundlesRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetTrustBundlesRequest, Members: &mGetTrustBundlesRequest, Type: smithy.ShapeTypeStructure, Ext: &eGetTrustBundlesRequest})
-var sGetTrustBundlesRequest_ProviderArn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ProviderArn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eGetTrustBundlesRequest_ProviderArn})
-var sGetTrustBundlesResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetTrustBundlesResponse, Members: &mGetTrustBundlesResponse, Type: smithy.ShapeTypeStructure, Ext: &eGetTrustBundlesResponse})
-var sGetTrustBundlesResponse_TrustBundles = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TrustBundles", ID: &i_trustBundleListType, Members: &m_trustBundleListType, Type: smithy.ShapeTypeList, Ext: &eGetTrustBundlesResponse_TrustBundles})
-var sGetWebIdentityTokenRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetWebIdentityTokenRequest, Members: &mGetWebIdentityTokenRequest, Type: smithy.ShapeTypeStructure, Ext: &eGetWebIdentityTokenRequest})
-var sGetWebIdentityTokenRequest_Audience = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Audience", ID: &i_webIdentityTokenAudienceListType, Members: &m_webIdentityTokenAudienceListType, Type: smithy.ShapeTypeList, Ext: &eGetWebIdentityTokenRequest_Audience})
-var sGetWebIdentityTokenRequest_DurationSeconds = smithy.NewStaticSchema(smithy.StaticSchema{Member: "DurationSeconds", ID: &i_webIdentityTokenDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &eGetWebIdentityTokenRequest_DurationSeconds})
-var sGetWebIdentityTokenRequest_SigningAlgorithm = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SigningAlgorithm", ID: &i_jwtAlgorithmType, Type: smithy.ShapeTypeString, Ext: &eGetWebIdentityTokenRequest_SigningAlgorithm})
-var sGetWebIdentityTokenRequest_Scope = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Scope", ID: &i_webIdentityTokenScopeType, Type: smithy.ShapeTypeString, Ext: &eGetWebIdentityTokenRequest_Scope})
-var sGetWebIdentityTokenRequest_SubjectMode = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SubjectMode", ID: &iwebIdentityTokenSubjectModeType, Members: &mwebIdentityTokenSubjectModeType, Type: smithy.ShapeTypeEnum, Ext: &eGetWebIdentityTokenRequest_SubjectMode})
-var sGetWebIdentityTokenRequest_Tags = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Tags", ID: &i_tagListType, Members: &m_tagListType, Type: smithy.ShapeTypeList, Ext: &eGetWebIdentityTokenRequest_Tags})
-var sGetWebIdentityTokenRequest_TokenType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TokenType", ID: &iwebIdentityTokenTypeType, Members: &mwebIdentityTokenTypeType, Type: smithy.ShapeTypeEnum, Ext: &eGetWebIdentityTokenRequest_TokenType})
-var sGetWebIdentityTokenResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iGetWebIdentityTokenResponse, Members: &mGetWebIdentityTokenResponse, Type: smithy.ShapeTypeStructure, Ext: &eGetWebIdentityTokenResponse})
-var sGetWebIdentityTokenResponse_WebIdentityToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "WebIdentityToken", ID: &i_webIdentityTokenType, Traits: &t2, Type: smithy.ShapeTypeString, Ext: &eGetWebIdentityTokenResponse_WebIdentityToken})
-var sGetWebIdentityTokenResponse_Expiration = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Expiration", ID: &i_dateType, Type: smithy.ShapeTypeTimestamp, Ext: &eGetWebIdentityTokenResponse_Expiration})
-var sIssueWorkloadIdentityContextRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iIssueWorkloadIdentityContextRequest, Members: &mIssueWorkloadIdentityContextRequest, Type: smithy.ShapeTypeStructure, Ext: &eIssueWorkloadIdentityContextRequest})
-var sIssueWorkloadIdentityContextRequest_WorkloadIdentityTemplateArn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "WorkloadIdentityTemplateArn", ID: &i_workloadIdentityTemplateArnType, Type: smithy.ShapeTypeString, Ext: &eIssueWorkloadIdentityContextRequest_WorkloadIdentityTemplateArn})
-var sIssueWorkloadIdentityContextRequest_AttestationDocument = smithy.NewStaticSchema(smithy.StaticSchema{Member: "AttestationDocument", ID: &i_attestationDocumentType, Type: smithy.ShapeTypeString, Ext: &eIssueWorkloadIdentityContextRequest_AttestationDocument})
-var sIssueWorkloadIdentityContextRequest_TargetRoleArn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "TargetRoleArn", ID: &i_arnType, Type: smithy.ShapeTypeString, Ext: &eIssueWorkloadIdentityContextRequest_TargetRoleArn})
-var sIssueWorkloadIdentityContextRequest_DurationSeconds = smithy.NewStaticSchema(smithy.StaticSchema{Member: "DurationSeconds", ID: &i_workloadIdentityContextDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &eIssueWorkloadIdentityContextRequest_DurationSeconds})
-var sIssueWorkloadIdentityContextRequest_SessionDurationSeconds = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionDurationSeconds", ID: &i_workloadIdentitySessionDurationSecondsType, Type: smithy.ShapeTypeInteger, Ext: &eIssueWorkloadIdentityContextRequest_SessionDurationSeconds})
-var sIssueWorkloadIdentityContextResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iIssueWorkloadIdentityContextResponse, Members: &mIssueWorkloadIdentityContextResponse, Type: smithy.ShapeTypeStructure, Ext: &eIssueWorkloadIdentityContextResponse})
-var sIssueWorkloadIdentityContextResponse_ProvidedContext = smithy.NewStaticSchema(smithy.StaticSchema{Member: "ProvidedContext", ID: &iProvidedContext, Members: &mProvidedContext, Type: smithy.ShapeTypeStructure, Ext: &eIssueWorkloadIdentityContextResponse_ProvidedContext})
-var sIssueWorkloadIdentityContextResponse_Subject = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Subject", ID: &i_Subject, Type: smithy.ShapeTypeString, Ext: &eIssueWorkloadIdentityContextResponse_Subject})
-var sIssueWorkloadIdentityContextResponse_Audience = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Audience", ID: &i_assertionAudienceType, Type: smithy.ShapeTypeString, Ext: &eIssueWorkloadIdentityContextResponse_Audience})
-var sIssueWorkloadIdentityContextResponse_Expiration = smithy.NewStaticSchema(smithy.StaticSchema{Member: "Expiration", ID: &i_dateType, Type: smithy.ShapeTypeTimestamp, Ext: &eIssueWorkloadIdentityContextResponse_Expiration})
-var sIssueWorkloadIdentityContextResponse_SessionExpiration = smithy.NewStaticSchema(smithy.StaticSchema{Member: "SessionExpiration", ID: &i_dateType, Type: smithy.ShapeTypeTimestamp, Ext: &eIssueWorkloadIdentityContextResponse_SessionExpiration})
-
-var AssumeRole = &sAssumeRole
-
-var AssumeRoleWithSAML = &sAssumeRoleWithSAML
-
-var AssumeRoleWithWebIdentity = &sAssumeRoleWithWebIdentity
-
-var AssumeRoot = &sAssumeRoot
-
-var DecodeAuthorizationMessage = &sDecodeAuthorizationMessage
-
-var GetAccessKeyInfo = &sGetAccessKeyInfo
-
-var GetCallerIdentity = &sGetCallerIdentity
-
-var GetCertificate = &sGetCertificate
-
-var GetDelegatedAccessToken = &sGetDelegatedAccessToken
-
-var GetFederationToken = &sGetFederationToken
-
-var GetScopedCredentials = &sGetScopedCredentials
-
-var GetSessionToken = &sGetSessionToken
-
-var GetTrustBundles = &sGetTrustBundles
-
-var GetWebIdentityToken = &sGetWebIdentityToken
-
-var IssueWorkloadIdentityContext = &sIssueWorkloadIdentityContext
-
-var _AWSSecurityTokenServiceV20110615 = &s_AWSSecurityTokenServiceV20110615
-
-var _accessKeyIdType = &s_accessKeyIdType
-
-var _accessKeySecretType = &s_accessKeySecretType
-
-var _accountType = &s_accountType
-
-var _arnType = &s_arnType
-
-var _assertionAudienceType = &s_assertionAudienceType
-
-var _assumedRoleIdType = &s_assumedRoleIdType
-
-var AssumedRoleUser = &sAssumedRoleUser
-var AssumedRoleUser_AssumedRoleId = &sAssumedRoleUser_AssumedRoleId
-var AssumedRoleUser_Arn = &sAssumedRoleUser_Arn
-
-var _attestationDocumentType = &s_attestationDocumentType
-
-var _Audience = &s_Audience
-
-var _certificateBodyType = &s_certificateBodyType
-
-var _certificateSigningRequestType = &s_certificateSigningRequestType
-
-var _clientTokenType = &s_clientTokenType
-
-var _contextAssertionType = &s_contextAssertionType
-
-var Credentials = &sCredentials
-var Credentials_AccessKeyId = &sCredentials_AccessKeyId
-var Credentials_SecretAccessKey = &sCredentials_SecretAccessKey
-var Credentials_SessionToken = &sCredentials_SessionToken
-var Credentials_Expiration = &sCredentials_Expiration
-
-var _dateType = &s_dateType
-
-var _decodedMessageType = &s_decodedMessageType
-
-var _durationSecondsType = &s_durationSecondsType
-
-var _encodedMessageType = &s_encodedMessageType
-
-var _expiredIdentityTokenMessage = &s_expiredIdentityTokenMessage
-
-var ExpiredTokenException = &sExpiredTokenException
-var ExpiredTokenException_message = &sExpiredTokenException_message
-
-var ExpiredTradeInTokenException = &sExpiredTradeInTokenException
-var ExpiredTradeInTokenException_message = &sExpiredTradeInTokenException_message
-
-var _expiredTradeInTokenExceptionMessage = &s_expiredTradeInTokenExceptionMessage
-
-var _externalIdType = &s_externalIdType
-
-var _federatedIdType = &s_federatedIdType
-
-var FederatedUser = &sFederatedUser
-var FederatedUser_FederatedUserId = &sFederatedUser_FederatedUserId
-var FederatedUser_Arn = &sFederatedUser_Arn
-
-var IDPCommunicationErrorException = &sIDPCommunicationErrorException
-var IDPCommunicationErrorException_message = &sIDPCommunicationErrorException_message
-
-var _idpCommunicationErrorMessage = &s_idpCommunicationErrorMessage
-
-var IDPRejectedClaimException = &sIDPRejectedClaimException
-var IDPRejectedClaimException_message = &sIDPRejectedClaimException_message
-
-var _idpRejectedClaimMessage = &s_idpRejectedClaimMessage
-
-var InsufficientSessionLifetimeException = &sInsufficientSessionLifetimeException
-var InsufficientSessionLifetimeException_message = &sInsufficientSessionLifetimeException_message
-
-var _insufficientSessionLifetimeMessage = &s_insufficientSessionLifetimeMessage
-
-var InvalidAttestationDocumentException = &sInvalidAttestationDocumentException
-var InvalidAttestationDocumentException_message = &sInvalidAttestationDocumentException_message
-var InvalidAttestationDocumentException_reason = &sInvalidAttestationDocumentException_reason
-
-var _invalidAttestationDocumentMessage = &s_invalidAttestationDocumentMessage
-
-var invalidAttestationDocumentReason = &sinvalidAttestationDocumentReason
-var invalidAttestationDocumentReason_PROVIDER_NOT_FOUND = &sinvalidAttestationDocumentReason_PROVIDER_NOT_FOUND
-var invalidAttestationDocumentReason_CANNOT_PARSE = &sinvalidAttestationDocumentReason_CANNOT_PARSE
-var invalidAttestationDocumentReason_DUPLICATE_KEY = &sinvalidAttestationDocumentReason_DUPLICATE_KEY
-var invalidAttestationDocumentReason_INVALID_KEY = &sinvalidAttestationDocumentReason_INVALID_KEY
-var invalidAttestationDocumentReason_INVALID_VALUE = &sinvalidAttestationDocumentReason_INVALID_VALUE
-var invalidAttestationDocumentReason_TOO_LARGE = &sinvalidAttestationDocumentReason_TOO_LARGE
-var invalidAttestationDocumentReason_UNEXPECTED_ATTESTATION = &sinvalidAttestationDocumentReason_UNEXPECTED_ATTESTATION
-var invalidAttestationDocumentReason_UNRESOLVED_TEMPLATE_VARIABLE = &sinvalidAttestationDocumentReason_UNRESOLVED_TEMPLATE_VARIABLE
-
-var _invalidAuthorizationMessage = &s_invalidAuthorizationMessage
-
-var InvalidAuthorizationMessageException = &sInvalidAuthorizationMessageException
-var InvalidAuthorizationMessageException_message = &sInvalidAuthorizationMessageException_message
-
-var InvalidContextAssertionException = &sInvalidContextAssertionException
-var InvalidContextAssertionException_message = &sInvalidContextAssertionException_message
-
-var _InvalidContextAssertionMessage = &s_InvalidContextAssertionMessage
-
-var InvalidIdentityTokenException = &sInvalidIdentityTokenException
-var InvalidIdentityTokenException_message = &sInvalidIdentityTokenException_message
-
-var _invalidIdentityTokenMessage = &s_invalidIdentityTokenMessage
-
-var InvalidSubjectCredentialsException = &sInvalidSubjectCredentialsException
-var InvalidSubjectCredentialsException_message = &sInvalidSubjectCredentialsException_message
-
-var _InvalidSubjectCredentialsMessage = &s_InvalidSubjectCredentialsMessage
-
-var InvalidWorkloadIdentityConfigurationException = &sInvalidWorkloadIdentityConfigurationException
-var InvalidWorkloadIdentityConfigurationException_message = &sInvalidWorkloadIdentityConfigurationException_message
-var InvalidWorkloadIdentityConfigurationException_reason = &sInvalidWorkloadIdentityConfigurationException_reason
-
-var _invalidWorkloadIdentityConfigurationMessage = &s_invalidWorkloadIdentityConfigurationMessage
-
-var invalidWorkloadIdentityConfigurationReason = &sinvalidWorkloadIdentityConfigurationReason
-var invalidWorkloadIdentityConfigurationReason_UNRENDERABLE_TEMPLATE = &sinvalidWorkloadIdentityConfigurationReason_UNRENDERABLE_TEMPLATE
-var invalidWorkloadIdentityConfigurationReason_IDENTIFIER_TOO_LARGE = &sinvalidWorkloadIdentityConfigurationReason_IDENTIFIER_TOO_LARGE
-var invalidWorkloadIdentityConfigurationReason_CASE_ONLY_DUPLICATE_TAG_KEYS = &sinvalidWorkloadIdentityConfigurationReason_CASE_ONLY_DUPLICATE_TAG_KEYS
-var invalidWorkloadIdentityConfigurationReason_UNSUPPORTED_TAG_KEY_CHARACTERS = &sinvalidWorkloadIdentityConfigurationReason_UNSUPPORTED_TAG_KEY_CHARACTERS
-
-var _Issuer = &s_Issuer
-
-var _jwtAlgorithmType = &s_jwtAlgorithmType
-
-var JWTPayloadSizeExceededException = &sJWTPayloadSizeExceededException
-var JWTPayloadSizeExceededException_message = &sJWTPayloadSizeExceededException_message
-
-var _JWTPayloadSizeExceededException2 = &s_JWTPayloadSizeExceededException2
-
-var MalformedCertificateSigningRequestException = &sMalformedCertificateSigningRequestException
-var MalformedCertificateSigningRequestException_message = &sMalformedCertificateSigningRequestException_message
-
-var _malformedCertificateSigningRequestMessage = &s_malformedCertificateSigningRequestMessage
-
-var MalformedPolicyDocumentException = &sMalformedPolicyDocumentException
-var MalformedPolicyDocumentException_message = &sMalformedPolicyDocumentException_message
-
-var _malformedPolicyDocumentMessage = &s_malformedPolicyDocumentMessage
-
-var _minimumSessionTokenSizeType = &s_minimumSessionTokenSizeType
-
-var _NameQualifier = &s_NameQualifier
-
-var _nonNegativeIntegerType = &s_nonNegativeIntegerType
-
-var OriginIdentity = &sOriginIdentity
-var OriginIdentity_Subject = &sOriginIdentity_Subject
-var OriginIdentity_SubjectType = &sOriginIdentity_SubjectType
-var OriginIdentity_Issuer = &sOriginIdentity_Issuer
-var OriginIdentity_FederatedProviderArn = &sOriginIdentity_FederatedProviderArn
-
-var _originIdentityIssuerType = &s_originIdentityIssuerType
-
-var _originIdentitySubjectType = &s_originIdentitySubjectType
-
-var _originIdentitySubjectTypeType = &s_originIdentitySubjectTypeType
-
-var OutboundWebIdentityFederationDisabledException = &sOutboundWebIdentityFederationDisabledException
-var OutboundWebIdentityFederationDisabledException_message = &sOutboundWebIdentityFederationDisabledException_message
-
-var _OutboundWebIdentityFederationDisabledException2 = &s_OutboundWebIdentityFederationDisabledException2
-
-var PackedPolicyTooLargeException = &sPackedPolicyTooLargeException
-var PackedPolicyTooLargeException_message = &sPackedPolicyTooLargeException_message
-
-var _packedPolicyTooLargeMessage = &s_packedPolicyTooLargeMessage
-
-var _policyDescriptorListType = &s_policyDescriptorListType
-var _policyDescriptorListType_member = &s_policyDescriptorListType_member
-
-var PolicyDescriptorType = &sPolicyDescriptorType
-var PolicyDescriptorType_arn = &sPolicyDescriptorType_arn
-
-var ProvidedContext = &sProvidedContext
-var ProvidedContext_ProviderArn = &sProvidedContext_ProviderArn
-var ProvidedContext_ContextAssertion = &sProvidedContext_ContextAssertion
-
-var _ProvidedContextsListType = &s_ProvidedContextsListType
-var _ProvidedContextsListType_member = &s_ProvidedContextsListType_member
-
-var RegionalSignerUnavailableException = &sRegionalSignerUnavailableException
-var RegionalSignerUnavailableException_message = &sRegionalSignerUnavailableException_message
-
-var _regionalSignerUnavailableMessage = &s_regionalSignerUnavailableMessage
-
-var RegionDisabledException = &sRegionDisabledException
-var RegionDisabledException_message = &sRegionDisabledException_message
-
-var _regionDisabledMessage = &s_regionDisabledMessage
-
-var _resourceIdType = &s_resourceIdType
-
-var ResourceNotFoundException = &sResourceNotFoundException
-var ResourceNotFoundException_message = &sResourceNotFoundException_message
-var ResourceNotFoundException_ResourceId = &sResourceNotFoundException_ResourceId
-var ResourceNotFoundException_ResourceType = &sResourceNotFoundException_ResourceType
-
-var _resourceNotFoundMessage = &s_resourceNotFoundMessage
-
-var _resourceTypeType = &s_resourceTypeType
-
-var _roleDurationSecondsType = &s_roleDurationSecondsType
-
-var _roleSessionNameType = &s_roleSessionNameType
-
-var _RootDurationSecondsType = &s_RootDurationSecondsType
-
-var _SAMLAssertionType = &s_SAMLAssertionType
-
-var _scopedCredentialDurationSecondsType = &s_scopedCredentialDurationSecondsType
-
-var _scopedPoliciesCountType = &s_scopedPoliciesCountType
-
-var ScopedSession = &sScopedSession
-var ScopedSession_ScopedSessionId = &sScopedSession_ScopedSessionId
-var ScopedSession_Arn = &sScopedSession_Arn
-
-var _scopedSessionDescriptionType = &s_scopedSessionDescriptionType
-
-var _scopedSessionIdType = &s_scopedSessionIdType
-
-var _serialNumberType = &s_serialNumberType
-
-var SessionDurationEscalationException = &sSessionDurationEscalationException
-var SessionDurationEscalationException_message = &sSessionDurationEscalationException_message
-
-var _SessionDurationEscalationException2 = &s_SessionDurationEscalationException2
-
-var _sessionPolicyDocumentType = &s_sessionPolicyDocumentType
-
-var _sessionTokenSizeType = &s_sessionTokenSizeType
-
-var _sessionTokenUtilizationType = &s_sessionTokenUtilizationType
-
-var SignerNotConfiguredException = &sSignerNotConfiguredException
-var SignerNotConfiguredException_message = &sSignerNotConfiguredException_message
-
-var _signerNotConfiguredMessage = &s_signerNotConfiguredMessage
-
-var _sourceIdentityType = &s_sourceIdentityType
-
-var _Subject = &s_Subject
-
-var _SubjectType = &s_SubjectType
-
-var Tag = &sTag
-var Tag_Key = &sTag_Key
-var Tag_Value = &sTag_Value
-
-var _tagKeyListType = &s_tagKeyListType
-var _tagKeyListType_member = &s_tagKeyListType_member
-
-var _tagKeyType = &s_tagKeyType
-
-var _tagListType = &s_tagListType
-var _tagListType_member = &s_tagListType_member
-
-var _tagValueType = &s_tagValueType
-
-var _TargetPrincipalType = &s_TargetPrincipalType
-
-var _tokenCodeType = &s_tokenCodeType
-
-var _tokenType = &s_tokenType
-
-var _tradeInTokenType = &s_tradeInTokenType
-
-var TransactionContext = &sTransactionContext
-var TransactionContext_IdentityProvider = &sTransactionContext_IdentityProvider
-
-var _transactionContextIdentityProviderMapType = &s_transactionContextIdentityProviderMapType
-var _transactionContextIdentityProviderMapType_key = &s_transactionContextIdentityProviderMapType_key
-var _transactionContextIdentityProviderMapType_value = &s_transactionContextIdentityProviderMapType_value
-
-var _transactionContextKeyType = &s_transactionContextKeyType
-
-var _transactionContextValueType = &s_transactionContextValueType
-
-var _trustBundleDocumentType = &s_trustBundleDocumentType
-
-var TrustBundleEntry = &sTrustBundleEntry
-var TrustBundleEntry_TrustDomain = &sTrustBundleEntry_TrustDomain
-var TrustBundleEntry_Bundle = &sTrustBundleEntry_Bundle
-
-var _trustBundleListType = &s_trustBundleListType
-var _trustBundleListType_member = &s_trustBundleListType_member
-
-var _trustDomainType = &s_trustDomainType
-
-var TrustedIdentityPropagationContext = &sTrustedIdentityPropagationContext
-var TrustedIdentityPropagationContext_OriginIdentity = &sTrustedIdentityPropagationContext_OriginIdentity
-var TrustedIdentityPropagationContext_TransactionContext = &sTrustedIdentityPropagationContext_TransactionContext
-
-var _unrestrictedSessionPolicyDocumentType = &s_unrestrictedSessionPolicyDocumentType
-
-var _urlType = &s_urlType
-
-var _userIdType = &s_userIdType
-
-var _userNameType = &s_userNameType
-
-var _webIdentitySubjectType = &s_webIdentitySubjectType
-
-var _webIdentityTokenAudienceListType = &s_webIdentityTokenAudienceListType
-var _webIdentityTokenAudienceListType_member = &s_webIdentityTokenAudienceListType_member
-
-var _webIdentityTokenAudienceStringType = &s_webIdentityTokenAudienceStringType
-
-var _webIdentityTokenDurationSecondsType = &s_webIdentityTokenDurationSecondsType
-
-var _webIdentityTokenScopeType = &s_webIdentityTokenScopeType
-
-var webIdentityTokenSubjectModeType = &swebIdentityTokenSubjectModeType
-var webIdentityTokenSubjectModeType_AWS_IDENTITY = &swebIdentityTokenSubjectModeType_AWS_IDENTITY
-var webIdentityTokenSubjectModeType_ORIGIN_IDENTITY = &swebIdentityTokenSubjectModeType_ORIGIN_IDENTITY
-
-var _webIdentityTokenType = &s_webIdentityTokenType
-
-var webIdentityTokenTypeType = &swebIdentityTokenTypeType
-var webIdentityTokenTypeType_AWS_IDENTITY = &swebIdentityTokenTypeType_AWS_IDENTITY
-var webIdentityTokenTypeType_JWT_SVID = &swebIdentityTokenTypeType_JWT_SVID
-
-var _workloadIdentityCertificateMaxDurationSecondsType = &s_workloadIdentityCertificateMaxDurationSecondsType
-
-var _workloadIdentityContextDurationSecondsType = &s_workloadIdentityContextDurationSecondsType
-
-var _workloadIdentitySessionDurationSecondsType = &s_workloadIdentitySessionDurationSecondsType
-
-var _workloadIdentitySubjectType = &s_workloadIdentitySubjectType
-
-var _workloadIdentityTemplateArnType = &s_workloadIdentityTemplateArnType
-
-var AssumeRoleRequest = &sAssumeRoleRequest
-var AssumeRoleRequest_RoleArn = &sAssumeRoleRequest_RoleArn
-var AssumeRoleRequest_RoleSessionName = &sAssumeRoleRequest_RoleSessionName
-var AssumeRoleRequest_PolicyArns = &sAssumeRoleRequest_PolicyArns
-var AssumeRoleRequest_Policy = &sAssumeRoleRequest_Policy
-var AssumeRoleRequest_DurationSeconds = &sAssumeRoleRequest_DurationSeconds
-var AssumeRoleRequest_Tags = &sAssumeRoleRequest_Tags
-var AssumeRoleRequest_TransitiveTagKeys = &sAssumeRoleRequest_TransitiveTagKeys
-var AssumeRoleRequest_ExternalId = &sAssumeRoleRequest_ExternalId
-var AssumeRoleRequest_SerialNumber = &sAssumeRoleRequest_SerialNumber
-var AssumeRoleRequest_TokenCode = &sAssumeRoleRequest_TokenCode
-var AssumeRoleRequest_SourceIdentity = &sAssumeRoleRequest_SourceIdentity
-var AssumeRoleRequest_ProvidedContexts = &sAssumeRoleRequest_ProvidedContexts
-var AssumeRoleRequest_MinimumSessionTokenSize = &sAssumeRoleRequest_MinimumSessionTokenSize
-
-var AssumeRoleResponse = &sAssumeRoleResponse
-var AssumeRoleResponse_Credentials = &sAssumeRoleResponse_Credentials
-var AssumeRoleResponse_AssumedRoleUser = &sAssumeRoleResponse_AssumedRoleUser
-var AssumeRoleResponse_PackedPolicySize = &sAssumeRoleResponse_PackedPolicySize
-var AssumeRoleResponse_SourceIdentity = &sAssumeRoleResponse_SourceIdentity
-var AssumeRoleResponse_SessionTokenUtilization = &sAssumeRoleResponse_SessionTokenUtilization
-var AssumeRoleResponse_SessionTokenSize = &sAssumeRoleResponse_SessionTokenSize
-
-var AssumeRoleWithSAMLRequest = &sAssumeRoleWithSAMLRequest
-var AssumeRoleWithSAMLRequest_RoleArn = &sAssumeRoleWithSAMLRequest_RoleArn
-var AssumeRoleWithSAMLRequest_PrincipalArn = &sAssumeRoleWithSAMLRequest_PrincipalArn
-var AssumeRoleWithSAMLRequest_SAMLAssertion = &sAssumeRoleWithSAMLRequest_SAMLAssertion
-var AssumeRoleWithSAMLRequest_PolicyArns = &sAssumeRoleWithSAMLRequest_PolicyArns
-var AssumeRoleWithSAMLRequest_Policy = &sAssumeRoleWithSAMLRequest_Policy
-var AssumeRoleWithSAMLRequest_DurationSeconds = &sAssumeRoleWithSAMLRequest_DurationSeconds
-var AssumeRoleWithSAMLRequest_MinimumSessionTokenSize = &sAssumeRoleWithSAMLRequest_MinimumSessionTokenSize
-
-var AssumeRoleWithSAMLResponse = &sAssumeRoleWithSAMLResponse
-var AssumeRoleWithSAMLResponse_Credentials = &sAssumeRoleWithSAMLResponse_Credentials
-var AssumeRoleWithSAMLResponse_AssumedRoleUser = &sAssumeRoleWithSAMLResponse_AssumedRoleUser
-var AssumeRoleWithSAMLResponse_PackedPolicySize = &sAssumeRoleWithSAMLResponse_PackedPolicySize
-var AssumeRoleWithSAMLResponse_Subject = &sAssumeRoleWithSAMLResponse_Subject
-var AssumeRoleWithSAMLResponse_SubjectType = &sAssumeRoleWithSAMLResponse_SubjectType
-var AssumeRoleWithSAMLResponse_Issuer = &sAssumeRoleWithSAMLResponse_Issuer
-var AssumeRoleWithSAMLResponse_Audience = &sAssumeRoleWithSAMLResponse_Audience
-var AssumeRoleWithSAMLResponse_NameQualifier = &sAssumeRoleWithSAMLResponse_NameQualifier
-var AssumeRoleWithSAMLResponse_SourceIdentity = &sAssumeRoleWithSAMLResponse_SourceIdentity
-var AssumeRoleWithSAMLResponse_SessionTokenUtilization = &sAssumeRoleWithSAMLResponse_SessionTokenUtilization
-var AssumeRoleWithSAMLResponse_SessionTokenSize = &sAssumeRoleWithSAMLResponse_SessionTokenSize
-var AssumeRoleWithSAMLResponse_TrustedIdentityPropagationContext = &sAssumeRoleWithSAMLResponse_TrustedIdentityPropagationContext
-
-var AssumeRoleWithWebIdentityRequest = &sAssumeRoleWithWebIdentityRequest
-var AssumeRoleWithWebIdentityRequest_RoleArn = &sAssumeRoleWithWebIdentityRequest_RoleArn
-var AssumeRoleWithWebIdentityRequest_RoleSessionName = &sAssumeRoleWithWebIdentityRequest_RoleSessionName
-var AssumeRoleWithWebIdentityRequest_WebIdentityToken = &sAssumeRoleWithWebIdentityRequest_WebIdentityToken
-var AssumeRoleWithWebIdentityRequest_ProviderId = &sAssumeRoleWithWebIdentityRequest_ProviderId
-var AssumeRoleWithWebIdentityRequest_PolicyArns = &sAssumeRoleWithWebIdentityRequest_PolicyArns
-var AssumeRoleWithWebIdentityRequest_Policy = &sAssumeRoleWithWebIdentityRequest_Policy
-var AssumeRoleWithWebIdentityRequest_DurationSeconds = &sAssumeRoleWithWebIdentityRequest_DurationSeconds
-var AssumeRoleWithWebIdentityRequest_MinimumSessionTokenSize = &sAssumeRoleWithWebIdentityRequest_MinimumSessionTokenSize
-
-var AssumeRoleWithWebIdentityResponse = &sAssumeRoleWithWebIdentityResponse
-var AssumeRoleWithWebIdentityResponse_Credentials = &sAssumeRoleWithWebIdentityResponse_Credentials
-var AssumeRoleWithWebIdentityResponse_SubjectFromWebIdentityToken = &sAssumeRoleWithWebIdentityResponse_SubjectFromWebIdentityToken
-var AssumeRoleWithWebIdentityResponse_AssumedRoleUser = &sAssumeRoleWithWebIdentityResponse_AssumedRoleUser
-var AssumeRoleWithWebIdentityResponse_PackedPolicySize = &sAssumeRoleWithWebIdentityResponse_PackedPolicySize
-var AssumeRoleWithWebIdentityResponse_Provider = &sAssumeRoleWithWebIdentityResponse_Provider
-var AssumeRoleWithWebIdentityResponse_Audience = &sAssumeRoleWithWebIdentityResponse_Audience
-var AssumeRoleWithWebIdentityResponse_SourceIdentity = &sAssumeRoleWithWebIdentityResponse_SourceIdentity
-var AssumeRoleWithWebIdentityResponse_SessionTokenUtilization = &sAssumeRoleWithWebIdentityResponse_SessionTokenUtilization
-var AssumeRoleWithWebIdentityResponse_SessionTokenSize = &sAssumeRoleWithWebIdentityResponse_SessionTokenSize
-var AssumeRoleWithWebIdentityResponse_TrustedIdentityPropagationContext = &sAssumeRoleWithWebIdentityResponse_TrustedIdentityPropagationContext
-
-var AssumeRootRequest = &sAssumeRootRequest
-var AssumeRootRequest_TargetPrincipal = &sAssumeRootRequest_TargetPrincipal
-var AssumeRootRequest_TaskPolicyArn = &sAssumeRootRequest_TaskPolicyArn
-var AssumeRootRequest_DurationSeconds = &sAssumeRootRequest_DurationSeconds
-var AssumeRootRequest_MinimumSessionTokenSize = &sAssumeRootRequest_MinimumSessionTokenSize
-
-var AssumeRootResponse = &sAssumeRootResponse
-var AssumeRootResponse_Credentials = &sAssumeRootResponse_Credentials
-var AssumeRootResponse_SourceIdentity = &sAssumeRootResponse_SourceIdentity
-var AssumeRootResponse_SessionTokenUtilization = &sAssumeRootResponse_SessionTokenUtilization
-var AssumeRootResponse_SessionTokenSize = &sAssumeRootResponse_SessionTokenSize
-
-var DecodeAuthorizationMessageRequest = &sDecodeAuthorizationMessageRequest
-var DecodeAuthorizationMessageRequest_EncodedMessage = &sDecodeAuthorizationMessageRequest_EncodedMessage
-
-var DecodeAuthorizationMessageResponse = &sDecodeAuthorizationMessageResponse
-var DecodeAuthorizationMessageResponse_DecodedMessage = &sDecodeAuthorizationMessageResponse_DecodedMessage
-
-var GetAccessKeyInfoRequest = &sGetAccessKeyInfoRequest
-var GetAccessKeyInfoRequest_AccessKeyId = &sGetAccessKeyInfoRequest_AccessKeyId
-
-var GetAccessKeyInfoResponse = &sGetAccessKeyInfoResponse
-var GetAccessKeyInfoResponse_Account = &sGetAccessKeyInfoResponse_Account
-
-var GetCallerIdentityRequest = &sGetCallerIdentityRequest
-
-var GetCallerIdentityResponse = &sGetCallerIdentityResponse
-var GetCallerIdentityResponse_UserId = &sGetCallerIdentityResponse_UserId
-var GetCallerIdentityResponse_Account = &sGetCallerIdentityResponse_Account
-var GetCallerIdentityResponse_Arn = &sGetCallerIdentityResponse_Arn
-
-var GetCertificateRequest = &sGetCertificateRequest
-var GetCertificateRequest_CertificateSigningRequest = &sGetCertificateRequest_CertificateSigningRequest
-var GetCertificateRequest_MaxDurationSeconds = &sGetCertificateRequest_MaxDurationSeconds
-
-var GetCertificateResponse = &sGetCertificateResponse
-var GetCertificateResponse_Certificate = &sGetCertificateResponse_Certificate
-var GetCertificateResponse_CertificateChain = &sGetCertificateResponse_CertificateChain
-var GetCertificateResponse_NotBefore = &sGetCertificateResponse_NotBefore
-var GetCertificateResponse_NotAfter = &sGetCertificateResponse_NotAfter
-var GetCertificateResponse_Subject = &sGetCertificateResponse_Subject
-
-var GetDelegatedAccessTokenRequest = &sGetDelegatedAccessTokenRequest
-var GetDelegatedAccessTokenRequest_TradeInToken = &sGetDelegatedAccessTokenRequest_TradeInToken
-
-var GetDelegatedAccessTokenResponse = &sGetDelegatedAccessTokenResponse
-var GetDelegatedAccessTokenResponse_Credentials = &sGetDelegatedAccessTokenResponse_Credentials
-var GetDelegatedAccessTokenResponse_PackedPolicySize = &sGetDelegatedAccessTokenResponse_PackedPolicySize
-var GetDelegatedAccessTokenResponse_AssumedPrincipal = &sGetDelegatedAccessTokenResponse_AssumedPrincipal
-
-var GetFederationTokenRequest = &sGetFederationTokenRequest
-var GetFederationTokenRequest_Name = &sGetFederationTokenRequest_Name
-var GetFederationTokenRequest_Policy = &sGetFederationTokenRequest_Policy
-var GetFederationTokenRequest_PolicyArns = &sGetFederationTokenRequest_PolicyArns
-var GetFederationTokenRequest_DurationSeconds = &sGetFederationTokenRequest_DurationSeconds
-var GetFederationTokenRequest_Tags = &sGetFederationTokenRequest_Tags
-var GetFederationTokenRequest_MinimumSessionTokenSize = &sGetFederationTokenRequest_MinimumSessionTokenSize
-
-var GetFederationTokenResponse = &sGetFederationTokenResponse
-var GetFederationTokenResponse_Credentials = &sGetFederationTokenResponse_Credentials
-var GetFederationTokenResponse_FederatedUser = &sGetFederationTokenResponse_FederatedUser
-var GetFederationTokenResponse_PackedPolicySize = &sGetFederationTokenResponse_PackedPolicySize
-var GetFederationTokenResponse_SessionTokenUtilization = &sGetFederationTokenResponse_SessionTokenUtilization
-var GetFederationTokenResponse_SessionTokenSize = &sGetFederationTokenResponse_SessionTokenSize
-
-var GetScopedCredentialsRequest = &sGetScopedCredentialsRequest
-var GetScopedCredentialsRequest_Policy = &sGetScopedCredentialsRequest_Policy
-var GetScopedCredentialsRequest_DurationSeconds = &sGetScopedCredentialsRequest_DurationSeconds
-var GetScopedCredentialsRequest_MinimumSessionTokenSize = &sGetScopedCredentialsRequest_MinimumSessionTokenSize
-var GetScopedCredentialsRequest_ScopedSessionDescription = &sGetScopedCredentialsRequest_ScopedSessionDescription
-
-var GetScopedCredentialsResponse = &sGetScopedCredentialsResponse
-var GetScopedCredentialsResponse_Credentials = &sGetScopedCredentialsResponse_Credentials
-var GetScopedCredentialsResponse_SessionInfo = &sGetScopedCredentialsResponse_SessionInfo
-var GetScopedCredentialsResponse_SessionTokenUtilization = &sGetScopedCredentialsResponse_SessionTokenUtilization
-var GetScopedCredentialsResponse_SessionTokenSize = &sGetScopedCredentialsResponse_SessionTokenSize
-var GetScopedCredentialsResponse_ScopedPoliciesCount = &sGetScopedCredentialsResponse_ScopedPoliciesCount
-var GetScopedCredentialsResponse_SourceIdentity = &sGetScopedCredentialsResponse_SourceIdentity
-
-var GetSessionTokenRequest = &sGetSessionTokenRequest
-var GetSessionTokenRequest_DurationSeconds = &sGetSessionTokenRequest_DurationSeconds
-var GetSessionTokenRequest_SerialNumber = &sGetSessionTokenRequest_SerialNumber
-var GetSessionTokenRequest_TokenCode = &sGetSessionTokenRequest_TokenCode
-var GetSessionTokenRequest_MinimumSessionTokenSize = &sGetSessionTokenRequest_MinimumSessionTokenSize
-
-var GetSessionTokenResponse = &sGetSessionTokenResponse
-var GetSessionTokenResponse_Credentials = &sGetSessionTokenResponse_Credentials
-var GetSessionTokenResponse_SessionTokenUtilization = &sGetSessionTokenResponse_SessionTokenUtilization
-var GetSessionTokenResponse_SessionTokenSize = &sGetSessionTokenResponse_SessionTokenSize
-
-var GetTrustBundlesRequest = &sGetTrustBundlesRequest
-var GetTrustBundlesRequest_ProviderArn = &sGetTrustBundlesRequest_ProviderArn
-
-var GetTrustBundlesResponse = &sGetTrustBundlesResponse
-var GetTrustBundlesResponse_TrustBundles = &sGetTrustBundlesResponse_TrustBundles
-
-var GetWebIdentityTokenRequest = &sGetWebIdentityTokenRequest
-var GetWebIdentityTokenRequest_Audience = &sGetWebIdentityTokenRequest_Audience
-var GetWebIdentityTokenRequest_DurationSeconds = &sGetWebIdentityTokenRequest_DurationSeconds
-var GetWebIdentityTokenRequest_SigningAlgorithm = &sGetWebIdentityTokenRequest_SigningAlgorithm
-var GetWebIdentityTokenRequest_Scope = &sGetWebIdentityTokenRequest_Scope
-var GetWebIdentityTokenRequest_SubjectMode = &sGetWebIdentityTokenRequest_SubjectMode
-var GetWebIdentityTokenRequest_Tags = &sGetWebIdentityTokenRequest_Tags
-var GetWebIdentityTokenRequest_TokenType = &sGetWebIdentityTokenRequest_TokenType
-
-var GetWebIdentityTokenResponse = &sGetWebIdentityTokenResponse
-var GetWebIdentityTokenResponse_WebIdentityToken = &sGetWebIdentityTokenResponse_WebIdentityToken
-var GetWebIdentityTokenResponse_Expiration = &sGetWebIdentityTokenResponse_Expiration
-
-var IssueWorkloadIdentityContextRequest = &sIssueWorkloadIdentityContextRequest
-var IssueWorkloadIdentityContextRequest_WorkloadIdentityTemplateArn = &sIssueWorkloadIdentityContextRequest_WorkloadIdentityTemplateArn
-var IssueWorkloadIdentityContextRequest_AttestationDocument = &sIssueWorkloadIdentityContextRequest_AttestationDocument
-var IssueWorkloadIdentityContextRequest_TargetRoleArn = &sIssueWorkloadIdentityContextRequest_TargetRoleArn
-var IssueWorkloadIdentityContextRequest_DurationSeconds = &sIssueWorkloadIdentityContextRequest_DurationSeconds
-var IssueWorkloadIdentityContextRequest_SessionDurationSeconds = &sIssueWorkloadIdentityContextRequest_SessionDurationSeconds
-
-var IssueWorkloadIdentityContextResponse = &sIssueWorkloadIdentityContextResponse
-var IssueWorkloadIdentityContextResponse_ProvidedContext = &sIssueWorkloadIdentityContextResponse_ProvidedContext
-var IssueWorkloadIdentityContextResponse_Subject = &sIssueWorkloadIdentityContextResponse_Subject
-var IssueWorkloadIdentityContextResponse_Audience = &sIssueWorkloadIdentityContextResponse_Audience
-var IssueWorkloadIdentityContextResponse_Expiration = &sIssueWorkloadIdentityContextResponse_Expiration
-var IssueWorkloadIdentityContextResponse_SessionExpiration = &sIssueWorkloadIdentityContextResponse_SessionExpiration
-
-var AWSSecurityTokenServiceV20110615 = &smithy.ServiceSchema{Schema: &s_AWSSecurityTokenServiceV20110615, Version: "2011-06-15"}
+var sK6he = s(&iK6he, nil, nil, kO, &eK6he)
+var sAk4i = s(&iAk4i, nil, nil, kO, &eAk4i)
+var sNVUZ = s(&iNVUZ, nil, nil, kO, &eNVUZ)
+var s6Gb0 = s(&i6Gb0, nil, nil, kO, &e6Gb0)
+var sQ7z5 = s(&iQ7z5, nil, nil, kO, &eQ7z5)
+var ss1Qz = s(&is1Qz, nil, nil, kO, &es1Qz)
+var sHckv = s(&iHckv, nil, nil, kO, &eHckv)
+var sIrln = s(&iIrln, nil, nil, kO, &eIrln)
+var ssFqo = s(&isFqo, nil, nil, kO, &esFqo)
+var svwIa = s(&ivwIa, nil, nil, kO, &evwIa)
+var s2weI = s(&i2weI, nil, nil, kO, &e2weI)
+var sG2YH = s(&iG2YH, nil, nil, kO, &eG2YH)
+var sNKDo = s(&iNKDo, nil, nil, kO, &eNKDo)
+var skLo4 = s(&ikLo4, nil, nil, kO, &ekLo4)
+var smm6N = s(&imm6N, nil, nil, kO, &emm6N)
+var sTsMS = s(&iTsMS, nil, &t1, kV, &eTsMS)
+var slSzL = s(&ilSzL, nil, nil, ks, &elSzL)
+var s7YHe = s(&i7YHe, nil, &t2, ks, &e7YHe)
+var sfunF = s(&ifunF, nil, nil, ks, &efunF)
+var sz7c3 = s(&iz7c3, nil, nil, ks, &ez7c3)
+var s8YgO = s(&i8YgO, nil, nil, ks, &e8YgO)
+var sVdOA = s(&iVdOA, nil, nil, ks, &eVdOA)
+var sBwMw = s(&iBwMw, &mBwMw, nil, kT, &eBwMw)
+var sEe5R = f("AssumedRoleId", &iVdOA, nil, nil, ks, &eEe5R)
+var sxDsR = f("Arn", &iz7c3, nil, nil, ks, &exDsR)
+var sNVDE = s(&iNVDE, nil, nil, ks, &eNVDE)
+var s1DF8 = s(&i1DF8, nil, nil, ks, &e1DF8)
+var sdSgA = s(&idSgA, nil, nil, ks, &edSgA)
+var spHN2 = s(&ipHN2, nil, nil, ks, &epHN2)
+var sgMby = s(&igMby, nil, &t2, ks, &egMby)
+var sFv5f = s(&iFv5f, nil, nil, ks, &eFv5f)
+var sC5T6 = s(&iC5T6, &mC5T6, nil, kT, &eC5T6)
+var svZVe = f("AccessKeyId", &ilSzL, nil, nil, ks, &evZVe)
+var suueI = f("SecretAccessKey", &i7YHe, nil, &t3, ks, &euueI)
+var siFkh = f("SessionToken", &ifGGn, nil, nil, ks, &eiFkh)
+var sNEgl = f("Expiration", &iH8bJ, nil, nil, kt, &eNEgl)
+var sH8bJ = s(&iH8bJ, nil, nil, kt, &eH8bJ)
+var sccOA = s(&iccOA, nil, nil, ks, &eccOA)
+var sgJkG = s(&igJkG, nil, nil, ki, &egJkG)
+var sj0vi = s(&ij0vi, nil, nil, ks, &ej0vi)
+var sXjx4 = s(&iXjx4, nil, nil, ks, &eXjx4)
+var ssqvO = s(&isqvO, &msqvO, &t4, kT, &esqvO)
+var scNb3 = f("message", &iXjx4, nil, nil, ks, &ecNb3)
+var sQEx3 = s(&iQEx3, &mQEx3, &t5, kT, &eQEx3)
+var sj8EU = f("message", &icNrg, nil, nil, ks, &ej8EU)
+var scNrg = s(&icNrg, nil, nil, ks, &ecNrg)
+var sPQTN = s(&iPQTN, nil, nil, ks, &ePQTN)
+var shQS8 = s(&ihQS8, nil, nil, ks, &ehQS8)
+var seLr7 = s(&ieLr7, &meLr7, nil, kT, &eeLr7)
+var sCqvi = f("FederatedUserId", &ihQS8, nil, nil, ks, &eCqvi)
+var sfZhm = f("Arn", &iz7c3, nil, nil, ks, &efZhm)
+var sb1Hl = s(&ib1Hl, &mb1Hl, &t6, kT, &eb1Hl)
+var s1KjP = f("message", &i8LvV, nil, nil, ks, &e1KjP)
+var s8LvV = s(&i8LvV, nil, nil, ks, &e8LvV)
+var smsYe = s(&imsYe, &mmsYe, &t7, kT, &emsYe)
+var s0F5K = f("message", &ikYFH, nil, nil, ks, &e0F5K)
+var skYFH = s(&ikYFH, nil, nil, ks, &ekYFH)
+var s2l3u = s(&i2l3u, &m2l3u, &t8, kT, &e2l3u)
+var slJRh = f("message", &ipstk, nil, nil, ks, &elJRh)
+var spstk = s(&ipstk, nil, nil, ks, &epstk)
+var s4OdG = s(&i4OdG, &m4OdG, &t9, kT, &e4OdG)
+var soZmv = f("message", &i3FZR, nil, &t10, ks, &eoZmv)
+var soCxX = f("reason", &izZ0S, &mzZ0S, nil, ke, &eoCxX)
+var s3FZR = s(&i3FZR, nil, nil, ks, &e3FZR)
+var szZ0S = s(&izZ0S, &mzZ0S, nil, ke, &ezZ0S)
+var sC0sq = f("PROVIDER_NOT_FOUND", &pUnit, nil, nil, kT, &eC0sq)
+var si2Rs = f("CANNOT_PARSE", &pUnit, nil, nil, kT, &ei2Rs)
+var sw6GP = f("DUPLICATE_KEY", &pUnit, nil, nil, kT, &ew6GP)
+var sBanw = f("INVALID_KEY", &pUnit, nil, nil, kT, &eBanw)
+var sZGdP = f("INVALID_VALUE", &pUnit, nil, nil, kT, &eZGdP)
+var sx77u = f("TOO_LARGE", &pUnit, nil, nil, kT, &ex77u)
+var sCPwY = f("UNEXPECTED_ATTESTATION", &pUnit, nil, nil, kT, &eCPwY)
+var s8noq = f("UNRESOLVED_TEMPLATE_VARIABLE", &pUnit, nil, nil, kT, &e8noq)
+var s3yNt = s(&i3yNt, nil, nil, ks, &e3yNt)
+var sOCfz = s(&iOCfz, &mOCfz, &t11, kT, &eOCfz)
+var sYExY = f("message", &i3yNt, nil, nil, ks, &eYExY)
+var sQJW9 = s(&iQJW9, &mQJW9, &t12, kT, &eQJW9)
+var sVaFE = f("message", &i3bu4, nil, nil, ks, &eVaFE)
+var s3bu4 = s(&i3bu4, nil, nil, ks, &e3bu4)
+var skWeD = s(&ikWeD, &mkWeD, &t13, kT, &ekWeD)
+var sfkbt = f("message", &irkNJ, nil, nil, ks, &efkbt)
+var srkNJ = s(&irkNJ, nil, nil, ks, &erkNJ)
+var sYNIN = s(&iYNIN, &mYNIN, &t14, kT, &eYNIN)
+var skyFN = f("message", &iBL04, nil, nil, ks, &ekyFN)
+var sBL04 = s(&iBL04, nil, nil, ks, &eBL04)
+var sM290 = s(&iM290, &mM290, &t15, kT, &eM290)
+var sQAE1 = f("message", &i4gAa, nil, &t10, ks, &eQAE1)
+var sKU8M = f("reason", &il1vf, &ml1vf, nil, ke, &eKU8M)
+var s4gAa = s(&i4gAa, nil, nil, ks, &e4gAa)
+var sl1vf = s(&il1vf, &ml1vf, nil, ke, &el1vf)
+var s1l5L = f("UNRENDERABLE_TEMPLATE", &pUnit, nil, nil, kT, &e1l5L)
+var sFoa1 = f("IDENTIFIER_TOO_LARGE", &pUnit, nil, nil, kT, &eFoa1)
+var s2ssV = f("CASE_ONLY_DUPLICATE_TAG_KEYS", &pUnit, nil, nil, kT, &e2ssV)
+var s0IlZ = f("UNSUPPORTED_TAG_KEY_CHARACTERS", &pUnit, nil, nil, kT, &e0IlZ)
+var s5R13 = s(&i5R13, nil, nil, ks, &e5R13)
+var sunzF = s(&iunzF, nil, nil, ks, &eunzF)
+var syXOI = s(&iyXOI, &myXOI, &t16, kT, &eyXOI)
+var smyRu = f("message", &iBLal, nil, nil, ks, &emyRu)
+var sBLal = s(&iBLal, nil, nil, ks, &eBLal)
+var sMUmX = s(&iMUmX, &mMUmX, &t17, kT, &eMUmX)
+var sgSz2 = f("message", &iiZpM, nil, nil, ks, &egSz2)
+var siZpM = s(&iiZpM, nil, nil, ks, &eiZpM)
+var sKoCC = s(&iKoCC, &mKoCC, &t18, kT, &eKoCC)
+var sJjdu = f("message", &iTxNh, nil, nil, ks, &eJjdu)
+var sTxNh = s(&iTxNh, nil, nil, ks, &eTxNh)
+var sD7ov = s(&iD7ov, nil, nil, ki, &eD7ov)
+var smfwO = s(&imfwO, nil, nil, ks, &emfwO)
+var s09MM = s(&i09MM, nil, nil, ki, &e09MM)
+var s25WK = s(&i25WK, &m25WK, nil, kT, &e25WK)
+var sMmqC = f("Subject", &iPUkn, nil, &t3, ks, &eMmqC)
+var su9s1 = f("SubjectType", &iC8jD, nil, &t3, ks, &eu9s1)
+var s5vVm = f("Issuer", &i7sVD, nil, &t3, ks, &e5vVm)
+var sdPfU = f("FederatedProviderArn", &iz7c3, nil, nil, ks, &edPfU)
+var s7sVD = s(&i7sVD, nil, &t2, ks, &e7sVD)
+var sPUkn = s(&iPUkn, nil, &t2, ks, &ePUkn)
+var sC8jD = s(&iC8jD, nil, &t2, ks, &eC8jD)
+var sUeDQ = s(&iUeDQ, &mUeDQ, &t19, kT, &eUeDQ)
+var s6SAX = f("message", &iQ76d, nil, nil, ks, &e6SAX)
+var sQ76d = s(&iQ76d, nil, nil, ks, &eQ76d)
+var s39wT = s(&i39wT, &m39wT, &t20, kT, &e39wT)
+var s3KrF = f("message", &i1uTK, nil, nil, ks, &e3KrF)
+var s1uTK = s(&i1uTK, nil, nil, ks, &e1uTK)
+var s0PwW = s(&i0PwW, &m0PwW, nil, kL, &e0PwW)
+var shFvp = f("member", &iCksl, &mCksl, nil, kT, &ehFvp)
+var sCksl = s(&iCksl, &mCksl, nil, kT, &eCksl)
+var s01tB = f("arn", &iz7c3, nil, nil, ks, &e01tB)
+var sgxab = s(&igxab, &mgxab, nil, kT, &egxab)
+var sWuBx = f("ProviderArn", &iz7c3, nil, nil, ks, &eWuBx)
+var s8lvn = f("ContextAssertion", &iFv5f, nil, nil, ks, &e8lvn)
+var sMJAF = s(&iMJAF, &mMJAF, nil, kL, &eMJAF)
+var swJMt = f("member", &igxab, &mgxab, nil, kT, &ewJMt)
+var sF8Pm = s(&iF8Pm, &mF8Pm, &t21, kT, &eF8Pm)
+var sQ6hB = f("message", &iIWE3, nil, nil, ks, &eQ6hB)
+var sIWE3 = s(&iIWE3, nil, nil, ks, &eIWE3)
+var sckkM = s(&ickkM, &mckkM, &t22, kT, &eckkM)
+var swn3W = f("message", &if35c, nil, nil, ks, &ewn3W)
+var sf35c = s(&if35c, nil, nil, ks, &ef35c)
+var sYebi = s(&iYebi, nil, nil, ks, &eYebi)
+var svunP = s(&ivunP, &mvunP, &t23, kT, &evunP)
+var szfzD = f("message", &igCsi, nil, nil, ks, &ezfzD)
+var sPVt0 = f("ResourceId", &iYebi, nil, nil, ks, &ePVt0)
+var szgDS = f("ResourceType", &im33t, nil, nil, ks, &ezgDS)
+var sgCsi = s(&igCsi, nil, nil, ks, &egCsi)
+var sm33t = s(&im33t, nil, nil, ks, &em33t)
+var sqAlt = s(&iqAlt, nil, nil, ki, &eqAlt)
+var sXdA4 = s(&iXdA4, nil, nil, ks, &eXdA4)
+var sQ6w4 = s(&iQ6w4, nil, nil, ki, &eQ6w4)
+var sXdw4 = s(&iXdw4, nil, &t2, ks, &eXdw4)
+var s0B2o = s(&i0B2o, nil, nil, ki, &e0B2o)
+var shehA = s(&ihehA, nil, nil, ki, &ehehA)
+var sac9N = s(&iac9N, &mac9N, nil, kT, &eac9N)
+var sVtkB = f("ScopedSessionId", &iLV42, nil, nil, ks, &eVtkB)
+var sbXM7 = f("Arn", &iz7c3, nil, nil, ks, &ebXM7)
+var s9rkP = s(&i9rkP, nil, nil, ks, &e9rkP)
+var sLV42 = s(&iLV42, nil, nil, ks, &eLV42)
+var s7Csh = s(&i7Csh, nil, nil, ks, &e7Csh)
+var sfwjs = s(&ifwjs, &mfwjs, &t24, kT, &efwjs)
+var sJrHc = f("message", &ildYy, nil, nil, ks, &eJrHc)
+var sldYy = s(&ildYy, nil, nil, ks, &eldYy)
+var sXujX = s(&iXujX, nil, nil, ks, &eXujX)
+var sB8MZ = s(&iB8MZ, nil, nil, ki, &eB8MZ)
+var swRJN = s(&iwRJN, nil, nil, ki, &ewRJN)
+var sggO6 = s(&iggO6, &mggO6, &t25, kT, &eggO6)
+var sEqcw = f("message", &i19H5, nil, nil, ks, &eEqcw)
+var s19H5 = s(&i19H5, nil, nil, ks, &e19H5)
+var sAjVw = s(&iAjVw, nil, nil, ks, &eAjVw)
+var s4NBK = s(&i4NBK, nil, nil, ks, &e4NBK)
+var s9qFi = s(&i9qFi, nil, nil, ks, &e9qFi)
+var s40B7 = s(&i40B7, &m40B7, nil, kT, &e40B7)
+var stmIz = f("Key", &ibGvt, nil, nil, ks, &etmIz)
+var sevSQ = f("Value", &iA9hW, nil, nil, ks, &eevSQ)
+var sSoEU = s(&iSoEU, &mSoEU, nil, kL, &eSoEU)
+var sh1Tm = f("member", &ibGvt, nil, nil, ks, &eh1Tm)
+var sbGvt = s(&ibGvt, nil, nil, ks, &ebGvt)
+var s3UoH = s(&i3UoH, &m3UoH, nil, kL, &e3UoH)
+var sPwKq = f("member", &i40B7, &m40B7, nil, kT, &ePwKq)
+var sA9hW = s(&iA9hW, nil, nil, ks, &eA9hW)
+var seESG = s(&ieESG, nil, nil, ks, &eeESG)
+var snv5h = s(&inv5h, nil, nil, ks, &env5h)
+var sfGGn = s(&ifGGn, nil, nil, ks, &efGGn)
+var sxMBI = s(&ixMBI, nil, &t2, ks, &exMBI)
+var s87Wl = s(&i87Wl, &m87Wl, nil, kT, &e87Wl)
+var s6GHc = f("IdentityProvider", &iB6LD, &mB6LD, nil, kM, &e6GHc)
+var sB6LD = s(&iB6LD, &mB6LD, nil, kM, &eB6LD)
+var sKOBh = f("key", &iyQpK, nil, nil, ks, &eKOBh)
+var sbX6C = f("value", &irqmM, nil, &t3, ks, &ebX6C)
+var syQpK = s(&iyQpK, nil, nil, ks, &eyQpK)
+var srqmM = s(&irqmM, nil, &t2, ks, &erqmM)
+var saONR = s(&iaONR, nil, nil, ks, &eaONR)
+var sBWOw = s(&iBWOw, &mBWOw, nil, kT, &eBWOw)
+var sD70I = f("TrustDomain", &iP42M, nil, nil, ks, &eD70I)
+var siI8U = f("Bundle", &iaONR, nil, nil, ks, &eiI8U)
+var sLM24 = s(&iLM24, &mLM24, nil, kL, &eLM24)
+var sROw1 = f("member", &iBWOw, &mBWOw, nil, kT, &eROw1)
+var sP42M = s(&iP42M, nil, nil, ks, &eP42M)
+var sRlX2 = s(&iRlX2, &mRlX2, &t2, kT, &eRlX2)
+var sTlnj = f("OriginIdentity", &i25WK, &m25WK, nil, kT, &eTlnj)
+var sstGr = f("TransactionContext", &i87Wl, &m87Wl, nil, kT, &estGr)
+var sYJAq = s(&iYJAq, nil, nil, ks, &eYJAq)
+var sM22y = s(&iM22y, nil, nil, ks, &eM22y)
+var sNags = s(&iNags, nil, nil, ks, &eNags)
+var s04aY = s(&i04aY, nil, nil, ks, &e04aY)
+var scsrO = s(&icsrO, nil, nil, ks, &ecsrO)
+var sr5Vo = s(&ir5Vo, &mr5Vo, nil, kL, &er5Vo)
+var sxy3W = f("member", &ixcIt, nil, nil, ks, &exy3W)
+var sxcIt = s(&ixcIt, nil, nil, ks, &excIt)
+var sDtfw = s(&iDtfw, nil, nil, ki, &eDtfw)
+var sxgCs = s(&ixgCs, nil, nil, ks, &exgCs)
+var sNx03 = s(&iNx03, &mNx03, nil, ke, &eNx03)
+var sdSAE = f("AWS_IDENTITY", &pUnit, nil, nil, kT, &edSAE)
+var s6m17 = f("ORIGIN_IDENTITY", &pUnit, nil, nil, kT, &e6m17)
+var s1QLp = s(&i1QLp, nil, &t2, ks, &e1QLp)
+var sZYEv = s(&iZYEv, &mZYEv, nil, ke, &eZYEv)
+var st2LK = f("AWS_IDENTITY", &pUnit, nil, nil, kT, &et2LK)
+var sPm3p = f("JWT_SVID", &pUnit, nil, nil, kT, &ePm3p)
+var snYdO = s(&inYdO, nil, nil, ki, &enYdO)
+var srecF = s(&irecF, nil, nil, ki, &erecF)
+var sg0kb = s(&ig0kb, nil, nil, ki, &eg0kb)
+var snPO2 = s(&inPO2, nil, nil, ks, &enPO2)
+var sv2Mj = s(&iv2Mj, nil, nil, ks, &ev2Mj)
+var s2o8K = s(&i2o8K, &m2o8K, nil, kT, &e2o8K)
+var sTIQC = f("RoleArn", &iz7c3, nil, nil, ks, &eTIQC)
+var sKCiC = f("RoleSessionName", &iXdA4, nil, nil, ks, &eKCiC)
+var sOcpv = f("PolicyArns", &i0PwW, &m0PwW, nil, kL, &eOcpv)
+var ssrpd = f("Policy", &iYJAq, nil, nil, ks, &esrpd)
+var scIea = f("DurationSeconds", &iqAlt, nil, nil, ki, &ecIea)
+var s2Hop = f("Tags", &i3UoH, &m3UoH, nil, kL, &e2Hop)
+var s2Gh4 = f("TransitiveTagKeys", &iSoEU, &mSoEU, nil, kL, &e2Gh4)
+var sQvPM = f("ExternalId", &iPQTN, nil, nil, ks, &eQvPM)
+var schrs = f("SerialNumber", &i7Csh, nil, nil, ks, &echrs)
+var smuOE = f("TokenCode", &inv5h, nil, nil, ks, &emuOE)
+var sJ4XL = f("SourceIdentity", &iAjVw, nil, nil, ks, &eJ4XL)
+var svZOA = f("ProvidedContexts", &iMJAF, &mMJAF, nil, kL, &evZOA)
+var sLCCy = f("MinimumSessionTokenSize", &iD7ov, nil, nil, ki, &eLCCy)
+var ssZDY = s(&isZDY, &msZDY, nil, kT, &esZDY)
+var sBXgX = f("Credentials", &iC5T6, &mC5T6, nil, kT, &eBXgX)
+var siDTJ = f("AssumedRoleUser", &iBwMw, &mBwMw, nil, kT, &eiDTJ)
+var sXOut = f("PackedPolicySize", &i09MM, nil, nil, ki, &eXOut)
+var sXZvH = f("SourceIdentity", &iAjVw, nil, nil, ks, &eXZvH)
+var s2FeX = f("SessionTokenUtilization", &iwRJN, nil, nil, ki, &e2FeX)
+var sYGFu = f("SessionTokenSize", &iB8MZ, nil, nil, ki, &eYGFu)
+var sTbW8 = s(&iTbW8, &mTbW8, nil, kT, &eTbW8)
+var sLoBm = f("RoleArn", &iz7c3, nil, nil, ks, &eLoBm)
+var shAjQ = f("PrincipalArn", &iz7c3, nil, nil, ks, &ehAjQ)
+var sybHq = f("SAMLAssertion", &iXdw4, nil, &t3, ks, &eybHq)
+var sTyG3 = f("PolicyArns", &i0PwW, &m0PwW, nil, kL, &eTyG3)
+var sxPce = f("Policy", &iXujX, nil, nil, ks, &exPce)
+var sho4E = f("DurationSeconds", &iqAlt, nil, nil, ki, &eho4E)
+var sITWQ = f("MinimumSessionTokenSize", &iD7ov, nil, nil, ki, &eITWQ)
+var sUbOO = s(&iUbOO, &mUbOO, nil, kT, &eUbOO)
+var sjRnn = f("Credentials", &iC5T6, &mC5T6, nil, kT, &ejRnn)
+var s47ab = f("AssumedRoleUser", &iBwMw, &mBwMw, nil, kT, &e47ab)
+var sD31r = f("PackedPolicySize", &i09MM, nil, nil, ki, &eD31r)
+var sBpcU = f("Subject", &i4NBK, nil, nil, ks, &eBpcU)
+var sDRfE = f("SubjectType", &i9qFi, nil, nil, ks, &eDRfE)
+var sBhB3 = f("Issuer", &i5R13, nil, nil, ks, &eBhB3)
+var sdiOl = f("Audience", &i1DF8, nil, nil, ks, &ediOl)
+var s794k = f("NameQualifier", &imfwO, nil, nil, ks, &e794k)
+var sg1G9 = f("SourceIdentity", &iAjVw, nil, nil, ks, &eg1G9)
+var so17c = f("SessionTokenUtilization", &iwRJN, nil, nil, ki, &eo17c)
+var sq5y1 = f("SessionTokenSize", &iB8MZ, nil, nil, ki, &eq5y1)
+var sDjqb = f("TrustedIdentityPropagationContext", &iRlX2, &mRlX2, &t3, kT, &eDjqb)
+var suPw6 = s(&iuPw6, &muPw6, nil, kT, &euPw6)
+var skLxO = f("RoleArn", &iz7c3, nil, nil, ks, &ekLxO)
+var sTHsw = f("RoleSessionName", &iXdA4, nil, nil, ks, &eTHsw)
+var s9mAa = f("WebIdentityToken", &igMby, nil, &t3, ks, &e9mAa)
+var sQB1U = f("ProviderId", &iM22y, nil, nil, ks, &eQB1U)
+var srPHc = f("PolicyArns", &i0PwW, &m0PwW, nil, kL, &erPHc)
+var sZlRS = f("Policy", &iXujX, nil, nil, ks, &eZlRS)
+var saS8b = f("DurationSeconds", &iqAlt, nil, nil, ki, &eaS8b)
+var saa9f = f("MinimumSessionTokenSize", &iD7ov, nil, nil, ki, &eaa9f)
+var svdHf = s(&ivdHf, &mvdHf, nil, kT, &evdHf)
+var sKKrk = f("Credentials", &iC5T6, &mC5T6, nil, kT, &eKKrk)
+var s3Hp9 = f("SubjectFromWebIdentityToken", &icsrO, nil, nil, ks, &e3Hp9)
+var sQTaQ = f("AssumedRoleUser", &iBwMw, &mBwMw, nil, kT, &eQTaQ)
+var sjT5D = f("PackedPolicySize", &i09MM, nil, nil, ki, &ejT5D)
+var sHnNs = f("Provider", &i5R13, nil, nil, ks, &eHnNs)
+var st1LA = f("Audience", &i1DF8, nil, nil, ks, &et1LA)
+var slm9Q = f("SourceIdentity", &iAjVw, nil, nil, ks, &elm9Q)
+var s41If = f("SessionTokenUtilization", &iwRJN, nil, nil, ki, &e41If)
+var svFkX = f("SessionTokenSize", &iB8MZ, nil, nil, ki, &evFkX)
+var satOV = f("TrustedIdentityPropagationContext", &iRlX2, &mRlX2, &t3, kT, &eatOV)
+var sLN82 = s(&iLN82, &mLN82, nil, kT, &eLN82)
+var skr9n = f("TargetPrincipal", &ieESG, nil, nil, ks, &ekr9n)
+var sOTVR = f("TaskPolicyArn", &iCksl, &mCksl, nil, kT, &eOTVR)
+var sPBgR = f("DurationSeconds", &iQ6w4, nil, nil, ki, &ePBgR)
+var sxtJu = f("MinimumSessionTokenSize", &iD7ov, nil, nil, ki, &extJu)
+var sB9pq = s(&iB9pq, &mB9pq, nil, kT, &eB9pq)
+var smmiA = f("Credentials", &iC5T6, &mC5T6, nil, kT, &emmiA)
+var smf26 = f("SourceIdentity", &iAjVw, nil, nil, ks, &emf26)
+var s7GGR = f("SessionTokenUtilization", &iwRJN, nil, nil, ki, &e7GGR)
+var sETdE = f("SessionTokenSize", &iB8MZ, nil, nil, ki, &eETdE)
+var sZD86 = s(&iZD86, &mZD86, nil, kT, &eZD86)
+var soKKF = f("EncodedMessage", &ij0vi, nil, nil, ks, &eoKKF)
+var sgok4 = s(&igok4, &mgok4, nil, kT, &egok4)
+var sMvIY = f("DecodedMessage", &iccOA, nil, nil, ks, &eMvIY)
+var saaid = s(&iaaid, &maaid, nil, kT, &eaaid)
+var sgoHs = f("AccessKeyId", &ilSzL, nil, nil, ks, &egoHs)
+var s8WH0 = s(&i8WH0, &m8WH0, nil, kT, &e8WH0)
+var s6Opc = f("Account", &ifunF, nil, nil, ks, &e6Opc)
+var smU7V = s(&imU7V, nil, nil, kT, &emU7V)
+var sXNEZ = s(&iXNEZ, &mXNEZ, nil, kT, &eXNEZ)
+var siNLa = f("UserId", &iNags, nil, nil, ks, &eiNLa)
+var smfOR = f("Account", &ifunF, nil, nil, ks, &emfOR)
+var s2Oc4 = f("Arn", &iz7c3, nil, nil, ks, &e2Oc4)
+var sRWT7 = s(&iRWT7, &mRWT7, nil, kT, &eRWT7)
+var sJrRo = f("CertificateSigningRequest", &ipHN2, nil, nil, ks, &eJrRo)
+var s695l = f("MaxDurationSeconds", &inYdO, nil, nil, ki, &e695l)
+var s3Smj = s(&i3Smj, &m3Smj, nil, kT, &e3Smj)
+var sakfv = f("Certificate", &idSgA, nil, nil, ks, &eakfv)
+var sGkML = f("CertificateChain", &idSgA, nil, nil, ks, &eGkML)
+var sYuzE = f("NotBefore", &iH8bJ, nil, nil, kt, &eYuzE)
+var sFQSU = f("NotAfter", &iH8bJ, nil, nil, kt, &eFQSU)
+var sZloS = f("Subject", &inPO2, nil, nil, ks, &eZloS)
+var sDosw = s(&iDosw, &mDosw, nil, kT, &eDosw)
+var sMAM5 = f("TradeInToken", &ixMBI, nil, &t3, ks, &eMAM5)
+var sH7ft = s(&iH7ft, &mH7ft, nil, kT, &eH7ft)
+var sha5z = f("Credentials", &iC5T6, &mC5T6, nil, kT, &eha5z)
+var sgyGb = f("PackedPolicySize", &i09MM, nil, nil, ki, &egyGb)
+var sRpSL = f("AssumedPrincipal", &iz7c3, nil, nil, ks, &eRpSL)
+var sJFVm = s(&iJFVm, &mJFVm, nil, kT, &eJFVm)
+var sDUZ8 = f("Name", &i04aY, nil, nil, ks, &eDUZ8)
+var sJc4a = f("Policy", &iXujX, nil, nil, ks, &eJc4a)
+var spPPk = f("PolicyArns", &i0PwW, &m0PwW, nil, kL, &epPPk)
+var sEawJ = f("DurationSeconds", &igJkG, nil, nil, ki, &eEawJ)
+var s4NH7 = f("Tags", &i3UoH, &m3UoH, nil, kL, &e4NH7)
+var s1khv = f("MinimumSessionTokenSize", &iD7ov, nil, nil, ki, &e1khv)
+var sVoms = s(&iVoms, &mVoms, nil, kT, &eVoms)
+var sDqbe = f("Credentials", &iC5T6, &mC5T6, nil, kT, &eDqbe)
+var sAe8t = f("FederatedUser", &ieLr7, &meLr7, nil, kT, &eAe8t)
+var s54eL = f("PackedPolicySize", &i09MM, nil, nil, ki, &e54eL)
+var srXC9 = f("SessionTokenUtilization", &iwRJN, nil, nil, ki, &erXC9)
+var ssYDt = f("SessionTokenSize", &iB8MZ, nil, nil, ki, &esYDt)
+var sJriB = s(&iJriB, &mJriB, nil, kT, &eJriB)
+var sxymi = f("Policy", &iXujX, nil, nil, ks, &exymi)
+var s0iNG = f("DurationSeconds", &i0B2o, nil, nil, ki, &e0iNG)
+var sfWZ3 = f("MinimumSessionTokenSize", &iD7ov, nil, nil, ki, &efWZ3)
+var s70Hy = f("ScopedSessionDescription", &i9rkP, nil, nil, ks, &e70Hy)
+var soSzH = s(&ioSzH, &moSzH, nil, kT, &eoSzH)
+var srbWu = f("Credentials", &iC5T6, &mC5T6, nil, kT, &erbWu)
+var sM2ft = f("SessionInfo", &iac9N, &mac9N, nil, kT, &eM2ft)
+var syEYo = f("SessionTokenUtilization", &iwRJN, nil, nil, ki, &eyEYo)
+var sgs66 = f("SessionTokenSize", &iB8MZ, nil, nil, ki, &egs66)
+var s63iW = f("ScopedPoliciesCount", &ihehA, nil, nil, ki, &e63iW)
+var stbCr = f("SourceIdentity", &iAjVw, nil, nil, ks, &etbCr)
+var sFET3 = s(&iFET3, &mFET3, nil, kT, &eFET3)
+var sBpt2 = f("DurationSeconds", &igJkG, nil, nil, ki, &eBpt2)
+var s4Trc = f("SerialNumber", &i7Csh, nil, nil, ks, &e4Trc)
+var s3Dk4 = f("TokenCode", &inv5h, nil, nil, ks, &e3Dk4)
+var sK0y4 = f("MinimumSessionTokenSize", &iD7ov, nil, nil, ki, &eK0y4)
+var sFfE6 = s(&iFfE6, &mFfE6, nil, kT, &eFfE6)
+var sXmY5 = f("Credentials", &iC5T6, &mC5T6, nil, kT, &eXmY5)
+var spipu = f("SessionTokenUtilization", &iwRJN, nil, nil, ki, &epipu)
+var sewYl = f("SessionTokenSize", &iB8MZ, nil, nil, ki, &eewYl)
+var s0bUP = s(&i0bUP, &m0bUP, nil, kT, &e0bUP)
+var siSCL = f("ProviderArn", &iz7c3, nil, nil, ks, &eiSCL)
+var sQPXJ = s(&iQPXJ, &mQPXJ, nil, kT, &eQPXJ)
+var sVGOO = f("TrustBundles", &iLM24, &mLM24, nil, kL, &eVGOO)
+var sGavb = s(&iGavb, &mGavb, nil, kT, &eGavb)
+var sBbHT = f("Audience", &ir5Vo, &mr5Vo, nil, kL, &eBbHT)
+var smGIW = f("DurationSeconds", &iDtfw, nil, nil, ki, &emGIW)
+var sVTfy = f("SigningAlgorithm", &iunzF, nil, nil, ks, &eVTfy)
+var s45gD = f("Scope", &ixgCs, nil, nil, ks, &e45gD)
+var sfN1f = f("SubjectMode", &iNx03, &mNx03, nil, ke, &efN1f)
+var sfeif = f("Tags", &i3UoH, &m3UoH, nil, kL, &efeif)
+var sF6ws = f("TokenType", &iZYEv, &mZYEv, nil, ke, &eF6ws)
+var sjssu = s(&ijssu, &mjssu, nil, kT, &ejssu)
+var sNcln = f("WebIdentityToken", &i1QLp, nil, &t3, ks, &eNcln)
+var sY3J1 = f("Expiration", &iH8bJ, nil, nil, kt, &eY3J1)
+var sWUIo = s(&iWUIo, &mWUIo, nil, kT, &eWUIo)
+var sG33s = f("WorkloadIdentityTemplateArn", &iv2Mj, nil, nil, ks, &eG33s)
+var sV6dm = f("AttestationDocument", &iNVDE, nil, nil, ks, &eV6dm)
+var sQpvK = f("TargetRoleArn", &iz7c3, nil, nil, ks, &eQpvK)
+var s0qtV = f("DurationSeconds", &irecF, nil, nil, ki, &e0qtV)
+var sDJOB = f("SessionDurationSeconds", &ig0kb, nil, nil, ki, &eDJOB)
+var sBjMX = s(&iBjMX, &mBjMX, nil, kT, &eBjMX)
+var s5jRr = f("ProvidedContext", &igxab, &mgxab, nil, kT, &e5jRr)
+var swbFb = f("Subject", &i4NBK, nil, nil, ks, &ewbFb)
+var sH07b = f("Audience", &i8YgO, nil, nil, ks, &eH07b)
+var sq630 = f("Expiration", &iH8bJ, nil, nil, kt, &eq630)
+var s67qw = f("SessionExpiration", &iH8bJ, nil, nil, kt, &e67qw)
+
+var AssumeRole = &sK6he
+
+var AssumeRoleWithSAML = &sAk4i
+
+var AssumeRoleWithWebIdentity = &sNVUZ
+
+var AssumeRoot = &s6Gb0
+
+var DecodeAuthorizationMessage = &sQ7z5
+
+var GetAccessKeyInfo = &ss1Qz
+
+var GetCallerIdentity = &sHckv
+
+var GetCertificate = &sIrln
+
+var GetDelegatedAccessToken = &ssFqo
+
+var GetFederationToken = &svwIa
+
+var GetScopedCredentials = &s2weI
+
+var GetSessionToken = &sG2YH
+
+var GetTrustBundles = &sNKDo
+
+var GetWebIdentityToken = &skLo4
+
+var IssueWorkloadIdentityContext = &smm6N
+
+var _AWSSecurityTokenServiceV20110615 = &sTsMS
+
+var _accessKeyIdType = &slSzL
+
+var _accessKeySecretType = &s7YHe
+
+var _accountType = &sfunF
+
+var _arnType = &sz7c3
+
+var _assertionAudienceType = &s8YgO
+
+var _assumedRoleIdType = &sVdOA
+
+var AssumedRoleUser = &sBwMw
+var AssumedRoleUser_AssumedRoleId = &sEe5R
+var AssumedRoleUser_Arn = &sxDsR
+
+var _attestationDocumentType = &sNVDE
+
+var _Audience = &s1DF8
+
+var _certificateBodyType = &sdSgA
+
+var _certificateSigningRequestType = &spHN2
+
+var _clientTokenType = &sgMby
+
+var _contextAssertionType = &sFv5f
+
+var Credentials = &sC5T6
+var Credentials_AccessKeyId = &svZVe
+var Credentials_SecretAccessKey = &suueI
+var Credentials_SessionToken = &siFkh
+var Credentials_Expiration = &sNEgl
+
+var _dateType = &sH8bJ
+
+var _decodedMessageType = &sccOA
+
+var _durationSecondsType = &sgJkG
+
+var _encodedMessageType = &sj0vi
+
+var _expiredIdentityTokenMessage = &sXjx4
+
+var ExpiredTokenException = &ssqvO
+var ExpiredTokenException_message = &scNb3
+
+var ExpiredTradeInTokenException = &sQEx3
+var ExpiredTradeInTokenException_message = &sj8EU
+
+var _expiredTradeInTokenExceptionMessage = &scNrg
+
+var _externalIdType = &sPQTN
+
+var _federatedIdType = &shQS8
+
+var FederatedUser = &seLr7
+var FederatedUser_FederatedUserId = &sCqvi
+var FederatedUser_Arn = &sfZhm
+
+var IDPCommunicationErrorException = &sb1Hl
+var IDPCommunicationErrorException_message = &s1KjP
+
+var _idpCommunicationErrorMessage = &s8LvV
+
+var IDPRejectedClaimException = &smsYe
+var IDPRejectedClaimException_message = &s0F5K
+
+var _idpRejectedClaimMessage = &skYFH
+
+var InsufficientSessionLifetimeException = &s2l3u
+var InsufficientSessionLifetimeException_message = &slJRh
+
+var _insufficientSessionLifetimeMessage = &spstk
+
+var InvalidAttestationDocumentException = &s4OdG
+var InvalidAttestationDocumentException_message = &soZmv
+var InvalidAttestationDocumentException_reason = &soCxX
+
+var _invalidAttestationDocumentMessage = &s3FZR
+
+var invalidAttestationDocumentReason = &szZ0S
+var invalidAttestationDocumentReason_PROVIDER_NOT_FOUND = &sC0sq
+var invalidAttestationDocumentReason_CANNOT_PARSE = &si2Rs
+var invalidAttestationDocumentReason_DUPLICATE_KEY = &sw6GP
+var invalidAttestationDocumentReason_INVALID_KEY = &sBanw
+var invalidAttestationDocumentReason_INVALID_VALUE = &sZGdP
+var invalidAttestationDocumentReason_TOO_LARGE = &sx77u
+var invalidAttestationDocumentReason_UNEXPECTED_ATTESTATION = &sCPwY
+var invalidAttestationDocumentReason_UNRESOLVED_TEMPLATE_VARIABLE = &s8noq
+
+var _invalidAuthorizationMessage = &s3yNt
+
+var InvalidAuthorizationMessageException = &sOCfz
+var InvalidAuthorizationMessageException_message = &sYExY
+
+var InvalidContextAssertionException = &sQJW9
+var InvalidContextAssertionException_message = &sVaFE
+
+var _InvalidContextAssertionMessage = &s3bu4
+
+var InvalidIdentityTokenException = &skWeD
+var InvalidIdentityTokenException_message = &sfkbt
+
+var _invalidIdentityTokenMessage = &srkNJ
+
+var InvalidSubjectCredentialsException = &sYNIN
+var InvalidSubjectCredentialsException_message = &skyFN
+
+var _InvalidSubjectCredentialsMessage = &sBL04
+
+var InvalidWorkloadIdentityConfigurationException = &sM290
+var InvalidWorkloadIdentityConfigurationException_message = &sQAE1
+var InvalidWorkloadIdentityConfigurationException_reason = &sKU8M
+
+var _invalidWorkloadIdentityConfigurationMessage = &s4gAa
+
+var invalidWorkloadIdentityConfigurationReason = &sl1vf
+var invalidWorkloadIdentityConfigurationReason_UNRENDERABLE_TEMPLATE = &s1l5L
+var invalidWorkloadIdentityConfigurationReason_IDENTIFIER_TOO_LARGE = &sFoa1
+var invalidWorkloadIdentityConfigurationReason_CASE_ONLY_DUPLICATE_TAG_KEYS = &s2ssV
+var invalidWorkloadIdentityConfigurationReason_UNSUPPORTED_TAG_KEY_CHARACTERS = &s0IlZ
+
+var _Issuer = &s5R13
+
+var _jwtAlgorithmType = &sunzF
+
+var JWTPayloadSizeExceededException = &syXOI
+var JWTPayloadSizeExceededException_message = &smyRu
+
+var _JWTPayloadSizeExceededException2 = &sBLal
+
+var MalformedCertificateSigningRequestException = &sMUmX
+var MalformedCertificateSigningRequestException_message = &sgSz2
+
+var _malformedCertificateSigningRequestMessage = &siZpM
+
+var MalformedPolicyDocumentException = &sKoCC
+var MalformedPolicyDocumentException_message = &sJjdu
+
+var _malformedPolicyDocumentMessage = &sTxNh
+
+var _minimumSessionTokenSizeType = &sD7ov
+
+var _NameQualifier = &smfwO
+
+var _nonNegativeIntegerType = &s09MM
+
+var OriginIdentity = &s25WK
+var OriginIdentity_Subject = &sMmqC
+var OriginIdentity_SubjectType = &su9s1
+var OriginIdentity_Issuer = &s5vVm
+var OriginIdentity_FederatedProviderArn = &sdPfU
+
+var _originIdentityIssuerType = &s7sVD
+
+var _originIdentitySubjectType = &sPUkn
+
+var _originIdentitySubjectTypeType = &sC8jD
+
+var OutboundWebIdentityFederationDisabledException = &sUeDQ
+var OutboundWebIdentityFederationDisabledException_message = &s6SAX
+
+var _OutboundWebIdentityFederationDisabledException2 = &sQ76d
+
+var PackedPolicyTooLargeException = &s39wT
+var PackedPolicyTooLargeException_message = &s3KrF
+
+var _packedPolicyTooLargeMessage = &s1uTK
+
+var _policyDescriptorListType = &s0PwW
+var _policyDescriptorListType_member = &shFvp
+
+var PolicyDescriptorType = &sCksl
+var PolicyDescriptorType_arn = &s01tB
+
+var ProvidedContext = &sgxab
+var ProvidedContext_ProviderArn = &sWuBx
+var ProvidedContext_ContextAssertion = &s8lvn
+
+var _ProvidedContextsListType = &sMJAF
+var _ProvidedContextsListType_member = &swJMt
+
+var RegionalSignerUnavailableException = &sF8Pm
+var RegionalSignerUnavailableException_message = &sQ6hB
+
+var _regionalSignerUnavailableMessage = &sIWE3
+
+var RegionDisabledException = &sckkM
+var RegionDisabledException_message = &swn3W
+
+var _regionDisabledMessage = &sf35c
+
+var _resourceIdType = &sYebi
+
+var ResourceNotFoundException = &svunP
+var ResourceNotFoundException_message = &szfzD
+var ResourceNotFoundException_ResourceId = &sPVt0
+var ResourceNotFoundException_ResourceType = &szgDS
+
+var _resourceNotFoundMessage = &sgCsi
+
+var _resourceTypeType = &sm33t
+
+var _roleDurationSecondsType = &sqAlt
+
+var _roleSessionNameType = &sXdA4
+
+var _RootDurationSecondsType = &sQ6w4
+
+var _SAMLAssertionType = &sXdw4
+
+var _scopedCredentialDurationSecondsType = &s0B2o
+
+var _scopedPoliciesCountType = &shehA
+
+var ScopedSession = &sac9N
+var ScopedSession_ScopedSessionId = &sVtkB
+var ScopedSession_Arn = &sbXM7
+
+var _scopedSessionDescriptionType = &s9rkP
+
+var _scopedSessionIdType = &sLV42
+
+var _serialNumberType = &s7Csh
+
+var SessionDurationEscalationException = &sfwjs
+var SessionDurationEscalationException_message = &sJrHc
+
+var _SessionDurationEscalationException2 = &sldYy
+
+var _sessionPolicyDocumentType = &sXujX
+
+var _sessionTokenSizeType = &sB8MZ
+
+var _sessionTokenUtilizationType = &swRJN
+
+var SignerNotConfiguredException = &sggO6
+var SignerNotConfiguredException_message = &sEqcw
+
+var _signerNotConfiguredMessage = &s19H5
+
+var _sourceIdentityType = &sAjVw
+
+var _Subject = &s4NBK
+
+var _SubjectType = &s9qFi
+
+var Tag = &s40B7
+var Tag_Key = &stmIz
+var Tag_Value = &sevSQ
+
+var _tagKeyListType = &sSoEU
+var _tagKeyListType_member = &sh1Tm
+
+var _tagKeyType = &sbGvt
+
+var _tagListType = &s3UoH
+var _tagListType_member = &sPwKq
+
+var _tagValueType = &sA9hW
+
+var _TargetPrincipalType = &seESG
+
+var _tokenCodeType = &snv5h
+
+var _tokenType = &sfGGn
+
+var _tradeInTokenType = &sxMBI
+
+var TransactionContext = &s87Wl
+var TransactionContext_IdentityProvider = &s6GHc
+
+var _transactionContextIdentityProviderMapType = &sB6LD
+var _transactionContextIdentityProviderMapType_key = &sKOBh
+var _transactionContextIdentityProviderMapType_value = &sbX6C
+
+var _transactionContextKeyType = &syQpK
+
+var _transactionContextValueType = &srqmM
+
+var _trustBundleDocumentType = &saONR
+
+var TrustBundleEntry = &sBWOw
+var TrustBundleEntry_TrustDomain = &sD70I
+var TrustBundleEntry_Bundle = &siI8U
+
+var _trustBundleListType = &sLM24
+var _trustBundleListType_member = &sROw1
+
+var _trustDomainType = &sP42M
+
+var TrustedIdentityPropagationContext = &sRlX2
+var TrustedIdentityPropagationContext_OriginIdentity = &sTlnj
+var TrustedIdentityPropagationContext_TransactionContext = &sstGr
+
+var _unrestrictedSessionPolicyDocumentType = &sYJAq
+
+var _urlType = &sM22y
+
+var _userIdType = &sNags
+
+var _userNameType = &s04aY
+
+var _webIdentitySubjectType = &scsrO
+
+var _webIdentityTokenAudienceListType = &sr5Vo
+var _webIdentityTokenAudienceListType_member = &sxy3W
+
+var _webIdentityTokenAudienceStringType = &sxcIt
+
+var _webIdentityTokenDurationSecondsType = &sDtfw
+
+var _webIdentityTokenScopeType = &sxgCs
+
+var webIdentityTokenSubjectModeType = &sNx03
+var webIdentityTokenSubjectModeType_AWS_IDENTITY = &sdSAE
+var webIdentityTokenSubjectModeType_ORIGIN_IDENTITY = &s6m17
+
+var _webIdentityTokenType = &s1QLp
+
+var webIdentityTokenTypeType = &sZYEv
+var webIdentityTokenTypeType_AWS_IDENTITY = &st2LK
+var webIdentityTokenTypeType_JWT_SVID = &sPm3p
+
+var _workloadIdentityCertificateMaxDurationSecondsType = &snYdO
+
+var _workloadIdentityContextDurationSecondsType = &srecF
+
+var _workloadIdentitySessionDurationSecondsType = &sg0kb
+
+var _workloadIdentitySubjectType = &snPO2
+
+var _workloadIdentityTemplateArnType = &sv2Mj
+
+var AssumeRoleRequest = &s2o8K
+var AssumeRoleRequest_RoleArn = &sTIQC
+var AssumeRoleRequest_RoleSessionName = &sKCiC
+var AssumeRoleRequest_PolicyArns = &sOcpv
+var AssumeRoleRequest_Policy = &ssrpd
+var AssumeRoleRequest_DurationSeconds = &scIea
+var AssumeRoleRequest_Tags = &s2Hop
+var AssumeRoleRequest_TransitiveTagKeys = &s2Gh4
+var AssumeRoleRequest_ExternalId = &sQvPM
+var AssumeRoleRequest_SerialNumber = &schrs
+var AssumeRoleRequest_TokenCode = &smuOE
+var AssumeRoleRequest_SourceIdentity = &sJ4XL
+var AssumeRoleRequest_ProvidedContexts = &svZOA
+var AssumeRoleRequest_MinimumSessionTokenSize = &sLCCy
+
+var AssumeRoleResponse = &ssZDY
+var AssumeRoleResponse_Credentials = &sBXgX
+var AssumeRoleResponse_AssumedRoleUser = &siDTJ
+var AssumeRoleResponse_PackedPolicySize = &sXOut
+var AssumeRoleResponse_SourceIdentity = &sXZvH
+var AssumeRoleResponse_SessionTokenUtilization = &s2FeX
+var AssumeRoleResponse_SessionTokenSize = &sYGFu
+
+var AssumeRoleWithSAMLRequest = &sTbW8
+var AssumeRoleWithSAMLRequest_RoleArn = &sLoBm
+var AssumeRoleWithSAMLRequest_PrincipalArn = &shAjQ
+var AssumeRoleWithSAMLRequest_SAMLAssertion = &sybHq
+var AssumeRoleWithSAMLRequest_PolicyArns = &sTyG3
+var AssumeRoleWithSAMLRequest_Policy = &sxPce
+var AssumeRoleWithSAMLRequest_DurationSeconds = &sho4E
+var AssumeRoleWithSAMLRequest_MinimumSessionTokenSize = &sITWQ
+
+var AssumeRoleWithSAMLResponse = &sUbOO
+var AssumeRoleWithSAMLResponse_Credentials = &sjRnn
+var AssumeRoleWithSAMLResponse_AssumedRoleUser = &s47ab
+var AssumeRoleWithSAMLResponse_PackedPolicySize = &sD31r
+var AssumeRoleWithSAMLResponse_Subject = &sBpcU
+var AssumeRoleWithSAMLResponse_SubjectType = &sDRfE
+var AssumeRoleWithSAMLResponse_Issuer = &sBhB3
+var AssumeRoleWithSAMLResponse_Audience = &sdiOl
+var AssumeRoleWithSAMLResponse_NameQualifier = &s794k
+var AssumeRoleWithSAMLResponse_SourceIdentity = &sg1G9
+var AssumeRoleWithSAMLResponse_SessionTokenUtilization = &so17c
+var AssumeRoleWithSAMLResponse_SessionTokenSize = &sq5y1
+var AssumeRoleWithSAMLResponse_TrustedIdentityPropagationContext = &sDjqb
+
+var AssumeRoleWithWebIdentityRequest = &suPw6
+var AssumeRoleWithWebIdentityRequest_RoleArn = &skLxO
+var AssumeRoleWithWebIdentityRequest_RoleSessionName = &sTHsw
+var AssumeRoleWithWebIdentityRequest_WebIdentityToken = &s9mAa
+var AssumeRoleWithWebIdentityRequest_ProviderId = &sQB1U
+var AssumeRoleWithWebIdentityRequest_PolicyArns = &srPHc
+var AssumeRoleWithWebIdentityRequest_Policy = &sZlRS
+var AssumeRoleWithWebIdentityRequest_DurationSeconds = &saS8b
+var AssumeRoleWithWebIdentityRequest_MinimumSessionTokenSize = &saa9f
+
+var AssumeRoleWithWebIdentityResponse = &svdHf
+var AssumeRoleWithWebIdentityResponse_Credentials = &sKKrk
+var AssumeRoleWithWebIdentityResponse_SubjectFromWebIdentityToken = &s3Hp9
+var AssumeRoleWithWebIdentityResponse_AssumedRoleUser = &sQTaQ
+var AssumeRoleWithWebIdentityResponse_PackedPolicySize = &sjT5D
+var AssumeRoleWithWebIdentityResponse_Provider = &sHnNs
+var AssumeRoleWithWebIdentityResponse_Audience = &st1LA
+var AssumeRoleWithWebIdentityResponse_SourceIdentity = &slm9Q
+var AssumeRoleWithWebIdentityResponse_SessionTokenUtilization = &s41If
+var AssumeRoleWithWebIdentityResponse_SessionTokenSize = &svFkX
+var AssumeRoleWithWebIdentityResponse_TrustedIdentityPropagationContext = &satOV
+
+var AssumeRootRequest = &sLN82
+var AssumeRootRequest_TargetPrincipal = &skr9n
+var AssumeRootRequest_TaskPolicyArn = &sOTVR
+var AssumeRootRequest_DurationSeconds = &sPBgR
+var AssumeRootRequest_MinimumSessionTokenSize = &sxtJu
+
+var AssumeRootResponse = &sB9pq
+var AssumeRootResponse_Credentials = &smmiA
+var AssumeRootResponse_SourceIdentity = &smf26
+var AssumeRootResponse_SessionTokenUtilization = &s7GGR
+var AssumeRootResponse_SessionTokenSize = &sETdE
+
+var DecodeAuthorizationMessageRequest = &sZD86
+var DecodeAuthorizationMessageRequest_EncodedMessage = &soKKF
+
+var DecodeAuthorizationMessageResponse = &sgok4
+var DecodeAuthorizationMessageResponse_DecodedMessage = &sMvIY
+
+var GetAccessKeyInfoRequest = &saaid
+var GetAccessKeyInfoRequest_AccessKeyId = &sgoHs
+
+var GetAccessKeyInfoResponse = &s8WH0
+var GetAccessKeyInfoResponse_Account = &s6Opc
+
+var GetCallerIdentityRequest = &smU7V
+
+var GetCallerIdentityResponse = &sXNEZ
+var GetCallerIdentityResponse_UserId = &siNLa
+var GetCallerIdentityResponse_Account = &smfOR
+var GetCallerIdentityResponse_Arn = &s2Oc4
+
+var GetCertificateRequest = &sRWT7
+var GetCertificateRequest_CertificateSigningRequest = &sJrRo
+var GetCertificateRequest_MaxDurationSeconds = &s695l
+
+var GetCertificateResponse = &s3Smj
+var GetCertificateResponse_Certificate = &sakfv
+var GetCertificateResponse_CertificateChain = &sGkML
+var GetCertificateResponse_NotBefore = &sYuzE
+var GetCertificateResponse_NotAfter = &sFQSU
+var GetCertificateResponse_Subject = &sZloS
+
+var GetDelegatedAccessTokenRequest = &sDosw
+var GetDelegatedAccessTokenRequest_TradeInToken = &sMAM5
+
+var GetDelegatedAccessTokenResponse = &sH7ft
+var GetDelegatedAccessTokenResponse_Credentials = &sha5z
+var GetDelegatedAccessTokenResponse_PackedPolicySize = &sgyGb
+var GetDelegatedAccessTokenResponse_AssumedPrincipal = &sRpSL
+
+var GetFederationTokenRequest = &sJFVm
+var GetFederationTokenRequest_Name = &sDUZ8
+var GetFederationTokenRequest_Policy = &sJc4a
+var GetFederationTokenRequest_PolicyArns = &spPPk
+var GetFederationTokenRequest_DurationSeconds = &sEawJ
+var GetFederationTokenRequest_Tags = &s4NH7
+var GetFederationTokenRequest_MinimumSessionTokenSize = &s1khv
+
+var GetFederationTokenResponse = &sVoms
+var GetFederationTokenResponse_Credentials = &sDqbe
+var GetFederationTokenResponse_FederatedUser = &sAe8t
+var GetFederationTokenResponse_PackedPolicySize = &s54eL
+var GetFederationTokenResponse_SessionTokenUtilization = &srXC9
+var GetFederationTokenResponse_SessionTokenSize = &ssYDt
+
+var GetScopedCredentialsRequest = &sJriB
+var GetScopedCredentialsRequest_Policy = &sxymi
+var GetScopedCredentialsRequest_DurationSeconds = &s0iNG
+var GetScopedCredentialsRequest_MinimumSessionTokenSize = &sfWZ3
+var GetScopedCredentialsRequest_ScopedSessionDescription = &s70Hy
+
+var GetScopedCredentialsResponse = &soSzH
+var GetScopedCredentialsResponse_Credentials = &srbWu
+var GetScopedCredentialsResponse_SessionInfo = &sM2ft
+var GetScopedCredentialsResponse_SessionTokenUtilization = &syEYo
+var GetScopedCredentialsResponse_SessionTokenSize = &sgs66
+var GetScopedCredentialsResponse_ScopedPoliciesCount = &s63iW
+var GetScopedCredentialsResponse_SourceIdentity = &stbCr
+
+var GetSessionTokenRequest = &sFET3
+var GetSessionTokenRequest_DurationSeconds = &sBpt2
+var GetSessionTokenRequest_SerialNumber = &s4Trc
+var GetSessionTokenRequest_TokenCode = &s3Dk4
+var GetSessionTokenRequest_MinimumSessionTokenSize = &sK0y4
+
+var GetSessionTokenResponse = &sFfE6
+var GetSessionTokenResponse_Credentials = &sXmY5
+var GetSessionTokenResponse_SessionTokenUtilization = &spipu
+var GetSessionTokenResponse_SessionTokenSize = &sewYl
+
+var GetTrustBundlesRequest = &s0bUP
+var GetTrustBundlesRequest_ProviderArn = &siSCL
+
+var GetTrustBundlesResponse = &sQPXJ
+var GetTrustBundlesResponse_TrustBundles = &sVGOO
+
+var GetWebIdentityTokenRequest = &sGavb
+var GetWebIdentityTokenRequest_Audience = &sBbHT
+var GetWebIdentityTokenRequest_DurationSeconds = &smGIW
+var GetWebIdentityTokenRequest_SigningAlgorithm = &sVTfy
+var GetWebIdentityTokenRequest_Scope = &s45gD
+var GetWebIdentityTokenRequest_SubjectMode = &sfN1f
+var GetWebIdentityTokenRequest_Tags = &sfeif
+var GetWebIdentityTokenRequest_TokenType = &sF6ws
+
+var GetWebIdentityTokenResponse = &sjssu
+var GetWebIdentityTokenResponse_WebIdentityToken = &sNcln
+var GetWebIdentityTokenResponse_Expiration = &sY3J1
+
+var IssueWorkloadIdentityContextRequest = &sWUIo
+var IssueWorkloadIdentityContextRequest_WorkloadIdentityTemplateArn = &sG33s
+var IssueWorkloadIdentityContextRequest_AttestationDocument = &sV6dm
+var IssueWorkloadIdentityContextRequest_TargetRoleArn = &sQpvK
+var IssueWorkloadIdentityContextRequest_DurationSeconds = &s0qtV
+var IssueWorkloadIdentityContextRequest_SessionDurationSeconds = &sDJOB
+
+var IssueWorkloadIdentityContextResponse = &sBjMX
+var IssueWorkloadIdentityContextResponse_ProvidedContext = &s5jRr
+var IssueWorkloadIdentityContextResponse_Subject = &swbFb
+var IssueWorkloadIdentityContextResponse_Audience = &sH07b
+var IssueWorkloadIdentityContextResponse_Expiration = &sq630
+var IssueWorkloadIdentityContextResponse_SessionExpiration = &s67qw
+
+var AWSSecurityTokenServiceV20110615 = &smithy.ServiceSchema{Schema: &sTsMS, Version: "2011-06-15"}

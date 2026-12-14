@@ -215,6 +215,63 @@ interfaces:
       message: 'For Bar to implement BarInterface the field id must have type ID!.'
       locations: [{line: 2, column: 5}]
 
+  - name: object field must not be deprecated unless interface field is
+    input: |
+      interface Node {
+          id: ID!
+      }
+
+      type Item implements Node {
+          id: ID! @deprecated
+      }
+    error:
+      message: 'Field Item.id is deprecated, but interface field Node.id is not.'
+      locations: [{line: 6, column: 5}]
+
+  - name: interface field must not be deprecated unless implemented interface field is
+    input: |
+      interface Node {
+          id: ID!
+      }
+
+      interface Child implements Node {
+          id: ID! @deprecated
+      }
+    error:
+      message: 'Field Child.id is deprecated, but interface field Node.id is not.'
+      locations: [{line: 6, column: 5}]
+
+  - name: field may be deprecated with a different reason when interface field is deprecated
+    input: |
+      interface Node {
+          id: ID! @deprecated
+      }
+
+      type Item implements Node {
+          id: ID! @deprecated(reason: "Use key.")
+      }
+
+  - name: field may stay active when interface field is deprecated
+    input: |
+      interface Node {
+          id: ID! @deprecated
+      }
+
+      type Item implements Node {
+          id: ID!
+      }
+
+  - name: field not on interface may be deprecated
+    input: |
+      interface Node {
+          id: ID!
+      }
+
+      type Item implements Node {
+          id: ID!
+          oldId: ID @deprecated
+      }
+
   - name: must have all required arguments
     input: |
       type Bar implements BarInterface {
@@ -240,6 +297,68 @@ interfaces:
     error:
       message: 'For Bar to implement BarInterface the field id must have the same arguments but ff has the wrong type.'
       locations: [{line: 2, column: 8}]
+
+  - name: must not make a non-null argument nullable
+    input: |
+      type Bar implements BarInterface {
+          id(ff: Int): ID!
+      }
+
+      interface BarInterface {
+          id(ff: Int!): ID!
+      }
+    error:
+      message: 'For Bar to implement BarInterface the field id must have the same arguments but ff has the wrong type.'
+      locations: [{line: 2, column: 8}]
+
+  - name: must not make a nullable argument non-null
+    input: |
+      type Bar implements BarInterface {
+          id(ff: Int!): ID!
+      }
+
+      interface BarInterface {
+          id(ff: Int): ID!
+      }
+    error:
+      message: 'For Bar to implement BarInterface the field id must have the same arguments but ff has the wrong type.'
+      locations: [{line: 2, column: 8}]
+
+  - name: must not make a non-null list item argument nullable
+    input: |
+      type Bar implements BarInterface {
+          id(ff: [Int]): ID!
+      }
+
+      interface BarInterface {
+          id(ff: [Int!]): ID!
+      }
+    error:
+      message: 'For Bar to implement BarInterface the field id must have the same arguments but ff has the wrong type.'
+      locations: [{line: 2, column: 8}]
+
+  - name: must not make a non-null argument nullable on an implementing interface
+    input: |
+      interface IA {
+          id(ff: Int!): ID!
+      }
+
+      interface IIA implements IA {
+          id(ff: Int): ID!
+      }
+    error:
+      message: 'For IIA to implement IA the field id must have the same arguments but ff has the wrong type.'
+      locations: [{line: 6, column: 8}]
+
+  - name: may define the same wrapped argument types
+    input: |
+      type Bar implements BarInterface {
+          id(ff: [Int!]!, gg: [[String]!]): ID!
+      }
+
+      interface BarInterface {
+          id(ff: [Int!]!, gg: [[String]!]): ID!
+      }
 
   - name: may defined additional nullable arguments
     input: |
@@ -635,6 +754,67 @@ inputs:
         id: ID!
       }
 
+  - name: oneOf input fields must be nullable
+    input: |
+      input Choice @oneOf {
+        a: Int
+        b: Int!
+      }
+    error:
+      message: 'OneOf input field Choice.b must be nullable.'
+      locations: [{line: 3, column: 6}]
+
+  - name: oneOf input fields must be nullable when added by an extension
+    input: |
+      input Choice @oneOf {
+        a: Int
+      }
+      extend input Choice {
+        b: Int!
+      }
+    error:
+      message: 'OneOf input field Choice.b must be nullable.'
+      locations: [{line: 5, column: 6}]
+
+  - name: oneOf input fields cannot have a default value
+    input: |
+      input Choice @oneOf {
+        a: Int
+        b: Int = 1
+      }
+    error:
+      message: 'OneOf input field Choice.b cannot have a default value.'
+      locations: [{line: 3, column: 3}]
+
+  - name: oneOf input fields cannot have a default value when added by an extension
+    input: |
+      input Choice @oneOf {
+        a: Int
+      }
+      extend input Choice {
+        b: Int = 1
+      }
+    error:
+      message: 'OneOf input field Choice.b cannot have a default value.'
+      locations: [{line: 5, column: 3}]
+
+  - name: oneOf input fields cannot be non-null lists
+    input: |
+      input Choice @oneOf {
+        a: Int
+        b: [Int]!
+      }
+    error:
+      message: 'OneOf input field Choice.b must be nullable.'
+      locations: [{line: 3, column: 6}]
+
+  - name: oneOf input fields can be nullable lists of non-null items
+    input: |
+      input Choice @oneOf {
+        a: Int
+        b: [Int!]
+      }
+
   - name: default values cannot repeat an input field
     input: |
       input Point {
@@ -647,6 +827,255 @@ inputs:
     error:
       message: 'There can be only one input field named "x".'
       locations: [{line: 6, column: 32}]
+
+  - name: enum default cannot be a string
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = "BAR"
+      }
+    error:
+      message: 'Bar.value has invalid default value: Enum "Foo" cannot represent non-enum value: "BAR". Did you mean the enum value "BAR"?'
+      locations: [{line: 3, column: 17}]
+
+  - name: enum default cannot be a block string
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = """BAR"""
+      }
+    error:
+      message: 'Bar.value has invalid default value: Enum "Foo" cannot represent non-enum value: "BAR". Did you mean the enum value "BAR"?'
+      locations: [{line: 3, column: 19}]
+
+  - name: enum list default cannot contain a string
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        values: [Foo!] = ["BAR"]
+      }
+    error:
+      message: 'Bar.values has invalid default value: Enum "Foo" cannot represent non-enum value: "BAR". Did you mean the enum value "BAR"?'
+      locations: [{line: 3, column: 22}]
+
+  - name: enum list default cannot coerce a string to a list
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        values: [Foo] = "BAR"
+      }
+    error:
+      message: 'Bar.values has invalid default value: Enum "Foo" cannot represent non-enum value: "BAR". Did you mean the enum value "BAR"?'
+      locations: [{line: 3, column: 20}]
+
+  - name: nested enum list default cannot contain a string
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        values: [[Foo]] = [["BAR"]]
+      }
+    error:
+      message: 'Bar.values has invalid default value: Enum "Foo" cannot represent non-enum value: "BAR". Did you mean the enum value "BAR"?'
+      locations: [{line: 3, column: 24}]
+
+  - name: enum default cannot be an integer
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = 1
+      }
+    error:
+      message: 'Bar.value has invalid default value: Enum "Foo" cannot represent non-enum value: 1.'
+      locations: [{line: 3, column: 16}]
+
+  - name: enum default cannot be a float
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = 1.5
+      }
+    error:
+      message: 'Bar.value has invalid default value: Enum "Foo" cannot represent non-enum value: 1.5.'
+      locations: [{line: 3, column: 16}]
+
+  - name: enum default cannot be a boolean
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = true
+      }
+    error:
+      message: 'Bar.value has invalid default value: Enum "Foo" cannot represent non-enum value: true.'
+      locations: [{line: 3, column: 16}]
+
+  - name: enum default cannot be an object
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = {a: 1}
+      }
+    error:
+      message: 'Bar.value has invalid default value: Enum "Foo" cannot represent non-enum value: {a:1}.'
+      locations: [{line: 3, column: 16}]
+
+  - name: enum default cannot be a list
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = [BAR]
+      }
+    error:
+      message: 'Bar.value has invalid default value: Enum "Foo" cannot represent non-enum value: [BAR].'
+      locations: [{line: 3, column: 16}]
+
+  - name: enum list default cannot contain an integer
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        values: [Foo] = [1]
+      }
+    error:
+      message: 'Bar.values has invalid default value: Enum "Foo" cannot represent non-enum value: 1.'
+      locations: [{line: 3, column: 20}]
+
+  - name: enum defaults can be enum literals
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = BAR
+        values: [Foo!] = [BAR]
+        single: [Foo] = BAR
+      }
+
+  - name: enum defaults can be null
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = null
+        values: [Foo] = [null]
+      }
+
+  - name: string and custom scalar defaults can be strings
+    input: |
+      scalar Baz
+      input Bar {
+        name: String = "BAR"
+        custom: Baz = "BAR"
+      }
+
+  - name: enum default must be a value of the enum
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = BAZ
+      }
+    error:
+      message: 'Bar.value has invalid default value: Value "BAZ" does not exist in "Foo" enum. Did you mean the enum value "BAR"?'
+      locations: [{line: 3, column: 16}]
+
+  - name: enum list default must contain values of the enum
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        values: [Foo] = [BAR, BAZ]
+      }
+    error:
+      message: 'Bar.values has invalid default value: Value "BAZ" does not exist in "Foo" enum. Did you mean the enum value "BAR"?'
+      locations: [{line: 3, column: 25}]
+
+  - name: non-null default cannot be null
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo! = null
+      }
+    error:
+      message: 'Bar.value has invalid default value: Expected value of type "Foo!", found null.'
+      locations: [{line: 3, column: 17}]
+
+  - name: non-null list item default cannot be null
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        values: [Foo!] = [null]
+      }
+    error:
+      message: 'Bar.values has invalid default value: Expected value of type "Foo!", found null.'
+      locations: [{line: 3, column: 21}]
+
+  - name: Int default cannot be a string
+    input: |
+      input Bar {
+        value: Int = "x"
+      }
+    error:
+      message: 'Bar.value has invalid default value: Int cannot represent non-integer value: "x"'
+      locations: [{line: 2, column: 17}]
+
+  - name: Int default must fit in 32 bits
+    input: |
+      input Bar {
+        value: Int = 2147483648
+      }
+    error:
+      message: 'Bar.value has invalid default value: Int cannot represent non 32-bit signed integer value: 2147483648'
+      locations: [{line: 2, column: 16}]
+
+  - name: Int default cannot be a list
+    input: |
+      input Bar {
+        value: Int = [1]
+      }
+    error:
+      message: 'Bar.value has invalid default value: Int cannot represent non-integer value: [1]'
+      locations: [{line: 2, column: 16}]
+
+  - name: String default cannot be an enum value
+    input: |
+      input Bar {
+        value: String = BAR
+      }
+    error:
+      message: 'Bar.value has invalid default value: String cannot represent a non string value: BAR'
+      locations: [{line: 2, column: 19}]
+
+  - name: Boolean default cannot be a string
+    input: |
+      input Bar {
+        value: Boolean = "true"
+      }
+    error:
+      message: 'Bar.value has invalid default value: Boolean cannot represent a non boolean value: "true"'
+      locations: [{line: 2, column: 21}]
+
+  - name: Float default cannot be a string
+    input: |
+      input Bar {
+        value: Float = "1"
+      }
+    error:
+      message: 'Bar.value has invalid default value: Float cannot represent non numeric value: "1"'
+      locations: [{line: 2, column: 19}]
+
+  - name: ID default cannot be a float
+    input: |
+      input Bar {
+        value: ID = 1.5
+      }
+    error:
+      message: 'Bar.value has invalid default value: ID cannot represent a non-string and non-integer value: 1.5'
+      locations: [{line: 2, column: 15}]
+
+  - name: scalar defaults can use any literal their scalar accepts
+    input: |
+      scalar Json
+      input Bar {
+        id: ID = 1
+        float: Float = 1
+        max: Int = 2147483647
+        min: Int = -2147483648
+        json: Json = {a: [1, "x"]}
+      }
 
 args:
   - name: Valid arg types
@@ -765,6 +1194,110 @@ args:
       type Query {
         f(o: Outer = {a: 1, inner: {a: 2}}, others: [Inner] = [{a: 1}, {a: 2}]): Boolean
       }
+
+  - name: enum default on a field argument cannot be a string
+    input: |
+      enum Foo { BAR }
+      type Query {
+        f(arg: Foo = "BAR"): Int
+      }
+    error:
+      message: 'Query.f(arg:) has invalid default value: Enum "Foo" cannot represent non-enum value: "BAR". Did you mean the enum value "BAR"?'
+      locations: [{line: 3, column: 17}]
+
+  - name: enum default on an interface field argument cannot be a string
+    input: |
+      enum Foo { BAR }
+      interface Node {
+        f(arg: Foo = "BAR"): Int
+      }
+    error:
+      message: 'Node.f(arg:) has invalid default value: Enum "Foo" cannot represent non-enum value: "BAR". Did you mean the enum value "BAR"?'
+      locations: [{line: 3, column: 17}]
+
+  - name: enum field in an input object default cannot be a string
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo
+      }
+      type Query {
+        f(arg: Bar = {value: "BAR"}): Int
+      }
+    error:
+      message: 'Query.f(arg:) has invalid default value: Enum "Foo" cannot represent non-enum value: "BAR". Did you mean the enum value "BAR"?'
+      locations: [{line: 6, column: 25}]
+
+  - name: input object default must be an object
+    input: |
+      input Point {
+        x: Int
+      }
+      type Query {
+        f(at: Point = 1): Boolean
+      }
+    error:
+      message: 'Query.f(at:) has invalid default value: Expected value of type "Point", found 1.'
+      locations: [{line: 5, column: 17}]
+
+  - name: input object default cannot set an unknown field
+    input: |
+      input Point {
+        x: Int
+      }
+      type Query {
+        f(at: Point = {z: 1}): Boolean
+      }
+    error:
+      message: 'Query.f(at:) has invalid default value: Field "z" is not defined by type "Point". Did you mean "x"?'
+      locations: [{line: 5, column: 18}]
+
+  - name: input object default must set required fields
+    input: |
+      input Point {
+        x: Int!
+      }
+      type Query {
+        f(at: Point = {}): Boolean
+      }
+    error:
+      message: 'Query.f(at:) has invalid default value: Field "Point.x" of required type "Int!" was not provided.'
+      locations: [{line: 5, column: 17}]
+
+  - name: input object default can leave out a required field that has a default
+    input: |
+      input Point {
+        x: Int! = 0
+      }
+      type Query {
+        f(at: Point = {}): Boolean
+      }
+
+  - name: oneOf input object default must set exactly one field
+    input: |
+      input Choice @oneOf {
+        a: Int
+        b: Int
+      }
+      type Query {
+        f(c: Choice = {a: 1, b: 2}): Boolean
+      }
+    error:
+      message: 'Query.f(c:) has invalid default value: OneOf Input Object "Choice" must specify exactly one key.'
+      locations: [{line: 6, column: 17}]
+
+  - name: oneOf input object default cannot set its field to null
+    input: |
+      input Choice @oneOf {
+        a: Int
+        b: Int
+      }
+      type Query {
+        f(c: Choice = {a: null}): Boolean
+      }
+    error:
+      message: 'Query.f(c:) has invalid default value: Field "Choice.a" must be non-null.'
+      locations: [{line: 6, column: 17}]
 
 enums:
   - name: must define one or more unique enum values
@@ -1282,6 +1815,14 @@ directives:
       message: "The directive tag can only be used once at this location."
       locations: [{line: 2, column: 22}]
 
+  - name: enum default on a directive argument cannot be a string
+    input: |
+      enum Foo { BAR }
+      directive @bar(arg: Foo = "BAR") on FIELD_DEFINITION
+    error:
+      message: '@bar(arg:) has invalid default value: Enum "Foo" cannot represent non-enum value: "BAR". Did you mean the enum value "BAR"?'
+      locations: [{line: 2, column: 28}]
+
 directive extensions:
   - name: can add directives to a directive
     input: |
@@ -1512,6 +2053,15 @@ type references:
     error:
       message: "Undefined type Post."
       locations: [{line: 2, column: 10}]
+
+  - name: List field types
+    input: |
+      type User {
+        posts: [Post!]!
+      }
+    error:
+      message: "Undefined type Post."
+      locations: [{line: 2, column: 11}]
 
   - name: Arg types
     input: |
