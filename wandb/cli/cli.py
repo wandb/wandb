@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import getpass
+import itertools
 import json
 import logging
 import os
@@ -251,7 +252,7 @@ def projects(entity, display=True):
     """List projects for the current entity."""
     api = wandb.Api()
     entity = entity or api.settings["entity"] or api.default_entity
-    projects = list(api.projects(entity))
+    projects = list(itertools.islice(api.projects(entity, per_page=10), 10))
     if len(projects) == 0:
         message = f"No projects found for {entity}"
     else:

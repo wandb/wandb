@@ -83,6 +83,8 @@ def leet() -> None:
         wandb leet runs [PATH]        List the runs of a wandb directory as JSON
         wandb leet history --keys K   Print a run's metric series as JSON
         wandb leet summary [PATH]     Print a run's state, metrics and console as JSON
+        wandb leet console --last 50  Print the last console lines of a run as JSON
+        wandb leet system --bins 60   Print a run's system metrics as JSON
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
 
 
@@ -415,6 +417,193 @@ def summary(path: str | None = None, run: str = "", keys: str = "") -> None:
     directory is used.
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
     launch_query("summary", path, run=run, keys=keys)
+
+
+@leet.command(cls=ScriptCommand)
+@click.argument("path", nargs=1, type=click.STRING, required=False)
+@click.option(
+    "--run",
+    default="",
+    metavar="RUN",
+    help="The run to read: its directory name, its ID or its display name."
+    " Defaults to the newest run.",
+)
+@click.option(
+    "--last",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Return only the last N matching lines. Defaults to 50.",
+)
+@click.option(
+    "--grep",
+    default="",
+    metavar="REGEX",
+    help="Return only the lines matching this regular expression.",
+)
+@click.option(
+    "--since",
+    default="",
+    metavar="T",
+    help="Return only the lines logged at or after this RFC 3339 time, or within"
+    " this duration (e.g. 10m) of the run's end, or of now while it runs."
+    " A line redrawn in place keeps the time it was first written.",
+)
+@click.option(
+    "--limit",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Lines per call when paging from the start or from --after. Defaults to 1000.",
+)
+@click.option(
+    "--after",
+    default="",
+    metavar="CURSOR",
+    help="The next_cursor of a previous call, to continue after the lines it returned."
+    " A line of a local run redrawn or completed since is returned again.",
+)
+@click.option(
+    "--follow",
+    "-f",
+    is_flag=True,
+    help="Keep printing new lines as the run writes them, one JSON object per poll.",
+)
+@click.option(
+    "--idle-timeout",
+    default="",
+    metavar="DURATION",
+    help="With --follow, stop once the run's file has gone this long without"
+    " a write (e.g. 30s, 1h; 0 waits forever). Defaults to 10m.",
+)
+@click.help_option("-h", "--help")
+def console(
+    path: str | None = None,
+    run: str = "",
+    last: int | None = None,
+    grep: str = "",
+    since: str = "",
+    limit: int | None = None,
+    after: str = "",
+    follow: bool = False,
+    idle_timeout: str = "",
+) -> None:
+    """Print the console output of a run as JSON.
+
+    Prints one JSON object with the run's state and its console lines,
+    assembled as LEET shows them, with ANSI escapes stripped. --grep and
+    --since select lines, --last keeps the last N of them, and --limit
+    with --after pages through them from the start.
+
+    \b
+    Examples:
+        wandb leet console --last 200
+        wandb leet console --grep 'explosion|nan' --since 2026-06-24T06:50:00Z
+        wandb leet console --since 10m
+        wandb leet console --last 50 --follow
+
+    PATH can be a .wandb file, a run directory containing one, or a
+    wandb directory. If PATH is not provided, the configured wandb
+    directory is used.
+    """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
+    launch_query(
+        "console",
+        path,
+        run=run,
+        last=last,
+        grep=grep,
+        since=since,
+        limit=limit,
+        after=after,
+        follow=follow,
+        idle_timeout=idle_timeout,
+    )
+
+
+@leet.command(cls=ScriptCommand)
+@click.argument("path", nargs=1, type=click.STRING, required=False)
+@click.option(
+    "--run",
+    default="",
+    metavar="RUN",
+    help="The run to read: its directory name, its ID or its display name."
+    " Defaults to the newest run.",
+)
+@click.option(
+    "--keys",
+    default="",
+    metavar="KEYS",
+    help="Comma-separated system metric keys or globs with * and ?,"
+    " e.g. 'system.gpu.*.gpu,system.memory*'. Defaults to every key.",
+)
+@click.option(
+    "--since",
+    default="",
+    metavar="T",
+    help="Return only the samples taken at or after this RFC 3339 time, or within"
+    " this duration (e.g. 10m) of the run's last sample, or of now while it runs.",
+)
+@click.option(
+    "--bins",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Aggregate each metric into N equal-width bins over time instead of"
+    " returning rows.",
+)
+@click.option(
+    "--last",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Return only the last N samples. Defaults to 10.",
+)
+@click.option(
+    "--limit",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Return only the first N samples.",
+)
+@click.help_option("-h", "--help")
+def system(
+    path: str | None = None,
+    run: str = "",
+    keys: str = "",
+    since: str = "",
+    bins: int | None = None,
+    last: int | None = None,
+    limit: int | None = None,
+) -> None:
+    """Print the system metrics of a run as JSON.
+
+    Prints one JSON object with the run's state and the samples of its
+    system metrics (CPU, memory, GPU, disk, network) on _timestamp, or
+    with --bins their min, max, average and last value per bin with each
+    metric's title and unit. Keys carry the system. prefix, as the W&B UI
+    names them. Only local runs are read.
+
+    \b
+    Examples:
+        wandb leet system --bins 60
+        wandb leet system --keys 'system.gpu.*.gpu,system.memory*' --since 10m --bins 60
+        wandb leet system --last 10
+        wandb leet system ./wandb --run sim-unstable-L32 --keys 'system.gpu.*'
+
+    PATH can be a .wandb file, a run directory containing one, or a
+    wandb directory. If PATH is not provided, the configured wandb
+    directory is used.
+    """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
+    launch_query(
+        "system",
+        path,
+        run=run,
+        keys=keys,
+        since=since,
+        bins=bins,
+        last=last,
+        limit=limit,
+    )
 
 
 @leet.command()

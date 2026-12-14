@@ -7,9 +7,9 @@ import math
 import os
 import pathlib
 import tempfile
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import IO, TYPE_CHECKING, Any, Literal
+from typing import IO, TYPE_CHECKING, Any, Literal, NamedTuple
 
 import wandb
 from wandb.analytics import get_telemetry_recorder
@@ -21,6 +21,7 @@ from wandb.sdk.data_types.base_types.wb_value import WBValue
 from wandb.sdk.data_types.eval_table import _media_ces
 from wandb.sdk.data_types.eval_table._writer import WriteResult, WriteRow
 from wandb.sdk.data_types.table import Table
+from wandb.sdk.lib.paths import LogicalPath
 
 if TYPE_CHECKING:
     from wandb.sdk.data_types.table import ColumnKey, LogMode
@@ -33,11 +34,13 @@ _logger = logging.getLogger(__name__)
 # wandb-core in a file. wandb-core streams the file, but holds inline rows in
 # memory several times over until the upload ends.
 _ROWS_FILE_THRESHOLD_BYTES = 64 << 20  # 64 MiB
+
 # Each byte of a varint holds 7 bits of the value, low bits first, and sets
 # its high bit if more bytes follow.
 _VARINT_PAYLOAD_BITS = 7
 _VARINT_PAYLOAD_MASK = 0x7F
 _VARINT_CONTINUATION_BIT = 0x80
+
 # Evaluations request-schema limits.
 _MAX_DATASET_FIELDS = 10_000
 _MAX_DATASET_FIELD_NAME_LENGTH = 512
@@ -90,22 +93,22 @@ class _BoundRun:
     eval_table_key: str
 
 
-@dataclass(frozen=True)
-class _CESWritePayloads:
-    dataset_fields: list[pb.EvalTableField]
-    scorers: list[pb.EvalTableScorer]
-    rows: list[pb.EvalTableRow]
-    upload_media_paths: list[str]
-    media_cells_examined: int
+class _NormalizedRow(NamedTuple):
+    """A row's typed cells, keyed by column name."""
+
+    inputs: dict[str, pb.EvalTableValue]
+    output: dict[str, pb.EvalTableValue] | None
+    scores: dict[str, pb.EvalTableValue]
+    example_key: str | None
 
 
 def _encode_rows(
-    rows: Sequence[WriteRow],
+    rows: Sequence[_NormalizedRow],
     *,
     dataset_fields: Sequence[pb.EvalTableField],
     scorers: Sequence[pb.EvalTableScorer],
 ) -> list[pb.EvalTableRow]:
-    """Encode rows of typed cells, keyed by column name, in their columns' order.
+    """Encode rows' typed cells in their columns' order.
 
     Rows from a table with a key column use its value as their example key.
     Otherwise, CES derives the example key of a row with inputs from a hash of
@@ -149,51 +152,59 @@ def _encode_rows(
 
 
 def _ordered(
-    values: Mapping[ColumnKey, pb.EvalTableValue],
+    values: Mapping[str, pb.EvalTableValue],
     names: Sequence[str],
 ) -> list[pb.EvalTableValue]:
     """Return a row's values for the named columns, null where missing."""
     return [values.get(name, pb.EvalTableValue()) for name in names]
 
 
-@contextlib.contextmanager
-def _set_rows_or_wandb_rows_file(
-    table_data: pb.EvalTableData,
-    rows: Sequence[pb.EvalTableRow],
-    *,
-    staging_dir: pathlib.Path,
-) -> Iterator[None]:
-    """Set the table data's `rows`, or its `wandb_rows_file_path` for large tables.
+def _wandb_rows_file_dir(run: LocalRun) -> pathlib.Path:
+    """Return the directory for a run's W&B rows files."""
+    return pathlib.Path(run.sync_dir) / "tmp" / "eval-tables"
 
-    The W&B rows file is in `staging_dir` and is deleted when the context exits.
-    wandb-core only reads it, and responds after it has read every row.
-    """
+
+def _exceeds_rows_file_threshold(rows: Iterable[pb.EvalTableRow]) -> bool:
+    """Return whether rows' serialized size is over the rows file threshold."""
     total_bytes = 0
     for row in rows:
         total_bytes += row.ByteSize()
         if total_bytes > _ROWS_FILE_THRESHOLD_BYTES:
-            break
-    else:
-        table_data.rows.extend(rows)
+            return True
+    return False
+
+
+@contextlib.contextmanager
+def _move_large_rows_to_wandb_rows_file(
+    table_data: pb.EvalTableData,
+    *,
+    staging_dir: pathlib.Path,
+) -> Iterator[None]:
+    """Move a large table's `rows` to a file at its `wandb_rows_file_path`.
+
+    The W&B rows file is in `staging_dir` and is deleted when the context exits.
+    That is safe because wandb-core finishes reading it before it responds.
+    """
+    if not _exceeds_rows_file_threshold(table_data.rows):
         yield
         return
 
     staging_dir.mkdir(parents=True, exist_ok=True)
     file = tempfile.NamedTemporaryFile(
         dir=staging_dir,
-        prefix="wandb-eval-table-",
         suffix=".rows.pb.gz",
         delete=False,
     )
     try:
         with file:
-            _write_wandb_rows_file(file, rows)
+            _write_wandb_rows_file(file, table_data.rows)
+        del table_data.rows[:]
         table_data.wandb_rows_file_path = file.name
         yield
     finally:
-        # A failure to remove the file, such as while wandb-core still has
-        # it open, is logged rather than raised, so that it can't replace
-        # the upload's result or error.
+        # A failure to remove the file, such as on Windows if wandb-core
+        # still has it open after an interrupt, is logged rather than raised,
+        # so that it can't replace the upload's result or error.
         try:
             os.remove(file.name)
         except OSError as e:
@@ -214,6 +225,7 @@ def _write_wandb_rows_file(file: IO[bytes], rows: Sequence[pb.EvalTableRow]) -> 
 
 def _encode_varint(value: int) -> bytes:
     """Encode a non-negative integer as a protobuf varint."""
+    # Python protobuf has no public writer for length-delimited messages.
     encoded = bytearray()
     while value > _VARINT_PAYLOAD_MASK:
         encoded.append((value & _VARINT_PAYLOAD_MASK) | _VARINT_CONTINUATION_BIT)
@@ -257,17 +269,15 @@ class CESWriter:
         """Prepare and persist the CES resources, then return their history value."""
         bound_run = self._require_bound()
 
-        write_payloads = self._build_write_payloads(name=name, rows=rows)
-        self._record_media_telemetry(write_payloads.media_cells_examined)
+        request, has_media = self._build_upload_request(
+            name=name,
+            rows=rows,
+            bound_run=bound_run,
+        )
+        self._record_media_telemetry(has_media)
 
-        request = pb.UploadEvalTableRequest()
-        request.table.name = name
-        request.table.dataset_fields.extend(write_payloads.dataset_fields)
-        request.table.scorers.extend(write_payloads.scorers)
-        request.table.upload_media_paths.extend(write_payloads.upload_media_paths)
-        staging_dir = pathlib.Path(bound_run.run.sync_dir) / "tmp" / "eval-tables"
-        with _set_rows_or_wandb_rows_file(
-            request.table, write_payloads.rows, staging_dir=staging_dir
+        with _move_large_rows_to_wandb_rows_file(
+            request.table, staging_dir=_wandb_rows_file_dir(bound_run.run)
         ):
             response = bound_run.run._upload_eval_table(request)
 
@@ -295,13 +305,18 @@ class CESWriter:
             raise UsageError("EvalTable must be logged with run.log().")
         return self._bound
 
-    def _build_write_payloads(
+    def _build_upload_request(
         self,
         *,
         name: str,
         rows: Sequence[WriteRow],
-    ) -> _CESWritePayloads:
-        """Validate and normalize rows, infer schemas, and encode the rows."""
+        bound_run: _BoundRun,
+    ) -> tuple[pb.UploadEvalTableRequest, bool]:
+        """Validate and normalize rows, infer schemas, and encode the rows.
+
+        Returns:
+            The upload request and whether the table has any media cells.
+        """
         self._validate_name(
             "EvalTable",
             name,
@@ -315,15 +330,14 @@ class CESWriter:
                 f"{_MAX_ROWS_PER_TABLE} rows per table."
             )
 
-        bound_run = self._require_bound()
         dataset_field_types: dict[tuple[_CESFieldSource, str], _CESFieldType] = {}
         dataset_field_order: dict[tuple[_CESFieldSource, str], None] = {}
         scorer_types: dict[str, _ValueType] = {}
         scorer_order: dict[str, None] = {}
-        normalized_rows: list[WriteRow] = []
-        media_cells_examined = 0
+        normalized_rows: list[_NormalizedRow] = []
+        has_media = False
         # Deduplicated, as rows can share content-addressed media files.
-        upload_media_paths: dict[str, None] = {}
+        upload_media_paths: dict[LogicalPath, None] = {}
         class_label_accumulator = _media_ces.ClassLabelAccumulator()
 
         for row in rows:
@@ -336,7 +350,7 @@ class CESWriter:
                 upload_media_paths=upload_media_paths,
                 class_label_accumulator=class_label_accumulator,
             )
-            media_cells_examined += input_media
+            has_media = has_media or input_media
             output = None
             if row.output is not None:
                 output, output_media = self._normalize_row_input_or_output_values(
@@ -348,14 +362,14 @@ class CESWriter:
                     upload_media_paths=upload_media_paths,
                     class_label_accumulator=class_label_accumulator,
                 )
-                media_cells_examined += output_media
+                has_media = has_media or output_media
             scores = self._normalize_row_score_values(
                 row.scores,
                 types=scorer_types,
                 order=scorer_order,
             )
             normalized_rows.append(
-                WriteRow(
+                _NormalizedRow(
                     inputs=inputs,
                     output=output,
                     scores=scores,
@@ -407,13 +421,16 @@ class CESWriter:
             scorers=scorers,
         )
         class_label_accumulator.flush(bound_run.run)
-        return _CESWritePayloads(
-            dataset_fields=dataset_fields,
-            scorers=scorers,
-            rows=encoded_rows,
-            upload_media_paths=list(upload_media_paths),
-            media_cells_examined=media_cells_examined,
+        request = pb.UploadEvalTableRequest(
+            table=pb.EvalTableData(
+                name=name,
+                dataset_fields=dataset_fields,
+                scorers=scorers,
+                rows=encoded_rows,
+                upload_media_paths=upload_media_paths,
+            )
         )
+        return request, has_media
 
     def _normalize_row_input_or_output_values(
         self,
@@ -423,16 +440,16 @@ class CESWriter:
         types: dict[tuple[_CESFieldSource, str], _CESFieldType],
         order: dict[tuple[_CESFieldSource, str], None],
         bound_run: _BoundRun,
-        upload_media_paths: dict[str, None],
+        upload_media_paths: dict[LogicalPath, None],
         class_label_accumulator: _media_ces.ClassLabelAccumulator,
-    ) -> tuple[dict[str, pb.EvalTableValue], int]:
+    ) -> tuple[dict[str, pb.EvalTableValue], bool]:
         """Normalize one input/output mapping and accumulate its inferred types.
 
         Returns:
-            The normalized values and the number of media cells among them.
+            The normalized values and whether any of them is media.
         """
         normalized_values: dict[str, pb.EvalTableValue] = {}
-        media_cells = 0
+        has_media = False
         for column, value in values.items():
             name = str(column)
             key = (source, name)
@@ -444,7 +461,7 @@ class CESWriter:
                 )
                 order[key] = None
             if _media_ces.is_supported_wandb_media(value):
-                media_cells += 1
+                has_media = True
                 normalized, value_type = self._normalize_media(
                     value,
                     bound_run,
@@ -463,7 +480,7 @@ class CESWriter:
             if value_type is not None:
                 types[key] = self._merge_field_type(column, types.get(key), value_type)
             normalized_values[name] = normalized
-        return normalized_values, media_cells
+        return normalized_values, has_media
 
     def _normalize_row_score_values(
         self,
@@ -501,13 +518,17 @@ class CESWriter:
         *,
         source: _CESFieldSource,
         column_name: str,
-        upload_media_paths: dict[str, None],
+        upload_media_paths: dict[LogicalPath, None],
         class_label_accumulator: _media_ces.ClassLabelAccumulator,
     ) -> tuple[pb.EvalTableValue, _CESFieldType]:
         """Return the media's cell and its field type.
 
         Adds the run files that the media references to `upload_media_paths`.
         """
+        field_type = _CESFieldType(
+            value_type=pb.EVAL_TABLE_VALUE_TYPE_JSON,
+            media_type=_media_ces.media_type(value),
+        )
         try:
             media_cell = _media_ces.prepare_media(
                 value,
@@ -523,18 +544,8 @@ class CESWriter:
             if self._unsupported_media_mode == "raise":
                 raise
             wandb.termwarn(error.stub_warning, repeat=False)
-            return (
-                pb.EvalTableValue(),
-                _CESFieldType(
-                    value_type=pb.EVAL_TABLE_VALUE_TYPE_JSON,
-                    media_type=_media_ces.media_type(value),
-                ),
-            )
+            return pb.EvalTableValue(), field_type
         upload_media_paths.update(dict.fromkeys(media_cell.run_files))
-        field_type = _CESFieldType(
-            value_type=pb.EVAL_TABLE_VALUE_TYPE_JSON,
-            media_type=media_cell.media_type,
-        )
         return pb.EvalTableValue(wandb_media_json=media_cell.media_json), field_type
 
     def _normalize_primitive(
@@ -665,9 +676,8 @@ class CESWriter:
             f"{observed_type!r} values."
         )
 
-    def _record_media_telemetry(self, media_cells: int) -> None:
-        # Track how often CES EvalTables log media.
-        if media_cells == 0:
+    def _record_media_telemetry(self, has_media: bool) -> None:
+        if not has_media:
             return
 
         get_telemetry_recorder().increment_counter(
