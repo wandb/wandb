@@ -7,7 +7,7 @@ import math
 import os
 import pathlib
 import tempfile
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Any, Literal, NamedTuple
 
@@ -34,11 +34,13 @@ _logger = logging.getLogger(__name__)
 # wandb-core in a file. wandb-core streams the file, but holds inline rows in
 # memory several times over until the upload ends.
 _ROWS_FILE_THRESHOLD_BYTES = 64 << 20  # 64 MiB
+
 # Each byte of a varint holds 7 bits of the value, low bits first, and sets
 # its high bit if more bytes follow.
 _VARINT_PAYLOAD_BITS = 7
 _VARINT_PAYLOAD_MASK = 0x7F
 _VARINT_CONTINUATION_BIT = 0x80
+
 # Evaluations request-schema limits.
 _MAX_DATASET_FIELDS = 10_000
 _MAX_DATASET_FIELD_NAME_LENGTH = 512
@@ -149,6 +151,21 @@ def _ordered(
     return [values.get(name, pb.EvalTableValue()) for name in names]
 
 
+def _wandb_rows_file_dir(run: LocalRun) -> pathlib.Path:
+    """Return the directory for a run's W&B rows files."""
+    return pathlib.Path(run.sync_dir) / "tmp" / "eval-tables"
+
+
+def _exceeds_rows_file_threshold(rows: Iterable[pb.EvalTableRow]) -> bool:
+    """Return whether rows' serialized size is over the rows file threshold."""
+    total_bytes = 0
+    for row in rows:
+        total_bytes += row.ByteSize()
+        if total_bytes > _ROWS_FILE_THRESHOLD_BYTES:
+            return True
+    return False
+
+
 @contextlib.contextmanager
 def _move_large_rows_to_wandb_rows_file(
     table_data: pb.EvalTableData,
@@ -158,21 +175,15 @@ def _move_large_rows_to_wandb_rows_file(
     """Move a large table's `rows` to a file at its `wandb_rows_file_path`.
 
     The W&B rows file is in `staging_dir` and is deleted when the context exits.
-    wandb-core only reads it, and responds after the upload finishes.
+    That is safe because wandb-core finishes reading it before it responds.
     """
-    total_bytes = 0
-    for row in table_data.rows:
-        total_bytes += row.ByteSize()
-        if total_bytes > _ROWS_FILE_THRESHOLD_BYTES:
-            break
-    else:
+    if not _exceeds_rows_file_threshold(table_data.rows):
         yield
         return
 
     staging_dir.mkdir(parents=True, exist_ok=True)
     file = tempfile.NamedTemporaryFile(
         dir=staging_dir,
-        prefix="wandb-eval-table-",
         suffix=".rows.pb.gz",
         delete=False,
     )
@@ -183,9 +194,9 @@ def _move_large_rows_to_wandb_rows_file(
         table_data.wandb_rows_file_path = file.name
         yield
     finally:
-        # A failure to remove the file, such as while wandb-core still has
-        # it open, is logged rather than raised, so that it can't replace
-        # the upload's result or error.
+        # A failure to remove the file, such as on Windows if wandb-core
+        # still has it open after an interrupt, is logged rather than raised,
+        # so that it can't replace the upload's result or error.
         try:
             os.remove(file.name)
         except OSError as e:
@@ -206,6 +217,7 @@ def _write_wandb_rows_file(file: IO[bytes], rows: Sequence[pb.EvalTableRow]) -> 
 
 def _encode_varint(value: int) -> bytes:
     """Encode a non-negative integer as a protobuf varint."""
+    # Python protobuf has no public writer for length-delimited messages.
     encoded = bytearray()
     while value > _VARINT_PAYLOAD_MASK:
         encoded.append((value & _VARINT_PAYLOAD_MASK) | _VARINT_CONTINUATION_BIT)
@@ -256,9 +268,8 @@ class CESWriter:
         )
         self._record_media_telemetry(has_media)
 
-        staging_dir = pathlib.Path(bound_run.run.sync_dir) / "tmp" / "eval-tables"
         with _move_large_rows_to_wandb_rows_file(
-            request.table, staging_dir=staging_dir
+            request.table, staging_dir=_wandb_rows_file_dir(bound_run.run)
         ):
             response = bound_run.run._upload_eval_table(request)
 

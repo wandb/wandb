@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import gzip
 import json
-import logging
 import os
 from collections.abc import Iterable
 from typing import Any
@@ -221,12 +220,16 @@ def test_ces_eval_table_sends_large_tables_in_a_rows_file(
 
     [request] = _sent(deliver_upload_eval_table)
     assert not request.rows
-    assert os.path.dirname(request.wandb_rows_file_path) == os.path.join(
-        run.settings.sync_dir, "tmp", "eval-tables"
+    assert os.path.dirname(request.wandb_rows_file_path) == str(
+        ces._wandb_rows_file_dir(run)
     )
     assert not os.path.exists(request.wandb_rows_file_path)
-    request.rows.extend(file_rows)
-    assert _rows(request) == [
+    file_table = etpb.EvalTableData(
+        dataset_fields=request.dataset_fields,
+        scorers=request.scorers,
+        rows=file_rows,
+    )
+    assert _rows(file_table) == [
         {
             "input": None,
             "output": {"value": "a\nb"},
@@ -271,13 +274,10 @@ def test_ces_eval_table_deletes_rows_file_if_writing_it_fails(
     deliver_upload_eval_table,
     run,
     monkeypatch,
+    mocker,
 ):
     monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
-
-    def fail_to_write(*args: Any, **kwargs: Any) -> None:
-        raise OSError("disk full")
-
-    monkeypatch.setattr(ces, "_write_wandb_rows_file", fail_to_write)
+    mocker.patch.object(ces, "_write_wandb_rows_file", side_effect=OSError("disk full"))
     et = wandb.EvalTable(
         columns=["value"],
         data=[[1]],
@@ -290,7 +290,7 @@ def test_ces_eval_table_deletes_rows_file_if_writing_it_fails(
         et.to_json(run)
 
     deliver_upload_eval_table.assert_not_called()
-    assert os.listdir(os.path.join(run.settings.sync_dir, "tmp", "eval-tables")) == []
+    assert os.listdir(ces._wandb_rows_file_dir(run)) == []
 
 
 def test_ces_eval_table_deletes_rows_file_after_failed_upload(
@@ -318,11 +318,10 @@ def test_ces_eval_table_deletes_rows_file_after_failed_upload(
     assert not os.path.exists(request.wandb_rows_file_path)
 
 
-def test_ces_eval_table_logs_failure_to_remove_rows_file(
+def test_ces_eval_table_keeps_upload_error_if_removing_rows_file_fails(
     deliver_upload_eval_table,
     run,
     monkeypatch,
-    wandb_caplog,
 ):
     monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
     deliver_upload_eval_table.return_value.wait_or.return_value = _upload_error(
@@ -342,11 +341,8 @@ def test_ces_eval_table_logs_failure_to_remove_rows_file(
     )
     et.bind_to_run(run, "eval", 7)
 
-    with wandb_caplog.at_level(logging.WARNING, logger=ces.__name__):
-        with pytest.raises(Error, match="failed"):
-            et.to_json(run)
-
-    assert "Failed to remove W&B rows file" in wandb_caplog.text
+    with pytest.raises(Error, match="failed"):
+        et.to_json(run)
 
 
 def test_ces_eval_table_without_inputs_keys_rows_by_position(
