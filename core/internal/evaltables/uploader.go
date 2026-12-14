@@ -611,8 +611,10 @@ func (c *CreatedTable) addRows(
 	return nil
 }
 
+// cutVersion cuts the table's first version, which CES must name with the
+// table's evaluation version ID.
 func (c *CreatedTable) cutVersion(ctx context.Context) error {
-	_, err := c.evalTables.Versions.New(
+	version, err := c.evalTables.Versions.New(
 		ctx,
 		c.EvaluationID,
 		ces.EvalTableVersionNewParams{ScopeID: ces.F(c.scopeID)},
@@ -620,6 +622,13 @@ func (c *CreatedTable) cutVersion(ctx context.Context) error {
 	)
 	if err != nil {
 		return fmt.Errorf("evaltables: failed to cut version: %v", err)
+	}
+	if version.EvaluationVersionID != c.table.evaluationVersionID {
+		return fmt.Errorf(
+			"evaltables: CES named the version %q instead of %q",
+			version.EvaluationVersionID,
+			c.table.evaluationVersionID,
+		)
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package apitest
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -48,6 +49,7 @@ func NewRecordingServer(opts ...RecordingServerOption) *RecordingServer {
 	rs.Server = httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			body, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
 
 			rs.mu.Lock()
 			defer rs.mu.Unlock()
