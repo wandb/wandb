@@ -13,7 +13,6 @@ from PIL import Image as PILImage
 from wandb.errors import UsageError
 from wandb.proto import wandb_base_pb2 as bpb
 from wandb.proto import wandb_eval_table_pb2 as etpb
-from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk.data_types.eval_table import _media_ces, _writer, _writer_ces
 
 
@@ -777,12 +776,8 @@ def test_retry_after_failed_upload_resends_placed_media(
 ):
     run = run_factory("run-one")
     wait_or = deliver_upload_eval_table.return_value.wait_or
-    invalid = pb.Result(
-        response=pb.Response(
-            upload_eval_table_response=etpb.UploadEvalTableResponse(
-                error=bpb.ErrorInfo(code=bpb.ErrorInfo.USAGE, message="invalid")
-            )
-        )
+    invalid = etpb.UploadEvalTableResponse(
+        error=bpb.ErrorInfo(code=bpb.ErrorInfo.USAGE, message="invalid")
     )
     wait_or.side_effect = [invalid, wait_or.return_value]
     table = wandb.EvalTable(

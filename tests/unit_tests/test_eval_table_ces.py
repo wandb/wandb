@@ -14,7 +14,6 @@ from google.protobuf.message import Message
 from wandb.errors import Error, UnsupportedError, UsageError
 from wandb.proto import wandb_base_pb2 as bpb
 from wandb.proto import wandb_eval_table_pb2 as etpb
-from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk.data_types._dtypes import AnyType
 from wandb.sdk.data_types.eval_table import _writer_ces as ces
 
@@ -84,15 +83,12 @@ def _rows(request: etpb.EvalTableData) -> list[dict[str, Any]]:
     return rows
 
 
-def _upload_error(code: bpb.ErrorInfo.ErrorCode, message: str) -> pb.Result:
-    """Return wandb-core's result for an EvalTable upload that failed."""
-    return pb.Result(
-        response=pb.Response(
-            upload_eval_table_response=etpb.UploadEvalTableResponse(
-                error=bpb.ErrorInfo(code=code, message=message)
-            )
-        )
-    )
+def _upload_error(
+    code: bpb.ErrorInfo.ErrorCode,
+    message: str,
+) -> etpb.UploadEvalTableResponse:
+    """Return wandb-core's response for an EvalTable upload that failed."""
+    return etpb.UploadEvalTableResponse(error=bpb.ErrorInfo(code=code, message=message))
 
 
 def _as_dicts(messages: list[Message]) -> list[dict[str, Any]]:
