@@ -1027,6 +1027,21 @@ def test_molecule_from_rdkit_invalid_input():
         wandb.Molecule.from_rdkit(mol_file_name)
 
 
+@pytest.mark.parametrize(
+    ("media_type", "file_name"),
+    [(wandb.Molecule, "sample.pdb"), (wandb.Object3D, "sample.pts.json")],
+)
+def test_from_json_restores_caption(tmp_path, media_type, file_name):
+    path = tmp_path / file_name
+    path.write_text("[[0, 1, 2]]")
+    artifact = mock.MagicMock()
+    artifact.get_entry.return_value.download.return_value = str(path)
+
+    media = media_type.from_json({"path": file_name, "caption": "x"}, artifact)
+
+    assert media.to_json(artifact)["caption"] == "x"
+
+
 ################################################################################
 # Test wandb.Html
 ################################################################################

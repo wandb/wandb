@@ -475,6 +475,17 @@ class Object3D(BatchableMedia):
         return cls(data)
 
     @classmethod
+    def from_json(cls, json_obj: dict, source_artifact: Artifact) -> Object3D:
+        """Restore the file and caption from artifact metadata.
+
+        <!-- lazydoc-ignore -->
+        """
+        return cls(
+            source_artifact.get_entry(json_obj["path"]).download(),
+            caption=json_obj.get("caption"),
+        )
+
+    @classmethod
     def get_media_subdir(cls: type[Object3D]) -> str:
         """Get media subdirectory.
 

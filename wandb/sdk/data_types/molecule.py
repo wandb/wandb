@@ -204,6 +204,17 @@ class Molecule(BatchableMedia):
         )
 
     @classmethod
+    def from_json(cls, json_obj: dict, source_artifact: Artifact) -> Molecule:
+        """Restore the file and caption from artifact metadata.
+
+        <!-- lazydoc-ignore -->
+        """
+        return cls(
+            source_artifact.get_entry(json_obj["path"]).download(),
+            caption=json_obj.get("caption"),
+        )
+
+    @classmethod
     def get_media_subdir(cls: type[Molecule]) -> str:
         """Get media subdirectory.
 
