@@ -24,9 +24,9 @@ const clickhouseSingleRowInsertBytesLimit = 3_500_000 // 3.5 MB
 type mediaType struct {
 	extensionType ces.EvalTableColumnNewParamsDatasetFieldsExtensionType
 
-	// value returns the CES extension value of the media JSON, whose file
-	// has the given URI.
-	value func(c *Converter, mediaJSON json.RawMessage, uri string) (any, error)
+	// value returns the CES extension value of the media, whose file has
+	// the given URI.
+	value func(c *Converter, media *wandbMedia, uri string) (any, error)
 }
 
 // mediaTypes maps the "_type" of each W&B media type that EvalTables support
@@ -70,6 +70,19 @@ type wandbFile struct {
 	Size         int64  `json:"size"`
 }
 
+// wandbMedia is the W&B media JSON of any supported media type.
+//
+// Each type uses only some of the optional fields.
+type wandbMedia struct {
+	wandbFile
+	Caption *string              `json:"caption"`
+	Width   *int64               `json:"width"`
+	Height  *int64               `json:"height"`
+	Format  string               `json:"format"`
+	Boxes   map[string]wandbFile `json:"boxes"`
+	Masks   map[string]wandbFile `json:"masks"`
+}
+
 // Convert returns the CES extension value of W&B media JSON, as produced by
 // its Python class's `to_json`.
 func (c *Converter) Convert(
@@ -81,20 +94,20 @@ func (c *Converter) Convert(
 		return nil, fmt.Errorf("unknown media type %q", wandbType)
 	}
 
-	var file wandbFile
-	if err := json.Unmarshal(mediaJSON, &file); err != nil {
-		return nil, invalidMediaError(err)
+	var media wandbMedia
+	if err := json.Unmarshal(mediaJSON, &media); err != nil {
+		return nil, fmt.Errorf("invalid media: %v", err)
 	}
-	if file.Type != wandbType {
-		return nil, fmt.Errorf("expected %s media, got %q", wandbType, file.Type)
+	if media.Type != wandbType {
+		return nil, fmt.Errorf("expected %s media, got %q", wandbType, media.Type)
 	}
 
-	uri, err := c.uri(file)
+	uri, err := c.uri(media.wandbFile)
 	if err != nil {
 		return nil, err
 	}
 
-	value, err := t.value(c, mediaJSON, uri)
+	value, err := t.value(c, &media, uri)
 	if err != nil {
 		return nil, err
 	}
@@ -105,8 +118,8 @@ func (c *Converter) Convert(
 	}
 	if len(converted) >= clickhouseSingleRowInsertBytesLimit {
 		return nil, fmt.Errorf(
-			"media value is %d bytes, must be under %d",
-			len(converted), clickhouseSingleRowInsertBytesLimit)
+			"media value is %d bytes, must be under 3.5 MB",
+			len(converted))
 	}
 	return converted, nil
 }
@@ -134,10 +147,6 @@ func (c *Converter) uri(file wandbFile) (string, error) {
 	}
 
 	return "wandb-run-file://" + strings.Join(components, "/"), nil
-}
-
-func invalidMediaError(err error) error {
-	return fmt.Errorf("invalid media: %v", err)
 }
 
 // marshalJSON returns v as JSON with HTML escaping disabled, like the rest
