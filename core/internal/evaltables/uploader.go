@@ -541,6 +541,7 @@ type rowBatch struct {
 // with nrows rows.
 func rowsPerBatch(nrows int) int {
 	perBatch := (nrows + rowBatchesPerTable - 1) / rowBatchesPerTable
+	// The SDK's 100,000-row cap keeps the maxRowsPerBatch clamp inactive.
 	return min(max(perBatch, minRowsPerBatch), maxRowsPerBatch)
 }
 

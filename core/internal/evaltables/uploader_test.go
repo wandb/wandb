@@ -512,9 +512,9 @@ func TestUpload_SplitsRowsIntoBatches(t *testing.T) {
 			wantBatches: []int{1_000, 1_000, 500},
 		},
 		{
-			name:        "at most 10,000 rows",
-			rows:        outputRows(100_001, 0),
-			wantBatches: append(slices.Repeat([]int{10_000}, 10), 1),
+			name:        "the most rows",
+			rows:        outputRows(100_000, 0),
+			wantBatches: slices.Repeat([]int{10_000}, 10),
 		},
 	}
 
