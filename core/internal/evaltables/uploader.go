@@ -18,6 +18,7 @@ import (
 
 	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/evaltables/media"
+	"github.com/wandb/wandb/core/internal/featurechecker"
 	"github.com/wandb/wandb/core/internal/gql"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runbranch"
@@ -56,8 +57,8 @@ const (
 )
 
 type Uploader struct {
-	cesEnabled    func() bool
 	extraWork     runwork.ExtraWork
+	features      *featurechecker.FeatureProvider
 	graphqlClient graphql.Client
 	logger        *observability.CoreLogger
 	operations    *wboperation.WandbOperations
@@ -65,7 +66,7 @@ type Uploader struct {
 	runfiles      runfiles.Uploader
 	settings      *settings.Settings
 
-	// wg tracks the uploads that HandleRequest started.
+	// wg tracks the uploads that HandleRequest and HandleRecord started.
 	wg sync.WaitGroup
 
 	// evalTables returns the CES client, creating it on first use.
@@ -79,11 +80,9 @@ type Uploader struct {
 }
 
 type UploaderParams struct {
-	// CESEnabled reports whether the server supports CES EvalTables.
-	CESEnabled func() bool
-
 	CredentialProvider api.CredentialProvider
 	ExtraWork          runwork.ExtraWork
+	FeatureProvider    *featurechecker.FeatureProvider
 	GraphqlClient      graphql.Client
 	Logger             *observability.CoreLogger
 	Operations         *wboperation.WandbOperations
@@ -94,8 +93,8 @@ type UploaderParams struct {
 
 func NewUploader(params UploaderParams) *Uploader {
 	return &Uploader{
-		cesEnabled:    params.CESEnabled,
 		extraWork:     params.ExtraWork,
+		features:      params.FeatureProvider,
 		graphqlClient: params.GraphqlClient,
 		logger:        params.Logger,
 		operations:    params.Operations,

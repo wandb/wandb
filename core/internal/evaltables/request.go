@@ -72,7 +72,8 @@ func (u *Uploader) HandleRecord(
 	u.wg.Go(func() {
 		defer op.Finish()
 
-		if !u.cesEnabled() {
+		ctx := op.Context(u.extraWork.BeforeEndCtx())
+		if !u.features.Enabled(ctx, spb.ServerFeature_EVAL_TABLES_CES) {
 			u.printer.Warnf(
 				"Skipped uploading EvalTable %q because the server doesn't"+
 					" support CES EvalTables.",
@@ -81,8 +82,7 @@ func (u *Uploader) HandleRecord(
 			return
 		}
 
-		ctx := op.Context(u.extraWork.BeforeEndCtx())
-		if err := u.uploadRecord(ctx, msg, runPath); err != nil {
+		if err := u.uploadRecord(ctx, msg, runPath); err != nil && ctx.Err() == nil {
 			u.printer.Errorf("Failed to upload EvalTable %q: %v", name, err)
 			u.captureError(ctx, err,
 				"evaluationVersionID", msg.GetEvaluationVersionId())

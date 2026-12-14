@@ -232,12 +232,6 @@ func (f *SenderFactory) NewWithFileStream(
 			spb.ServerFeature_ARTIFACT_DIGEST_ALGORITHM,
 		)
 	})
-	evalTablesCESEnabled := sync.OnceValue(func() bool {
-		return f.FeatureProvider.Enabled(
-			featureCtx,
-			spb.ServerFeature_EVAL_TABLES_CES,
-		)
-	})
 
 	consoleLogsSenderParams := runconsolelogs.Params{
 		FilesDir:              f.Settings.GetFilesDir(),
@@ -286,9 +280,9 @@ func (f *SenderFactory) NewWithFileStream(
 
 	if !s.settings.IsOffline() {
 		s.evalTableUploader = evaltables.NewUploader(evaltables.UploaderParams{
-			CESEnabled:         evalTablesCESEnabled,
 			CredentialProvider: f.CredentialProvider,
 			ExtraWork:          runWork,
+			FeatureProvider:    f.FeatureProvider,
 			GraphqlClient:      f.GraphqlClient,
 			Logger:             f.Logger,
 			Operations:         f.Operations,
