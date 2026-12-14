@@ -1,27 +1,12 @@
 package media
 
 import (
-	"encoding/json"
-
 	ces "github.com/wandb/cwevals-go"
 )
 
 const audioType = "audio-file"
 
-// wandbAudio is the W&B media JSON of a wandb.Audio.
-type wandbAudio struct {
-	wandbFile
-	Caption *string `json:"caption"`
-}
-
-func (c *Converter) audioValue(
-	mediaJSON json.RawMessage,
-	uri string,
-) (any, error) {
-	var audio wandbAudio
-	if err := json.Unmarshal(mediaJSON, &audio); err != nil {
-		return nil, invalidMediaError(err)
-	}
+func (c *Converter) audioValue(audio *wandbMedia, uri string) (any, error) {
 
 	value := ces.WandbAudioV1Param{
 		ExtensionType: ces.F(ces.WandbAudioV1ExtensionTypeWandbAudio),
