@@ -446,40 +446,40 @@ def test_ces_eval_table_rejects_invalid_keys_before_network(
 
 
 @pytest.mark.parametrize(
-    ("columns", "score_columns", "message"),
+    ("columns", "data", "score_columns", "message"),
     [
-        (["answer", "correct"], ["correct"], "key column 'id' does not exist"),
-        (["id", "answer"], ["id"], "key column 'id' cannot be a score column"),
+        (
+            ["answer", "correct"],
+            [["4", True]],
+            ["correct"],
+            "key column 'id' does not exist",
+        ),
+        (
+            ["id", "answer"],
+            [["q1", True]],
+            ["id"],
+            "key column 'id' cannot be a score column",
+        ),
+        (["id"], [["q1"]], [], "key column 'id' is its only column"),
     ],
 )
 def test_ces_eval_table_rejects_invalid_key_columns_before_network(
     deliver_upload_eval_table,
     run,
     columns,
+    data,
     score_columns,
     message,
 ):
     et = wandb.EvalTable(
         columns=columns,
-        data=[["q1", True]],
+        data=data,
         score_columns=score_columns,
         key_column="id",
         backend="ces",
     )
 
     with pytest.raises(UsageError, match=message):
-        run.log({"eval": et})
-
-    deliver_upload_eval_table.assert_not_called()
-
-
-def test_ces_eval_table_rejects_key_column_as_only_column(
-    deliver_upload_eval_table,
-    run,
-):
-    et = wandb.EvalTable(columns=["id"], data=[["q1"]], key_column="id")
-
-    with pytest.raises(UsageError, match="key column 'id' is its only column"):
         run.log({"eval": et})
 
     deliver_upload_eval_table.assert_not_called()
