@@ -338,7 +338,11 @@ func (nc *Connection) handleIncomingRequests() {
 	defer wg.Wait()
 
 	for msg := range nc.inChan {
-		slog.Debug("handleIncomingRequests: processing message", "msg", msg, "id", nc.id)
+		slog.Debug(
+			"handleIncomingRequests: processing message",
+			"type", fmt.Sprintf("%T", msg.ServerRequestType),
+			"id", nc.id,
+		)
 
 		switch x := msg.ServerRequestType.(type) {
 		case *spb.ServerRequest_Cancel:
