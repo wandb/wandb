@@ -1,7 +1,6 @@
 package media
 
 import (
-	"encoding/json"
 	"fmt"
 
 	ces "github.com/wandb/cwevals-go"
@@ -9,25 +8,7 @@ import (
 
 const imageType = "image-file"
 
-// wandbImage is the W&B media JSON of a wandb.Image.
-type wandbImage struct {
-	wandbFile
-	Format  string               `json:"format"`
-	Caption *string              `json:"caption"`
-	Width   *int64               `json:"width"`
-	Height  *int64               `json:"height"`
-	Boxes   map[string]wandbFile `json:"boxes"`
-	Masks   map[string]wandbFile `json:"masks"`
-}
-
-func (c *Converter) imageValue(
-	mediaJSON json.RawMessage,
-	uri string,
-) (any, error) {
-	var image wandbImage
-	if err := json.Unmarshal(mediaJSON, &image); err != nil {
-		return nil, invalidMediaError(err)
-	}
+func (c *Converter) imageValue(image *wandbMedia, uri string) (any, error) {
 
 	value := ces.WandbImageV1Param{
 		ExtensionType: ces.F(ces.WandbImageV1ExtensionTypeWandbImage),
