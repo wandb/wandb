@@ -1573,7 +1573,8 @@ pub struct EvalTableRow {
     #[prost(message, repeated, tag = "3")]
     pub scores: ::prost::alloc::vec::Vec<EvalTableValue>,
     /// Identifies the row's example, for matching rows across evaluations.
-    /// If unset, CES derives it from the row's inputs.
+    /// If empty, CES derives it from the row's inputs. A row with neither
+    /// matches only itself.
     #[prost(string, tag = "4")]
     pub example_key: ::prost::alloc::string::String,
 }
