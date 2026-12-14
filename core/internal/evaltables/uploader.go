@@ -390,7 +390,6 @@ func (u *Uploader) Upload(
 	}
 
 	return &spb.UploadEvalTableResponse{
-		EvaluationId:        created.EvaluationID,
 		EvaluationVersionId: version.EvaluationVersionID,
 		DatasetId:           created.DatasetID,
 		DatasetVersionId:    version.DatasetVersionID,
@@ -498,6 +497,7 @@ func (t *tableUpload) cutVersion(
 	if err != nil {
 		return nil, fmt.Errorf("evaltables: failed to cut version: %v", err)
 	}
+	// The table's marker references the version by this ID.
 	if version.EvaluationVersionID != table.evaluationVersionID {
 		return nil, fmt.Errorf(
 			"evaltables: CES named the version %q instead of %q",
