@@ -152,9 +152,9 @@ func ValidateWithRules(
 	var currentRules []Rule //nolint:prealloc // would require extra local refs for len
 	for name, ruleFunc := range rules.GetInner() {
 		currentRules = append(currentRules, Rule{Name: name, RuleFunc: ruleFunc})
-		// ensure deterministic order evaluation
-		sort.Sort(core.NameSorter(currentRules))
 	}
+	// ensure deterministic order evaluation
+	sort.Sort(core.NameSorter(currentRules))
 
 	for _, currentRule := range currentRules {
 		currentRule.RuleFunc(observers, func(options ...ErrorOption) {
@@ -186,9 +186,9 @@ func ValidateWithRulesWithSources(
 	var currentRules []Rule //nolint:prealloc // would require extra local refs for len
 	for name, ruleFunc := range rules.GetInner() {
 		currentRules = append(currentRules, Rule{Name: name, RuleFunc: ruleFunc})
-		// ensure deterministic order evaluation
-		sort.Sort(core.NameSorter(currentRules))
 	}
+	// ensure deterministic order evaluation
+	sort.Sort(core.NameSorter(currentRules))
 	return validateWithSources(schema, doc, currentRules)
 }
 
