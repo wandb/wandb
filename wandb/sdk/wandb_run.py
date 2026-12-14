@@ -1400,14 +1400,12 @@ class Run:
 
         Raises:
             UsageError: If wandb-core rejects the table as invalid.
-            UnsupportedError: If the run can't log EvalTables, such as in
-                offline mode.
             Error: If creating the table fails.
         """
         assert self._interface
 
         handle = self._interface.deliver_upload_eval_table(request)
-        response = handle.wait_or(timeout=None).response.upload_eval_table_response
+        response = handle.wait_or(timeout=None)
         if error := ProtobufErrorHandler.to_exception(response.error):
             raise error
         return response

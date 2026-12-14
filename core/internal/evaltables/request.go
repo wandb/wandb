@@ -45,7 +45,6 @@ func (u *Uploader) HandleRequest(
 		defer u.closeTable(table)
 
 		respond(request, &spb.UploadEvalTableResponse{
-			EvaluationId:        created.EvaluationID,
 			EvaluationVersionId: table.EvaluationVersionID(),
 			DatasetId:           created.DatasetID,
 		})

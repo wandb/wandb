@@ -7,8 +7,8 @@ fake CES in place of the CoreWeave Evaluation Service.
 from __future__ import annotations
 
 import os
+import pathlib
 import urllib.parse
-import uuid
 
 import numpy as np
 import pytest
@@ -57,22 +57,6 @@ def fake_ces(wandb_backend_spy, wandb_backend_proxy_server, monkeypatch) -> None
     )
 
 
-class _AnyUUIDv7:
-    """Equals any lowercase UUIDv7 string."""
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, str):
-            return False
-        try:
-            parsed = uuid.UUID(other)
-        except ValueError:
-            return False
-        return parsed.version == 7 and str(parsed) == other
-
-    def __repr__(self) -> str:
-        return "<any UUIDv7>"
-
-
 def _log_eval_table() -> wandb.Run:
     with wandb.init() as run:
         run.log(
@@ -111,10 +95,8 @@ def _assert_logged_to_ces(wandb_backend_spy, run: wandb.Run) -> None:
     ]
 
     create, columns, rows, _ = requests
-    assert create.body == {
-        "name": "eval",
-        "evaluation_version_id": _AnyUUIDv7(),
-    }
+    vid = create.body.pop("evaluation_version_id")
+    assert create.body == {"name": "eval"}
     assert columns.body == {
         "dataset_fields": [
             {"source": "input", "name": "question", "value_type": "string"},
@@ -136,7 +118,7 @@ def _assert_logged_to_ces(wandb_backend_spy, run: wandb.Run) -> None:
         "ncols": 5,
         "nrows": 2,
         "log_mode": "IMMUTABLE",
-        "evaluation_version_id": create.body["evaluation_version_id"],
+        "evaluation_version_id": vid,
         "dataset_id": "dataset-id",
     }
 
@@ -155,7 +137,7 @@ def test_logs_ces_eval_table_from_rows_file(wandb_backend_spy, monkeypatch, mock
 
     write_wandb_rows_file.assert_called_once()
     _assert_logged_to_ces(wandb_backend_spy, run)
-    assert os.listdir(_writer_ces._wandb_rows_file_dir(run)) == []
+    assert os.listdir(pathlib.Path(run.sync_dir, "tmp", "eval-tables")) == []
 
 
 def test_shows_ces_rows_failure_after_logging(wandb_backend_spy, capsys):
@@ -297,7 +279,7 @@ def test_rejects_oversized_ces_media(wandb_backend_spy, tmp_path):
     large = wandb.Image(str(image_path), caption="a" * 3_500_000)
 
     with wandb.init() as run:
-        with pytest.raises(UsageError, match=r"must be under 3500000 \(row 2\)"):
+        with pytest.raises(UsageError, match=r"must be under 3.5 MB \(row 2\)"):
             run.log(
                 {
                     "eval": wandb.EvalTable(

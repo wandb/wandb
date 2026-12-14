@@ -186,14 +186,13 @@ func (x *UploadEvalTableRequest) GetTable() *EvalTableData {
 // and its version cut, in the background before the run finishes.
 type UploadEvalTableResponse struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
-	EvaluationId        string                 `protobuf:"bytes,1,opt,name=evaluation_id,json=evaluationId,proto3" json:"evaluation_id,omitempty"`
-	EvaluationVersionId string                 `protobuf:"bytes,2,opt,name=evaluation_version_id,json=evaluationVersionId,proto3" json:"evaluation_version_id,omitempty"`
-	DatasetId           string                 `protobuf:"bytes,3,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
+	EvaluationVersionId string                 `protobuf:"bytes,1,opt,name=evaluation_version_id,json=evaluationVersionId,proto3" json:"evaluation_version_id,omitempty"`
+	DatasetId           string                 `protobuf:"bytes,2,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
 	// Set if the upload failed, in which case the IDs are unset.
 	//
 	// The code is USAGE if the request's table is invalid, and UNSUPPORTED
 	// in offline mode.
-	Error         *ErrorInfo `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	Error         *ErrorInfo `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -226,13 +225,6 @@ func (x *UploadEvalTableResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use UploadEvalTableResponse.ProtoReflect.Descriptor instead.
 func (*UploadEvalTableResponse) Descriptor() ([]byte, []int) {
 	return file_wandb_proto_wandb_eval_table_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *UploadEvalTableResponse) GetEvaluationId() string {
-	if x != nil {
-		return x.EvaluationId
-	}
-	return ""
 }
 
 func (x *UploadEvalTableResponse) GetEvaluationVersionId() string {
@@ -363,7 +355,8 @@ type EvalTableRow struct {
 	// Values of the scorers, in their order in scorers.
 	Scores []*EvalTableValue `protobuf:"bytes,3,rep,name=scores,proto3" json:"scores,omitempty"`
 	// Identifies the row's example, for matching rows across evaluations.
-	// If unset, CES derives it from the row's inputs.
+	// If empty, CES derives it from the row's inputs. A row with neither
+	// matches only itself.
 	ExampleKey    string `protobuf:"bytes,4,opt,name=example_key,json=exampleKey,proto3" json:"example_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -755,13 +748,12 @@ const file_wandb_proto_wandb_eval_table_proto_rawDesc = "" +
 	"\n" +
 	"\"wandb/proto/wandb_eval_table.proto\x12\x0ewandb_internal\x1a\x1cwandb/proto/wandb_base.proto\"M\n" +
 	"\x16UploadEvalTableRequest\x123\n" +
-	"\x05table\x18\x01 \x01(\v2\x1d.wandb_internal.EvalTableDataR\x05table\"\xc2\x01\n" +
-	"\x17UploadEvalTableResponse\x12#\n" +
-	"\revaluation_id\x18\x01 \x01(\tR\fevaluationId\x122\n" +
-	"\x15evaluation_version_id\x18\x02 \x01(\tR\x13evaluationVersionId\x12\x1d\n" +
+	"\x05table\x18\x01 \x01(\v2\x1d.wandb_internal.EvalTableDataR\x05table\"\x9d\x01\n" +
+	"\x17UploadEvalTableResponse\x122\n" +
+	"\x15evaluation_version_id\x18\x01 \x01(\tR\x13evaluationVersionId\x12\x1d\n" +
 	"\n" +
-	"dataset_id\x18\x03 \x01(\tR\tdatasetId\x12/\n" +
-	"\x05error\x18\x05 \x01(\v2\x19.wandb_internal.ErrorInfoR\x05error\"\xb6\x02\n" +
+	"dataset_id\x18\x02 \x01(\tR\tdatasetId\x12/\n" +
+	"\x05error\x18\x03 \x01(\v2\x19.wandb_internal.ErrorInfoR\x05error\"\xb6\x02\n" +
 	"\rEvalTableData\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12E\n" +
 	"\x0edataset_fields\x18\x02 \x03(\v2\x1e.wandb_internal.EvalTableFieldR\rdatasetFields\x129\n" +
