@@ -678,18 +678,15 @@ class InterfaceBase(abc.ABC):
     ) -> MailboxHandle[pb.Result]:
         raise NotImplementedError
 
+    @abc.abstractmethod
     def deliver_upload_eval_table(
         self,
         upload_eval_table: etpb.UploadEvalTableRequest,
-    ) -> MailboxHandle[pb.Result]:
-        return self._deliver_upload_eval_table(upload_eval_table)
+    ) -> MailboxHandle[etpb.UploadEvalTableResponse]:
+        """Upload an EvalTable to CES through wandb-core.
 
-    @abc.abstractmethod
-    def _deliver_upload_eval_table(
-        self,
-        upload_eval_table: etpb.UploadEvalTableRequest,
-    ) -> MailboxHandle[pb.Result]:
-        raise NotImplementedError
+        The response's `error` is set if the upload fails.
+        """
 
     def deliver_download_artifact(
         self,

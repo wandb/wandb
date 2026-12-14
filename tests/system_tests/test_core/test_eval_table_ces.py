@@ -257,7 +257,7 @@ def test_rejects_oversized_ces_media(wandb_backend_spy, tmp_path):
     large = wandb.Image(str(image_path), caption="a" * 3_500_000)
 
     with wandb.init() as run:
-        with pytest.raises(UsageError, match=r"must be under 3500000 \(row 2\)"):
+        with pytest.raises(UsageError, match=r"must be under 3.5 MB \(row 2\)"):
             run.log(
                 {
                     "eval": wandb.EvalTable(
