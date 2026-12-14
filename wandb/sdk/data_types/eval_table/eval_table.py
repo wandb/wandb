@@ -102,11 +102,17 @@ class EvalTable(Table):
                 These represent derived scores for the outputs. By default, we will
                 auto-summarize any numeric and boolean scores.
             key_column: Name of a column that identifies each row's example.
-                If set, eval comparisons will match rows by this column's values
-                instead of by their inputs or row position. Values must be non-empty
-                strings of at most 2048 characters, or integers. The column may also
-                be an input or output column, but not a score column. If it's
-                neither, it isn't logged as an input or output. (CES backend only)
+                Requires the CES backend. If set, eval comparisons match rows by
+                this column's values instead of by their inputs or row position.
+                Values must be integers or non-empty strings of at most 2048
+                characters. Integers are compared as strings, so `7` and `"7"` are
+                the same key. Keys need not be unique, and comparisons match every
+                row with the same key. The column may also be an input or output
+                column, but not a score column. If it's neither, it isn't logged as
+                an input or output. For example,
+                `EvalTable(columns=["id", "question", "answer"], data=...,
+                input_columns=["question"], key_column="id")` matches rows by
+                `id` and logs it only as the key.
             backend: Optional storage-backend override. The CoreWeave Evaluation
                 Service ("ces") is the default. Pass "weave" to use the Weave backend
                 from the private preview phase, which will be removed soon.
@@ -319,9 +325,13 @@ class EvalTable(Table):
                 "do not exist in the table."
             )
         if key_col is not None and key_col not in table_cols:
-            raise ValueError(f"Key column {key_col!r} does not exist in the table.")
+            raise UsageError(
+                f"EvalTable key column {key_col!r} does not exist in the table."
+            )
         if key_col is not None and key_col in score_cols:
-            raise ValueError(f"Key column {key_col!r} cannot be a score column.")
+            raise UsageError(
+                f"EvalTable key column {key_col!r} cannot be a score column."
+            )
         if (
             key_col is not None
             and table_cols == {key_col}
@@ -460,16 +470,18 @@ def _example_key(value: Any, *, column: str, row: int) -> str:
         key = str(int(value))
     else:
         raise UsageError(
-            f"EvalTable key column {column!r} must contain strings or integers; "
-            f"row {row} has a {type(value).__name__}."
+            f"EvalTable key column {column!r} must contain strings or integers, "
+            f"but row {row} has a {type(value).__name__}."
         )
     if not key:
         raise UsageError(
-            f"EvalTable key column {column!r} has an empty string in row {row}."
+            f"EvalTable key column {column!r} has an empty string in row {row}, "
+            "but keys must be non-empty."
         )
     if len(key) > _MAX_EXAMPLE_KEY_LENGTH:
         raise UsageError(
             f"EvalTable key column {column!r} values must have at most "
-            f"{_MAX_EXAMPLE_KEY_LENGTH} characters; row {row} has {len(key)}."
+            f"{_MAX_EXAMPLE_KEY_LENGTH} characters, but row {row} has "
+            f"{len(key)}."
         )
     return key

@@ -121,7 +121,7 @@ func (p *parser) parseVariableDefinition() *VariableDefinition {
 		def.DefaultValue = p.parseValueLiteral(true)
 	}
 
-	def.Directives = p.parseDirectives(false)
+	def.Directives = p.parseDirectives(true)
 
 	return &def
 }
@@ -381,7 +381,8 @@ func (p *parser) parseDirective(isConst bool) *Directive {
 }
 
 func (p *parser) parseTypeReference() *Type {
-	var typ Type
+	// A list type starts at its "[", like graphql-js, not at its element.
+	typ := Type{Position: p.peekPos()}
 
 	if p.skip(lexer.BracketL) {
 		if !p.enterNested() {
@@ -389,11 +390,9 @@ func (p *parser) parseTypeReference() *Type {
 		}
 		defer p.leaveNested()
 
-		typ.Position = p.peekPos()
 		typ.Elem = p.parseTypeReference()
 		p.expect(lexer.BracketR)
 	} else {
-		typ.Position = p.peekPos()
 		typ.NamedType = p.parseName()
 	}
 

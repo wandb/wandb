@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +15,7 @@ import (
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/encoding/protodelim"
 
 	ces "github.com/wandb/cwevals-go"
 	"github.com/wandb/cwevals-go/option"
@@ -128,7 +127,9 @@ type EncodedTable struct {
 	name    string
 	runPath runbranch.RunPath
 	columns ces.EvalTableColumnNewParams
-	nrows   int
+
+	// nrows is the number of rows in the table.
+	nrows int
 
 	// evaluationVersionID is the ID that the table's first version gets.
 	evaluationVersionID string
@@ -142,6 +143,7 @@ type EncodedTable struct {
 	cesRowsPath string
 }
 
+// rows returns each of the table's rows' CES JSON.
 func (t *EncodedTable) rows() iter.Seq2[[]byte, error] {
 	if t.cesRowsPath != "" {
 		return cesRowsFromFile(t.cesRowsPath)
@@ -161,7 +163,11 @@ func (t *EncodedTable) Close() error {
 	if t.cesRowsPath == "" {
 		return nil
 	}
-	if err := os.Remove(t.cesRowsPath); err != nil {
+	return removeCESRowsFile(t.cesRowsPath)
+}
+
+func removeCESRowsFile(path string) error {
+	if err := os.Remove(path); err != nil {
 		return fmt.Errorf("evaltables: failed to remove CES rows file: %v", err)
 	}
 	return nil
@@ -185,7 +191,8 @@ func Encode(
 	data *spb.EvalTableData,
 	runPath runbranch.RunPath,
 ) (*EncodedTable, error) {
-	if len(data.GetRows()) > 0 && data.GetWandbRowsFilePath() != "" {
+	wandbRowsPath := data.GetWandbRowsFilePath()
+	if len(data.GetRows()) > 0 && wandbRowsPath != "" {
 		return nil, errors.New("evaltables: request has both rows and a W&B rows file")
 	}
 
@@ -206,21 +213,36 @@ func Encode(
 		evaluationVersionID: evaluationVersionID,
 	}
 
-	if path := data.GetWandbRowsFilePath(); path != "" {
-		if err := table.writeCESRowsFile(ctx, encoder, path); err != nil {
+	if wandbRowsPath != "" {
+		table.cesRowsPath, table.nrows, err =
+			writeCESRowsFile(ctx, encoder, wandbRowsPath)
+		if err != nil {
 			return nil, err
 		}
 		return table, nil
 	}
 
-	for rowJSON, err := range encoder.encodeRows(inlineRows(data)) {
+	for rowJSON, err := range encoder.encodeRows(inlineRows(data.GetRows())) {
 		if err != nil {
 			return nil, err
 		}
-		table.nrows++
 		table.cesRows = append(table.cesRows, rowJSON)
 	}
+	table.nrows = len(table.cesRows)
 	return table, nil
+}
+
+// inlineRows returns rows as an iterator for rowEncoder.encodeRows.
+func inlineRows(
+	rows []*spb.EvalTableRow,
+) iter.Seq2[*spb.EvalTableRow, error] {
+	return func(yield func(*spb.EvalTableRow, error) bool) {
+		for _, row := range rows {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
 }
 
 // encodeColumns returns the CES request declaring the table's columns and
@@ -369,43 +391,44 @@ func encodeScorers(
 	return params, nil
 }
 
-// writeCESRowsFile encodes the rows in a W&B rows file into a CES rows file
-// next to it, one row's CES JSON per line.
+// writeCESRowsFile encodes the rows in a W&B rows file into a new CES rows
+// file next to it, one row's CES JSON per line, and returns its path and
+// number of rows. It removes the CES rows file on error.
 //
 // CES row JSON is compact, so it never contains a newline.
-func (t *EncodedTable) writeCESRowsFile(
+func writeCESRowsFile(
 	ctx context.Context,
 	encoder *rowEncoder,
 	wandbRowsPath string,
-) (err error) {
+) (cesRowsPath string, nrows int, err error) {
 	wandbRowsFile, err := os.Open(wandbRowsPath)
 	if err != nil {
-		return wandbRowsFileError(err)
+		return "", 0, wandbRowsFileError(err)
 	}
 	defer func() { _ = wandbRowsFile.Close() }()
 	gzReader, err := gzip.NewReader(wandbRowsFile)
 	if err != nil {
-		return wandbRowsFileError(err)
+		return "", 0, wandbRowsFileError(err)
 	}
 	defer func() { _ = gzReader.Close() }()
 
 	file, err := os.CreateTemp(
 		filepath.Dir(wandbRowsPath), "wandb-eval-table-*.ces-rows.jsonl")
 	if err != nil {
-		return fmt.Errorf("evaltables: failed to create CES rows file: %v", err)
+		return "", 0, fmt.Errorf("evaltables: failed to create CES rows file: %v", err)
 	}
-	t.cesRowsPath = file.Name()
 	defer func() {
 		if closeErr := file.Close(); err == nil && closeErr != nil {
-			err = fmt.Errorf("evaltables: failed to write CES rows file: %v", closeErr)
+			err = cesRowsFileWriteError(closeErr)
 		}
 		if err != nil {
-			err = errors.Join(err, t.Close())
+			err = errors.Join(err, removeCESRowsFile(file.Name()))
+			cesRowsPath, nrows = "", 0
 		}
 	}()
 
-	t.nrows, err = writeCESRows(file, encoder.encodeRows(wandbRows(ctx, gzReader)))
-	return err
+	nrows, err = writeCESRows(file, encoder.encodeRows(wandbRows(ctx, gzReader)))
+	return file.Name(), nrows, err
 }
 
 // writeCESRows writes each row's CES JSON on its own line and returns the
@@ -415,20 +438,24 @@ func writeCESRows(w io.Writer, rows iter.Seq2[[]byte, error]) (int, error) {
 	nrows := 0
 	for rowJSON, err := range rows {
 		if err != nil {
-			return nrows, err
+			return 0, err
 		}
-		nrows++
 		if _, err := writer.Write(rowJSON); err != nil {
-			return nrows, fmt.Errorf("evaltables: failed to write CES rows file: %v", err)
+			return 0, cesRowsFileWriteError(err)
 		}
 		if err := writer.WriteByte('\n'); err != nil {
-			return nrows, fmt.Errorf("evaltables: failed to write CES rows file: %v", err)
+			return 0, cesRowsFileWriteError(err)
 		}
+		nrows++
 	}
 	if err := writer.Flush(); err != nil {
-		return nrows, fmt.Errorf("evaltables: failed to write CES rows file: %v", err)
+		return 0, cesRowsFileWriteError(err)
 	}
 	return nrows, nil
+}
+
+func cesRowsFileWriteError(err error) error {
+	return fmt.Errorf("evaltables: failed to write CES rows file: %v", err)
 }
 
 // cesRowsFromFile returns the rows in a CES rows file.
@@ -443,33 +470,18 @@ func cesRowsFromFile(path string) iter.Seq2[[]byte, error] {
 
 		reader := bufio.NewReader(file)
 		for {
-			row, err := readCESRow(reader)
-			if errors.Is(err, io.EOF) {
+			line, err := reader.ReadBytes('\n')
+			switch {
+			case errors.Is(err, io.EOF) && len(line) == 0:
 				return
-			}
-			if err != nil {
+			case err != nil:
 				yield(nil, fmt.Errorf("evaltables: failed to read CES rows file: %v", err))
 				return
-			}
-			if !yield(row, nil) {
+			case !yield(line[:len(line)-1], nil):
 				return
 			}
 		}
 	}
-}
-
-// readCESRow reads one row from a CES rows file.
-//
-// It returns io.EOF only at the end of the file, between rows.
-func readCESRow(reader *bufio.Reader) ([]byte, error) {
-	line, err := reader.ReadBytes('\n')
-	switch {
-	case errors.Is(err, io.EOF) && len(line) > 0:
-		return nil, io.ErrUnexpectedEOF
-	case err != nil:
-		return nil, err
-	}
-	return line[:len(line)-1], nil
 }
 
 // Create creates an EvalTable in CES and adds its columns.
@@ -654,24 +666,12 @@ func (u *Uploader) projectScopeID(
 	return scopeID, nil
 }
 
-func inlineRows(
-	data *spb.EvalTableData,
-) iter.Seq2[*spb.EvalTableRow, error] {
-	return func(yield func(*spb.EvalTableRow, error) bool) {
-		for _, row := range data.GetRows() {
-			if !yield(row, nil) {
-				return
-			}
-		}
-	}
-}
-
 // maxWandbRowBytes limits the size of a row in a W&B rows file.
 //
-// A row's proto encoding can be larger than its CES JSON, such as for many
-// small numbers, so this allows rows well above CES's request limit and
-// leaves the exact check to rowEncoder.
-const maxWandbRowBytes = 4 * maxRequestBodyBytes
+// It's larger than CES's request limit because a row's proto can be larger
+// than its CES JSON, such as for many small numbers. rowEncoder checks the
+// CES JSON's size.
+const maxWandbRowBytes = 64 << 20
 
 // wandbRows returns the rows in a W&B rows file, given its decompressed
 // contents: EvalTableRow messages, each preceded by its size as a varint.
@@ -687,7 +687,9 @@ func wandbRows(
 				return
 			}
 
-			row, err := readWandbRow(reader)
+			row := &spb.EvalTableRow{}
+			err := protodelim.UnmarshalOptions{MaxSize: maxWandbRowBytes}.
+				UnmarshalFrom(reader, row)
 			switch {
 			case errors.Is(err, io.EOF):
 				return
@@ -702,31 +704,7 @@ func wandbRows(
 }
 
 func wandbRowsFileError(err error) error {
-	return fmt.Errorf("evaltables: failed to read W&B rows file: %v", err)
-}
-
-// readWandbRow reads a varint-delimited EvalTableRow, or returns io.EOF at the
-// end of the file.
-func readWandbRow(reader *bufio.Reader) (*spb.EvalTableRow, error) {
-	size, err := binary.ReadUvarint(reader)
-	if err != nil {
-		return nil, err
-	}
-	if size > maxWandbRowBytes {
-		return nil, fmt.Errorf(
-			"row is %d bytes, must be at most %d", size, maxWandbRowBytes)
-	}
-
-	message := make([]byte, size)
-	if _, err := io.ReadFull(reader, message); err != nil {
-		return nil, fmt.Errorf("truncated row: %v", err)
-	}
-
-	row := &spb.EvalTableRow{}
-	if err := proto.Unmarshal(message, row); err != nil {
-		return nil, err
-	}
-	return row, nil
+	return fmt.Errorf("evaltables: failed to read W&B rows file: %w", err)
 }
 
 type rowBatch struct {
@@ -749,8 +727,10 @@ func rowBatches(rows iter.Seq2[[]byte, error]) iter.Seq2[rowBatch, error] {
 				return
 			}
 
-			if !batch.fits(row) && !yield(batch.take(), nil) {
-				return
+			if !batch.fits(row) {
+				if !yield(batch.take(), nil) {
+					return
+				}
 			}
 			batch.add(row)
 		}
@@ -761,11 +741,13 @@ func rowBatches(rows iter.Seq2[[]byte, error]) iter.Seq2[rowBatch, error] {
 	}
 }
 
+// rowBatchBuilder accumulates rows into a row append request body.
 type rowBatchBuilder struct {
 	body  bytes.Buffer
 	nrows int
 }
 
+// fits reports whether row can be added to the batch.
 // Any row fits in an empty batch.
 func (b *rowBatchBuilder) fits(row []byte) bool {
 	return b.nrows == 0 ||
@@ -773,6 +755,7 @@ func (b *rowBatchBuilder) fits(row []byte) bool {
 			b.body.Len()+1+len(row)+len(rowBatchSuffix) <= targetRowBatchBytes)
 }
 
+// add appends row to the batch.
 func (b *rowBatchBuilder) add(row []byte) {
 	if b.nrows == 0 {
 		b.body.WriteString(rowBatchPrefix)
@@ -783,6 +766,7 @@ func (b *rowBatchBuilder) add(row []byte) {
 	b.nrows++
 }
 
+// take returns the batch and resets the builder. The batch must be nonempty.
 func (b *rowBatchBuilder) take() rowBatch {
 	b.body.WriteString(rowBatchSuffix)
 	batch := rowBatch{body: bytes.Clone(b.body.Bytes()), rows: b.nrows}

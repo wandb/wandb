@@ -444,18 +444,16 @@ func (c *Condition) runeWidthSlow(r rune) int {
 // If options in c is changed, CreateLUT should be called again.
 func (c *Condition) CreateLUT() {
 	const max = 0x110000
-	lut := c.combinedLut
-	if len(c.combinedLut) != 0 {
-		if c.lutEastAsianWidth == c.EastAsianWidth && c.lutStrictEmojiNeutral == c.StrictEmojiNeutral {
-			// The table still matches the flags, so rebuilding it
-			// would produce the same bytes.
-			return
-		}
-		// Remove so we don't use it.
-		c.combinedLut = nil
-	} else {
-		lut = make([]byte, max/2)
+	if len(c.combinedLut) != 0 &&
+		c.lutEastAsianWidth == c.EastAsianWidth &&
+		c.lutStrictEmojiNeutral == c.StrictEmojiNeutral {
+		return
 	}
+
+	// A copy of c may still use the old table. Build a new one without
+	// consulting or overwriting the old entries.
+	c.combinedLut = nil
+	lut := make([]byte, max/2)
 	for i := range lut {
 		i32 := int32(i * 2)
 		x0 := c.RuneWidth(i32)
@@ -669,9 +667,46 @@ func (c *Condition) runeWidthSum(s string) (int, bool) {
 	return width, true
 }
 
+// fits reports whether StringWidth(s) <= w. A string longer than w bytes is
+// measured only until the width passes w: widths are never negative, so the
+// rest of s cannot bring it back.
+func (c *Condition) fits(s string, w int) bool {
+	if c == nil || len(s) <= w {
+		// A nil c keeps to what StringWidth does with it, and a string this
+		// short has little to gain from stopping early.
+		return c.StringWidth(s) <= w
+	}
+	// ASCII first, by the rule of the fast path of StringWidth.
+	width, i := 0, 0
+	for ; i < len(s) && s[i] < utf8.RuneSelf; i++ {
+		if b := s[i]; b >= 0x20 && b != 0x7F {
+			if width++; width > w {
+				return false
+			}
+		}
+	}
+	for _, r := range s[i:] {
+		if isJoiner(r) {
+			// Runes stop being clusters: measure s again by clusters.
+			width = 0
+			g := graphemes.FromString(clusterText(s))
+			for g.Next() && g.Start() < len(s) {
+				if width += c.graphemeWidth(g.Value()); width > w {
+					return false
+				}
+			}
+			return true
+		}
+		if width += c.RuneWidth(r); width > w {
+			return false
+		}
+	}
+	return width <= w
+}
+
 // Truncate return string truncated with w cells
 func (c *Condition) Truncate(s string, w int, tail string) string {
-	if c.StringWidth(s) <= w {
+	if c.fits(s, w) {
 		return s
 	}
 	w -= c.StringWidth(tail)
@@ -846,7 +881,7 @@ func (c *Condition) wrapRunes(s string, w int) (string, bool) {
 			width = 0
 			continue
 		}
-		if width+cw > w {
+		if cw > 0 && width > 0 && width+cw > w {
 			out.WriteByte('\n')
 			width = 0
 		}
@@ -863,8 +898,8 @@ func (c *Condition) Wrap(s string, w int) string {
 		width := 0
 		var out strings.Builder
 		// max keeps the capacity hint from dividing by zero when w is 0;
-		// a non-positive width breaks before every cluster, as it always
-		// has.
+		// a non-positive width puts every visible cluster on a line of its
+		// own.
 		out.Grow(len(s) + len(s)/max(w, 1) + 1)
 		for i := 0; i < len(s); i++ {
 			b := s[i]
@@ -887,7 +922,7 @@ func (c *Condition) Wrap(s string, w int) string {
 			if b >= 0x20 && b != 0x7F {
 				cw = 1
 			}
-			if width+cw > w {
+			if cw > 0 && width > 0 && width+cw > w {
 				out.WriteByte('\n')
 				width = 0
 			}
@@ -915,7 +950,7 @@ func (c *Condition) Wrap(s string, w int) string {
 			continue
 		}
 		cw := c.graphemeWidth(cluster)
-		if width+cw > w {
+		if cw > 0 && width > 0 && width+cw > w {
 			out.WriteByte('\n')
 			width = 0
 		}

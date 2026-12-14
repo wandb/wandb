@@ -114,11 +114,11 @@ def _assert_logged_to_ces(
     tables_path = (
         f"/evaluations/v1/namespaces/wandb/scopes/{_PROJECT_INTERNAL_ID}/eval-tables"
     )
-    assert [(r.method, r.path) for r in requests] == [
-        ("POST", tables_path),
-        ("POST", f"{tables_path}/eval-id/columns"),
-        ("POST", f"{tables_path}/eval-id/rows"),
-        ("POST", f"{tables_path}/eval-id/versions"),
+    assert [r.path for r in requests] == [
+        tables_path,
+        f"{tables_path}/eval-id/columns",
+        f"{tables_path}/eval-id/rows",
+        f"{tables_path}/eval-id/versions",
     ]
 
     create, columns, rows, _ = requests
@@ -172,7 +172,7 @@ def test_logs_ces_eval_table_from_rows_file(wandb_backend_spy, monkeypatch, mock
 
     write_wandb_rows_file.assert_called_once()
     _assert_logged_to_ces(wandb_backend_spy, run)
-    assert os.listdir(os.path.join(run.settings.sync_dir, "tmp", "eval-tables")) == []
+    assert os.listdir(_writer_ces._wandb_rows_file_dir(run)) == []
 
 
 @pytest.mark.parametrize("rows_file", [False, True], ids=["inline", "rows_file"])

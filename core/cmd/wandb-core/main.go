@@ -307,6 +307,8 @@ type leetOptions struct {
 	runs         leet.RunsQuery
 	history      leet.HistoryQuery
 	summaryQuery leet.SummaryQuery
+	console      leet.ConsoleQuery
+	system       leet.SystemQuery
 
 	// remoteURL is the W&B URL of the project or run to open
 	// (e.g. https://api.forge.coreweave.com/<entity>/<project> or
@@ -384,6 +386,26 @@ var leetCommands = []*leetCommand{
 		bindFlags: bindLeetSummaryFlags,
 		validate:  validateLeetQuerySource,
 		run:       runLeetSummary,
+	},
+	{
+		name:      "console",
+		args:      "[<wandb-directory>]",
+		short:     "Print the console output of a run as JSON",
+		mode:      "console",
+		isScript:  true,
+		bindFlags: bindLeetConsoleFlags,
+		validate:  validateLeetQuerySource,
+		run:       runLeetConsole,
+	},
+	{
+		name:      "system",
+		args:      "[<wandb-directory>]",
+		short:     "Print the system metrics of a run as JSON",
+		mode:      "system",
+		isScript:  true,
+		bindFlags: bindLeetSystemFlags,
+		validate:  validateLeetQuerySource,
+		run:       runLeetSystem,
 	},
 	{
 		name:      "symon",
@@ -637,6 +659,44 @@ func bindLeetSummaryFlags(fs *flag.FlagSet, opts *leetOptions) {
 		appendKeys(&opts.summaryQuery.Keys))
 }
 
+func bindLeetConsoleFlags(fs *flag.FlagSet, opts *leetOptions) {
+	bindLeetQueryFlags(fs, opts)
+	q := &opts.console
+	fs.IntVar(&q.Last, "last", 0, "Return only the last N matching lines (default 50).")
+	fs.StringVar(&q.Grep, "grep", "",
+		"Return only the lines matching this regular expression.")
+	fs.StringVar(&q.Since, "since", "",
+		"Return only the lines logged at or after this RFC 3339 time, or within this"+
+			" duration (e.g. 10m) of the run's last write, or of now while it runs."+
+			" A line redrawn in place keeps the time it was first written.")
+	fs.IntVar(&q.Limit, "limit", 0, "Lines per call when paging from the start or"+
+		" from --after (default 1000). --last is ignored.")
+	fs.StringVar(&q.After, "after", "",
+		"The next_cursor of a previous call, to continue after the lines it returned.")
+	fs.BoolVar(&q.Follow, "follow", false,
+		"Keep printing new lines as the run writes them, one JSON object per poll,"+
+			" until it exits.")
+	fs.DurationVar(&q.IdleTimeout, "idle-timeout", leet.RunCrashTimeout,
+		"With --follow, stop once the run's file has gone this long without"+
+			" a write. 0 waits forever.")
+}
+
+func bindLeetSystemFlags(fs *flag.FlagSet, opts *leetOptions) {
+	bindLeetQueryFlags(fs, opts)
+	q := &opts.system
+	fs.Func("keys", "Comma-separated system metric keys or globs with * and ? to return,"+
+		" e.g. 'system.gpu.*.gpu,system.memory*'. Defaults to every key.",
+		appendKeys(&q.Keys))
+	fs.StringVar(&q.Since, "since", "",
+		"Return only the samples taken at or after this RFC 3339 time, or within this"+
+			" duration (e.g. 10m) of the run's last sample, or of now while it runs.")
+	fs.IntVar(&q.Bins, "bins", 0,
+		"Aggregate each metric into this many equal-width bins over time"+
+			" instead of returning rows.")
+	fs.IntVar(&q.Last, "last", 0, "Return only the last N samples.")
+	fs.IntVar(&q.Limit, "limit", 0, "Samples to return (default 100).")
+}
+
 // appendKeys returns a flag function that appends the comma-separated keys
 // in its argument to keys.
 func appendKeys(keys *[]string) func(string) error {
@@ -805,6 +865,24 @@ func runLeetHistory(opts *leetOptions, _ *observability.CoreLogger) int {
 
 func runLeetSummary(opts *leetOptions, _ *observability.CoreLogger) int {
 	err := leet.QuerySummary(opts.wandbDir, opts.runFile, opts.run, opts.summaryQuery, os.Stdout)
+	if err != nil {
+		leet.WriteQueryError(os.Stderr, err)
+		return exitCodeErrorInternal
+	}
+	return exitCodeSuccess
+}
+
+func runLeetConsole(opts *leetOptions, _ *observability.CoreLogger) int {
+	err := leet.QueryConsole(opts.wandbDir, opts.runFile, opts.run, opts.console, os.Stdout)
+	if err != nil {
+		leet.WriteQueryError(os.Stderr, err)
+		return exitCodeErrorInternal
+	}
+	return exitCodeSuccess
+}
+
+func runLeetSystem(opts *leetOptions, _ *observability.CoreLogger) int {
+	err := leet.QuerySystem(opts.wandbDir, opts.runFile, opts.run, opts.system, os.Stdout)
 	if err != nil {
 		leet.WriteQueryError(os.Stderr, err)
 		return exitCodeErrorInternal
