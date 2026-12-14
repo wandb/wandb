@@ -97,17 +97,17 @@ func TestConvert_RejectsOversizedValue(t *testing.T) {
 	empty, err := convert(t, imageJSON(""), "image-file")
 	require.NoError(t, err)
 
+	const limit = 3_500_000 // 3.5 MB
 	testCases := []struct {
 		name    string
 		size    int
 		wantErr string
 	}{
-		{name: "under the limit", size: media.ClickhouseSingleRowInsertBytesLimit - 1},
+		{name: "under the limit", size: limit - 1},
 		{
-			name: "at the limit",
-			size: media.ClickhouseSingleRowInsertBytesLimit,
-			wantErr: "media value is 3500000 bytes, " +
-				"must be under 3500000",
+			name:    "at the limit",
+			size:    limit,
+			wantErr: "media value is 3500000 bytes, must be under 3.5 MB",
 		},
 	}
 
