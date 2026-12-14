@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/wandb/wandb/core/internal/evaltables"
+	"github.com/wandb/wandb/core/internal/observabilitytest"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -24,30 +25,49 @@ func assertUUIDv7(t *testing.T, id string) {
 	assert.Equal(t, parsed.String(), id)
 }
 
-func TestNewRecord_NamesFirstVersion(t *testing.T) {
+// handleOfflineRequest handles an offline run's request to log data.
+func handleOfflineRequest(
+	t *testing.T,
+	data *spb.EvalTableData,
+	syncDir string,
+) (*spb.EvalTableRecord, *spb.UploadEvalTableResponse) {
+	t.Helper()
+	return evaltables.HandleOfflineRequest(
+		&spb.UploadEvalTableRequest{Table: data},
+		testRunPath,
+		syncDir,
+		observabilitytest.NewTestLogger(t),
+	)
+}
+
+func TestHandleOfflineRequest_NamesFirstVersion(t *testing.T) {
 	data := &spb.EvalTableData{Name: "t", DatasetFields: outputFieldX, Rows: outputRows(2, 1)}
 
-	record, err := evaltables.NewRecord(t.Context(), data, testRunPath, t.TempDir())
+	record, response := handleOfflineRequest(t, data, t.TempDir())
 
-	require.NoError(t, err)
+	require.NotNil(t, record)
 	assertUUIDv7(t, record.GetEvaluationVersionId())
 	assert.True(t, proto.Equal(data, record.GetTable()))
 	assert.Empty(t, record.GetWandbRowsFile())
+	want := &spb.UploadEvalTableResponse{
+		EvaluationVersionId: record.GetEvaluationVersionId(),
+	}
+	assert.True(t, proto.Equal(want, response), "want %v, got %v", want, response)
 }
 
-func TestNewRecord_CopiesWandbRowsFileIntoSyncDir(t *testing.T) {
+func TestHandleOfflineRequest_CopiesWandbRowsFileIntoSyncDir(t *testing.T) {
 	syncDir := t.TempDir()
 	path := writeWandbRowsFile(t, &spb.EvalTableRow{Output: values(stringValue("1"))})
 	data := &spb.EvalTableData{Name: "t", DatasetFields: outputFieldX, WandbRowsFilePath: path}
 
-	record, err := evaltables.NewRecord(t.Context(), data, testRunPath, syncDir)
+	record, response := handleOfflineRequest(t, data, syncDir)
 
-	require.NoError(t, err)
+	require.Nil(t, response.GetError())
 	assert.Equal(t,
 		filepath.Join("eval-tables", record.GetEvaluationVersionId()+".wandb-rows.gz"),
 		record.GetWandbRowsFile())
 	assert.Empty(t, record.GetTable().GetWandbRowsFilePath())
-	assert.Equal(t, path, data.GetWandbRowsFilePath(), "NewRecord changed its input")
+	assert.Equal(t, path, data.GetWandbRowsFilePath(), "changed its input")
 	original, err := os.ReadFile(path)
 	require.NoError(t, err)
 	copied, err := os.ReadFile(filepath.Join(syncDir, record.GetWandbRowsFile()))
@@ -56,7 +76,7 @@ func TestNewRecord_CopiesWandbRowsFileIntoSyncDir(t *testing.T) {
 	assert.Equal(t, []string{path}, filesIn(t, filepath.Dir(path)))
 }
 
-func TestNewRecord_RejectsInvalidTable(t *testing.T) {
+func TestHandleOfflineRequest_RejectsInvalidTable(t *testing.T) {
 	syncDir := t.TempDir()
 	data := &spb.EvalTableData{
 		Name: "t",
@@ -65,22 +85,24 @@ func TestNewRecord_RejectsInvalidTable(t *testing.T) {
 		},
 	}
 
-	_, err := evaltables.NewRecord(t.Context(), data, testRunPath, syncDir)
+	record, response := handleOfflineRequest(t, data, syncDir)
 
-	assert.True(t, evaltables.IsUsageError(err), err)
+	assert.Nil(t, record)
+	want := &spb.UploadEvalTableResponse{Error: &spb.ErrorInfo{
+		Code:    spb.ErrorInfo_USAGE,
+		Message: `field "a" has unknown source SOURCE_UNSPECIFIED`,
+	}}
+	assert.True(t, proto.Equal(want, response), "want %v, got %v", want, response)
 	assert.Empty(t, filesIn(t, syncDir))
 }
 
 func TestEncodeRecord_UploadsWithTheRecordsVersionIDAndRows(t *testing.T) {
 	syncDir := t.TempDir()
 	path := writeWandbRowsFile(t, &spb.EvalTableRow{Output: values(stringValue("1"))})
-	record, err := evaltables.NewRecord(
-		t.Context(),
+	record, response := handleOfflineRequest(t,
 		&spb.EvalTableData{Name: "t", DatasetFields: outputFieldX, WandbRowsFilePath: path},
-		testRunPath,
-		syncDir,
-	)
-	require.NoError(t, err)
+		syncDir)
+	require.Nil(t, response.GetError())
 	// The client deletes its rows file after the response.
 	require.NoError(t, os.Remove(path))
 	ces := newFakeCES(t)

@@ -531,24 +531,25 @@ func (h *Handler) handleRequestUploadEvalTable(
 		return
 	}
 
-	response := &spb.UploadEvalTableResponse{}
-	if evalTable, err := h.recordEvalTable(msg.GetTable()); err != nil {
-		code := spb.ErrorInfo_UNKNOWN
-		if evaltables.IsUsageError(err) {
-			code = spb.ErrorInfo_USAGE
-		} else {
-			h.logger.CaptureError(
-				"stream",
-				fmt.Errorf("handler: failed to record EvalTable: %v", err),
-			)
-		}
-		response.Error = &spb.ErrorInfo{Code: code, Message: err.Error()}
-	} else {
+	upserter, err := h.runHandle.Upserter()
+	if err != nil {
+		request.WillNotRespond()
+		h.logger.CaptureError("stream",
+			fmt.Errorf("handler: handleRequestUploadEvalTable: %v", err))
+		return
+	}
+
+	evalTable, response := evaltables.HandleOfflineRequest(
+		msg,
+		upserter.RunPath(),
+		h.settings.GetSyncDir(),
+		h.logger,
+	)
+	if evalTable != nil {
 		h.fwdRecord(
 			&spb.Record{RecordType: &spb.Record_EvalTable{EvalTable: evalTable}},
 			nil,
 		)
-		response.EvaluationVersionId = evalTable.GetEvaluationVersionId()
 	}
 
 	h.respond(request, &spb.Response{
@@ -556,26 +557,6 @@ func (h *Handler) handleRequestUploadEvalTable(
 			UploadEvalTableResponse: response,
 		},
 	})
-}
-
-// recordEvalTable validates an offline run's EvalTable and returns the
-// record to upload it from.
-//
-// It blocks the Handler while it validates the table, as the client waits
-// for the response anyway.
-func (h *Handler) recordEvalTable(
-	data *spb.EvalTableData,
-) (*spb.EvalTableRecord, error) {
-	upserter, err := h.runHandle.Upserter()
-	if err != nil {
-		return nil, fmt.Errorf("handler: recordEvalTable: %v", err)
-	}
-	return evaltables.NewRecord(
-		context.Background(),
-		data,
-		upserter.RunPath(),
-		h.settings.GetSyncDir(),
-	)
 }
 
 func (h *Handler) handleRequestProbeSystemInfo(record *spb.Record) {

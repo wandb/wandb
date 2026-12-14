@@ -41,7 +41,8 @@ func (u *Uploader) HandleRequest(
 		defer cancel()
 		created, err := u.encodeAndCreate(createCtx, msg, runPath)
 		if err != nil {
-			respond(request, u.errorResponse(requestCtx, err))
+			u.captureError(requestCtx, err)
+			respond(request, errorResponse(err))
 			return
 		}
 		defer created.close()
@@ -143,23 +144,14 @@ func (u *Uploader) encodeAndCreate(
 }
 
 // errorResponse returns the response to a request whose table failed to
-// be created.
-func (u *Uploader) errorResponse(
-	ctx context.Context,
-	err error,
-) *spb.UploadEvalTableResponse {
+// be created or recorded.
+func errorResponse(err error) *spb.UploadEvalTableResponse {
+	code := spb.ErrorInfo_UNKNOWN
 	if IsUsageError(err) {
-		return &spb.UploadEvalTableResponse{
-			Error: &spb.ErrorInfo{
-				Code:    spb.ErrorInfo_USAGE,
-				Message: err.Error(),
-			},
-		}
+		code = spb.ErrorInfo_USAGE
 	}
-
-	u.captureError(ctx, err)
 	return &spb.UploadEvalTableResponse{
-		Error: &spb.ErrorInfo{Message: err.Error()},
+		Error: &spb.ErrorInfo{Code: code, Message: err.Error()},
 	}
 }
 
