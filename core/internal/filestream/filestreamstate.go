@@ -122,12 +122,9 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 
 	for _, event := range request.RunEvents {
 		approxSize += len(strconv.Quote(event))
-		if approxSize >= s.MaxRequestSizeBytes {
-			return true
-		}
 	}
 
-	return false
+	return approxSize >= s.MaxRequestSizeBytes
 }
 
 // Pop extracts a chunk of data from the request, limiting its JSON
