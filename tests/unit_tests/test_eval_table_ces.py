@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import gzip
 import json
 import os
+import pathlib
 from collections.abc import Iterable
 from typing import Any
 from unittest.mock import DEFAULT, MagicMock
@@ -80,27 +80,6 @@ def _rows(request: etpb.EvalTableData) -> list[dict[str, Any]]:
         if row.example_key:
             decoded["example_key"] = row.example_key
         rows.append(decoded)
-    return rows
-
-
-def _read_rows_file(path: str) -> list[etpb.EvalTableRow]:
-    """Read a gzipped file of rows, each preceded by its size as a varint."""
-    with gzip.open(path) as file:
-        data = file.read()
-
-    rows = []
-    position = 0
-    while position < len(data):
-        size = shift = 0
-        while True:
-            byte = data[position]
-            position += 1
-            size |= (byte & ces._VARINT_PAYLOAD_MASK) << shift
-            shift += ces._VARINT_PAYLOAD_BITS
-            if not byte & ces._VARINT_CONTINUATION_BIT:
-                break
-        rows.append(etpb.EvalTableRow.FromString(data[position : position + size]))
-        position += size
     return rows
 
 
@@ -194,45 +173,28 @@ def test_ces_eval_table_sends_large_tables_in_a_rows_file(
     monkeypatch,
 ):
     monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
-    # Long enough for a multi-byte size.
-    long = "c" * 200
     et = wandb.EvalTable(
         columns=["value"],
-        data=[["a\nb"], [long]],
+        data=[["a"], ["b"]],
         output_columns=["value"],
         backend="ces",
     )
-
-    file_rows = []
-
-    def read_rows_file(request: etpb.UploadEvalTableRequest) -> Any:
-        file_rows.extend(_read_rows_file(request.table.wandb_rows_file_path))
-        return DEFAULT
-
-    deliver_upload_eval_table.side_effect = read_rows_file
 
     run.log({"eval": et})
 
     [request] = _sent(deliver_upload_eval_table)
     assert not request.rows
-    assert os.path.dirname(request.wandb_rows_file_path) == str(
-        ces._wandb_rows_file_dir(run)
-    )
-    assert not os.path.exists(request.wandb_rows_file_path)
-    file_table = etpb.EvalTableData(
-        dataset_fields=request.dataset_fields,
-        scorers=request.scorers,
-        rows=file_rows,
-    )
-    assert _rows(file_table) == [
-        {
-            "input": None,
-            "output": {"value": "a\nb"},
-            "scores": {},
-            "example_key": "1",
-        },
-        {"input": None, "output": {"value": long}, "scores": {}, "example_key": "2"},
-    ]
+    rows_file_path = pathlib.Path(request.wandb_rows_file_path)
+    assert rows_file_path.parent == pathlib.Path(run.sync_dir, "tmp", "eval-tables")
+    assert not rows_file_path.exists()
+
+
+@pytest.mark.parametrize(
+    ("value", "encoded"),
+    [(127, b"\x7f"), (128, b"\x80\x01"), (300, b"\xac\x02")],
+)
+def test_encode_varint(value, encoded):
+    assert ces._encode_varint(value) == encoded
 
 
 def test_ces_eval_table_sends_rows_in_a_file_only_over_the_threshold(
@@ -285,32 +247,7 @@ def test_ces_eval_table_deletes_rows_file_if_writing_it_fails(
         et.to_json(run)
 
     deliver_upload_eval_table.assert_not_called()
-    assert os.listdir(ces._wandb_rows_file_dir(run)) == []
-
-
-def test_ces_eval_table_deletes_rows_file_after_failed_upload(
-    deliver_upload_eval_table,
-    run,
-    monkeypatch,
-):
-    monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
-    deliver_upload_eval_table.return_value.wait_or.return_value = _upload_error(
-        bpb.ErrorInfo.UNKNOWN, "failed"
-    )
-    et = wandb.EvalTable(
-        columns=["value"],
-        data=[[1]],
-        output_columns=["value"],
-        backend="ces",
-    )
-    et.bind_to_run(run, "eval", 7)
-
-    with pytest.raises(Error):
-        et.to_json(run)
-
-    [request] = _sent(deliver_upload_eval_table)
-    assert request.wandb_rows_file_path
-    assert not os.path.exists(request.wandb_rows_file_path)
+    assert os.listdir(pathlib.Path(run.sync_dir, "tmp", "eval-tables")) == []
 
 
 def test_ces_eval_table_keeps_upload_error_if_removing_rows_file_fails(

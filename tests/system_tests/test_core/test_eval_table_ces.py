@@ -7,6 +7,7 @@ fake CES in place of the CoreWeave Evaluation Service.
 from __future__ import annotations
 
 import os
+import pathlib
 import urllib.parse
 
 import numpy as np
@@ -134,7 +135,7 @@ def test_logs_ces_eval_table_from_rows_file(wandb_backend_spy, monkeypatch, mock
 
     write_wandb_rows_file.assert_called_once()
     _assert_logged_to_ces(wandb_backend_spy, run)
-    assert os.listdir(_writer_ces._wandb_rows_file_dir(run)) == []
+    assert os.listdir(pathlib.Path(run.sync_dir, "tmp", "eval-tables")) == []
 
 
 def test_logs_exact_integers_in_ces_number_columns(wandb_backend_spy):
