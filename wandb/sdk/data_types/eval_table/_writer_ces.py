@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import gzip
+import itertools
 import logging
 import math
 import os
@@ -9,13 +10,13 @@ import pathlib
 import tempfile
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import IO, TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import IO, TYPE_CHECKING, Any
 
 import wandb
 from wandb.analytics import get_telemetry_recorder
 from wandb.analytics.opentelemetry.opentelemetry_proxy import LowCardinalityAttributes
 from wandb.errors import UsageError
-from wandb.proto import wandb_eval_table_pb2 as pb
+from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.sdk.data_types.base_types.media import Media
 from wandb.sdk.data_types.base_types.wb_value import WBValue
 from wandb.sdk.data_types.eval_table import _media_ces
@@ -53,19 +54,20 @@ _MAX_SCORER_NAME_LENGTH = 256
 _MIN_INT64 = -(2**63)
 _MAX_INT64 = 2**63 - 1
 
-_ValueType = pb.EvalTableValueType.ValueType
-_CESFieldSource = Literal["input", "output"]
-
-_PROTO_FIELD_SOURCES: dict[_CESFieldSource, pb.EvalTableField.Source.ValueType] = {
-    "input": pb.EvalTableField.SOURCE_INPUT,
-    "output": pb.EvalTableField.SOURCE_OUTPUT,
-}
+_ValueType = etpb.EvalTableValueType.ValueType
+_FieldSource = etpb.EvalTableField.Source.ValueType
 
 
 def _type_name(value_type: _ValueType) -> str:
     """Return a value type's name for messages, like "number"."""
-    name = pb.EvalTableValueType.Name(value_type)
+    name = etpb.EvalTableValueType.Name(value_type)
     return name.removeprefix("EVAL_TABLE_VALUE_TYPE_").lower()
+
+
+def _source_name(source: _FieldSource) -> str:
+    """Return a field source's name for messages, like "input"."""
+    name = etpb.EvalTableField.Source.Name(source)
+    return name.removeprefix("SOURCE_").lower()
 
 
 @dataclass(frozen=True)
@@ -75,10 +77,10 @@ class _CESFieldType:
     value_type: _ValueType
     media_type: _media_ces.MediaType | None = None
 
-    def declaration(self, source: _CESFieldSource, name: str) -> pb.EvalTableField:
+    def declaration(self, source: _FieldSource, name: str) -> etpb.EvalTableField:
         """Build the CES field declaration for this observed column type."""
-        result = pb.EvalTableField(
-            source=_PROTO_FIELD_SOURCES[source],
+        result = etpb.EvalTableField(
+            source=source,
             name=name,
             value_type=self.value_type,
         )
@@ -93,114 +95,79 @@ class _BoundRun:
     eval_table_key: str
 
 
-class _NormalizedRow(NamedTuple):
-    """A row's typed cells, keyed by column name."""
-
-    inputs: dict[str, pb.EvalTableValue]
-    output: dict[str, pb.EvalTableValue] | None
-    scores: dict[str, pb.EvalTableValue]
-    example_key: str | None
-
-
-def _encode_rows(
-    rows: Sequence[_NormalizedRow],
+def _example_key(
+    key_column_value: str | None,
     *,
-    dataset_fields: Sequence[pb.EvalTableField],
-    scorers: Sequence[pb.EvalTableScorer],
-) -> list[pb.EvalTableRow]:
-    """Encode rows' typed cells in their columns' order.
+    has_inputs: bool,
+    row_number: int,
+) -> str:
+    """Return a row's CES example key, or "" for CES to derive it.
 
-    Rows from a table with a key column use its value as their example key.
-    Otherwise, CES derives the example key of a row with inputs from a hash of
-    its whole input, so comparisons match rows with equal inputs. Rows without
-    inputs are keyed by position instead.
+    A row from a table with a key column uses its value. Otherwise, CES derives
+    the example key of a row with inputs from a hash of its whole input, so
+    comparisons match rows with equal inputs. A row without inputs is keyed by
+    its 1-indexed position.
     """
-    input_names = [
-        field.name
-        for field in dataset_fields
-        if field.source == pb.EvalTableField.SOURCE_INPUT
-    ]
-    output_names = [
-        field.name
-        for field in dataset_fields
-        if field.source == pb.EvalTableField.SOURCE_OUTPUT
-    ]
-    scorer_names = [scorer.name for scorer in scorers]
-    return [
-        pb.EvalTableRow(
-            input=(
-                pb.EvalTableRowValues(values=_ordered(row.inputs, input_names))
-                if row.inputs
-                else None
-            ),
-            output=(
-                None
-                if row.output is None
-                else pb.EvalTableRowValues(values=_ordered(row.output, output_names))
-            ),
-            scores=_ordered(row.scores, scorer_names),
-            example_key=(
-                row.example_key
-                if row.example_key is not None
-                else ""
-                if row.inputs
-                else str(row_index + 1)
-            ),
-        )
-        for row_index, row in enumerate(rows)
-    ]
+    if key_column_value is not None:
+        return key_column_value
+    if has_inputs:
+        return ""
+    return str(row_number)
 
 
-def _number_cell(value: float, column: ColumnKey) -> pb.EvalTableValue:
+def _number_cell(value: float, column: ColumnKey) -> etpb.EvalTableValue:
     """Return a float's typed cell, null for NaN."""
     if math.isnan(value):
         # JSON has no NaN literal; send null while retaining numeric schema.
-        return pb.EvalTableValue()
+        return etpb.EvalTableValue()
     if not math.isfinite(value):
         raise UsageError(
             f"CES EvalTable column {column!r} contains a non-finite number."
         )
-    return pb.EvalTableValue(number_value=value)
+    return etpb.EvalTableValue(number_value=value)
 
 
-def _ordered(
-    values: Mapping[str, pb.EvalTableValue],
-    names: Sequence[str],
-) -> list[pb.EvalTableValue]:
-    """Return a row's values for the named columns, null where missing."""
-    return [values.get(name, pb.EvalTableValue()) for name in names]
+def _serialized_rows_if_large(
+    rows: Iterable[etpb.EvalTableRow],
+) -> Iterator[bytes] | None:
+    """Return rows' serialized messages if they total over the rows file threshold.
 
-
-def _wandb_rows_file_dir(run: LocalRun) -> pathlib.Path:
-    """Return the directory for a run's W&B rows files."""
-    return pathlib.Path(run.sync_dir) / "tmp" / "eval-tables"
-
-
-def _exceeds_rows_file_threshold(rows: Iterable[pb.EvalTableRow]) -> bool:
-    """Return whether rows' serialized size is over the rows file threshold."""
+    Returns None for smaller tables, whose rows stay inline. Each row is
+    serialized once, and checking the size holds at most the threshold's worth
+    of messages.
+    """
+    rows_iter = iter(rows)
+    messages: list[bytes] = []
     total_bytes = 0
-    for row in rows:
-        total_bytes += row.ByteSize()
+    for row in rows_iter:
+        message = row.SerializeToString()
+        messages.append(message)
+        total_bytes += len(message)
         if total_bytes > _ROWS_FILE_THRESHOLD_BYTES:
-            return True
-    return False
+            return itertools.chain(
+                messages,
+                (row.SerializeToString() for row in rows_iter),
+            )
+    return None
 
 
 @contextlib.contextmanager
 def _move_large_rows_to_wandb_rows_file(
-    table_data: pb.EvalTableData,
-    *,
-    staging_dir: pathlib.Path,
+    table_data: etpb.EvalTableData,
+    run: LocalRun,
 ) -> Iterator[None]:
     """Move a large table's `rows` to a file at its `wandb_rows_file_path`.
 
-    The W&B rows file is in `staging_dir` and is deleted when the context exits.
-    That is safe because wandb-core finishes reading it before it responds.
+    The W&B rows file is in the run's `tmp` directory and is deleted when the
+    context exits. That is safe because wandb-core finishes reading it before
+    it responds.
     """
-    if not _exceeds_rows_file_threshold(table_data.rows):
+    messages = _serialized_rows_if_large(table_data.rows)
+    if messages is None:
         yield
         return
 
+    staging_dir = pathlib.Path(run.sync_dir, "tmp", "eval-tables")
     staging_dir.mkdir(parents=True, exist_ok=True)
     file = tempfile.NamedTemporaryFile(
         dir=staging_dir,
@@ -209,28 +176,29 @@ def _move_large_rows_to_wandb_rows_file(
     )
     try:
         with file:
-            _write_wandb_rows_file(file, table_data.rows)
+            _write_wandb_rows_file(file, messages)
         del table_data.rows[:]
         table_data.wandb_rows_file_path = file.name
         yield
     finally:
         # A failure to remove the file, such as on Windows if wandb-core
         # still has it open after an interrupt, is logged rather than raised,
-        # so that it can't replace the upload's result or error.
+        # so that it can't replace the upload's result or error. The file then
+        # stays in the run's `tmp` directory.
         try:
             os.remove(file.name)
         except OSError as e:
             _logger.warning("Failed to remove W&B rows file %s: %s", file.name, e)
 
 
-def _write_wandb_rows_file(file: IO[bytes], rows: Sequence[pb.EvalTableRow]) -> None:
-    """Write rows gzipped, each preceded by its size as a varint.
+def _write_wandb_rows_file(file: IO[bytes], messages: Iterable[bytes]) -> None:
+    """Write serialized rows gzipped, each preceded by its size as a varint.
 
     This is protobuf's length-delimited encoding.
     """
+    # The file is local and deleted after the upload, so favor speed.
     with gzip.open(file, mode="wb", compresslevel=1) as rows_file:
-        for row in rows:
-            message = row.SerializeToString()
+        for message in messages:
             rows_file.write(_encode_varint(len(message)))
             rows_file.write(message)
 
@@ -259,7 +227,7 @@ class CESWriter:
 
     def validate_cell_value(self, value: Any, column: ColumnKey) -> None:
         """Validate W&B values before the table is bound or written."""
-        if _media_ces.is_supported_wandb_media(value):
+        if _media_ces.media_type(value) is not None:
             return
         if isinstance(value, WBValue):
             self._validate_wandb_value(value, column)
@@ -281,16 +249,14 @@ class CESWriter:
         """Prepare and persist the CES resources, then return their history value."""
         bound_run = self._require_bound()
 
-        request, has_media = self._build_upload_request(
+        request = self._build_upload_request(
             name=name,
             rows=rows,
             bound_run=bound_run,
         )
-        self._record_media_telemetry(has_media)
+        self._record_media_telemetry(request)
 
-        with _move_large_rows_to_wandb_rows_file(
-            request.table, staging_dir=_wandb_rows_file_dir(bound_run.run)
-        ):
+        with _move_large_rows_to_wandb_rows_file(request.table, bound_run.run):
             response = bound_run.run._upload_eval_table(request)
 
         _logger.debug(
@@ -324,12 +290,8 @@ class CESWriter:
         name: str,
         rows: Sequence[WriteRow],
         bound_run: _BoundRun,
-    ) -> tuple[pb.UploadEvalTableRequest, bool]:
-        """Validate and normalize rows, infer schemas, and encode the rows.
-
-        Returns:
-            The upload request and whether the table has any media cells.
-        """
+    ) -> etpb.UploadEvalTableRequest:
+        """Validate and encode rows, and infer the column schemas."""
         self._validate_name(
             "EvalTable",
             name,
@@ -343,50 +305,55 @@ class CESWriter:
                 f"{_MAX_ROWS_PER_TABLE} rows per table."
             )
 
-        dataset_field_types: dict[tuple[_CESFieldSource, str], _CESFieldType] = {}
-        dataset_field_order: dict[tuple[_CESFieldSource, str], None] = {}
+        dataset_field_types: dict[tuple[_FieldSource, str], _CESFieldType] = {}
+        dataset_field_order: dict[tuple[_FieldSource, str], None] = {}
         scorer_types: dict[str, _ValueType] = {}
         scorer_order: dict[str, None] = {}
-        normalized_rows: list[_NormalizedRow] = []
-        has_media = False
+        encoded_rows: list[etpb.EvalTableRow] = []
         # Deduplicated, as rows can share content-addressed media files.
         upload_media_paths: dict[LogicalPath, None] = {}
         class_label_accumulator = _media_ces.ClassLabelAccumulator()
 
-        for row in rows:
-            inputs, input_media = self._normalize_row_input_or_output_values(
+        for row_number, row in enumerate(rows, start=1):
+            inputs = self._normalize_row_input_or_output_values(
                 row.inputs,
-                source="input",
+                source=etpb.EvalTableField.SOURCE_INPUT,
                 types=dataset_field_types,
                 order=dataset_field_order,
                 bound_run=bound_run,
                 upload_media_paths=upload_media_paths,
                 class_label_accumulator=class_label_accumulator,
             )
-            has_media = has_media or input_media
             output = None
             if row.output is not None:
-                output, output_media = self._normalize_row_input_or_output_values(
+                output = self._normalize_row_input_or_output_values(
                     row.output,
-                    source="output",
+                    source=etpb.EvalTableField.SOURCE_OUTPUT,
                     types=dataset_field_types,
                     order=dataset_field_order,
                     bound_run=bound_run,
                     upload_media_paths=upload_media_paths,
                     class_label_accumulator=class_label_accumulator,
                 )
-                has_media = has_media or output_media
             scores = self._normalize_row_score_values(
                 row.scores,
                 types=scorer_types,
                 order=scorer_order,
             )
-            normalized_rows.append(
-                _NormalizedRow(
-                    inputs=inputs,
-                    output=output,
+            encoded_rows.append(
+                etpb.EvalTableRow(
+                    input=etpb.EvalTableRowValues(values=inputs) if inputs else None,
+                    output=(
+                        None
+                        if output is None
+                        else etpb.EvalTableRowValues(values=output)
+                    ),
                     scores=scores,
-                    example_key=row.example_key,
+                    example_key=_example_key(
+                        row.example_key,
+                        has_inputs=bool(inputs),
+                        row_number=row_number,
+                    ),
                 )
             )
 
@@ -422,20 +389,15 @@ class CESWriter:
             for source, column_name in dataset_field_order
         ]
         scorers = [
-            pb.EvalTableScorer(
+            etpb.EvalTableScorer(
                 name=column_name,
                 value_type=scorer_types[column_name],
             )
             for column_name in scorer_order
         ]
-        encoded_rows = _encode_rows(
-            normalized_rows,
-            dataset_fields=dataset_fields,
-            scorers=scorers,
-        )
         class_label_accumulator.flush(bound_run.run)
-        request = pb.UploadEvalTableRequest(
-            table=pb.EvalTableData(
+        return etpb.UploadEvalTableRequest(
+            table=etpb.EvalTableData(
                 name=name,
                 dataset_fields=dataset_fields,
                 scorers=scorers,
@@ -443,45 +405,43 @@ class CESWriter:
                 upload_media_paths=upload_media_paths,
             )
         )
-        return request, has_media
 
     def _normalize_row_input_or_output_values(
         self,
         values: Mapping[ColumnKey, Any],
         *,
-        source: _CESFieldSource,
-        types: dict[tuple[_CESFieldSource, str], _CESFieldType],
-        order: dict[tuple[_CESFieldSource, str], None],
+        source: _FieldSource,
+        types: dict[tuple[_FieldSource, str], _CESFieldType],
+        order: dict[tuple[_FieldSource, str], None],
         bound_run: _BoundRun,
         upload_media_paths: dict[LogicalPath, None],
         class_label_accumulator: _media_ces.ClassLabelAccumulator,
-    ) -> tuple[dict[str, pb.EvalTableValue], bool]:
-        """Normalize one input/output mapping and accumulate its inferred types.
-
-        Returns:
-            The normalized values and whether any of them is media.
-        """
-        normalized_values: dict[str, pb.EvalTableValue] = {}
-        has_media = False
+    ) -> list[etpb.EvalTableValue]:
+        """Encode one input/output mapping and accumulate its inferred types."""
+        normalized_values: list[etpb.EvalTableValue] = []
         for column, value in values.items():
             name = str(column)
             key = (source, name)
             if key not in order:
                 self._validate_name(
-                    f"{source} column",
+                    f"{_source_name(source)} column",
                     name,
                     max_length=_MAX_DATASET_FIELD_NAME_LENGTH,
                 )
                 order[key] = None
-            if _media_ces.is_supported_wandb_media(value):
-                has_media = True
-                normalized, value_type = self._normalize_media(
+            media_type = _media_ces.media_type(value)
+            if media_type is not None:
+                normalized = self._normalize_media(
                     value,
                     bound_run,
                     source=source,
                     column_name=name,
                     upload_media_paths=upload_media_paths,
                     class_label_accumulator=class_label_accumulator,
+                )
+                value_type = _CESFieldType(
+                    value_type=etpb.EVAL_TABLE_VALUE_TYPE_JSON,
+                    media_type=media_type,
                 )
             else:
                 normalized, primitive_type = self._normalize_primitive(value, column)
@@ -492,8 +452,8 @@ class CESWriter:
                 )
             if value_type is not None:
                 types[key] = self._merge_field_type(column, types.get(key), value_type)
-            normalized_values[name] = normalized
-        return normalized_values, has_media
+            normalized_values.append(normalized)
+        return normalized_values
 
     def _normalize_row_score_values(
         self,
@@ -501,9 +461,9 @@ class CESWriter:
         *,
         types: dict[str, _ValueType],
         order: dict[str, None],
-    ) -> dict[str, pb.EvalTableValue]:
-        """Normalize one score mapping and accumulate its inferred types."""
-        normalized_values: dict[str, pb.EvalTableValue] = {}
+    ) -> list[etpb.EvalTableValue]:
+        """Encode one score mapping and accumulate its inferred types."""
+        normalized_values: list[etpb.EvalTableValue] = []
         for column, value in values.items():
             name = str(column)
             if name not in order:
@@ -513,7 +473,7 @@ class CESWriter:
                     max_length=_MAX_SCORER_NAME_LENGTH,
                 )
                 order[name] = None
-            if _media_ces.is_supported_wandb_media(value):
+            if _media_ces.media_type(value) is not None:
                 raise UsageError(
                     f"EvalTable score column {column!r} contains unsupported value "
                     f"type {type(value).__name__!r}; only primitive values are supported."
@@ -521,7 +481,7 @@ class CESWriter:
             normalized, value_type = self._normalize_primitive(value, column)
             if value_type is not None:
                 types[name] = self._merge_type(column, types.get(name), value_type)
-            normalized_values[name] = normalized
+            normalized_values.append(normalized)
         return normalized_values
 
     def _normalize_media(
@@ -529,26 +489,26 @@ class CESWriter:
         value: Media,
         bound_run: _BoundRun,
         *,
-        source: _CESFieldSource,
+        source: _FieldSource,
         column_name: str,
         upload_media_paths: dict[LogicalPath, None],
         class_label_accumulator: _media_ces.ClassLabelAccumulator,
-    ) -> tuple[pb.EvalTableValue, _CESFieldType]:
-        """Return the media's cell and its field type.
+    ) -> etpb.EvalTableValue:
+        """Return the media's cell.
 
         Adds the run files that the media references to `upload_media_paths`.
         """
-        field_type = _CESFieldType(
-            value_type=pb.EVAL_TABLE_VALUE_TYPE_JSON,
-            media_type=_media_ces.media_type(value),
-        )
         try:
             media_cell = _media_ces.prepare_media(
                 value,
                 bound_run.run,
                 _media_ces.EvalTableMediaField(
                     eval_table_key=bound_run.eval_table_key,
-                    source="inputs" if source == "input" else "outputs",
+                    source=(
+                        "inputs"
+                        if source == etpb.EvalTableField.SOURCE_INPUT
+                        else "outputs"
+                    ),
                     column_name=column_name,
                 ),
                 class_label_accumulator=class_label_accumulator,
@@ -557,15 +517,15 @@ class CESWriter:
             if self._unsupported_media_mode == "raise":
                 raise
             wandb.termwarn(error.stub_warning, repeat=False)
-            return pb.EvalTableValue(), field_type
+            return etpb.EvalTableValue()
         upload_media_paths.update(dict.fromkeys(media_cell.run_files))
-        return pb.EvalTableValue(wandb_media_json=media_cell.media_json), field_type
+        return etpb.EvalTableValue(wandb_media_json=media_cell.media_json)
 
     def _normalize_primitive(
         self,
         value: Any,
         column: ColumnKey,
-    ) -> tuple[pb.EvalTableValue, _ValueType | None]:
+    ) -> tuple[etpb.EvalTableValue, _ValueType | None]:
         """Return a value's typed cell and its observed CES primitive type."""
         if isinstance(value, WBValue):
             value = self._normalize_wandb_value(value, column)
@@ -576,22 +536,29 @@ class CESWriter:
             value = float(value) if isinstance(value, np.floating) else value.item()
 
         if value is None:
-            return pb.EvalTableValue(), None
+            return etpb.EvalTableValue(), None
         if isinstance(value, bool):
-            return pb.EvalTableValue(bool_value=value), pb.EVAL_TABLE_VALUE_TYPE_BOOLEAN
+            return (
+                etpb.EvalTableValue(bool_value=value),
+                etpb.EVAL_TABLE_VALUE_TYPE_BOOLEAN,
+            )
         if isinstance(value, int):
             if not _MIN_INT64 <= value <= _MAX_INT64:
                 raise UsageError(
                     f"CES EvalTable column {column!r} contains an integer outside "
                     "the 64-bit range."
                 )
-            return pb.EvalTableValue(int_value=value), pb.EVAL_TABLE_VALUE_TYPE_INTEGER
+            return (
+                etpb.EvalTableValue(int_value=value),
+                etpb.EVAL_TABLE_VALUE_TYPE_INTEGER,
+            )
         if isinstance(value, float):
-            return _number_cell(value, column), pb.EVAL_TABLE_VALUE_TYPE_NUMBER
+            return _number_cell(value, column), etpb.EVAL_TABLE_VALUE_TYPE_NUMBER
         if isinstance(value, str):
-            return pb.EvalTableValue(
-                string_value=value
-            ), pb.EVAL_TABLE_VALUE_TYPE_STRING
+            return (
+                etpb.EvalTableValue(string_value=value),
+                etpb.EVAL_TABLE_VALUE_TYPE_STRING,
+            )
 
         raise UsageError(
             f"CES EvalTable column {column!r} contains unsupported value "
@@ -642,10 +609,10 @@ class CESWriter:
         if existing is None or existing == observed:
             return observed
         if {existing, observed} == {
-            pb.EVAL_TABLE_VALUE_TYPE_INTEGER,
-            pb.EVAL_TABLE_VALUE_TYPE_NUMBER,
+            etpb.EVAL_TABLE_VALUE_TYPE_INTEGER,
+            etpb.EVAL_TABLE_VALUE_TYPE_NUMBER,
         }:
-            return pb.EVAL_TABLE_VALUE_TYPE_NUMBER
+            return etpb.EVAL_TABLE_VALUE_TYPE_NUMBER
         # An explicit permissive dtype can bypass Table's usual type check.
         raise UsageError(
             f"CES EvalTable column {column!r} mixes {_type_name(existing)!r} and "
@@ -660,12 +627,7 @@ class CESWriter:
     ) -> _CESFieldType:
         if existing is None or existing == observed:
             return observed
-        if (
-            existing.media_type is None
-            and observed.media_type is None
-            and existing.value_type != pb.EVAL_TABLE_VALUE_TYPE_JSON
-            and observed.value_type != pb.EVAL_TABLE_VALUE_TYPE_JSON
-        ):
+        if existing.media_type is None and observed.media_type is None:
             return _CESFieldType(
                 self._merge_type(
                     column,
@@ -680,8 +642,8 @@ class CESWriter:
             f"{observed_type!r} values."
         )
 
-    def _record_media_telemetry(self, has_media: bool) -> None:
-        if not has_media:
+    def _record_media_telemetry(self, request: etpb.UploadEvalTableRequest) -> None:
+        if not any(field.wandb_media_type for field in request.table.dataset_fields):
             return
 
         get_telemetry_recorder().increment_counter(

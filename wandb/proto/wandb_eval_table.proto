@@ -66,7 +66,8 @@ message EvalTableRow {
   repeated EvalTableValue scores = 3;
 
   // Identifies the row's example, for matching rows across evaluations.
-  // If unset, CES derives it from the row's inputs.
+  // If empty, CES derives it from the row's inputs. A row with neither
+  // matches only itself.
   string example_key = 4;
 }
 

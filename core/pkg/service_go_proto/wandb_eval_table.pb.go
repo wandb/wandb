@@ -369,7 +369,8 @@ type EvalTableRow struct {
 	// Values of the scorers, in their order in scorers.
 	Scores []*EvalTableValue `protobuf:"bytes,3,rep,name=scores,proto3" json:"scores,omitempty"`
 	// Identifies the row's example, for matching rows across evaluations.
-	// If unset, CES derives it from the row's inputs.
+	// If empty, CES derives it from the row's inputs. A row with neither
+	// matches only itself.
 	ExampleKey    string `protobuf:"bytes,4,opt,name=example_key,json=exampleKey,proto3" json:"example_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
