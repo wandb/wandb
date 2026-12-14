@@ -54,6 +54,13 @@ type fakeCES struct {
 	// errorStatus, if set, returns an HTTP status to fail a request with,
 	// or 0 to respond normally.
 	errorStatus func(path string) int
+
+	// versionID is the evaluation_version_id of the last create request,
+	// which the version cut returns, like CES.
+	versionID string
+
+	// versionIDOverride, if set, is returned by the version cut instead.
+	versionIDOverride string
 }
 
 func newFakeCES(t *testing.T) *fakeCES {
@@ -75,15 +82,25 @@ func newFakeCES(t *testing.T) *fakeCES {
 			w.Header().Set("Content-Type", "application/json")
 			switch {
 			case r.URL.Path == tablePath:
+				var body struct {
+					EvaluationVersionID string `json:"evaluation_version_id"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				ces.versionID = body.EvaluationVersionID
+
 				_, _ = w.Write([]byte(`{
 					"evaluation_id": "eval-id",
 					"dataset_id": "dataset-id"
 				}`))
 			case strings.HasSuffix(r.URL.Path, "/versions"):
-				_, _ = w.Write([]byte(`{
-					"evaluation_version_id": "eval-version-id",
+				versionID := ces.versionID
+				if ces.versionIDOverride != "" {
+					versionID = ces.versionIDOverride
+				}
+				_, _ = fmt.Fprintf(w, `{
+					"evaluation_version_id": %q,
 					"dataset_version_id": "dataset-version-id"
-				}`))
+				}`, versionID)
 			default:
 				_, _ = w.Write([]byte(`{}`))
 			}
@@ -258,9 +275,11 @@ func TestUpload(t *testing.T) {
 	})
 
 	require.NoError(t, err)
+	requests := ces.Requests()
+	require.Len(t, requests, 4)
 	assert.Equal(t, &spb.UploadEvalTableResponse{
 		EvaluationId:        "eval-id",
-		EvaluationVersionId: "eval-version-id",
+		EvaluationVersionId: bodyField(t, requests[0], "evaluation_version_id"),
 		DatasetId:           "dataset-id",
 		DatasetVersionId:    "dataset-version-id",
 	}, response)
@@ -268,8 +287,6 @@ func TestUpload(t *testing.T) {
 		gqlmock.GQLVar("entityName", gomock.Eq("test-entity")),
 		gqlmock.GQLVar("projectName", gomock.Eq("test-project")))
 
-	requests := ces.Requests()
-	require.Len(t, requests, 4)
 	assert.Equal(t, tablePath, requests[0].Path)
 	assert.Equal(t, "my-table", bodyField(t, requests[0], "name"))
 	assert.Equal(t, tablePath+"/eval-id/columns", requests[1].Path)
@@ -442,6 +459,20 @@ func TestUpload_NamesFirstVersionWithUUIDv7(t *testing.T) {
 		}
 	}
 	assert.NotEqual(t, supplied[0], supplied[1])
+}
+
+func TestUpload_RejectsVersionWithAnotherID(t *testing.T) {
+	ces := newFakeCES(t)
+	ces.versionIDOverride = "other-version-id"
+	uploader, _ := newTestUploader(t, ces, projectFoundJSON)
+
+	_, err := upload(context.Background(), uploader, &spb.EvalTableData{
+		Name:          "t",
+		DatasetFields: outputFieldX,
+		Rows:          outputRows(1, 1),
+	})
+
+	assert.ErrorContains(t, err, `CES named the version "other-version-id"`)
 }
 
 func TestUpload_DistinctIdempotencyKeys(t *testing.T) {

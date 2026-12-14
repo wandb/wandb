@@ -491,7 +491,7 @@ func (u *Uploader) Upload(
 	if err := upload.addRows(ctx, table, u.newProgress(ctx)); err != nil {
 		return nil, err
 	}
-	version, err := upload.cutVersion(ctx)
+	version, err := upload.cutVersion(ctx, table)
 	if err != nil {
 		return nil, err
 	}
@@ -590,8 +590,11 @@ func (t *tableUpload) addRows(
 	return nil
 }
 
+// cutVersion cuts the table's first version, which CES must name with the
+// table's evaluation version ID.
 func (t *tableUpload) cutVersion(
 	ctx context.Context,
+	table *EncodedTable,
 ) (*ces.EvalTableVersionNewResponse, error) {
 	version, err := t.evalTables.Versions.New(
 		ctx,
@@ -601,6 +604,13 @@ func (t *tableUpload) cutVersion(
 	)
 	if err != nil {
 		return nil, fmt.Errorf("evaltables: failed to cut version: %v", err)
+	}
+	if version.EvaluationVersionID != table.evaluationVersionID {
+		return nil, fmt.Errorf(
+			"evaltables: CES named the version %q instead of %q",
+			version.EvaluationVersionID,
+			table.evaluationVersionID,
+		)
 	}
 	return version, nil
 }
