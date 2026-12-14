@@ -4,6 +4,8 @@ import json
 import numpy as np
 import pytest
 import wandb
+from wandb.sdk.artifacts.artifact_manifest_entry import ArtifactManifestEntry
+from wandb.sdk.artifacts.artifact_state import ArtifactState
 from wandb.sdk.data_types.table import _ForeignKeyType, _PrimaryKeyType
 
 
@@ -238,6 +240,25 @@ def test_loading_from_json_with_mixed_types():
 
     artifact = wandb.Artifact("my_artifact", type="dataset")
     _ = wandb.Table.from_json(json_obj, artifact)
+
+
+def test_loading_from_json_leaves_saved_model_cells_as_json():
+    cell = {"_type": "sklearn-model-file", "path": "model.pkl"}
+    json_obj = {"_type": "table", "columns": ["model"], "data": [[cell]]}
+
+    artifact = wandb.Artifact("my_artifact", type="dataset")
+    table = wandb.Table.from_json(json_obj, artifact)
+
+    assert table.data == [[cell]]
+
+    # A nested reference to a saved model raises instead of loading it.
+    artifact._state = ArtifactState.COMMITTED
+    model_path = "model.sklearn-model-file.json"
+    artifact.manifest.add_entry(ArtifactManifestEntry(path=model_path, digest="x"))
+    joined = {"_type": "joined-table", "table1": model_path, "table2": model_path}
+    json_obj["data"] = [[{**joined, "join_key": "id"}]]
+    with pytest.raises(ValueError, match="saved model"):
+        wandb.Table.from_json(json_obj, artifact)
 
 
 def test_datetime_conversion():

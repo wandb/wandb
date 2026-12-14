@@ -338,7 +338,11 @@ func (nc *Connection) handleIncomingRequests() {
 	defer wg.Wait()
 
 	for msg := range nc.inChan {
-		slog.Debug("handleIncomingRequests: processing message", "msg", msg, "id", nc.id)
+		slog.Debug(
+			"handleIncomingRequests: processing message",
+			"type", fmt.Sprintf("%T", msg.ServerRequestType),
+			"id", nc.id,
+		)
 
 		switch x := msg.ServerRequestType.(type) {
 		case *spb.ServerRequest_Cancel:
@@ -413,6 +417,15 @@ func (nc *Connection) handleInformInit(
 	msg *spb.ServerInformInitRequest,
 ) {
 	s := settings.From(msg.GetSettings())
+	if err := s.ValidateHistoryValueEncoding(); err != nil {
+		nc.Respond(&spb.ServerResponse{
+			RequestId: requestID,
+			ServerResponseType: &spb.ServerResponse_ErrorResponse{
+				ErrorResponse: &spb.ServerErrorResponse{Message: err.Error()},
+			},
+		})
+		return
+	}
 
 	streamId := msg.GetXInfo().GetStreamId()
 	slog.Info("handleInformInit: received", "streamId", streamId, "id", nc.id)
