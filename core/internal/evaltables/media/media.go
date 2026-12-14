@@ -71,16 +71,19 @@ type wandbFile struct {
 }
 
 // wandbMedia is the W&B media JSON of any supported media type.
-//
-// Each type uses only some of the optional fields.
 type wandbMedia struct {
+	// All types.
 	wandbFile
-	Caption *string              `json:"caption"`
-	Width   *int64               `json:"width"`
-	Height  *int64               `json:"height"`
-	Format  string               `json:"format"`
-	Boxes   map[string]wandbFile `json:"boxes"`
-	Masks   map[string]wandbFile `json:"masks"`
+	Caption *string `json:"caption"`
+
+	// Images and videos.
+	Width  *int64 `json:"width"`
+	Height *int64 `json:"height"`
+
+	// Images only.
+	Format string               `json:"format"`
+	Boxes  map[string]wandbFile `json:"boxes"`
+	Masks  map[string]wandbFile `json:"masks"`
 }
 
 // Convert returns the CES extension value of W&B media JSON, as produced by
