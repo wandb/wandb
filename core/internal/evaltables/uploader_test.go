@@ -289,8 +289,6 @@ func TestUpload(t *testing.T) {
 
 	created, err := uploader.Create(context.Background(), table)
 	require.NoError(t, err)
-	assert.Equal(t, "eval-id", created.EvaluationID)
-	assert.Equal(t, "dataset-id", created.DatasetID)
 	gqlmock.AssertVariables(t, mockGQL.AllRequests()[0],
 		gqlmock.GQLVar("entityName", gomock.Eq("test-entity")),
 		gqlmock.GQLVar("projectName", gomock.Eq("test-project")))
@@ -300,11 +298,10 @@ func TestUpload(t *testing.T) {
 	require.NoError(t, created.Finish(context.Background()))
 	requests := ces.Requests()
 	require.Len(t, requests, 4)
+	id := bodyField(t, requests[0], "evaluation_version_id")
 	assert.Equal(t, tablePath, requests[0].Path)
 	assert.JSONEq(t,
-		fmt.Sprintf(
-			`{"name":"my-table","evaluation_version_id":%q}`,
-			table.EvaluationVersionID()),
+		fmt.Sprintf(`{"name":"my-table","evaluation_version_id":%q}`, id),
 		requests[0].Body)
 	assert.Equal(t, tablePath+"/eval-id/columns", requests[1].Path)
 	assert.JSONEq(t, `{

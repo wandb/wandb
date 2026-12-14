@@ -42,8 +42,8 @@ const (
 
 	idempotencyKeyVersion = "v3"
 
-	// createTimeout bounds Create, retries included, since run.log()
-	// waits for it.
+	// createTimeout bounds creating a table for a request, retries
+	// included, since run.log() waits for the response.
 	createTimeout = 5 * time.Minute
 )
 
@@ -148,11 +148,6 @@ func (t *EncodedTable) Close() error {
 		return nil
 	}
 	return removeCESRowsFile(t.cesRowsPath)
-}
-
-// EvaluationVersionID is the ID that the table's first version gets.
-func (t *EncodedTable) EvaluationVersionID() string {
-	return t.evaluationVersionID
 }
 
 // Encode validates an EvalTable of the run at runPath, encodes its rows,
@@ -371,14 +366,10 @@ func encodeScorers(
 // Create creates an EvalTable in CES and adds its columns.
 //
 // Call Finish on the result to add the table's rows and cut its version.
-// Create fails if it takes longer than createTimeout.
 func (u *Uploader) Create(
 	ctx context.Context,
 	table *EncodedTable,
 ) (*CreatedTable, error) {
-	ctx, cancel := context.WithTimeout(ctx, createTimeout)
-	defer cancel()
-
 	evalTables, err := u.evalTables()
 	if err != nil {
 		return nil, err
@@ -405,9 +396,9 @@ func (u *Uploader) Create(
 // CreatedTable is an EvalTable created in CES with its columns, whose
 // rows and version Finish adds.
 type CreatedTable struct {
-	// EvaluationID and DatasetID are the IDs that CES gave the table.
-	EvaluationID string
-	DatasetID    string
+	// evaluationID and datasetID are the IDs that CES gave the table.
+	evaluationID string
+	datasetID    string
 
 	logger     *observability.CoreLogger
 	evalTables *ces.EvalTableService
@@ -424,6 +415,21 @@ func (c *CreatedTable) Finish(ctx context.Context) error {
 		return err
 	}
 	return c.cutVersion(ctx)
+}
+
+// response returns the response to the request that created the table.
+func (c *CreatedTable) response() *spb.UploadEvalTableResponse {
+	return &spb.UploadEvalTableResponse{
+		EvaluationVersionId: c.table.evaluationVersionID,
+		DatasetId:           c.datasetID,
+	}
+}
+
+// close removes the table's CES rows file, if it has one.
+func (c *CreatedTable) close() {
+	if err := c.table.Close(); err != nil {
+		c.logger.CaptureError("evaltables", err)
+	}
 }
 
 // newProgress returns the progress of the upload's operation, or nil if
@@ -450,14 +456,14 @@ func (c *CreatedTable) create(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("evaltables: failed to create EvalTable: %v", err)
 	}
-	c.EvaluationID = created.EvaluationID
-	c.DatasetID = created.DatasetID
+	c.evaluationID = created.EvaluationID
+	c.datasetID = created.DatasetID
 
 	columns := c.table.columns
 	columns.ScopeID = ces.F(c.scopeID)
 	_, err = c.evalTables.Columns.New(
 		ctx,
-		c.EvaluationID,
+		c.evaluationID,
 		columns,
 		c.keys.option("columns"),
 	)
@@ -482,7 +488,7 @@ func (c *CreatedTable) addRows(
 
 		if _, err := c.evalTables.Rows.Add(
 			ctx,
-			c.EvaluationID,
+			c.evaluationID,
 			ces.EvalTableRowAddParams{ScopeID: ces.F(c.scopeID)},
 			c.keys.option(fmt.Sprintf("rows-%d", batchIndex)),
 			// The rows are already JSON, so send them without decoding them
@@ -504,7 +510,7 @@ func (c *CreatedTable) addRows(
 func (c *CreatedTable) cutVersion(ctx context.Context) error {
 	version, err := c.evalTables.Versions.New(
 		ctx,
-		c.EvaluationID,
+		c.evaluationID,
 		ces.EvalTableVersionNewParams{ScopeID: ces.F(c.scopeID)},
 		c.keys.option("version"),
 	)
