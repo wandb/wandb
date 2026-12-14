@@ -26,6 +26,8 @@ import (
 	"github.com/wandb/wandb/core/internal/gql"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runbranch"
+	"github.com/wandb/wandb/core/internal/runfiles"
+	"github.com/wandb/wandb/core/internal/runwork"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/wboperation"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
@@ -48,8 +50,14 @@ const (
 )
 
 type Uploader struct {
+	extraWork     runwork.ExtraWork
 	graphqlClient graphql.Client
 	logger        *observability.CoreLogger
+	operations    *wboperation.WandbOperations
+	runfiles      runfiles.Uploader
+
+	// wg tracks the uploads that HandleRequest started.
+	wg sync.WaitGroup
 
 	// evalTables returns the CES client, creating it on first use.
 	evalTables func() (*ces.EvalTableService, error)
@@ -63,15 +71,21 @@ type Uploader struct {
 
 type UploaderParams struct {
 	CredentialProvider api.CredentialProvider
+	ExtraWork          runwork.ExtraWork
 	GraphqlClient      graphql.Client
 	Logger             *observability.CoreLogger
+	Operations         *wboperation.WandbOperations
+	RunfilesUploader   runfiles.Uploader
 	Settings           *settings.Settings
 }
 
 func NewUploader(params UploaderParams) *Uploader {
 	return &Uploader{
+		extraWork:     params.ExtraWork,
 		graphqlClient: params.GraphqlClient,
 		logger:        params.Logger,
+		operations:    params.Operations,
+		runfiles:      params.RunfilesUploader,
 		evalTables: sync.OnceValues(func() (*ces.EvalTableService, error) {
 			return NewEvalTableService(
 				params.CredentialProvider,
