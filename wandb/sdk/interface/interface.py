@@ -683,7 +683,10 @@ class InterfaceBase(abc.ABC):
         self,
         upload_eval_table: etpb.UploadEvalTableRequest,
     ) -> MailboxHandle[etpb.UploadEvalTableResponse]:
-        """Upload an EvalTable to CES through wandb-core."""
+        """Upload an EvalTable to CES through wandb-core.
+
+        The response's `error` is set if the upload fails.
+        """
 
     def deliver_download_artifact(
         self,
