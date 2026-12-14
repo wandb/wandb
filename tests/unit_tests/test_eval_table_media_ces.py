@@ -798,6 +798,35 @@ def test_retry_after_failed_upload_resends_placed_media(
     assert retry.upload_media_paths == first.upload_media_paths
 
 
+def test_media_files_are_sent_once_for_wandb_core_to_upload(
+    run_factory,
+    deliver_upload_eval_table,
+    tmp_path,
+    mocker,
+):
+    run = run_factory("run-one")
+    logged = wandb.Image(_png(tmp_path, "logged.png", color=(1, 2, 3)))
+    run.log({"logged": logged})
+    shared_path = _png(tmp_path, "shared.png")
+    shared = wandb.Image(shared_path)
+    publish_file = mocker.spy(run, "_publish_file")
+    table = wandb.EvalTable(
+        columns=["image"],
+        data=[[shared], [shared], [logged]],
+        backend="ces",
+    )
+
+    run.log({"eval": table})
+
+    [deliver_call] = deliver_upload_eval_table.call_args_list
+    digest = hashlib.sha256(shared_path.read_bytes()).hexdigest()
+    assert list(deliver_call.args[0].table.upload_media_paths) == [
+        f"media/eval_tables/images/eval/{digest[:30]}.png",
+        Path(logged._path).relative_to(run.dir).as_posix(),
+    ]
+    publish_file.assert_not_called()
+
+
 def test_image_score_is_rejected_as_non_primitive(run_factory, tmp_path):
     run = run_factory("run-one")
     image = wandb.Image(_png(tmp_path))

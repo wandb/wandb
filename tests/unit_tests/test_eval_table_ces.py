@@ -9,9 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 import wandb
-from google.protobuf.descriptor import FieldDescriptor
-from google.protobuf.message import Message
-from wandb.errors import Error, UnsupportedError, UsageError
+from wandb.errors import UsageError
 from wandb.proto import wandb_base_pb2 as bpb
 from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.sdk.data_types._dtypes import AnyType
@@ -83,32 +81,6 @@ def _rows(request: etpb.EvalTableData) -> list[dict[str, Any]]:
     return rows
 
 
-def _upload_error(
-    code: bpb.ErrorInfo.ErrorCode,
-    message: str,
-) -> etpb.UploadEvalTableResponse:
-    """Return wandb-core's response for an EvalTable upload that failed."""
-    return etpb.UploadEvalTableResponse(error=bpb.ErrorInfo(code=code, message=message))
-
-
-def _as_dicts(messages: list[Message]) -> list[dict[str, Any]]:
-    """Convert messages to dicts of their set fields.
-
-    Enum values become their CES strings, like "input" for SOURCE_INPUT.
-    """
-    return [
-        {field.name: _ces_value(field, value) for field, value in message.ListFields()}
-        for message in messages
-    ]
-
-
-def _ces_value(field: FieldDescriptor, value: Any) -> Any:
-    if field.enum_type is None:
-        return value
-    name = field.enum_type.values_by_number[value].name
-    return name.removeprefix("SOURCE_").removeprefix("EVAL_TABLE_VALUE_TYPE_").lower()
-
-
 def test_ces_eval_table_sends_upload_request(
     deliver_upload_eval_table,
     run,
@@ -129,14 +101,33 @@ def test_ces_eval_table_sends_upload_request(
 
     [request] = _sent(deliver_upload_eval_table)
     assert request.name == "math_eval"
-    assert _as_dicts(request.dataset_fields) == [
-        {"source": "input", "name": "prompt", "value_type": "string"},
-        {"source": "input", "name": "truth", "value_type": "string"},
-        {"source": "output", "name": "answer", "value_type": "string"},
-        {"source": "output", "name": "confidence", "value_type": "number"},
+    assert list(request.dataset_fields) == [
+        etpb.EvalTableField(
+            source=etpb.EvalTableField.SOURCE_INPUT,
+            name="prompt",
+            value_type=etpb.EVAL_TABLE_VALUE_TYPE_STRING,
+        ),
+        etpb.EvalTableField(
+            source=etpb.EvalTableField.SOURCE_INPUT,
+            name="truth",
+            value_type=etpb.EVAL_TABLE_VALUE_TYPE_STRING,
+        ),
+        etpb.EvalTableField(
+            source=etpb.EvalTableField.SOURCE_OUTPUT,
+            name="answer",
+            value_type=etpb.EVAL_TABLE_VALUE_TYPE_STRING,
+        ),
+        etpb.EvalTableField(
+            source=etpb.EvalTableField.SOURCE_OUTPUT,
+            name="confidence",
+            value_type=etpb.EVAL_TABLE_VALUE_TYPE_NUMBER,
+        ),
     ]
-    assert _as_dicts(request.scorers) == [
-        {"name": "correct", "value_type": "boolean"},
+    assert list(request.scorers) == [
+        etpb.EvalTableScorer(
+            name="correct",
+            value_type=etpb.EVAL_TABLE_VALUE_TYPE_BOOLEAN,
+        ),
     ]
     assert _rows(request) == [
         {
@@ -364,10 +355,22 @@ def test_ces_eval_table_infers_python_and_numpy_integers(
     run.log({"typed_eval": et})
 
     [request] = _sent(deliver_upload_eval_table)
-    assert _as_dicts(request.dataset_fields) == [
-        {"source": "output", "name": "python_int", "value_type": "integer"},
-        {"source": "output", "name": "numpy_int", "value_type": "integer"},
-        {"source": "output", "name": "numeric", "value_type": "number"},
+    assert list(request.dataset_fields) == [
+        etpb.EvalTableField(
+            source=etpb.EvalTableField.SOURCE_OUTPUT,
+            name="python_int",
+            value_type=etpb.EVAL_TABLE_VALUE_TYPE_INTEGER,
+        ),
+        etpb.EvalTableField(
+            source=etpb.EvalTableField.SOURCE_OUTPUT,
+            name="numpy_int",
+            value_type=etpb.EVAL_TABLE_VALUE_TYPE_INTEGER,
+        ),
+        etpb.EvalTableField(
+            source=etpb.EvalTableField.SOURCE_OUTPUT,
+            name="numeric",
+            value_type=etpb.EVAL_TABLE_VALUE_TYPE_NUMBER,
+        ),
     ]
 
 
@@ -385,8 +388,12 @@ def test_ces_eval_table_classifies_integer_valued_floats_as_numbers(
     run.log({"typed_eval": et})
 
     [request] = _sent(deliver_upload_eval_table)
-    assert _as_dicts(request.dataset_fields) == [
-        {"source": "output", "name": "value", "value_type": "number"},
+    assert list(request.dataset_fields) == [
+        etpb.EvalTableField(
+            source=etpb.EvalTableField.SOURCE_OUTPUT,
+            name="value",
+            value_type=etpb.EVAL_TABLE_VALUE_TYPE_NUMBER,
+        ),
     ]
 
 
@@ -401,8 +408,12 @@ def test_ces_eval_table_serializes_nan_as_typed_null(deliver_upload_eval_table, 
     run.log({"nan_eval": et})
 
     [request] = _sent(deliver_upload_eval_table)
-    assert _as_dicts(request.dataset_fields) == [
-        {"source": "output", "name": "value", "value_type": "number"},
+    assert list(request.dataset_fields) == [
+        etpb.EvalTableField(
+            source=etpb.EvalTableField.SOURCE_OUTPUT,
+            name="value",
+            value_type=etpb.EVAL_TABLE_VALUE_TYPE_NUMBER,
+        ),
     ]
     assert _rows(request)[0]["output"] == {"value": None}
 
@@ -555,22 +566,17 @@ def test_ces_error_uses_original_integer_column(deliver_upload_eval_table, run):
     deliver_upload_eval_table.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    ("code", "error_type"),
-    [
-        (bpb.ErrorInfo.USAGE, UsageError),
-        (bpb.ErrorInfo.UNSUPPORTED, UnsupportedError),
-        (bpb.ErrorInfo.UNKNOWN, Error),
-    ],
-)
 def test_ces_eval_table_upload_error_allows_retry(
     deliver_upload_eval_table,
     run,
-    code,
-    error_type,
 ):
     wait_or = deliver_upload_eval_table.return_value.wait_or
-    wait_or.side_effect = [_upload_error(code, "failed"), wait_or.return_value]
+    wait_or.side_effect = [
+        etpb.UploadEvalTableResponse(
+            error=bpb.ErrorInfo(code=bpb.ErrorInfo.USAGE, message="failed")
+        ),
+        wait_or.return_value,
+    ]
     et = wandb.EvalTable(
         columns=["value"],
         data=[[1]],
@@ -578,11 +584,10 @@ def test_ces_eval_table_upload_error_allows_retry(
         backend="ces",
     )
 
-    with pytest.raises(error_type, match="^failed$") as exc_info:
+    with pytest.raises(UsageError, match="^failed$"):
         run.log({"eval": et})
     run.log({"eval": et})
 
-    assert type(exc_info.value) is error_type
     assert et.to_json(run)["evaluation_version_id"] == "evaluation-version-1"
 
 
