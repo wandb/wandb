@@ -1,7 +1,6 @@
 package filestream
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -17,6 +16,7 @@ import (
 	"github.com/wandb/wandb/core/internal/analytics"
 	"github.com/wandb/wandb/core/internal/analyticstest"
 	"github.com/wandb/wandb/core/internal/observability"
+	"github.com/wandb/wandb/core/internal/observabilitytest"
 )
 
 var allUnmarked404Events = []string{
@@ -84,14 +84,13 @@ func outcomeAttributes(log analyticstest.Log) map[string]string {
 // withAllowedUnmarked404Retry returns a request context with the header-less
 // 404 rule, whose check always allows it.
 func withAllowedUnmarked404Retry(
-	t *testing.T,
+	ctx context.Context,
 	deadline time.Duration,
 	logger *observability.CoreLogger,
 	deferred *deferredTelemetry,
 ) context.Context {
-	t.Helper()
 	return withUnmarked404Retry(
-		t.Context(),
+		ctx,
 		deadline,
 		func(context.Context) bool { return true },
 		logger,
@@ -164,7 +163,7 @@ func TestTelemetry_Outcome(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, proxy := newTelemetryLogger(t)
-			ctx := withAllowedUnmarked404Retry(t, time.Hour, logger,
+			ctx := withAllowedUnmarked404Retry(t.Context(), time.Hour, logger,
 				&deferredTelemetry{})
 
 			for _, step := range tc.steps {
@@ -187,12 +186,14 @@ func TestTelemetry_Outcome(t *testing.T) {
 // recorded only when the filestream finishes. The event covers the whole
 // request, including 404s before a 503 that restarted the deadline.
 func TestTelemetry_PastDeadline_RecordedOnlyAtFinish(t *testing.T) {
-	for _, finished := range []bool{false, true} {
-		name := "before finish"
-		if finished {
-			name = "at finish"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		finished bool
+	}{
+		{"before finish", false},
+		{"at finish", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			logger, proxy := newTelemetryLogger(t)
 			deferred := &deferredTelemetry{}
 			var lastRetried bool
@@ -200,7 +201,8 @@ func TestTelemetry_PastDeadline_RecordedOnlyAtFinish(t *testing.T) {
 			// The telemetry collector stays outside the bubble, since it uses
 			// the network; only the policy runs on the bubble's clock.
 			synctest.Test(t, func(t *testing.T) {
-				ctx := withAllowedUnmarked404Retry(t, time.Hour, logger, deferred)
+				ctx := withAllowedUnmarked404Retry(
+					t.Context(), time.Hour, logger, deferred)
 
 				unmarked404Step.apply(ctx)
 				marked503Step.apply(ctx)
@@ -208,13 +210,13 @@ func TestTelemetry_PastDeadline_RecordedOnlyAtFinish(t *testing.T) {
 				time.Sleep(time.Hour)
 				lastRetried = unmarked404Step.apply(ctx)
 			})
-			if finished {
+			if tc.finished {
 				deferred.flush(logger)
 			}
 
 			counts, logs := recordedEvents(t, proxy)
 			assert.False(t, lastRetried)
-			if !finished {
+			if !tc.finished {
 				assert.Empty(t, counts)
 				return
 			}
@@ -254,12 +256,9 @@ func TestTelemetry_NotAllowed_RecordsNothing(t *testing.T) {
 // Each new run of header-less 404s logs a warning, so the local log shows
 // when the deadline restarted.
 func TestLogs_RestartedStreak_LogsWarningAgain(t *testing.T) {
-	var logs bytes.Buffer
-	logger := observability.NewCoreLogger(
-		slog.New(slog.NewJSONHandler(&logs, nil)),
-		analytics.NewTelemetryRecorder(nil, analytics.NewTelemetryContext()),
-	)
-	ctx := withAllowedUnmarked404Retry(t, time.Hour, logger, &deferredTelemetry{})
+	logger, logs := observabilitytest.NewRecordingTestLogger(t)
+	ctx := withAllowedUnmarked404Retry(
+		t.Context(), time.Hour, logger, &deferredTelemetry{})
 
 	for _, step := range []policyStep{
 		unmarked404Step, unmarked404Step,
@@ -291,13 +290,7 @@ func TestTelemetry_CanceledRequest_RecordsNothing(t *testing.T) {
 			deferred := &deferredTelemetry{}
 			parent, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			ctx := withUnmarked404Retry(
-				parent,
-				time.Hour,
-				func(context.Context) bool { return true },
-				logger,
-				deferred,
-			)
+			ctx := withAllowedUnmarked404Retry(parent, time.Hour, logger, deferred)
 
 			require.True(t, unmarked404Step.apply(ctx))
 			cancel()
@@ -310,49 +303,4 @@ func TestTelemetry_CanceledRequest_RecordsNothing(t *testing.T) {
 			assert.Empty(t, counts)
 		})
 	}
-}
-
-// End to end through the real retry client: header-less 404s, a 503, then
-// success record one recovery, and every row arrives.
-func TestTelemetry_EndToEnd_RecordsRecovery(t *testing.T) {
-	s := newOriginTestServer(t, markedOK)
-	logger, proxy := newTelemetryLogger(t)
-	opts := defaultOriginOptions()
-	opts.logger = logger
-	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
-
-	s.then(
-		unmarkedNotFound,
-		unmarkedNotFound,
-		scriptedResponse{http.StatusServiceUnavailable, true},
-	)
-	logStep(fs, 1)
-	fs.FinishWithoutExit()
-
-	counts, logs := recordedEvents(t, proxy)
-	assert.ElementsMatch(t, []int64{0, 1}, s.acceptedSteps())
-	assert.Equal(t, map[string]int64{
-		eventUnmarked404Recovered: 1,
-	}, counts)
-	assert.Equal(t, "2", logs[eventUnmarked404Recovered].Attributes["unmarked_404s"])
-}
-
-// End to end: header-less 404s past the deadline stop uploads, and finishing
-// the filestream records the deadline event.
-func TestTelemetry_EndToEnd_RecordsDeadlineExceeded(t *testing.T) {
-	s := newOriginTestServer(t, unmarkedNotFound)
-	logger, proxy := newTelemetryLogger(t)
-	opts := defaultOriginOptions()
-	opts.deadline = 100 * time.Millisecond
-	opts.logger = logger
-	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
-
-	logStep(fs, 1)
-	requireDead(t, fs)
-	fs.FinishWithoutExit()
-
-	counts, _ := recordedEvents(t, proxy)
-	assert.Equal(t, map[string]int64{
-		eventUnmarked404DeadlineExceeded: 1,
-	}, counts)
 }

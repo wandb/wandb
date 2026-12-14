@@ -48,10 +48,9 @@ func response(status int, marked bool) *http.Response {
 
 func withRule(t *testing.T, deadline time.Duration) context.Context {
 	t.Helper()
-	return withUnmarked404Retry(
+	return withAllowedUnmarked404Retry(
 		t.Context(),
 		deadline,
-		func(context.Context) bool { return true },
 		observabilitytest.NewTestLogger(t),
 		&deferredTelemetry{},
 	)
@@ -663,11 +662,14 @@ func requireDead(t *testing.T, fs *fileStream) {
 	require.Eventually(t, fs.isDead, 5*time.Second, time.Millisecond)
 }
 
-// Acceptance test 1: header-less 404s, then a success: uploads resume and
-// every history row arrives.
+// Acceptance test 1: header-less 404s, then a success: uploads resume, every
+// history row arrives, and one recovery is recorded.
 func TestResponseOrigin_UnmarkedNotFoundThenSuccess_Resumes(t *testing.T) {
 	s := newOriginTestServer(t, markedOK)
-	fs, _ := startWithMarkedSuccess(t, t.Context(), s, defaultOriginOptions())
+	logger, proxy := newTelemetryLogger(t)
+	opts := defaultOriginOptions()
+	opts.logger = logger
+	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
 
 	s.then(unmarkedNotFound, unmarkedNotFound, unmarkedNotFound)
 	for step := int64(1); step < 10; step++ {
@@ -675,11 +677,15 @@ func TestResponseOrigin_UnmarkedNotFoundThenSuccess_Resumes(t *testing.T) {
 	}
 	fs.FinishWithoutExit()
 
+	counts, logs := recordedEvents(t, proxy)
 	assert.False(t, fs.isDead())
 	assert.Equal(t, 3, s.count(http.StatusNotFound))
 	assert.ElementsMatch(t,
 		[]int64{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
 		s.acceptedSteps())
+	assert.Equal(t, map[string]int64{eventUnmarked404Recovered: 1}, counts)
+	assert.Equal(t, "3",
+		logs[eventUnmarked404Recovered].Attributes["unmarked_404s"])
 }
 
 // Acceptance test 2: a marked 404 stops uploads at once.
@@ -697,13 +703,16 @@ func TestResponseOrigin_MarkedNotFound_StopsAtOnce(t *testing.T) {
 	assertFatalErrorPrinted(t, printer)
 }
 
-// Acceptance test 3: header-less 404s past the deadline: retries stop and the
-// SDK reports the failure. Unsent data stays in the run's .wandb file, which
-// the filestream never deletes.
+// Acceptance test 3: header-less 404s past the deadline: retries stop, the
+// SDK reports the failure, and finishing the filestream records the deadline
+// event. Unsent data stays in the run's .wandb file, which the filestream
+// never deletes.
 func TestResponseOrigin_UnmarkedNotFoundPastDeadline_Stops(t *testing.T) {
 	s := newOriginTestServer(t, unmarkedNotFound)
+	logger, proxy := newTelemetryLogger(t)
 	opts := defaultOriginOptions()
 	opts.deadline = 100 * time.Millisecond
+	opts.logger = logger
 	fs, printer := startWithMarkedSuccess(t, t.Context(), s, opts)
 
 	start := time.Now()
@@ -711,10 +720,12 @@ func TestResponseOrigin_UnmarkedNotFoundPastDeadline_Stops(t *testing.T) {
 	requireDead(t, fs)
 	fs.FinishWithoutExit()
 
+	counts, _ := recordedEvents(t, proxy)
 	assert.GreaterOrEqual(t, time.Since(start), opts.deadline)
 	assert.Greater(t, s.count(http.StatusNotFound), 1)
 	assert.Equal(t, []int64{0}, s.acceptedSteps())
 	assertFatalErrorPrinted(t, printer)
+	assert.Equal(t, map[string]int64{eventUnmarked404DeadlineExceeded: 1}, counts)
 }
 
 // A Retry-After longer than the time left doesn't keep a request waiting

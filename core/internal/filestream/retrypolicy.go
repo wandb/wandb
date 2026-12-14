@@ -90,11 +90,10 @@ type unmarked404RetryKey struct{}
 // unmarked404Retry tracks the 404s without the response-origin header that a
 // single filestream request has received.
 //
-// It tracks two things separately. The streak is the current unbroken run of
-// unmarked 404s, which the deadline measures; any other response ends it. The
-// request totals cover every unmarked 404 the request retried, so the
-// request's outcome is reported, and describes the whole request, even if
-// another failure, like a 503, came between those 404s.
+// The streak is the current unbroken run of unmarked 404s. The deadline
+// measures it, and any other response ends it. firstRetryAt and unmarked404s
+// cover the whole request instead, so that the outcome telemetry describes
+// the whole request even if another failure, like a 503, came in between.
 //
 // It is used by one request in one goroutine, so it is not lock-protected.
 type unmarked404Retry struct {
@@ -107,7 +106,7 @@ type unmarked404Retry struct {
 	// make a network request. Its context ends at the streak's deadline.
 	allowed func(context.Context) bool
 
-	// deferred holds telemetry to record when the filestream finishes.
+	// deferred holds the deadline event until the filestream finishes.
 	deferred *deferredTelemetry
 
 	// streakStart is when the current unbroken run of unmarked 404s began.
@@ -121,8 +120,9 @@ type unmarked404Retry struct {
 	// don't reset it.
 	firstRetryAt time.Time
 
-	// retriedCount is the number of unmarked 404s the request has received.
-	retriedCount int
+	// unmarked404s counts the unmarked 404s the request retried, plus one
+	// that hit the deadline.
+	unmarked404s int
 }
 
 // withUnmarked404Retry returns a context in which RetryPolicy retries
@@ -132,7 +132,7 @@ type unmarked404Retry struct {
 // The deadline is measured from the first such 404 in an unbroken run of
 // them. Any other response, like a success or a 503, ends the run.
 //
-// Telemetry that must wait for the filestream to finish goes to deferred.
+// A deadline that runs out is reported through deferred.
 func withUnmarked404Retry(
 	ctx context.Context,
 	deadline time.Duration,
@@ -178,7 +178,7 @@ func (s *unmarked404Retry) shouldRetry(
 		!api.HasServerHeader(resp)
 
 	if !isUnmarked404 {
-		s.endStreak()
+		s.streakStart = time.Time{}
 		s.recordOutcome(ctx, resp)
 		return false
 	}
@@ -187,27 +187,24 @@ func (s *unmarked404Retry) shouldRetry(
 		return false
 	}
 
-	// Checked before counting, so that a 404 that isn't retried isn't counted.
-	// The deadline starts before the check, which may take time if it
-	// queries the server's features, and the check ends by the deadline. A
-	// check that finishes at the deadline doesn't start a streak.
-	var start time.Time
 	if s.streakStart.IsZero() {
-		start = time.Now()
+		// Start the deadline before the check, which may take time if it
+		// queries the server's features, and end the check by the deadline.
+		// A check that finishes at the deadline doesn't start a streak.
+		start := time.Now()
 		checkCtx, cancel := context.WithDeadline(ctx, start.Add(s.deadline))
 		allowed := s.allowed(checkCtx) && checkCtx.Err() == nil
 		cancel()
 		if !allowed {
 			return false
 		}
-	}
 
-	s.retriedCount++
-	if s.streakStart.IsZero() {
+		s.unmarked404s++
 		s.startStreak(start)
 		return true
 	}
 
+	s.unmarked404s++
 	if time.Since(s.streakStart) >= s.deadline {
 		s.recordDeadlineExceeded()
 		return false
@@ -217,34 +214,37 @@ func (s *unmarked404Retry) shouldRetry(
 }
 
 // startStreak starts a run of unmarked 404s at start, which starts the
-// deadline.
+// deadline, and logs it.
+//
+// The request's first run also sets firstRetryAt.
 func (s *unmarked404Retry) startStreak(start time.Time) {
 	s.streakStart = start
 
 	if s.firstRetryAt.IsZero() {
-		s.firstRetryAt = s.streakStart
-		s.logRetryStarted()
-	} else {
-		s.logStreakRestarted()
+		s.firstRetryAt = start
+		s.logger.Warn(
+			"filestream: got a 404 without the server's response-origin"+
+				" header, likely from a load balancer or proxy; retrying",
+			"header", api.ServerHeader,
+			"deadline", s.deadline)
+		return
 	}
+
+	s.logger.Warn(
+		"filestream: 404s without the server's response-origin header"+
+			" resumed after a different response; retrying with a new deadline",
+		"header", api.ServerHeader,
+		"deadline", s.deadline,
+		"since_first", time.Since(s.firstRetryAt),
+		"unmarked_404s", s.unmarked404s)
 }
 
-// endStreak ends the current run of unmarked 404s, if any, because the
-// request got a different response. This restarts the deadline.
-func (s *unmarked404Retry) endStreak() {
-	s.streakStart = time.Time{}
-}
-
-// recordOutcome reports how a request that retried unmarked 404s ended,
-// if resp ends it.
+// recordOutcome records a success or a server 404 after retried unmarked
+// 404s; both end the request.
 //
-// A success or a 404 from the server ends the request. A nil response is a
-// transport error, and other statuses are left to the default policy, which
-// retries or stops without an outcome here.
-//
-// A request whose context has ended records nothing: the default policy
-// checks the context first and fails the request with its error, even if
-// resp is a success.
+// Transport errors, other statuses and canceled requests record nothing.
+// The default policy fails a canceled request with ctx.Err(), even on a
+// success.
 func (s *unmarked404Retry) recordOutcome(
 	ctx context.Context,
 	resp *http.Response,
