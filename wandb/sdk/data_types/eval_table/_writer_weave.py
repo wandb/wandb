@@ -134,6 +134,7 @@ class WeaveWriter:
         self._unsupported_media_mode = unsupported_media_mode
 
     def bind_to_run(self, run: LocalRun, key: str) -> None:
+        # `CESWriter` uses `key` for its media paths.
         del key
 
         # Now that we have run context, initialize/validate Weave for this project.
