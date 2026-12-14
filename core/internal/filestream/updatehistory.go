@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/runhistory"
 )
@@ -16,6 +17,11 @@ type HistoryUpdate struct {
 }
 
 func (u *HistoryUpdate) Apply(ctx UpdateContext) error {
+	if ctx.typedHistory {
+		u.applyTyped(ctx)
+		return nil
+	}
+
 	applyTime := time.Now()
 
 	line, err := u.Row.ToExtendedJSON()
@@ -32,29 +38,9 @@ func (u *HistoryUpdate) Apply(ctx UpdateContext) error {
 		renderDuration,
 	)
 
-	// Override the default max line length if the user has set a custom value.
-	maxLineBytes := ctx.Settings.GetFileStreamMaxLineBytes()
-	if maxLineBytes == 0 {
-		maxLineBytes = defaultMaxFileLineBytes
-	}
-
-	if len(line) > int(maxLineBytes) {
-		// We consider this non-blocking. We'll upload a run with some missing
-		// data, but it's better than not uploading anything at all, as long
-		// as we inform the user.
-		ctx.Logger.CaptureWarn(
-			"filestream: run history line too long, skipping",
-			"len", len(line),
-			"max", maxLineBytes,
-		)
-		ctx.Printer.
-			AtMostEvery(time.Minute).
-			Warnf(
-				"Skipped uploading run.log() data that exceeded"+
-					" size limit (%d > %d).",
-				len(line),
-				maxLineBytes,
-			)
+	maxLineBytes := maxHistoryLineBytes(ctx)
+	if len(line) > maxLineBytes {
+		skipOversizedHistoryLine(ctx, len(line), maxLineBytes)
 	} else {
 		ctx.MakeRequest(&FileStreamRequest{
 			HistoryLines: []string{string(line)},
@@ -63,4 +49,57 @@ func (u *HistoryUpdate) Apply(ctx UpdateContext) error {
 	}
 
 	return nil
+}
+
+func (u *HistoryUpdate) applyTyped(ctx UpdateContext) {
+	start := time.Now()
+	row, err := metricsbatch.Prepare(u.Row)
+	ctx.Stats.RecordSegment(
+		context.Background(),
+		filestreamstats.SegmentUploadRender,
+		filestreamstats.StreamHistory,
+		time.Since(start),
+	)
+	if err != nil {
+		ctx.Logger.CaptureWarn("filestream: partially prepared typed history row", "error", err)
+	}
+
+	maxLineBytes := maxHistoryLineBytes(ctx)
+	if size := row.ProtoSizeBound(); size > maxLineBytes {
+		skipOversizedHistoryLine(ctx, size, maxLineBytes)
+		return
+	}
+
+	ctx.MakeRequest(&FileStreamRequest{
+		typedHistoryRows: []*metricsbatch.Row{row},
+	})
+	ctx.Stats.AddRow(u.Cells)
+}
+
+func maxHistoryLineBytes(ctx UpdateContext) int {
+	// Override the default max line length if the user has set a custom value.
+	maxLineBytes := ctx.Settings.GetFileStreamMaxLineBytes()
+	if maxLineBytes == 0 {
+		return defaultMaxFileLineBytes
+	}
+	return int(maxLineBytes)
+}
+
+func skipOversizedHistoryLine(ctx UpdateContext, lineBytes, maxLineBytes int) {
+	// We consider this non-blocking. We'll upload a run with some missing
+	// data, but it's better than not uploading anything at all, as long
+	// as we inform the user.
+	ctx.Logger.CaptureWarn(
+		"filestream: run history line too long, skipping",
+		"len", lineBytes,
+		"max", maxLineBytes,
+	)
+	ctx.Printer.
+		AtMostEvery(time.Minute).
+		Warnf(
+			"Skipped uploading run.log() data that exceeded"+
+				" size limit (%d > %d).",
+			lineBytes,
+			maxLineBytes,
+		)
 }

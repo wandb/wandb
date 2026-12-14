@@ -369,7 +369,7 @@ func (s *historyScan) followPage(w io.Writer, limit int) (idle bool, err error) 
 		}
 		if waited > 0 {
 			return true, s.writeObject(w, nil, false, true,
-				[]string{fmt.Sprintf("no writes for %v", waited.Round(time.Second))})
+				[]string{idleWarning(waited)})
 		}
 	}
 	rows, _, err := s.readPage(limit, 0)
