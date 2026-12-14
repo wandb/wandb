@@ -430,7 +430,7 @@ func sendUploadEvalTable(
 	t *testing.T,
 	x testFixtures,
 	msg *spb.UploadEvalTableRequest,
-) *spb.UploadEvalTableResponse {
+) *spb.ServerResponse {
 	t.Helper()
 	request, outputs := runworktest.SimpleRequest(t, "test-id")
 	x.Sender.SendRecord(&spb.Record{
@@ -440,29 +440,24 @@ func sendUploadEvalTable(
 			},
 		},
 	}, request)
-	output := <-outputs
-	return output.GetResultCommunicate().GetResponse().GetUploadEvalTableResponse()
+	return <-outputs
 }
 
-func TestSendUploadEvalTable_RespondsWithErrorOnFailure(t *testing.T) {
-	// The run isn't initialized.
+func TestSendUploadEvalTable_DoesNotRespondBeforeInit(t *testing.T) {
 	x := makeSender(t, gqlmock.NewMockClient())
 
-	response := sendUploadEvalTable(t, x, &spb.UploadEvalTableRequest{
+	output := sendUploadEvalTable(t, x, &spb.UploadEvalTableRequest{
 		Table: &spb.EvalTableData{Name: "t"},
 	})
 
-	require.NotNil(t, response)
-	assert.Equal(t, spb.ErrorInfo_UNKNOWN, response.GetError().GetCode())
-	assert.Contains(t, response.GetError().GetMessage(), "run not yet initialized")
-	assert.Empty(t, response.GetEvaluationVersionId())
+	assert.Equal(t, "No response.", output.GetErrorResponse().GetMessage())
 }
 
 func TestSendUploadEvalTable_RespondsWithUsageErrorForInvalidTable(t *testing.T) {
 	x := makeSenderWithFileStream(
 		t, gqlmock.NewMockClient(), filestreamtest.NewFakeFileStream())
 
-	response := sendUploadEvalTable(t, x, &spb.UploadEvalTableRequest{Table: &spb.EvalTableData{
+	output := sendUploadEvalTable(t, x, &spb.UploadEvalTableRequest{Table: &spb.EvalTableData{
 		Name: "t",
 		DatasetFields: []*spb.EvalTableField{
 			{Name: "a", ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_STRING},
@@ -474,7 +469,7 @@ func TestSendUploadEvalTable_RespondsWithUsageErrorForInvalidTable(t *testing.T)
 			Code:    spb.ErrorInfo_USAGE,
 			Message: `field "a" has unknown source SOURCE_UNSPECIFIED`,
 		},
-		response.GetError())
+		output.GetResultCommunicate().GetResponse().GetUploadEvalTableResponse().GetError())
 }
 
 func TestSendUseArtifact(t *testing.T) {
