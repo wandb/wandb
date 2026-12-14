@@ -1,11 +1,10 @@
 package filestream
 
 import (
-	"maps"
-	"reflect"
-	"slices"
+	"math"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wandb/simplejsonext"
 	"google.golang.org/protobuf/proto"
@@ -21,7 +20,6 @@ import (
 )
 
 func TestHistoryUpdateRowFormatParity(t *testing.T) {
-	const wideStep int64 = 1<<53 + 1
 	rows := []struct {
 		name  string
 		items []*spb.HistoryItem
@@ -43,75 +41,97 @@ func TestHistoryUpdateRowFormatParity(t *testing.T) {
 	for _, row := range rows {
 		rh := runhistory.New()
 		for _, item := range row.items {
-			require.True(
-				t,
-				rh.SetFromRecord(item) == nil,
-				"could not decode history item: %s",
-				row.name,
-			)
+			require.NoError(t, rh.SetFromRecord(item), row.name)
 		}
 		update := &HistoryUpdate{Row: rh, Cells: len(row.items)}
 		for _, useTyped := range []bool{false, true} {
 			var requests []*FileStreamRequest
 			ctx.typedHistory = useTyped
 			ctx.MakeRequest = func(req *FileStreamRequest) { requests = append(requests, req) }
-			require.True(
-				t,
-				update.Apply(ctx) == nil,
-				"could not apply history update: %s",
-				row.name,
-			)
-			require.Equal(t, 1, len(requests), "%s", row.name)
+			require.NoError(t, update.Apply(ctx), row.name)
+			require.Len(t, requests, 1, row.name)
 			req := requests[0]
 			if useTyped {
-				require.Equal(t, 0, len(req.HistoryLines), "%s: JSONL line count", row.name)
-				require.Equal(t, 1, len(req.typedHistoryRows), "%s: typed row count", row.name)
-				typed = append(typed, req.typedHistoryRows[0])
+				require.Empty(t, req.HistoryLines, row.name)
+				require.NotNil(t, req.TypedHistory, row.name)
+				require.True(t, req.TypedHistory.HasMore(), row.name)
+				popped, _ := req.TypedHistory.Pop(1024)
+				require.False(t, req.TypedHistory.HasMore(), row.name)
+				require.Len(t, popped, 1, row.name)
+				typed = append(typed, popped[0])
 			} else {
-				require.Equal(t, 0, len(req.typedHistoryRows), "%s: typed row count", row.name)
-				require.Equal(t, 1, len(req.HistoryLines), "%s: JSONL line count", row.name)
+				require.Nil(t, req.TypedHistory, row.name)
+				require.Len(t, req.HistoryLines, 1, row.name)
 				decoded, err := simplejsonext.UnmarshalObjectString(req.HistoryLines[0])
-				require.True(t, err == nil, "could not decode JSONL row: %s", row.name)
+				require.NoError(t, err, row.name)
 				jsonl = append(jsonl, decoded)
 			}
 		}
 	}
-	wire, err := proto.Marshal(metricsbatch.Build(typed))
+
+	require.Equal(t, int64(1<<53+1), jsonl[0]["_step"])
+	assert.Equal(t, jsonl, decodeBatchRows(t, metricsbatch.Build(typed)))
+}
+
+// decodeBatchRows decodes a MetricsBatch into one map per row, spelled as
+// JSONL decodes: an integral float becomes an integer.
+func decodeBatchRows(t *testing.T, batch *filestreamv1.MetricsBatch) []map[string]any {
+	t.Helper()
+	wire, err := proto.Marshal(batch)
 	require.NoError(t, err)
-	batch := &filestreamv1.MetricsBatch{}
+	batch = &filestreamv1.MetricsBatch{}
 	require.NoError(t, proto.Unmarshal(wire, batch))
 
-	require.True(t, batch.SeqKey == "_step", "unexpected sequence column name")
-	require.Equal(t, []bool{true, false, false}, batch.HasSeq)
-	require.Equal(t, len(rows), len(batch.Seqs))
-	require.True(t, batch.Seqs[0] == wideStep, "wide sequence value changed")
-	require.Equal(t, []uint32{2, 2, 3}, batch.RowEnds)
-	require.True(t, slices.Equal(batch.Keys, []string{"metric", "nested"}), "unexpected dictionary")
-	require.Equal(t, []uint32{0, 1, 0}, batch.CellKeys)
-	require.Equal(t, []filestreamv1.MetricsBatch_Kind{
-		filestreamv1.MetricsBatch_KIND_INT,
-		filestreamv1.MetricsBatch_KIND_JSON,
-		filestreamv1.MetricsBatch_KIND_FLOAT,
-	}, batch.CellKinds)
-	require.Equal(t, 1, len(batch.Ints))
-	require.Equal(t, 1, len(batch.Jsons))
-	require.Equal(t, 1, len(batch.Floats))
-
-	nested, err := simplejsonext.UnmarshalString(batch.Jsons[0])
-	require.True(t, err == nil, "could not decode typed JSON cell")
-	wantRows := []map[string]any{
-		{"_step": batch.Seqs[0], "metric": batch.Ints[0], "nested": nested},
-		{},
-		{"metric": int64(1)}, // JSONL decodes the integral float as an integer.
+	var next [filestreamv1.MetricsBatch_KIND_JSON + 1]int
+	rows := make([]map[string]any, len(batch.RowEnds))
+	cell := 0
+	for i, end := range batch.RowEnds {
+		set := func(key string, value any) {
+			if rows[i] == nil {
+				rows[i] = map[string]any{}
+			}
+			rows[i][key] = value
+		}
+		if batch.HasSeq[i] {
+			set(batch.SeqKey, batch.Seqs[i])
+		}
+		for ; cell < int(end); cell++ {
+			kind := batch.CellKinds[cell]
+			set(batch.Keys[batch.CellKeys[cell]], decodeBatchCell(t, batch, kind, next[kind]))
+			next[kind]++
+		}
 	}
-	require.True(t, batch.Floats[0] == 1.0, "typed integral float changed")
-	for i, want := range wantRows {
-		require.True(
-			t,
-			maps.EqualFunc(want, jsonl[i], reflect.DeepEqual),
-			"unexpected JSONL row at index %d",
-			i,
-		)
+	return rows
+}
+
+func decodeBatchCell(
+	t *testing.T,
+	batch *filestreamv1.MetricsBatch,
+	kind filestreamv1.MetricsBatch_Kind,
+	n int,
+) any {
+	t.Helper()
+	switch kind {
+	case filestreamv1.MetricsBatch_KIND_FLOAT:
+		if f := batch.Floats[n]; f == math.Trunc(f) && math.Abs(f) < 1<<63 {
+			return int64(f)
+		}
+		return batch.Floats[n]
+	case filestreamv1.MetricsBatch_KIND_INT:
+		return batch.Ints[n]
+	case filestreamv1.MetricsBatch_KIND_BOOL:
+		return batch.Bools[n]
+	case filestreamv1.MetricsBatch_KIND_STRING:
+		return batch.Strings[n]
+	case filestreamv1.MetricsBatch_KIND_JSON:
+		value, err := simplejsonext.UnmarshalString(batch.Jsons[n])
+		require.NoError(t, err)
+		return value
+	case filestreamv1.MetricsBatch_KIND_NULL:
+		return nil
+	default:
+		require.Fail(t, "unexpected cell kind", kind.String())
+		return nil
 	}
 }
 
