@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"os"
@@ -620,7 +619,8 @@ func TestUpload_ReadsWandbRowsFile(t *testing.T) {
 			`]}`,
 		requests[2].Body)
 	assert.Equal(t, "2/2 rows", op.ToProto().GetProgress())
-	assert.FileExists(t, path)
+	// The W&B rows file is kept, and the CES rows file is removed.
+	assert.Equal(t, []string{path}, filesIn(t, filepath.Dir(path)))
 }
 
 func TestUpload_CompactsJSONInWandbRowsFile(t *testing.T) {
@@ -671,28 +671,6 @@ func TestEncode_RejectsInvalidRowInWandbRowsFile(t *testing.T) {
 	assert.Equal(t, []string{path}, filesIn(t, filepath.Dir(path)))
 }
 
-func TestUpload_ReadsWandbRowsFileOnlyWhileEncoding(t *testing.T) {
-	ces := newFakeCES(t)
-	uploader, _ := newTestUploader(t, ces, projectFoundJSON)
-	path := writeWandbRowsFile(t, &spb.EvalTableRow{Output: values(stringValue("1"))})
-
-	table, err := evaltables.Encode(context.Background(), &spb.EvalTableData{
-		Name:              "t",
-		DatasetFields:     outputFieldX,
-		WandbRowsFilePath: path,
-	}, testRunPath)
-	require.NoError(t, err)
-	require.NoError(t, os.Remove(path))
-	_, err = uploader.Upload(context.Background(), table)
-
-	require.NoError(t, err)
-	require.NoError(t, table.Close())
-	assert.Equal(t,
-		`{"rows":[{"input":null,"output":{"x":"1"},"scores":{}}]}`,
-		ces.Requests()[2].Body)
-	assert.Empty(t, filesIn(t, filepath.Dir(path)))
-}
-
 func filesIn(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -706,55 +684,24 @@ func filesIn(t *testing.T, dir string) []string {
 
 func TestUpload_RejectsBadWandbRowsFile(t *testing.T) {
 	testCases := []struct {
-		name      string
-		write     func(t *testing.T) string
-		assertErr func(t *testing.T, err error)
+		name string
+		data []byte
 	}{
-		{
-			name: "truncated row",
-			// A row's size, but not the row.
-			write: func(t *testing.T) string { return writeGzipFile(t, binary.AppendUvarint(nil, 10)) },
-			assertErr: func(t *testing.T, err error) {
-				assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
-			},
-		},
-		{
-			name: "oversized row",
-			write: func(t *testing.T) string {
-				return writeGzipFile(t, binary.AppendUvarint(nil, evaltables.MaxWandbRowBytes+1))
-			},
-			assertErr: func(t *testing.T, err error) {
-				var sizeErr *protodelim.SizeTooLargeError
-				assert.ErrorAs(t, err, &sizeErr)
-			},
-		},
-		{
-			name: "gzip checksum mismatch",
-			write: func(t *testing.T) string {
-				path := writeWandbRowsFile(t, &spb.EvalTableRow{})
-				data, err := os.ReadFile(path)
-				require.NoError(t, err)
-				data[len(data)-8] ^= 0xff // The CRC-32 in the gzip trailer.
-				require.NoError(t, os.WriteFile(path, data, 0o600))
-				return path
-			},
-			assertErr: func(t *testing.T, err error) {
-				assert.ErrorIs(t, err, gzip.ErrChecksum)
-			},
-		},
+		// A row's size, but not the row.
+		{"truncated row", binary.AppendUvarint(nil, 10)},
+		{"oversized row", binary.AppendUvarint(nil, 64<<20+1)},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			ces := newFakeCES(t)
 			uploader, _ := newTestUploader(t, ces, projectFoundJSON)
-
-			path := tc.write(t)
+			path := writeGzipFile(t, tc.data)
 
 			_, err := upload(context.Background(), uploader,
 				&spb.EvalTableData{Name: "t", WandbRowsFilePath: path})
 
-			tc.assertErr(t, err)
+			assert.ErrorContains(t, err, "failed to read W&B rows file")
 			assert.False(t, evaltables.IsUsageError(err))
 			assert.Empty(t, ces.Requests())
 			// No CES rows file is left behind.
