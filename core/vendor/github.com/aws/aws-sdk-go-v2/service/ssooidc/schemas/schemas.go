@@ -7,656 +7,585 @@ import (
 	smithytraits "github.com/aws/smithy-go/traits"
 )
 
-var (
-	eCreateToken                                              smithy.SchemaExtensions
-	eCreateTokenWithIAM                                       smithy.SchemaExtensions
-	eRegisterClient                                           smithy.SchemaExtensions
-	eStartDeviceAuthorization                                 smithy.SchemaExtensions
-	e_AWSSSOOIDCService                                       smithy.SchemaExtensions
-	eAccessDeniedException                                    smithy.SchemaExtensions
-	eAccessDeniedException_error                              smithy.SchemaExtensions
-	eAccessDeniedException_reason                             smithy.SchemaExtensions
-	eAccessDeniedException_error_description                  smithy.SchemaExtensions
-	eAccessDeniedExceptionReason                              smithy.SchemaExtensions
-	eAccessDeniedExceptionReason_KMS_ACCESS_DENIED            smithy.SchemaExtensions
-	e_AccessToken                                             smithy.SchemaExtensions
-	e_ArnType                                                 smithy.SchemaExtensions
-	e_Assertion                                               smithy.SchemaExtensions
-	e_AuthCode                                                smithy.SchemaExtensions
-	eAuthorizationPendingException                            smithy.SchemaExtensions
-	eAuthorizationPendingException_error                      smithy.SchemaExtensions
-	eAuthorizationPendingException_error_description          smithy.SchemaExtensions
-	eAwsAdditionalDetails                                     smithy.SchemaExtensions
-	eAwsAdditionalDetails_identityContext                     smithy.SchemaExtensions
-	e_ClientId                                                smithy.SchemaExtensions
-	e_ClientName                                              smithy.SchemaExtensions
-	e_ClientSecret                                            smithy.SchemaExtensions
-	e_ClientType                                              smithy.SchemaExtensions
-	e_CodeVerifier                                            smithy.SchemaExtensions
-	e_DeviceCode                                              smithy.SchemaExtensions
-	e_Error                                                   smithy.SchemaExtensions
-	e_ErrorDescription                                        smithy.SchemaExtensions
-	e_ExpirationInSeconds                                     smithy.SchemaExtensions
-	eExpiredTokenException                                    smithy.SchemaExtensions
-	eExpiredTokenException_error                              smithy.SchemaExtensions
-	eExpiredTokenException_error_description                  smithy.SchemaExtensions
-	e_GrantType                                               smithy.SchemaExtensions
-	e_GrantTypes                                              smithy.SchemaExtensions
-	e_GrantTypes_member                                       smithy.SchemaExtensions
-	e_IdentityContext                                         smithy.SchemaExtensions
-	e_IdToken                                                 smithy.SchemaExtensions
-	eInternalServerException                                  smithy.SchemaExtensions
-	eInternalServerException_error                            smithy.SchemaExtensions
-	eInternalServerException_error_description                smithy.SchemaExtensions
-	e_IntervalInSeconds                                       smithy.SchemaExtensions
-	eInvalidClientException                                   smithy.SchemaExtensions
-	eInvalidClientException_error                             smithy.SchemaExtensions
-	eInvalidClientException_error_description                 smithy.SchemaExtensions
-	eInvalidClientMetadataException                           smithy.SchemaExtensions
-	eInvalidClientMetadataException_error                     smithy.SchemaExtensions
-	eInvalidClientMetadataException_error_description         smithy.SchemaExtensions
-	eInvalidGrantException                                    smithy.SchemaExtensions
-	eInvalidGrantException_error                              smithy.SchemaExtensions
-	eInvalidGrantException_error_description                  smithy.SchemaExtensions
-	eInvalidRedirectUriException                              smithy.SchemaExtensions
-	eInvalidRedirectUriException_error                        smithy.SchemaExtensions
-	eInvalidRedirectUriException_error_description            smithy.SchemaExtensions
-	eInvalidRequestException                                  smithy.SchemaExtensions
-	eInvalidRequestException_error                            smithy.SchemaExtensions
-	eInvalidRequestException_reason                           smithy.SchemaExtensions
-	eInvalidRequestException_error_description                smithy.SchemaExtensions
-	eInvalidRequestExceptionReason                            smithy.SchemaExtensions
-	eInvalidRequestExceptionReason_KMS_KEY_NOT_FOUND          smithy.SchemaExtensions
-	eInvalidRequestExceptionReason_KMS_INVALID_KEY_USAGE      smithy.SchemaExtensions
-	eInvalidRequestExceptionReason_KMS_INVALID_STATE          smithy.SchemaExtensions
-	eInvalidRequestExceptionReason_KMS_DISABLED_KEY           smithy.SchemaExtensions
-	eInvalidRequestRegionException                            smithy.SchemaExtensions
-	eInvalidRequestRegionException_error                      smithy.SchemaExtensions
-	eInvalidRequestRegionException_error_description          smithy.SchemaExtensions
-	eInvalidRequestRegionException_endpoint                   smithy.SchemaExtensions
-	eInvalidRequestRegionException_region                     smithy.SchemaExtensions
-	eInvalidScopeException                                    smithy.SchemaExtensions
-	eInvalidScopeException_error                              smithy.SchemaExtensions
-	eInvalidScopeException_error_description                  smithy.SchemaExtensions
-	e_Location                                                smithy.SchemaExtensions
-	e_LongTimeStampType                                       smithy.SchemaExtensions
-	e_RedirectUris                                            smithy.SchemaExtensions
-	e_RedirectUris_member                                     smithy.SchemaExtensions
-	e_RefreshToken                                            smithy.SchemaExtensions
-	e_Region                                                  smithy.SchemaExtensions
-	e_Scope                                                   smithy.SchemaExtensions
-	e_Scopes                                                  smithy.SchemaExtensions
-	e_Scopes_member                                           smithy.SchemaExtensions
-	eSlowDownException                                        smithy.SchemaExtensions
-	eSlowDownException_error                                  smithy.SchemaExtensions
-	eSlowDownException_error_description                      smithy.SchemaExtensions
-	e_SubjectToken                                            smithy.SchemaExtensions
-	e_TokenType                                               smithy.SchemaExtensions
-	e_TokenTypeURI                                            smithy.SchemaExtensions
-	eUnauthorizedClientException                              smithy.SchemaExtensions
-	eUnauthorizedClientException_error                        smithy.SchemaExtensions
-	eUnauthorizedClientException_error_description            smithy.SchemaExtensions
-	eUnsupportedGrantTypeException                            smithy.SchemaExtensions
-	eUnsupportedGrantTypeException_error                      smithy.SchemaExtensions
-	eUnsupportedGrantTypeException_error_description          smithy.SchemaExtensions
-	e_URI                                                     smithy.SchemaExtensions
-	e_UserCode                                                smithy.SchemaExtensions
-	eCreateTokenRequest                                       smithy.SchemaExtensions
-	eCreateTokenRequest_clientId                              smithy.SchemaExtensions
-	eCreateTokenRequest_clientSecret                          smithy.SchemaExtensions
-	eCreateTokenRequest_grantType                             smithy.SchemaExtensions
-	eCreateTokenRequest_deviceCode                            smithy.SchemaExtensions
-	eCreateTokenRequest_code                                  smithy.SchemaExtensions
-	eCreateTokenRequest_refreshToken                          smithy.SchemaExtensions
-	eCreateTokenRequest_scope                                 smithy.SchemaExtensions
-	eCreateTokenRequest_redirectUri                           smithy.SchemaExtensions
-	eCreateTokenRequest_codeVerifier                          smithy.SchemaExtensions
-	eCreateTokenResponse                                      smithy.SchemaExtensions
-	eCreateTokenResponse_accessToken                          smithy.SchemaExtensions
-	eCreateTokenResponse_tokenType                            smithy.SchemaExtensions
-	eCreateTokenResponse_expiresIn                            smithy.SchemaExtensions
-	eCreateTokenResponse_refreshToken                         smithy.SchemaExtensions
-	eCreateTokenResponse_idToken                              smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest                                smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest_clientId                       smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest_grantType                      smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest_code                           smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest_refreshToken                   smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest_assertion                      smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest_scope                          smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest_redirectUri                    smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest_subjectToken                   smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest_subjectTokenType               smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest_requestedTokenType             smithy.SchemaExtensions
-	eCreateTokenWithIAMRequest_codeVerifier                   smithy.SchemaExtensions
-	eCreateTokenWithIAMResponse                               smithy.SchemaExtensions
-	eCreateTokenWithIAMResponse_accessToken                   smithy.SchemaExtensions
-	eCreateTokenWithIAMResponse_tokenType                     smithy.SchemaExtensions
-	eCreateTokenWithIAMResponse_expiresIn                     smithy.SchemaExtensions
-	eCreateTokenWithIAMResponse_refreshToken                  smithy.SchemaExtensions
-	eCreateTokenWithIAMResponse_idToken                       smithy.SchemaExtensions
-	eCreateTokenWithIAMResponse_issuedTokenType               smithy.SchemaExtensions
-	eCreateTokenWithIAMResponse_scope                         smithy.SchemaExtensions
-	eCreateTokenWithIAMResponse_awsAdditionalDetails          smithy.SchemaExtensions
-	eRegisterClientRequest                                    smithy.SchemaExtensions
-	eRegisterClientRequest_clientName                         smithy.SchemaExtensions
-	eRegisterClientRequest_clientType                         smithy.SchemaExtensions
-	eRegisterClientRequest_scopes                             smithy.SchemaExtensions
-	eRegisterClientRequest_redirectUris                       smithy.SchemaExtensions
-	eRegisterClientRequest_grantTypes                         smithy.SchemaExtensions
-	eRegisterClientRequest_issuerUrl                          smithy.SchemaExtensions
-	eRegisterClientRequest_entitledApplicationArn             smithy.SchemaExtensions
-	eRegisterClientResponse                                   smithy.SchemaExtensions
-	eRegisterClientResponse_clientId                          smithy.SchemaExtensions
-	eRegisterClientResponse_clientSecret                      smithy.SchemaExtensions
-	eRegisterClientResponse_clientIdIssuedAt                  smithy.SchemaExtensions
-	eRegisterClientResponse_clientSecretExpiresAt             smithy.SchemaExtensions
-	eRegisterClientResponse_authorizationEndpoint             smithy.SchemaExtensions
-	eRegisterClientResponse_tokenEndpoint                     smithy.SchemaExtensions
-	eStartDeviceAuthorizationRequest                          smithy.SchemaExtensions
-	eStartDeviceAuthorizationRequest_clientId                 smithy.SchemaExtensions
-	eStartDeviceAuthorizationRequest_clientSecret             smithy.SchemaExtensions
-	eStartDeviceAuthorizationRequest_startUrl                 smithy.SchemaExtensions
-	eStartDeviceAuthorizationResponse                         smithy.SchemaExtensions
-	eStartDeviceAuthorizationResponse_deviceCode              smithy.SchemaExtensions
-	eStartDeviceAuthorizationResponse_userCode                smithy.SchemaExtensions
-	eStartDeviceAuthorizationResponse_verificationUri         smithy.SchemaExtensions
-	eStartDeviceAuthorizationResponse_verificationUriComplete smithy.SchemaExtensions
-	eStartDeviceAuthorizationResponse_expiresIn               smithy.SchemaExtensions
-	eStartDeviceAuthorizationResponse_interval                smithy.SchemaExtensions
+const ns = "com.amazonaws.ssooidc"
+
+const (
+	ke = smithy.ShapeTypeEnum
+	ki = smithy.ShapeTypeInteger
+	kL = smithy.ShapeTypeList
+	kl = smithy.ShapeTypeLong
+	kO = smithy.ShapeTypeOperation
+	kV = smithy.ShapeTypeService
+	ks = smithy.ShapeTypeString
+	kT = smithy.ShapeTypeStructure
 )
 
-var (
-	iCreateToken                      = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "CreateToken"}
-	iCreateTokenWithIAM               = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "CreateTokenWithIAM"}
-	iRegisterClient                   = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "RegisterClient"}
-	iStartDeviceAuthorization         = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "StartDeviceAuthorization"}
-	i_AWSSSOOIDCService               = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "AWSSSOOIDCService"}
-	iAccessDeniedException            = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "AccessDeniedException"}
-	iAccessDeniedExceptionReason      = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "AccessDeniedExceptionReason"}
-	i_AccessToken                     = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "AccessToken"}
-	i_ArnType                         = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "ArnType"}
-	i_Assertion                       = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "Assertion"}
-	i_AuthCode                        = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "AuthCode"}
-	iAuthorizationPendingException    = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "AuthorizationPendingException"}
-	iAwsAdditionalDetails             = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "AwsAdditionalDetails"}
-	i_ClientId                        = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "ClientId"}
-	i_ClientName                      = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "ClientName"}
-	i_ClientSecret                    = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "ClientSecret"}
-	i_ClientType                      = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "ClientType"}
-	i_CodeVerifier                    = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "CodeVerifier"}
-	i_DeviceCode                      = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "DeviceCode"}
-	i_Error                           = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "Error"}
-	i_ErrorDescription                = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "ErrorDescription"}
-	i_ExpirationInSeconds             = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "ExpirationInSeconds"}
-	iExpiredTokenException            = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "ExpiredTokenException"}
-	i_GrantType                       = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "GrantType"}
-	i_GrantTypes                      = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "GrantTypes"}
-	i_IdentityContext                 = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "IdentityContext"}
-	i_IdToken                         = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "IdToken"}
-	iInternalServerException          = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "InternalServerException"}
-	i_IntervalInSeconds               = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "IntervalInSeconds"}
-	iInvalidClientException           = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "InvalidClientException"}
-	iInvalidClientMetadataException   = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "InvalidClientMetadataException"}
-	iInvalidGrantException            = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "InvalidGrantException"}
-	iInvalidRedirectUriException      = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "InvalidRedirectUriException"}
-	iInvalidRequestException          = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "InvalidRequestException"}
-	iInvalidRequestExceptionReason    = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "InvalidRequestExceptionReason"}
-	iInvalidRequestRegionException    = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "InvalidRequestRegionException"}
-	iInvalidScopeException            = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "InvalidScopeException"}
-	i_Location                        = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "Location"}
-	i_LongTimeStampType               = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "LongTimeStampType"}
-	i_RedirectUris                    = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "RedirectUris"}
-	i_RefreshToken                    = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "RefreshToken"}
-	i_Region                          = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "Region"}
-	i_Scope                           = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "Scope"}
-	i_Scopes                          = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "Scopes"}
-	iSlowDownException                = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "SlowDownException"}
-	i_SubjectToken                    = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "SubjectToken"}
-	i_TokenType                       = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "TokenType"}
-	i_TokenTypeURI                    = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "TokenTypeURI"}
-	iUnauthorizedClientException      = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "UnauthorizedClientException"}
-	iUnsupportedGrantTypeException    = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "UnsupportedGrantTypeException"}
-	i_URI                             = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "URI"}
-	i_UserCode                        = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "UserCode"}
-	iCreateTokenRequest               = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "CreateTokenRequest"}
-	iCreateTokenResponse              = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "CreateTokenResponse"}
-	iCreateTokenWithIAMRequest        = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "CreateTokenWithIAMRequest"}
-	iCreateTokenWithIAMResponse       = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "CreateTokenWithIAMResponse"}
-	iRegisterClientRequest            = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "RegisterClientRequest"}
-	iRegisterClientResponse           = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "RegisterClientResponse"}
-	iStartDeviceAuthorizationRequest  = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "StartDeviceAuthorizationRequest"}
-	iStartDeviceAuthorizationResponse = smithy.ShapeName{Namespace: "com.amazonaws.ssooidc", Name: "StartDeviceAuthorizationResponse"}
-	pUnit                             = smithy.ShapeName{Namespace: "smithy.api", Name: "Unit"}
-)
+func n(name string) smithy.ShapeName { return smithy.ShapeName{Namespace: ns, Name: name} }
+func p(name string) smithy.ShapeName { return smithy.ShapeName{Namespace: "smithy.api", Name: name} }
 
-var t0 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "POST",
+func s(id *smithy.ShapeName, ms *smithy.SchemaMembers, ts *smithy.TraitSet, t smithy.ShapeType, e *smithy.SchemaExtensions) smithy.Schema {
+	return smithy.NewStaticSchema(smithy.StaticSchema{ID: id, Members: ms, Traits: ts, Type: t, Ext: e})
+}
+
+func f(member string, id *smithy.ShapeName, ms *smithy.SchemaMembers, ts *smithy.TraitSet, t smithy.ShapeType, e *smithy.SchemaExtensions) smithy.Schema {
+	return smithy.NewStaticSchema(smithy.StaticSchema{Member: member, ID: id, Members: ms, Traits: ts, Type: t, Ext: e})
+}
+
+func l(list ...*smithy.Schema) smithy.SchemaMembers { return smithy.SchemaMembers{List: list} }
+func lh(h *smithy.MemberHash, list ...*smithy.Schema) smithy.SchemaMembers {
+	return smithy.SchemaMembers{List: list, Hash: h}
+}
+
+var eCJs1,
+	erzlW,
+	ePbgV,
+	e9Efc,
+	eHMY0,
+	erhKV, eG8cx, eJlvb, erliM,
+	eL5m1, e58v9,
+	eRyem,
+	eUcDb,
+	eRn3b,
+	eyV7K,
+	eF9bv, edR3Y, e83K2,
+	e5jqD, eUYe7,
+	eMLTc,
+	eEEHX,
+	eZJia,
+	eqW06,
+	eiIa1,
+	eiOFV,
+	ePEPR,
+	eEE6P,
+	eDhuP,
+	esqvO, eJufj, eCcoZ,
+	e2Em5,
+	eBoss, eCYpk,
+	eoThR,
+	eeNMM,
+	ew1MU, el2jA, eC2Wg,
+	eEOO4,
+	eB5F2, elAGj, eokJO,
+	ehdLo, eOvZk, eIEL1,
+	e6c1p, enyEU, eJtqo,
+	ezUeY, ea1dh, e3F03,
+	eZR0K, eTpUK, e1mD9, egSX3,
+	eV9o7, ecvnD, ehcxO, eg0gu, eYPUh,
+	eClRM, elbXC, eKxEz, eoOCF, ehiJS,
+	ekQGS, eD397, eVdoi,
+	eL9j0,
+	epMY6,
+	eV5W9, epOh9,
+	e2u7f,
+	esvEb,
+	evZO5,
+	eQVJ9, eiCi3,
+	eWzNY, e8CuV, eaUGr,
+	eW4wf,
+	etFP1,
+	eEcYt,
+	eQAZw, eDo3z, eSYci,
+	eWDnB, epCEV, eYH6w,
+	ePrAY,
+	eNoPK,
+	e68er, eOclI, eb2ZB, ehJfw, e7vxy, eFQwM, evnmu, epEwD, eWiBs, exnoJ,
+	edJdR, eg5El, eFI2P, eomd4, ex8rm, emFM4,
+	eNNGd, eaMot, ehITa, eTbSA, eup7f, eOLiw, eWVqq, eHpWt, ey5I9, eIxeN, emFN1, e97eu,
+	ecbog, eodfF, eJKoM, e2g3m, emHa0, eYsy6, enPCj, e7o1n, eatqU,
+	ezydp, eCR3u, e44Gf, e8eRV, ez1Yn, eZ7NX, ejSP0, e22cF,
+	e1AMA, efT7b, e0rU5, eTdnV, eOMk5, eK7IC, eeQBl,
+	eDwKP, eSPvF, eLscG, eibr5,
+	emtfw, eVQgQ, enx4N, esGSk, eBa8p, e3iuD, ePLqp smithy.SchemaExtensions
+
+var iCJs1 = n("CreateToken")
+var irzlW = n("CreateTokenWithIAM")
+var iPbgV = n("RegisterClient")
+var i9Efc = n("StartDeviceAuthorization")
+var iHMY0 = n("AWSSSOOIDCService")
+var irhKV = n("AccessDeniedException")
+var iL5m1 = n("AccessDeniedExceptionReason")
+var iRyem = n("AccessToken")
+var iUcDb = n("ArnType")
+var iRn3b = n("Assertion")
+var iyV7K = n("AuthCode")
+var iF9bv = n("AuthorizationPendingException")
+var i5jqD = n("AwsAdditionalDetails")
+var iMLTc = n("ClientId")
+var iEEHX = n("ClientName")
+var iZJia = n("ClientSecret")
+var iqW06 = n("ClientType")
+var iiIa1 = n("CodeVerifier")
+var iiOFV = n("DeviceCode")
+var iPEPR = n("Error")
+var iEE6P = n("ErrorDescription")
+var iDhuP = n("ExpirationInSeconds")
+var isqvO = n("ExpiredTokenException")
+var i2Em5 = n("GrantType")
+var iBoss = n("GrantTypes")
+var ioThR = n("IdentityContext")
+var ieNMM = n("IdToken")
+var iw1MU = n("InternalServerException")
+var iEOO4 = n("IntervalInSeconds")
+var iB5F2 = n("InvalidClientException")
+var ihdLo = n("InvalidClientMetadataException")
+var i6c1p = n("InvalidGrantException")
+var izUeY = n("InvalidRedirectUriException")
+var iZR0K = n("InvalidRequestException")
+var iV9o7 = n("InvalidRequestExceptionReason")
+var iClRM = n("InvalidRequestRegionException")
+var ikQGS = n("InvalidScopeException")
+var iL9j0 = n("Location")
+var ipMY6 = n("LongTimeStampType")
+var iV5W9 = n("RedirectUris")
+var i2u7f = n("RefreshToken")
+var isvEb = n("Region")
+var ivZO5 = n("Scope")
+var iQVJ9 = n("Scopes")
+var iWzNY = n("SlowDownException")
+var iW4wf = n("SubjectToken")
+var itFP1 = n("TokenType")
+var iEcYt = n("TokenTypeURI")
+var iQAZw = n("UnauthorizedClientException")
+var iWDnB = n("UnsupportedGrantTypeException")
+var iPrAY = n("URI")
+var iNoPK = n("UserCode")
+var i68er = n("CreateTokenRequest")
+var idJdR = n("CreateTokenResponse")
+var iNNGd = n("CreateTokenWithIAMRequest")
+var icbog = n("CreateTokenWithIAMResponse")
+var izydp = n("RegisterClientRequest")
+var i1AMA = n("RegisterClientResponse")
+var iDwKP = n("StartDeviceAuthorizationRequest")
+var imtfw = n("StartDeviceAuthorizationResponse")
+var pUnit = p("Unit")
+
+var t1 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "POST",
 	URI:  "/token",
 	Code: 200}}, DirectMask: 0x2}
-var t1 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "POST",
+var t2 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "POST",
 	URI:  "/token?aws_iam=t",
 	Code: 200}}, DirectMask: 0x2}
-var t2 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "POST",
+var t3 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "POST",
 	URI:  "/client/register",
 	Code: 200}}, DirectMask: 0x2}
-var t3 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "POST",
+var t4 = smithy.TraitSet{Indexed: []smithy.Trait{nil, &smithytraits.HTTP{Method: "POST",
 	URI:  "/device_authorization",
 	Code: 200}}, DirectMask: 0x2}
-var t4 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x40}
-var t5 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.Sensitive{}}, DirectMask: 0x100}
-var t6 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 500}}, Other: []smithy.Trait{&smithytraits.Error{Type: "server"}}, DirectMask: 0x40}
-var t7 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 401}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x40}
-var t8 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.Sensitive{}}}
+var t5 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 400}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x40}
+var t6 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.Sensitive{}}, DirectMask: 0x100}
+var t7 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 500}}, Other: []smithy.Trait{&smithytraits.Error{Type: "server"}}, DirectMask: 0x40}
+var t8 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, &smithytraits.HTTPError{Code: 401}}, Other: []smithy.Trait{&smithytraits.Error{Type: "client"}}, DirectMask: 0x40}
+var t9 = smithy.TraitSet{Indexed: []smithy.Trait{nil, nil, nil, nil, nil, nil, nil, nil, &smithytraits.Sensitive{}}}
 
-var mAccessDeniedException = smithy.SchemaMembers{List: []*smithy.Schema{&sAccessDeniedException_error, &sAccessDeniedException_reason, &sAccessDeniedException_error_description}}
-var mAccessDeniedExceptionReason = smithy.SchemaMembers{List: []*smithy.Schema{&sAccessDeniedExceptionReason_KMS_ACCESS_DENIED}}
-var mAuthorizationPendingException = smithy.SchemaMembers{List: []*smithy.Schema{&sAuthorizationPendingException_error, &sAuthorizationPendingException_error_description}}
-var mAwsAdditionalDetails = smithy.SchemaMembers{List: []*smithy.Schema{&sAwsAdditionalDetails_identityContext}}
-var mExpiredTokenException = smithy.SchemaMembers{List: []*smithy.Schema{&sExpiredTokenException_error, &sExpiredTokenException_error_description}}
-var m_GrantTypes = smithy.SchemaMembers{List: []*smithy.Schema{&s_GrantTypes_member}}
-var mInternalServerException = smithy.SchemaMembers{List: []*smithy.Schema{&sInternalServerException_error, &sInternalServerException_error_description}}
-var mInvalidClientException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidClientException_error, &sInvalidClientException_error_description}}
-var mInvalidClientMetadataException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidClientMetadataException_error, &sInvalidClientMetadataException_error_description}}
-var mInvalidGrantException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidGrantException_error, &sInvalidGrantException_error_description}}
-var mInvalidRedirectUriException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidRedirectUriException_error, &sInvalidRedirectUriException_error_description}}
-var mInvalidRequestException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidRequestException_error, &sInvalidRequestException_reason, &sInvalidRequestException_error_description}}
-var mInvalidRequestExceptionReason = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidRequestExceptionReason_KMS_KEY_NOT_FOUND, &sInvalidRequestExceptionReason_KMS_INVALID_KEY_USAGE, &sInvalidRequestExceptionReason_KMS_INVALID_STATE, &sInvalidRequestExceptionReason_KMS_DISABLED_KEY}}
-var mInvalidRequestRegionException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidRequestRegionException_error, &sInvalidRequestRegionException_error_description, &sInvalidRequestRegionException_endpoint, &sInvalidRequestRegionException_region}}
-var mInvalidScopeException = smithy.SchemaMembers{List: []*smithy.Schema{&sInvalidScopeException_error, &sInvalidScopeException_error_description}}
-var m_RedirectUris = smithy.SchemaMembers{List: []*smithy.Schema{&s_RedirectUris_member}}
-var m_Scopes = smithy.SchemaMembers{List: []*smithy.Schema{&s_Scopes_member}}
-var mSlowDownException = smithy.SchemaMembers{List: []*smithy.Schema{&sSlowDownException_error, &sSlowDownException_error_description}}
-var mUnauthorizedClientException = smithy.SchemaMembers{List: []*smithy.Schema{&sUnauthorizedClientException_error, &sUnauthorizedClientException_error_description}}
-var mUnsupportedGrantTypeException = smithy.SchemaMembers{List: []*smithy.Schema{&sUnsupportedGrantTypeException_error, &sUnsupportedGrantTypeException_error_description}}
-var mCreateTokenRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sCreateTokenRequest_clientId, &sCreateTokenRequest_clientSecret, &sCreateTokenRequest_grantType, &sCreateTokenRequest_deviceCode, &sCreateTokenRequest_code, &sCreateTokenRequest_refreshToken, &sCreateTokenRequest_scope, &sCreateTokenRequest_redirectUri, &sCreateTokenRequest_codeVerifier}, Hash: &hCreateTokenRequest}
-var mCreateTokenResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sCreateTokenResponse_accessToken, &sCreateTokenResponse_tokenType, &sCreateTokenResponse_expiresIn, &sCreateTokenResponse_refreshToken, &sCreateTokenResponse_idToken}}
-var mCreateTokenWithIAMRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sCreateTokenWithIAMRequest_clientId, &sCreateTokenWithIAMRequest_grantType, &sCreateTokenWithIAMRequest_code, &sCreateTokenWithIAMRequest_refreshToken, &sCreateTokenWithIAMRequest_assertion, &sCreateTokenWithIAMRequest_scope, &sCreateTokenWithIAMRequest_redirectUri, &sCreateTokenWithIAMRequest_subjectToken, &sCreateTokenWithIAMRequest_subjectTokenType, &sCreateTokenWithIAMRequest_requestedTokenType, &sCreateTokenWithIAMRequest_codeVerifier}, Hash: &hCreateTokenWithIAMRequest}
-var mCreateTokenWithIAMResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sCreateTokenWithIAMResponse_accessToken, &sCreateTokenWithIAMResponse_tokenType, &sCreateTokenWithIAMResponse_expiresIn, &sCreateTokenWithIAMResponse_refreshToken, &sCreateTokenWithIAMResponse_idToken, &sCreateTokenWithIAMResponse_issuedTokenType, &sCreateTokenWithIAMResponse_scope, &sCreateTokenWithIAMResponse_awsAdditionalDetails}}
-var mRegisterClientRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sRegisterClientRequest_clientName, &sRegisterClientRequest_clientType, &sRegisterClientRequest_scopes, &sRegisterClientRequest_redirectUris, &sRegisterClientRequest_grantTypes, &sRegisterClientRequest_issuerUrl, &sRegisterClientRequest_entitledApplicationArn}}
-var mRegisterClientResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sRegisterClientResponse_clientId, &sRegisterClientResponse_clientSecret, &sRegisterClientResponse_clientIdIssuedAt, &sRegisterClientResponse_clientSecretExpiresAt, &sRegisterClientResponse_authorizationEndpoint, &sRegisterClientResponse_tokenEndpoint}}
-var mStartDeviceAuthorizationRequest = smithy.SchemaMembers{List: []*smithy.Schema{&sStartDeviceAuthorizationRequest_clientId, &sStartDeviceAuthorizationRequest_clientSecret, &sStartDeviceAuthorizationRequest_startUrl}}
-var mStartDeviceAuthorizationResponse = smithy.SchemaMembers{List: []*smithy.Schema{&sStartDeviceAuthorizationResponse_deviceCode, &sStartDeviceAuthorizationResponse_userCode, &sStartDeviceAuthorizationResponse_verificationUri, &sStartDeviceAuthorizationResponse_verificationUriComplete, &sStartDeviceAuthorizationResponse_expiresIn, &sStartDeviceAuthorizationResponse_interval}}
+var mrhKV = l(&sG8cx, &sJlvb, &srliM)
+var mL5m1 = l(&s58v9)
+var mF9bv = l(&sdR3Y, &s83K2)
+var m5jqD = l(&sUYe7)
+var msqvO = l(&sJufj, &sCcoZ)
+var mBoss = l(&sCYpk)
+var mw1MU = l(&sl2jA, &sC2Wg)
+var mB5F2 = l(&slAGj, &sokJO)
+var mhdLo = l(&sOvZk, &sIEL1)
+var m6c1p = l(&snyEU, &sJtqo)
+var mzUeY = l(&sa1dh, &s3F03)
+var mZR0K = l(&sTpUK, &s1mD9, &sgSX3)
+var mV9o7 = l(&scvnD, &shcxO, &sg0gu, &sYPUh)
+var mClRM = l(&slbXC, &sKxEz, &soOCF, &shiJS)
+var mkQGS = l(&sD397, &sVdoi)
+var mV5W9 = l(&spOh9)
+var mQVJ9 = l(&siCi3)
+var mWzNY = l(&s8CuV, &saUGr)
+var mQAZw = l(&sDo3z, &sSYci)
+var mWDnB = l(&spCEV, &sYH6w)
+var m68er = lh(&h68er, &sOclI, &sb2ZB, &shJfw, &s7vxy, &sFQwM, &svnmu, &spEwD, &sWiBs, &sxnoJ)
+var mdJdR = l(&sg5El, &sFI2P, &somd4, &sx8rm, &smFM4)
+var mNNGd = lh(&hNNGd, &saMot, &shITa, &sTbSA, &sup7f, &sOLiw, &sWVqq, &sHpWt, &sy5I9, &sIxeN, &smFN1, &s97eu)
+var mcbog = l(&sodfF, &sJKoM, &s2g3m, &smHa0, &sYsy6, &snPCj, &s7o1n, &satqU)
+var mzydp = l(&sCR3u, &s44Gf, &s8eRV, &sz1Yn, &sZ7NX, &sjSP0, &s22cF)
+var m1AMA = l(&sfT7b, &s0rU5, &sTdnV, &sOMk5, &sK7IC, &seQBl)
+var mDwKP = l(&sSPvF, &sLscG, &sibr5)
+var mmtfw = l(&sVQgQ, &snx4N, &ssGSk, &sBa8p, &s3iuD, &sPLqp)
 
-var hCreateTokenRequest = smithy.MemberHash{Seed: 5, Slots: []uint16{
+var h68er = smithy.MemberHash{Seed: 5, Slots: []uint16{
 	0, 0, 0, 0, 2, 0, 0, 0, 6, 0, 0, 1, 0, 0, 0, 0, 0, 8, 7, 0, 0, 5, 0, 0,
 	0, 9, 4, 3, 0, 0, 0, 0,
 }}
-var hCreateTokenWithIAMRequest = smithy.MemberHash{Seed: 7, Slots: []uint16{
+var hNNGd = smithy.MemberHash{Seed: 7, Slots: []uint16{
 	4, 0, 0, 0, 0, 0, 5, 0, 7, 2, 0, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 8, 11,
 	6, 9, 0, 0, 0, 0, 10, 0,
 }}
 
-var sCreateToken = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iCreateToken, Traits: &t0, Type: smithy.ShapeTypeOperation, Ext: &eCreateToken})
-var sCreateTokenWithIAM = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iCreateTokenWithIAM, Traits: &t1, Type: smithy.ShapeTypeOperation, Ext: &eCreateTokenWithIAM})
-var sRegisterClient = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iRegisterClient, Traits: &t2, Type: smithy.ShapeTypeOperation, Ext: &eRegisterClient})
-var sStartDeviceAuthorization = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iStartDeviceAuthorization, Traits: &t3, Type: smithy.ShapeTypeOperation, Ext: &eStartDeviceAuthorization})
-var s_AWSSSOOIDCService = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_AWSSSOOIDCService, Type: smithy.ShapeTypeService, Ext: &e_AWSSSOOIDCService})
-var sAccessDeniedException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAccessDeniedException, Members: &mAccessDeniedException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eAccessDeniedException})
-var sAccessDeniedException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eAccessDeniedException_error})
-var sAccessDeniedException_reason = smithy.NewStaticSchema(smithy.StaticSchema{Member: "reason", ID: &iAccessDeniedExceptionReason, Members: &mAccessDeniedExceptionReason, Type: smithy.ShapeTypeEnum, Ext: &eAccessDeniedException_reason})
-var sAccessDeniedException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eAccessDeniedException_error_description})
-var sAccessDeniedExceptionReason = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAccessDeniedExceptionReason, Members: &mAccessDeniedExceptionReason, Type: smithy.ShapeTypeEnum, Ext: &eAccessDeniedExceptionReason})
-var sAccessDeniedExceptionReason_KMS_ACCESS_DENIED = smithy.NewStaticSchema(smithy.StaticSchema{Member: "KMS_ACCESS_DENIED", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &eAccessDeniedExceptionReason_KMS_ACCESS_DENIED})
-var s_AccessToken = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_AccessToken, Traits: &t5, Type: smithy.ShapeTypeString, Ext: &e_AccessToken})
-var s_ArnType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_ArnType, Type: smithy.ShapeTypeString, Ext: &e_ArnType})
-var s_Assertion = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_Assertion, Traits: &t5, Type: smithy.ShapeTypeString, Ext: &e_Assertion})
-var s_AuthCode = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_AuthCode, Type: smithy.ShapeTypeString, Ext: &e_AuthCode})
-var sAuthorizationPendingException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAuthorizationPendingException, Members: &mAuthorizationPendingException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eAuthorizationPendingException})
-var sAuthorizationPendingException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eAuthorizationPendingException_error})
-var sAuthorizationPendingException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eAuthorizationPendingException_error_description})
-var sAwsAdditionalDetails = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iAwsAdditionalDetails, Members: &mAwsAdditionalDetails, Type: smithy.ShapeTypeStructure, Ext: &eAwsAdditionalDetails})
-var sAwsAdditionalDetails_identityContext = smithy.NewStaticSchema(smithy.StaticSchema{Member: "identityContext", ID: &i_IdentityContext, Type: smithy.ShapeTypeString, Ext: &eAwsAdditionalDetails_identityContext})
-var s_ClientId = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_ClientId, Type: smithy.ShapeTypeString, Ext: &e_ClientId})
-var s_ClientName = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_ClientName, Type: smithy.ShapeTypeString, Ext: &e_ClientName})
-var s_ClientSecret = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_ClientSecret, Traits: &t5, Type: smithy.ShapeTypeString, Ext: &e_ClientSecret})
-var s_ClientType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_ClientType, Type: smithy.ShapeTypeString, Ext: &e_ClientType})
-var s_CodeVerifier = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_CodeVerifier, Traits: &t5, Type: smithy.ShapeTypeString, Ext: &e_CodeVerifier})
-var s_DeviceCode = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_DeviceCode, Type: smithy.ShapeTypeString, Ext: &e_DeviceCode})
-var s_Error = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &e_Error})
-var s_ErrorDescription = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &e_ErrorDescription})
-var s_ExpirationInSeconds = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_ExpirationInSeconds, Type: smithy.ShapeTypeInteger, Ext: &e_ExpirationInSeconds})
-var sExpiredTokenException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iExpiredTokenException, Members: &mExpiredTokenException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eExpiredTokenException})
-var sExpiredTokenException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eExpiredTokenException_error})
-var sExpiredTokenException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eExpiredTokenException_error_description})
-var s_GrantType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_GrantType, Type: smithy.ShapeTypeString, Ext: &e_GrantType})
-var s_GrantTypes = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_GrantTypes, Members: &m_GrantTypes, Type: smithy.ShapeTypeList, Ext: &e_GrantTypes})
-var s_GrantTypes_member = smithy.NewStaticSchema(smithy.StaticSchema{Member: "member", ID: &i_GrantType, Type: smithy.ShapeTypeString, Ext: &e_GrantTypes_member})
-var s_IdentityContext = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_IdentityContext, Type: smithy.ShapeTypeString, Ext: &e_IdentityContext})
-var s_IdToken = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_IdToken, Traits: &t5, Type: smithy.ShapeTypeString, Ext: &e_IdToken})
-var sInternalServerException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInternalServerException, Members: &mInternalServerException, Traits: &t6, Type: smithy.ShapeTypeStructure, Ext: &eInternalServerException})
-var sInternalServerException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eInternalServerException_error})
-var sInternalServerException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eInternalServerException_error_description})
-var s_IntervalInSeconds = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_IntervalInSeconds, Type: smithy.ShapeTypeInteger, Ext: &e_IntervalInSeconds})
-var sInvalidClientException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidClientException, Members: &mInvalidClientException, Traits: &t7, Type: smithy.ShapeTypeStructure, Ext: &eInvalidClientException})
-var sInvalidClientException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eInvalidClientException_error})
-var sInvalidClientException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eInvalidClientException_error_description})
-var sInvalidClientMetadataException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidClientMetadataException, Members: &mInvalidClientMetadataException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eInvalidClientMetadataException})
-var sInvalidClientMetadataException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eInvalidClientMetadataException_error})
-var sInvalidClientMetadataException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eInvalidClientMetadataException_error_description})
-var sInvalidGrantException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidGrantException, Members: &mInvalidGrantException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eInvalidGrantException})
-var sInvalidGrantException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eInvalidGrantException_error})
-var sInvalidGrantException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eInvalidGrantException_error_description})
-var sInvalidRedirectUriException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidRedirectUriException, Members: &mInvalidRedirectUriException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eInvalidRedirectUriException})
-var sInvalidRedirectUriException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eInvalidRedirectUriException_error})
-var sInvalidRedirectUriException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eInvalidRedirectUriException_error_description})
-var sInvalidRequestException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidRequestException, Members: &mInvalidRequestException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eInvalidRequestException})
-var sInvalidRequestException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eInvalidRequestException_error})
-var sInvalidRequestException_reason = smithy.NewStaticSchema(smithy.StaticSchema{Member: "reason", ID: &iInvalidRequestExceptionReason, Members: &mInvalidRequestExceptionReason, Type: smithy.ShapeTypeEnum, Ext: &eInvalidRequestException_reason})
-var sInvalidRequestException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eInvalidRequestException_error_description})
-var sInvalidRequestExceptionReason = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidRequestExceptionReason, Members: &mInvalidRequestExceptionReason, Type: smithy.ShapeTypeEnum, Ext: &eInvalidRequestExceptionReason})
-var sInvalidRequestExceptionReason_KMS_KEY_NOT_FOUND = smithy.NewStaticSchema(smithy.StaticSchema{Member: "KMS_KEY_NOT_FOUND", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &eInvalidRequestExceptionReason_KMS_KEY_NOT_FOUND})
-var sInvalidRequestExceptionReason_KMS_INVALID_KEY_USAGE = smithy.NewStaticSchema(smithy.StaticSchema{Member: "KMS_INVALID_KEY_USAGE", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &eInvalidRequestExceptionReason_KMS_INVALID_KEY_USAGE})
-var sInvalidRequestExceptionReason_KMS_INVALID_STATE = smithy.NewStaticSchema(smithy.StaticSchema{Member: "KMS_INVALID_STATE", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &eInvalidRequestExceptionReason_KMS_INVALID_STATE})
-var sInvalidRequestExceptionReason_KMS_DISABLED_KEY = smithy.NewStaticSchema(smithy.StaticSchema{Member: "KMS_DISABLED_KEY", ID: &pUnit, Type: smithy.ShapeTypeStructure, Ext: &eInvalidRequestExceptionReason_KMS_DISABLED_KEY})
-var sInvalidRequestRegionException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidRequestRegionException, Members: &mInvalidRequestRegionException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eInvalidRequestRegionException})
-var sInvalidRequestRegionException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eInvalidRequestRegionException_error})
-var sInvalidRequestRegionException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eInvalidRequestRegionException_error_description})
-var sInvalidRequestRegionException_endpoint = smithy.NewStaticSchema(smithy.StaticSchema{Member: "endpoint", ID: &i_Location, Type: smithy.ShapeTypeString, Ext: &eInvalidRequestRegionException_endpoint})
-var sInvalidRequestRegionException_region = smithy.NewStaticSchema(smithy.StaticSchema{Member: "region", ID: &i_Region, Type: smithy.ShapeTypeString, Ext: &eInvalidRequestRegionException_region})
-var sInvalidScopeException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iInvalidScopeException, Members: &mInvalidScopeException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eInvalidScopeException})
-var sInvalidScopeException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eInvalidScopeException_error})
-var sInvalidScopeException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eInvalidScopeException_error_description})
-var s_Location = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_Location, Type: smithy.ShapeTypeString, Ext: &e_Location})
-var s_LongTimeStampType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_LongTimeStampType, Type: smithy.ShapeTypeLong, Ext: &e_LongTimeStampType})
-var s_RedirectUris = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_RedirectUris, Members: &m_RedirectUris, Type: smithy.ShapeTypeList, Ext: &e_RedirectUris})
-var s_RedirectUris_member = smithy.NewStaticSchema(smithy.StaticSchema{Member: "member", ID: &i_URI, Type: smithy.ShapeTypeString, Ext: &e_RedirectUris_member})
-var s_RefreshToken = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_RefreshToken, Traits: &t5, Type: smithy.ShapeTypeString, Ext: &e_RefreshToken})
-var s_Region = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_Region, Type: smithy.ShapeTypeString, Ext: &e_Region})
-var s_Scope = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_Scope, Type: smithy.ShapeTypeString, Ext: &e_Scope})
-var s_Scopes = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_Scopes, Members: &m_Scopes, Type: smithy.ShapeTypeList, Ext: &e_Scopes})
-var s_Scopes_member = smithy.NewStaticSchema(smithy.StaticSchema{Member: "member", ID: &i_Scope, Type: smithy.ShapeTypeString, Ext: &e_Scopes_member})
-var sSlowDownException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iSlowDownException, Members: &mSlowDownException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eSlowDownException})
-var sSlowDownException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eSlowDownException_error})
-var sSlowDownException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eSlowDownException_error_description})
-var s_SubjectToken = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_SubjectToken, Traits: &t5, Type: smithy.ShapeTypeString, Ext: &e_SubjectToken})
-var s_TokenType = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_TokenType, Type: smithy.ShapeTypeString, Ext: &e_TokenType})
-var s_TokenTypeURI = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_TokenTypeURI, Type: smithy.ShapeTypeString, Ext: &e_TokenTypeURI})
-var sUnauthorizedClientException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iUnauthorizedClientException, Members: &mUnauthorizedClientException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eUnauthorizedClientException})
-var sUnauthorizedClientException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eUnauthorizedClientException_error})
-var sUnauthorizedClientException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eUnauthorizedClientException_error_description})
-var sUnsupportedGrantTypeException = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iUnsupportedGrantTypeException, Members: &mUnsupportedGrantTypeException, Traits: &t4, Type: smithy.ShapeTypeStructure, Ext: &eUnsupportedGrantTypeException})
-var sUnsupportedGrantTypeException_error = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error", ID: &i_Error, Type: smithy.ShapeTypeString, Ext: &eUnsupportedGrantTypeException_error})
-var sUnsupportedGrantTypeException_error_description = smithy.NewStaticSchema(smithy.StaticSchema{Member: "error_description", ID: &i_ErrorDescription, Type: smithy.ShapeTypeString, Ext: &eUnsupportedGrantTypeException_error_description})
-var s_URI = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_URI, Type: smithy.ShapeTypeString, Ext: &e_URI})
-var s_UserCode = smithy.NewStaticSchema(smithy.StaticSchema{ID: &i_UserCode, Type: smithy.ShapeTypeString, Ext: &e_UserCode})
-var sCreateTokenRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iCreateTokenRequest, Members: &mCreateTokenRequest, Type: smithy.ShapeTypeStructure, Ext: &eCreateTokenRequest})
-var sCreateTokenRequest_clientId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "clientId", ID: &i_ClientId, Type: smithy.ShapeTypeString, Ext: &eCreateTokenRequest_clientId})
-var sCreateTokenRequest_clientSecret = smithy.NewStaticSchema(smithy.StaticSchema{Member: "clientSecret", ID: &i_ClientSecret, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenRequest_clientSecret})
-var sCreateTokenRequest_grantType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "grantType", ID: &i_GrantType, Type: smithy.ShapeTypeString, Ext: &eCreateTokenRequest_grantType})
-var sCreateTokenRequest_deviceCode = smithy.NewStaticSchema(smithy.StaticSchema{Member: "deviceCode", ID: &i_DeviceCode, Type: smithy.ShapeTypeString, Ext: &eCreateTokenRequest_deviceCode})
-var sCreateTokenRequest_code = smithy.NewStaticSchema(smithy.StaticSchema{Member: "code", ID: &i_AuthCode, Type: smithy.ShapeTypeString, Ext: &eCreateTokenRequest_code})
-var sCreateTokenRequest_refreshToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "refreshToken", ID: &i_RefreshToken, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenRequest_refreshToken})
-var sCreateTokenRequest_scope = smithy.NewStaticSchema(smithy.StaticSchema{Member: "scope", ID: &i_Scopes, Members: &m_Scopes, Type: smithy.ShapeTypeList, Ext: &eCreateTokenRequest_scope})
-var sCreateTokenRequest_redirectUri = smithy.NewStaticSchema(smithy.StaticSchema{Member: "redirectUri", ID: &i_URI, Type: smithy.ShapeTypeString, Ext: &eCreateTokenRequest_redirectUri})
-var sCreateTokenRequest_codeVerifier = smithy.NewStaticSchema(smithy.StaticSchema{Member: "codeVerifier", ID: &i_CodeVerifier, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenRequest_codeVerifier})
-var sCreateTokenResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iCreateTokenResponse, Members: &mCreateTokenResponse, Type: smithy.ShapeTypeStructure, Ext: &eCreateTokenResponse})
-var sCreateTokenResponse_accessToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "accessToken", ID: &i_AccessToken, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenResponse_accessToken})
-var sCreateTokenResponse_tokenType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "tokenType", ID: &i_TokenType, Type: smithy.ShapeTypeString, Ext: &eCreateTokenResponse_tokenType})
-var sCreateTokenResponse_expiresIn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "expiresIn", ID: &i_ExpirationInSeconds, Type: smithy.ShapeTypeInteger, Ext: &eCreateTokenResponse_expiresIn})
-var sCreateTokenResponse_refreshToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "refreshToken", ID: &i_RefreshToken, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenResponse_refreshToken})
-var sCreateTokenResponse_idToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "idToken", ID: &i_IdToken, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenResponse_idToken})
-var sCreateTokenWithIAMRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iCreateTokenWithIAMRequest, Members: &mCreateTokenWithIAMRequest, Type: smithy.ShapeTypeStructure, Ext: &eCreateTokenWithIAMRequest})
-var sCreateTokenWithIAMRequest_clientId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "clientId", ID: &i_ClientId, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMRequest_clientId})
-var sCreateTokenWithIAMRequest_grantType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "grantType", ID: &i_GrantType, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMRequest_grantType})
-var sCreateTokenWithIAMRequest_code = smithy.NewStaticSchema(smithy.StaticSchema{Member: "code", ID: &i_AuthCode, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMRequest_code})
-var sCreateTokenWithIAMRequest_refreshToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "refreshToken", ID: &i_RefreshToken, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMRequest_refreshToken})
-var sCreateTokenWithIAMRequest_assertion = smithy.NewStaticSchema(smithy.StaticSchema{Member: "assertion", ID: &i_Assertion, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMRequest_assertion})
-var sCreateTokenWithIAMRequest_scope = smithy.NewStaticSchema(smithy.StaticSchema{Member: "scope", ID: &i_Scopes, Members: &m_Scopes, Type: smithy.ShapeTypeList, Ext: &eCreateTokenWithIAMRequest_scope})
-var sCreateTokenWithIAMRequest_redirectUri = smithy.NewStaticSchema(smithy.StaticSchema{Member: "redirectUri", ID: &i_URI, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMRequest_redirectUri})
-var sCreateTokenWithIAMRequest_subjectToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "subjectToken", ID: &i_SubjectToken, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMRequest_subjectToken})
-var sCreateTokenWithIAMRequest_subjectTokenType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "subjectTokenType", ID: &i_TokenTypeURI, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMRequest_subjectTokenType})
-var sCreateTokenWithIAMRequest_requestedTokenType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "requestedTokenType", ID: &i_TokenTypeURI, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMRequest_requestedTokenType})
-var sCreateTokenWithIAMRequest_codeVerifier = smithy.NewStaticSchema(smithy.StaticSchema{Member: "codeVerifier", ID: &i_CodeVerifier, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMRequest_codeVerifier})
-var sCreateTokenWithIAMResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iCreateTokenWithIAMResponse, Members: &mCreateTokenWithIAMResponse, Type: smithy.ShapeTypeStructure, Ext: &eCreateTokenWithIAMResponse})
-var sCreateTokenWithIAMResponse_accessToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "accessToken", ID: &i_AccessToken, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMResponse_accessToken})
-var sCreateTokenWithIAMResponse_tokenType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "tokenType", ID: &i_TokenType, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMResponse_tokenType})
-var sCreateTokenWithIAMResponse_expiresIn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "expiresIn", ID: &i_ExpirationInSeconds, Type: smithy.ShapeTypeInteger, Ext: &eCreateTokenWithIAMResponse_expiresIn})
-var sCreateTokenWithIAMResponse_refreshToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "refreshToken", ID: &i_RefreshToken, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMResponse_refreshToken})
-var sCreateTokenWithIAMResponse_idToken = smithy.NewStaticSchema(smithy.StaticSchema{Member: "idToken", ID: &i_IdToken, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMResponse_idToken})
-var sCreateTokenWithIAMResponse_issuedTokenType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "issuedTokenType", ID: &i_TokenTypeURI, Type: smithy.ShapeTypeString, Ext: &eCreateTokenWithIAMResponse_issuedTokenType})
-var sCreateTokenWithIAMResponse_scope = smithy.NewStaticSchema(smithy.StaticSchema{Member: "scope", ID: &i_Scopes, Members: &m_Scopes, Type: smithy.ShapeTypeList, Ext: &eCreateTokenWithIAMResponse_scope})
-var sCreateTokenWithIAMResponse_awsAdditionalDetails = smithy.NewStaticSchema(smithy.StaticSchema{Member: "awsAdditionalDetails", ID: &iAwsAdditionalDetails, Members: &mAwsAdditionalDetails, Type: smithy.ShapeTypeStructure, Ext: &eCreateTokenWithIAMResponse_awsAdditionalDetails})
-var sRegisterClientRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iRegisterClientRequest, Members: &mRegisterClientRequest, Type: smithy.ShapeTypeStructure, Ext: &eRegisterClientRequest})
-var sRegisterClientRequest_clientName = smithy.NewStaticSchema(smithy.StaticSchema{Member: "clientName", ID: &i_ClientName, Type: smithy.ShapeTypeString, Ext: &eRegisterClientRequest_clientName})
-var sRegisterClientRequest_clientType = smithy.NewStaticSchema(smithy.StaticSchema{Member: "clientType", ID: &i_ClientType, Type: smithy.ShapeTypeString, Ext: &eRegisterClientRequest_clientType})
-var sRegisterClientRequest_scopes = smithy.NewStaticSchema(smithy.StaticSchema{Member: "scopes", ID: &i_Scopes, Members: &m_Scopes, Type: smithy.ShapeTypeList, Ext: &eRegisterClientRequest_scopes})
-var sRegisterClientRequest_redirectUris = smithy.NewStaticSchema(smithy.StaticSchema{Member: "redirectUris", ID: &i_RedirectUris, Members: &m_RedirectUris, Type: smithy.ShapeTypeList, Ext: &eRegisterClientRequest_redirectUris})
-var sRegisterClientRequest_grantTypes = smithy.NewStaticSchema(smithy.StaticSchema{Member: "grantTypes", ID: &i_GrantTypes, Members: &m_GrantTypes, Type: smithy.ShapeTypeList, Ext: &eRegisterClientRequest_grantTypes})
-var sRegisterClientRequest_issuerUrl = smithy.NewStaticSchema(smithy.StaticSchema{Member: "issuerUrl", ID: &i_URI, Type: smithy.ShapeTypeString, Ext: &eRegisterClientRequest_issuerUrl})
-var sRegisterClientRequest_entitledApplicationArn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "entitledApplicationArn", ID: &i_ArnType, Type: smithy.ShapeTypeString, Ext: &eRegisterClientRequest_entitledApplicationArn})
-var sRegisterClientResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iRegisterClientResponse, Members: &mRegisterClientResponse, Type: smithy.ShapeTypeStructure, Ext: &eRegisterClientResponse})
-var sRegisterClientResponse_clientId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "clientId", ID: &i_ClientId, Type: smithy.ShapeTypeString, Ext: &eRegisterClientResponse_clientId})
-var sRegisterClientResponse_clientSecret = smithy.NewStaticSchema(smithy.StaticSchema{Member: "clientSecret", ID: &i_ClientSecret, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eRegisterClientResponse_clientSecret})
-var sRegisterClientResponse_clientIdIssuedAt = smithy.NewStaticSchema(smithy.StaticSchema{Member: "clientIdIssuedAt", ID: &i_LongTimeStampType, Type: smithy.ShapeTypeLong, Ext: &eRegisterClientResponse_clientIdIssuedAt})
-var sRegisterClientResponse_clientSecretExpiresAt = smithy.NewStaticSchema(smithy.StaticSchema{Member: "clientSecretExpiresAt", ID: &i_LongTimeStampType, Type: smithy.ShapeTypeLong, Ext: &eRegisterClientResponse_clientSecretExpiresAt})
-var sRegisterClientResponse_authorizationEndpoint = smithy.NewStaticSchema(smithy.StaticSchema{Member: "authorizationEndpoint", ID: &i_URI, Type: smithy.ShapeTypeString, Ext: &eRegisterClientResponse_authorizationEndpoint})
-var sRegisterClientResponse_tokenEndpoint = smithy.NewStaticSchema(smithy.StaticSchema{Member: "tokenEndpoint", ID: &i_URI, Type: smithy.ShapeTypeString, Ext: &eRegisterClientResponse_tokenEndpoint})
-var sStartDeviceAuthorizationRequest = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iStartDeviceAuthorizationRequest, Members: &mStartDeviceAuthorizationRequest, Type: smithy.ShapeTypeStructure, Ext: &eStartDeviceAuthorizationRequest})
-var sStartDeviceAuthorizationRequest_clientId = smithy.NewStaticSchema(smithy.StaticSchema{Member: "clientId", ID: &i_ClientId, Type: smithy.ShapeTypeString, Ext: &eStartDeviceAuthorizationRequest_clientId})
-var sStartDeviceAuthorizationRequest_clientSecret = smithy.NewStaticSchema(smithy.StaticSchema{Member: "clientSecret", ID: &i_ClientSecret, Traits: &t8, Type: smithy.ShapeTypeString, Ext: &eStartDeviceAuthorizationRequest_clientSecret})
-var sStartDeviceAuthorizationRequest_startUrl = smithy.NewStaticSchema(smithy.StaticSchema{Member: "startUrl", ID: &i_URI, Type: smithy.ShapeTypeString, Ext: &eStartDeviceAuthorizationRequest_startUrl})
-var sStartDeviceAuthorizationResponse = smithy.NewStaticSchema(smithy.StaticSchema{ID: &iStartDeviceAuthorizationResponse, Members: &mStartDeviceAuthorizationResponse, Type: smithy.ShapeTypeStructure, Ext: &eStartDeviceAuthorizationResponse})
-var sStartDeviceAuthorizationResponse_deviceCode = smithy.NewStaticSchema(smithy.StaticSchema{Member: "deviceCode", ID: &i_DeviceCode, Type: smithy.ShapeTypeString, Ext: &eStartDeviceAuthorizationResponse_deviceCode})
-var sStartDeviceAuthorizationResponse_userCode = smithy.NewStaticSchema(smithy.StaticSchema{Member: "userCode", ID: &i_UserCode, Type: smithy.ShapeTypeString, Ext: &eStartDeviceAuthorizationResponse_userCode})
-var sStartDeviceAuthorizationResponse_verificationUri = smithy.NewStaticSchema(smithy.StaticSchema{Member: "verificationUri", ID: &i_URI, Type: smithy.ShapeTypeString, Ext: &eStartDeviceAuthorizationResponse_verificationUri})
-var sStartDeviceAuthorizationResponse_verificationUriComplete = smithy.NewStaticSchema(smithy.StaticSchema{Member: "verificationUriComplete", ID: &i_URI, Type: smithy.ShapeTypeString, Ext: &eStartDeviceAuthorizationResponse_verificationUriComplete})
-var sStartDeviceAuthorizationResponse_expiresIn = smithy.NewStaticSchema(smithy.StaticSchema{Member: "expiresIn", ID: &i_ExpirationInSeconds, Type: smithy.ShapeTypeInteger, Ext: &eStartDeviceAuthorizationResponse_expiresIn})
-var sStartDeviceAuthorizationResponse_interval = smithy.NewStaticSchema(smithy.StaticSchema{Member: "interval", ID: &i_IntervalInSeconds, Type: smithy.ShapeTypeInteger, Ext: &eStartDeviceAuthorizationResponse_interval})
+var sCJs1 = s(&iCJs1, nil, &t1, kO, &eCJs1)
+var srzlW = s(&irzlW, nil, &t2, kO, &erzlW)
+var sPbgV = s(&iPbgV, nil, &t3, kO, &ePbgV)
+var s9Efc = s(&i9Efc, nil, &t4, kO, &e9Efc)
+var sHMY0 = s(&iHMY0, nil, nil, kV, &eHMY0)
+var srhKV = s(&irhKV, &mrhKV, &t5, kT, &erhKV)
+var sG8cx = f("error", &iPEPR, nil, nil, ks, &eG8cx)
+var sJlvb = f("reason", &iL5m1, &mL5m1, nil, ke, &eJlvb)
+var srliM = f("error_description", &iEE6P, nil, nil, ks, &erliM)
+var sL5m1 = s(&iL5m1, &mL5m1, nil, ke, &eL5m1)
+var s58v9 = f("KMS_ACCESS_DENIED", &pUnit, nil, nil, kT, &e58v9)
+var sRyem = s(&iRyem, nil, &t6, ks, &eRyem)
+var sUcDb = s(&iUcDb, nil, nil, ks, &eUcDb)
+var sRn3b = s(&iRn3b, nil, &t6, ks, &eRn3b)
+var syV7K = s(&iyV7K, nil, nil, ks, &eyV7K)
+var sF9bv = s(&iF9bv, &mF9bv, &t5, kT, &eF9bv)
+var sdR3Y = f("error", &iPEPR, nil, nil, ks, &edR3Y)
+var s83K2 = f("error_description", &iEE6P, nil, nil, ks, &e83K2)
+var s5jqD = s(&i5jqD, &m5jqD, nil, kT, &e5jqD)
+var sUYe7 = f("identityContext", &ioThR, nil, nil, ks, &eUYe7)
+var sMLTc = s(&iMLTc, nil, nil, ks, &eMLTc)
+var sEEHX = s(&iEEHX, nil, nil, ks, &eEEHX)
+var sZJia = s(&iZJia, nil, &t6, ks, &eZJia)
+var sqW06 = s(&iqW06, nil, nil, ks, &eqW06)
+var siIa1 = s(&iiIa1, nil, &t6, ks, &eiIa1)
+var siOFV = s(&iiOFV, nil, nil, ks, &eiOFV)
+var sPEPR = s(&iPEPR, nil, nil, ks, &ePEPR)
+var sEE6P = s(&iEE6P, nil, nil, ks, &eEE6P)
+var sDhuP = s(&iDhuP, nil, nil, ki, &eDhuP)
+var ssqvO = s(&isqvO, &msqvO, &t5, kT, &esqvO)
+var sJufj = f("error", &iPEPR, nil, nil, ks, &eJufj)
+var sCcoZ = f("error_description", &iEE6P, nil, nil, ks, &eCcoZ)
+var s2Em5 = s(&i2Em5, nil, nil, ks, &e2Em5)
+var sBoss = s(&iBoss, &mBoss, nil, kL, &eBoss)
+var sCYpk = f("member", &i2Em5, nil, nil, ks, &eCYpk)
+var soThR = s(&ioThR, nil, nil, ks, &eoThR)
+var seNMM = s(&ieNMM, nil, &t6, ks, &eeNMM)
+var sw1MU = s(&iw1MU, &mw1MU, &t7, kT, &ew1MU)
+var sl2jA = f("error", &iPEPR, nil, nil, ks, &el2jA)
+var sC2Wg = f("error_description", &iEE6P, nil, nil, ks, &eC2Wg)
+var sEOO4 = s(&iEOO4, nil, nil, ki, &eEOO4)
+var sB5F2 = s(&iB5F2, &mB5F2, &t8, kT, &eB5F2)
+var slAGj = f("error", &iPEPR, nil, nil, ks, &elAGj)
+var sokJO = f("error_description", &iEE6P, nil, nil, ks, &eokJO)
+var shdLo = s(&ihdLo, &mhdLo, &t5, kT, &ehdLo)
+var sOvZk = f("error", &iPEPR, nil, nil, ks, &eOvZk)
+var sIEL1 = f("error_description", &iEE6P, nil, nil, ks, &eIEL1)
+var s6c1p = s(&i6c1p, &m6c1p, &t5, kT, &e6c1p)
+var snyEU = f("error", &iPEPR, nil, nil, ks, &enyEU)
+var sJtqo = f("error_description", &iEE6P, nil, nil, ks, &eJtqo)
+var szUeY = s(&izUeY, &mzUeY, &t5, kT, &ezUeY)
+var sa1dh = f("error", &iPEPR, nil, nil, ks, &ea1dh)
+var s3F03 = f("error_description", &iEE6P, nil, nil, ks, &e3F03)
+var sZR0K = s(&iZR0K, &mZR0K, &t5, kT, &eZR0K)
+var sTpUK = f("error", &iPEPR, nil, nil, ks, &eTpUK)
+var s1mD9 = f("reason", &iV9o7, &mV9o7, nil, ke, &e1mD9)
+var sgSX3 = f("error_description", &iEE6P, nil, nil, ks, &egSX3)
+var sV9o7 = s(&iV9o7, &mV9o7, nil, ke, &eV9o7)
+var scvnD = f("KMS_KEY_NOT_FOUND", &pUnit, nil, nil, kT, &ecvnD)
+var shcxO = f("KMS_INVALID_KEY_USAGE", &pUnit, nil, nil, kT, &ehcxO)
+var sg0gu = f("KMS_INVALID_STATE", &pUnit, nil, nil, kT, &eg0gu)
+var sYPUh = f("KMS_DISABLED_KEY", &pUnit, nil, nil, kT, &eYPUh)
+var sClRM = s(&iClRM, &mClRM, &t5, kT, &eClRM)
+var slbXC = f("error", &iPEPR, nil, nil, ks, &elbXC)
+var sKxEz = f("error_description", &iEE6P, nil, nil, ks, &eKxEz)
+var soOCF = f("endpoint", &iL9j0, nil, nil, ks, &eoOCF)
+var shiJS = f("region", &isvEb, nil, nil, ks, &ehiJS)
+var skQGS = s(&ikQGS, &mkQGS, &t5, kT, &ekQGS)
+var sD397 = f("error", &iPEPR, nil, nil, ks, &eD397)
+var sVdoi = f("error_description", &iEE6P, nil, nil, ks, &eVdoi)
+var sL9j0 = s(&iL9j0, nil, nil, ks, &eL9j0)
+var spMY6 = s(&ipMY6, nil, nil, kl, &epMY6)
+var sV5W9 = s(&iV5W9, &mV5W9, nil, kL, &eV5W9)
+var spOh9 = f("member", &iPrAY, nil, nil, ks, &epOh9)
+var s2u7f = s(&i2u7f, nil, &t6, ks, &e2u7f)
+var ssvEb = s(&isvEb, nil, nil, ks, &esvEb)
+var svZO5 = s(&ivZO5, nil, nil, ks, &evZO5)
+var sQVJ9 = s(&iQVJ9, &mQVJ9, nil, kL, &eQVJ9)
+var siCi3 = f("member", &ivZO5, nil, nil, ks, &eiCi3)
+var sWzNY = s(&iWzNY, &mWzNY, &t5, kT, &eWzNY)
+var s8CuV = f("error", &iPEPR, nil, nil, ks, &e8CuV)
+var saUGr = f("error_description", &iEE6P, nil, nil, ks, &eaUGr)
+var sW4wf = s(&iW4wf, nil, &t6, ks, &eW4wf)
+var stFP1 = s(&itFP1, nil, nil, ks, &etFP1)
+var sEcYt = s(&iEcYt, nil, nil, ks, &eEcYt)
+var sQAZw = s(&iQAZw, &mQAZw, &t5, kT, &eQAZw)
+var sDo3z = f("error", &iPEPR, nil, nil, ks, &eDo3z)
+var sSYci = f("error_description", &iEE6P, nil, nil, ks, &eSYci)
+var sWDnB = s(&iWDnB, &mWDnB, &t5, kT, &eWDnB)
+var spCEV = f("error", &iPEPR, nil, nil, ks, &epCEV)
+var sYH6w = f("error_description", &iEE6P, nil, nil, ks, &eYH6w)
+var sPrAY = s(&iPrAY, nil, nil, ks, &ePrAY)
+var sNoPK = s(&iNoPK, nil, nil, ks, &eNoPK)
+var s68er = s(&i68er, &m68er, nil, kT, &e68er)
+var sOclI = f("clientId", &iMLTc, nil, nil, ks, &eOclI)
+var sb2ZB = f("clientSecret", &iZJia, nil, &t9, ks, &eb2ZB)
+var shJfw = f("grantType", &i2Em5, nil, nil, ks, &ehJfw)
+var s7vxy = f("deviceCode", &iiOFV, nil, nil, ks, &e7vxy)
+var sFQwM = f("code", &iyV7K, nil, nil, ks, &eFQwM)
+var svnmu = f("refreshToken", &i2u7f, nil, &t9, ks, &evnmu)
+var spEwD = f("scope", &iQVJ9, &mQVJ9, nil, kL, &epEwD)
+var sWiBs = f("redirectUri", &iPrAY, nil, nil, ks, &eWiBs)
+var sxnoJ = f("codeVerifier", &iiIa1, nil, &t9, ks, &exnoJ)
+var sdJdR = s(&idJdR, &mdJdR, nil, kT, &edJdR)
+var sg5El = f("accessToken", &iRyem, nil, &t9, ks, &eg5El)
+var sFI2P = f("tokenType", &itFP1, nil, nil, ks, &eFI2P)
+var somd4 = f("expiresIn", &iDhuP, nil, nil, ki, &eomd4)
+var sx8rm = f("refreshToken", &i2u7f, nil, &t9, ks, &ex8rm)
+var smFM4 = f("idToken", &ieNMM, nil, &t9, ks, &emFM4)
+var sNNGd = s(&iNNGd, &mNNGd, nil, kT, &eNNGd)
+var saMot = f("clientId", &iMLTc, nil, nil, ks, &eaMot)
+var shITa = f("grantType", &i2Em5, nil, nil, ks, &ehITa)
+var sTbSA = f("code", &iyV7K, nil, nil, ks, &eTbSA)
+var sup7f = f("refreshToken", &i2u7f, nil, &t9, ks, &eup7f)
+var sOLiw = f("assertion", &iRn3b, nil, &t9, ks, &eOLiw)
+var sWVqq = f("scope", &iQVJ9, &mQVJ9, nil, kL, &eWVqq)
+var sHpWt = f("redirectUri", &iPrAY, nil, nil, ks, &eHpWt)
+var sy5I9 = f("subjectToken", &iW4wf, nil, &t9, ks, &ey5I9)
+var sIxeN = f("subjectTokenType", &iEcYt, nil, nil, ks, &eIxeN)
+var smFN1 = f("requestedTokenType", &iEcYt, nil, nil, ks, &emFN1)
+var s97eu = f("codeVerifier", &iiIa1, nil, &t9, ks, &e97eu)
+var scbog = s(&icbog, &mcbog, nil, kT, &ecbog)
+var sodfF = f("accessToken", &iRyem, nil, &t9, ks, &eodfF)
+var sJKoM = f("tokenType", &itFP1, nil, nil, ks, &eJKoM)
+var s2g3m = f("expiresIn", &iDhuP, nil, nil, ki, &e2g3m)
+var smHa0 = f("refreshToken", &i2u7f, nil, &t9, ks, &emHa0)
+var sYsy6 = f("idToken", &ieNMM, nil, &t9, ks, &eYsy6)
+var snPCj = f("issuedTokenType", &iEcYt, nil, nil, ks, &enPCj)
+var s7o1n = f("scope", &iQVJ9, &mQVJ9, nil, kL, &e7o1n)
+var satqU = f("awsAdditionalDetails", &i5jqD, &m5jqD, nil, kT, &eatqU)
+var szydp = s(&izydp, &mzydp, nil, kT, &ezydp)
+var sCR3u = f("clientName", &iEEHX, nil, nil, ks, &eCR3u)
+var s44Gf = f("clientType", &iqW06, nil, nil, ks, &e44Gf)
+var s8eRV = f("scopes", &iQVJ9, &mQVJ9, nil, kL, &e8eRV)
+var sz1Yn = f("redirectUris", &iV5W9, &mV5W9, nil, kL, &ez1Yn)
+var sZ7NX = f("grantTypes", &iBoss, &mBoss, nil, kL, &eZ7NX)
+var sjSP0 = f("issuerUrl", &iPrAY, nil, nil, ks, &ejSP0)
+var s22cF = f("entitledApplicationArn", &iUcDb, nil, nil, ks, &e22cF)
+var s1AMA = s(&i1AMA, &m1AMA, nil, kT, &e1AMA)
+var sfT7b = f("clientId", &iMLTc, nil, nil, ks, &efT7b)
+var s0rU5 = f("clientSecret", &iZJia, nil, &t9, ks, &e0rU5)
+var sTdnV = f("clientIdIssuedAt", &ipMY6, nil, nil, kl, &eTdnV)
+var sOMk5 = f("clientSecretExpiresAt", &ipMY6, nil, nil, kl, &eOMk5)
+var sK7IC = f("authorizationEndpoint", &iPrAY, nil, nil, ks, &eK7IC)
+var seQBl = f("tokenEndpoint", &iPrAY, nil, nil, ks, &eeQBl)
+var sDwKP = s(&iDwKP, &mDwKP, nil, kT, &eDwKP)
+var sSPvF = f("clientId", &iMLTc, nil, nil, ks, &eSPvF)
+var sLscG = f("clientSecret", &iZJia, nil, &t9, ks, &eLscG)
+var sibr5 = f("startUrl", &iPrAY, nil, nil, ks, &eibr5)
+var smtfw = s(&imtfw, &mmtfw, nil, kT, &emtfw)
+var sVQgQ = f("deviceCode", &iiOFV, nil, nil, ks, &eVQgQ)
+var snx4N = f("userCode", &iNoPK, nil, nil, ks, &enx4N)
+var ssGSk = f("verificationUri", &iPrAY, nil, nil, ks, &esGSk)
+var sBa8p = f("verificationUriComplete", &iPrAY, nil, nil, ks, &eBa8p)
+var s3iuD = f("expiresIn", &iDhuP, nil, nil, ki, &e3iuD)
+var sPLqp = f("interval", &iEOO4, nil, nil, ki, &ePLqp)
 
-var CreateToken = &sCreateToken
+var CreateToken = &sCJs1
 
-var CreateTokenWithIAM = &sCreateTokenWithIAM
+var CreateTokenWithIAM = &srzlW
 
-var RegisterClient = &sRegisterClient
+var RegisterClient = &sPbgV
 
-var StartDeviceAuthorization = &sStartDeviceAuthorization
+var StartDeviceAuthorization = &s9Efc
 
-var _AWSSSOOIDCService = &s_AWSSSOOIDCService
+var _AWSSSOOIDCService = &sHMY0
 
-var AccessDeniedException = &sAccessDeniedException
-var AccessDeniedException_error = &sAccessDeniedException_error
-var AccessDeniedException_reason = &sAccessDeniedException_reason
-var AccessDeniedException_error_description = &sAccessDeniedException_error_description
+var AccessDeniedException = &srhKV
+var AccessDeniedException_error = &sG8cx
+var AccessDeniedException_reason = &sJlvb
+var AccessDeniedException_error_description = &srliM
 
-var AccessDeniedExceptionReason = &sAccessDeniedExceptionReason
-var AccessDeniedExceptionReason_KMS_ACCESS_DENIED = &sAccessDeniedExceptionReason_KMS_ACCESS_DENIED
+var AccessDeniedExceptionReason = &sL5m1
+var AccessDeniedExceptionReason_KMS_ACCESS_DENIED = &s58v9
 
-var _AccessToken = &s_AccessToken
+var _AccessToken = &sRyem
 
-var _ArnType = &s_ArnType
+var _ArnType = &sUcDb
 
-var _Assertion = &s_Assertion
+var _Assertion = &sRn3b
 
-var _AuthCode = &s_AuthCode
+var _AuthCode = &syV7K
 
-var AuthorizationPendingException = &sAuthorizationPendingException
-var AuthorizationPendingException_error = &sAuthorizationPendingException_error
-var AuthorizationPendingException_error_description = &sAuthorizationPendingException_error_description
+var AuthorizationPendingException = &sF9bv
+var AuthorizationPendingException_error = &sdR3Y
+var AuthorizationPendingException_error_description = &s83K2
 
-var AwsAdditionalDetails = &sAwsAdditionalDetails
-var AwsAdditionalDetails_identityContext = &sAwsAdditionalDetails_identityContext
+var AwsAdditionalDetails = &s5jqD
+var AwsAdditionalDetails_identityContext = &sUYe7
 
-var _ClientId = &s_ClientId
+var _ClientId = &sMLTc
 
-var _ClientName = &s_ClientName
+var _ClientName = &sEEHX
 
-var _ClientSecret = &s_ClientSecret
+var _ClientSecret = &sZJia
 
-var _ClientType = &s_ClientType
+var _ClientType = &sqW06
 
-var _CodeVerifier = &s_CodeVerifier
+var _CodeVerifier = &siIa1
 
-var _DeviceCode = &s_DeviceCode
+var _DeviceCode = &siOFV
 
-var _Error = &s_Error
+var _Error = &sPEPR
 
-var _ErrorDescription = &s_ErrorDescription
+var _ErrorDescription = &sEE6P
 
-var _ExpirationInSeconds = &s_ExpirationInSeconds
+var _ExpirationInSeconds = &sDhuP
 
-var ExpiredTokenException = &sExpiredTokenException
-var ExpiredTokenException_error = &sExpiredTokenException_error
-var ExpiredTokenException_error_description = &sExpiredTokenException_error_description
+var ExpiredTokenException = &ssqvO
+var ExpiredTokenException_error = &sJufj
+var ExpiredTokenException_error_description = &sCcoZ
 
-var _GrantType = &s_GrantType
+var _GrantType = &s2Em5
 
-var _GrantTypes = &s_GrantTypes
-var _GrantTypes_member = &s_GrantTypes_member
+var _GrantTypes = &sBoss
+var _GrantTypes_member = &sCYpk
 
-var _IdentityContext = &s_IdentityContext
+var _IdentityContext = &soThR
 
-var _IdToken = &s_IdToken
+var _IdToken = &seNMM
 
-var InternalServerException = &sInternalServerException
-var InternalServerException_error = &sInternalServerException_error
-var InternalServerException_error_description = &sInternalServerException_error_description
+var InternalServerException = &sw1MU
+var InternalServerException_error = &sl2jA
+var InternalServerException_error_description = &sC2Wg
 
-var _IntervalInSeconds = &s_IntervalInSeconds
+var _IntervalInSeconds = &sEOO4
 
-var InvalidClientException = &sInvalidClientException
-var InvalidClientException_error = &sInvalidClientException_error
-var InvalidClientException_error_description = &sInvalidClientException_error_description
+var InvalidClientException = &sB5F2
+var InvalidClientException_error = &slAGj
+var InvalidClientException_error_description = &sokJO
 
-var InvalidClientMetadataException = &sInvalidClientMetadataException
-var InvalidClientMetadataException_error = &sInvalidClientMetadataException_error
-var InvalidClientMetadataException_error_description = &sInvalidClientMetadataException_error_description
+var InvalidClientMetadataException = &shdLo
+var InvalidClientMetadataException_error = &sOvZk
+var InvalidClientMetadataException_error_description = &sIEL1
 
-var InvalidGrantException = &sInvalidGrantException
-var InvalidGrantException_error = &sInvalidGrantException_error
-var InvalidGrantException_error_description = &sInvalidGrantException_error_description
+var InvalidGrantException = &s6c1p
+var InvalidGrantException_error = &snyEU
+var InvalidGrantException_error_description = &sJtqo
 
-var InvalidRedirectUriException = &sInvalidRedirectUriException
-var InvalidRedirectUriException_error = &sInvalidRedirectUriException_error
-var InvalidRedirectUriException_error_description = &sInvalidRedirectUriException_error_description
+var InvalidRedirectUriException = &szUeY
+var InvalidRedirectUriException_error = &sa1dh
+var InvalidRedirectUriException_error_description = &s3F03
 
-var InvalidRequestException = &sInvalidRequestException
-var InvalidRequestException_error = &sInvalidRequestException_error
-var InvalidRequestException_reason = &sInvalidRequestException_reason
-var InvalidRequestException_error_description = &sInvalidRequestException_error_description
+var InvalidRequestException = &sZR0K
+var InvalidRequestException_error = &sTpUK
+var InvalidRequestException_reason = &s1mD9
+var InvalidRequestException_error_description = &sgSX3
 
-var InvalidRequestExceptionReason = &sInvalidRequestExceptionReason
-var InvalidRequestExceptionReason_KMS_KEY_NOT_FOUND = &sInvalidRequestExceptionReason_KMS_KEY_NOT_FOUND
-var InvalidRequestExceptionReason_KMS_INVALID_KEY_USAGE = &sInvalidRequestExceptionReason_KMS_INVALID_KEY_USAGE
-var InvalidRequestExceptionReason_KMS_INVALID_STATE = &sInvalidRequestExceptionReason_KMS_INVALID_STATE
-var InvalidRequestExceptionReason_KMS_DISABLED_KEY = &sInvalidRequestExceptionReason_KMS_DISABLED_KEY
+var InvalidRequestExceptionReason = &sV9o7
+var InvalidRequestExceptionReason_KMS_KEY_NOT_FOUND = &scvnD
+var InvalidRequestExceptionReason_KMS_INVALID_KEY_USAGE = &shcxO
+var InvalidRequestExceptionReason_KMS_INVALID_STATE = &sg0gu
+var InvalidRequestExceptionReason_KMS_DISABLED_KEY = &sYPUh
 
-var InvalidRequestRegionException = &sInvalidRequestRegionException
-var InvalidRequestRegionException_error = &sInvalidRequestRegionException_error
-var InvalidRequestRegionException_error_description = &sInvalidRequestRegionException_error_description
-var InvalidRequestRegionException_endpoint = &sInvalidRequestRegionException_endpoint
-var InvalidRequestRegionException_region = &sInvalidRequestRegionException_region
+var InvalidRequestRegionException = &sClRM
+var InvalidRequestRegionException_error = &slbXC
+var InvalidRequestRegionException_error_description = &sKxEz
+var InvalidRequestRegionException_endpoint = &soOCF
+var InvalidRequestRegionException_region = &shiJS
 
-var InvalidScopeException = &sInvalidScopeException
-var InvalidScopeException_error = &sInvalidScopeException_error
-var InvalidScopeException_error_description = &sInvalidScopeException_error_description
+var InvalidScopeException = &skQGS
+var InvalidScopeException_error = &sD397
+var InvalidScopeException_error_description = &sVdoi
 
-var _Location = &s_Location
+var _Location = &sL9j0
 
-var _LongTimeStampType = &s_LongTimeStampType
+var _LongTimeStampType = &spMY6
 
-var _RedirectUris = &s_RedirectUris
-var _RedirectUris_member = &s_RedirectUris_member
+var _RedirectUris = &sV5W9
+var _RedirectUris_member = &spOh9
 
-var _RefreshToken = &s_RefreshToken
+var _RefreshToken = &s2u7f
 
-var _Region = &s_Region
+var _Region = &ssvEb
 
-var _Scope = &s_Scope
+var _Scope = &svZO5
 
-var _Scopes = &s_Scopes
-var _Scopes_member = &s_Scopes_member
+var _Scopes = &sQVJ9
+var _Scopes_member = &siCi3
 
-var SlowDownException = &sSlowDownException
-var SlowDownException_error = &sSlowDownException_error
-var SlowDownException_error_description = &sSlowDownException_error_description
+var SlowDownException = &sWzNY
+var SlowDownException_error = &s8CuV
+var SlowDownException_error_description = &saUGr
 
-var _SubjectToken = &s_SubjectToken
+var _SubjectToken = &sW4wf
 
-var _TokenType = &s_TokenType
+var _TokenType = &stFP1
 
-var _TokenTypeURI = &s_TokenTypeURI
+var _TokenTypeURI = &sEcYt
 
-var UnauthorizedClientException = &sUnauthorizedClientException
-var UnauthorizedClientException_error = &sUnauthorizedClientException_error
-var UnauthorizedClientException_error_description = &sUnauthorizedClientException_error_description
+var UnauthorizedClientException = &sQAZw
+var UnauthorizedClientException_error = &sDo3z
+var UnauthorizedClientException_error_description = &sSYci
 
-var UnsupportedGrantTypeException = &sUnsupportedGrantTypeException
-var UnsupportedGrantTypeException_error = &sUnsupportedGrantTypeException_error
-var UnsupportedGrantTypeException_error_description = &sUnsupportedGrantTypeException_error_description
+var UnsupportedGrantTypeException = &sWDnB
+var UnsupportedGrantTypeException_error = &spCEV
+var UnsupportedGrantTypeException_error_description = &sYH6w
 
-var _URI = &s_URI
+var _URI = &sPrAY
 
-var _UserCode = &s_UserCode
+var _UserCode = &sNoPK
 
-var CreateTokenRequest = &sCreateTokenRequest
-var CreateTokenRequest_clientId = &sCreateTokenRequest_clientId
-var CreateTokenRequest_clientSecret = &sCreateTokenRequest_clientSecret
-var CreateTokenRequest_grantType = &sCreateTokenRequest_grantType
-var CreateTokenRequest_deviceCode = &sCreateTokenRequest_deviceCode
-var CreateTokenRequest_code = &sCreateTokenRequest_code
-var CreateTokenRequest_refreshToken = &sCreateTokenRequest_refreshToken
-var CreateTokenRequest_scope = &sCreateTokenRequest_scope
-var CreateTokenRequest_redirectUri = &sCreateTokenRequest_redirectUri
-var CreateTokenRequest_codeVerifier = &sCreateTokenRequest_codeVerifier
+var CreateTokenRequest = &s68er
+var CreateTokenRequest_clientId = &sOclI
+var CreateTokenRequest_clientSecret = &sb2ZB
+var CreateTokenRequest_grantType = &shJfw
+var CreateTokenRequest_deviceCode = &s7vxy
+var CreateTokenRequest_code = &sFQwM
+var CreateTokenRequest_refreshToken = &svnmu
+var CreateTokenRequest_scope = &spEwD
+var CreateTokenRequest_redirectUri = &sWiBs
+var CreateTokenRequest_codeVerifier = &sxnoJ
 
-var CreateTokenResponse = &sCreateTokenResponse
-var CreateTokenResponse_accessToken = &sCreateTokenResponse_accessToken
-var CreateTokenResponse_tokenType = &sCreateTokenResponse_tokenType
-var CreateTokenResponse_expiresIn = &sCreateTokenResponse_expiresIn
-var CreateTokenResponse_refreshToken = &sCreateTokenResponse_refreshToken
-var CreateTokenResponse_idToken = &sCreateTokenResponse_idToken
+var CreateTokenResponse = &sdJdR
+var CreateTokenResponse_accessToken = &sg5El
+var CreateTokenResponse_tokenType = &sFI2P
+var CreateTokenResponse_expiresIn = &somd4
+var CreateTokenResponse_refreshToken = &sx8rm
+var CreateTokenResponse_idToken = &smFM4
 
-var CreateTokenWithIAMRequest = &sCreateTokenWithIAMRequest
-var CreateTokenWithIAMRequest_clientId = &sCreateTokenWithIAMRequest_clientId
-var CreateTokenWithIAMRequest_grantType = &sCreateTokenWithIAMRequest_grantType
-var CreateTokenWithIAMRequest_code = &sCreateTokenWithIAMRequest_code
-var CreateTokenWithIAMRequest_refreshToken = &sCreateTokenWithIAMRequest_refreshToken
-var CreateTokenWithIAMRequest_assertion = &sCreateTokenWithIAMRequest_assertion
-var CreateTokenWithIAMRequest_scope = &sCreateTokenWithIAMRequest_scope
-var CreateTokenWithIAMRequest_redirectUri = &sCreateTokenWithIAMRequest_redirectUri
-var CreateTokenWithIAMRequest_subjectToken = &sCreateTokenWithIAMRequest_subjectToken
-var CreateTokenWithIAMRequest_subjectTokenType = &sCreateTokenWithIAMRequest_subjectTokenType
-var CreateTokenWithIAMRequest_requestedTokenType = &sCreateTokenWithIAMRequest_requestedTokenType
-var CreateTokenWithIAMRequest_codeVerifier = &sCreateTokenWithIAMRequest_codeVerifier
+var CreateTokenWithIAMRequest = &sNNGd
+var CreateTokenWithIAMRequest_clientId = &saMot
+var CreateTokenWithIAMRequest_grantType = &shITa
+var CreateTokenWithIAMRequest_code = &sTbSA
+var CreateTokenWithIAMRequest_refreshToken = &sup7f
+var CreateTokenWithIAMRequest_assertion = &sOLiw
+var CreateTokenWithIAMRequest_scope = &sWVqq
+var CreateTokenWithIAMRequest_redirectUri = &sHpWt
+var CreateTokenWithIAMRequest_subjectToken = &sy5I9
+var CreateTokenWithIAMRequest_subjectTokenType = &sIxeN
+var CreateTokenWithIAMRequest_requestedTokenType = &smFN1
+var CreateTokenWithIAMRequest_codeVerifier = &s97eu
 
-var CreateTokenWithIAMResponse = &sCreateTokenWithIAMResponse
-var CreateTokenWithIAMResponse_accessToken = &sCreateTokenWithIAMResponse_accessToken
-var CreateTokenWithIAMResponse_tokenType = &sCreateTokenWithIAMResponse_tokenType
-var CreateTokenWithIAMResponse_expiresIn = &sCreateTokenWithIAMResponse_expiresIn
-var CreateTokenWithIAMResponse_refreshToken = &sCreateTokenWithIAMResponse_refreshToken
-var CreateTokenWithIAMResponse_idToken = &sCreateTokenWithIAMResponse_idToken
-var CreateTokenWithIAMResponse_issuedTokenType = &sCreateTokenWithIAMResponse_issuedTokenType
-var CreateTokenWithIAMResponse_scope = &sCreateTokenWithIAMResponse_scope
-var CreateTokenWithIAMResponse_awsAdditionalDetails = &sCreateTokenWithIAMResponse_awsAdditionalDetails
+var CreateTokenWithIAMResponse = &scbog
+var CreateTokenWithIAMResponse_accessToken = &sodfF
+var CreateTokenWithIAMResponse_tokenType = &sJKoM
+var CreateTokenWithIAMResponse_expiresIn = &s2g3m
+var CreateTokenWithIAMResponse_refreshToken = &smHa0
+var CreateTokenWithIAMResponse_idToken = &sYsy6
+var CreateTokenWithIAMResponse_issuedTokenType = &snPCj
+var CreateTokenWithIAMResponse_scope = &s7o1n
+var CreateTokenWithIAMResponse_awsAdditionalDetails = &satqU
 
-var RegisterClientRequest = &sRegisterClientRequest
-var RegisterClientRequest_clientName = &sRegisterClientRequest_clientName
-var RegisterClientRequest_clientType = &sRegisterClientRequest_clientType
-var RegisterClientRequest_scopes = &sRegisterClientRequest_scopes
-var RegisterClientRequest_redirectUris = &sRegisterClientRequest_redirectUris
-var RegisterClientRequest_grantTypes = &sRegisterClientRequest_grantTypes
-var RegisterClientRequest_issuerUrl = &sRegisterClientRequest_issuerUrl
-var RegisterClientRequest_entitledApplicationArn = &sRegisterClientRequest_entitledApplicationArn
+var RegisterClientRequest = &szydp
+var RegisterClientRequest_clientName = &sCR3u
+var RegisterClientRequest_clientType = &s44Gf
+var RegisterClientRequest_scopes = &s8eRV
+var RegisterClientRequest_redirectUris = &sz1Yn
+var RegisterClientRequest_grantTypes = &sZ7NX
+var RegisterClientRequest_issuerUrl = &sjSP0
+var RegisterClientRequest_entitledApplicationArn = &s22cF
 
-var RegisterClientResponse = &sRegisterClientResponse
-var RegisterClientResponse_clientId = &sRegisterClientResponse_clientId
-var RegisterClientResponse_clientSecret = &sRegisterClientResponse_clientSecret
-var RegisterClientResponse_clientIdIssuedAt = &sRegisterClientResponse_clientIdIssuedAt
-var RegisterClientResponse_clientSecretExpiresAt = &sRegisterClientResponse_clientSecretExpiresAt
-var RegisterClientResponse_authorizationEndpoint = &sRegisterClientResponse_authorizationEndpoint
-var RegisterClientResponse_tokenEndpoint = &sRegisterClientResponse_tokenEndpoint
+var RegisterClientResponse = &s1AMA
+var RegisterClientResponse_clientId = &sfT7b
+var RegisterClientResponse_clientSecret = &s0rU5
+var RegisterClientResponse_clientIdIssuedAt = &sTdnV
+var RegisterClientResponse_clientSecretExpiresAt = &sOMk5
+var RegisterClientResponse_authorizationEndpoint = &sK7IC
+var RegisterClientResponse_tokenEndpoint = &seQBl
 
-var StartDeviceAuthorizationRequest = &sStartDeviceAuthorizationRequest
-var StartDeviceAuthorizationRequest_clientId = &sStartDeviceAuthorizationRequest_clientId
-var StartDeviceAuthorizationRequest_clientSecret = &sStartDeviceAuthorizationRequest_clientSecret
-var StartDeviceAuthorizationRequest_startUrl = &sStartDeviceAuthorizationRequest_startUrl
+var StartDeviceAuthorizationRequest = &sDwKP
+var StartDeviceAuthorizationRequest_clientId = &sSPvF
+var StartDeviceAuthorizationRequest_clientSecret = &sLscG
+var StartDeviceAuthorizationRequest_startUrl = &sibr5
 
-var StartDeviceAuthorizationResponse = &sStartDeviceAuthorizationResponse
-var StartDeviceAuthorizationResponse_deviceCode = &sStartDeviceAuthorizationResponse_deviceCode
-var StartDeviceAuthorizationResponse_userCode = &sStartDeviceAuthorizationResponse_userCode
-var StartDeviceAuthorizationResponse_verificationUri = &sStartDeviceAuthorizationResponse_verificationUri
-var StartDeviceAuthorizationResponse_verificationUriComplete = &sStartDeviceAuthorizationResponse_verificationUriComplete
-var StartDeviceAuthorizationResponse_expiresIn = &sStartDeviceAuthorizationResponse_expiresIn
-var StartDeviceAuthorizationResponse_interval = &sStartDeviceAuthorizationResponse_interval
+var StartDeviceAuthorizationResponse = &smtfw
+var StartDeviceAuthorizationResponse_deviceCode = &sVQgQ
+var StartDeviceAuthorizationResponse_userCode = &snx4N
+var StartDeviceAuthorizationResponse_verificationUri = &ssGSk
+var StartDeviceAuthorizationResponse_verificationUriComplete = &sBa8p
+var StartDeviceAuthorizationResponse_expiresIn = &s3iuD
+var StartDeviceAuthorizationResponse_interval = &sPLqp
 
-var AWSSSOOIDCService = &smithy.ServiceSchema{Schema: &s_AWSSSOOIDCService, Version: "2019-06-10"}
+var AWSSSOOIDCService = &smithy.ServiceSchema{Schema: &sHMY0, Version: "2019-06-10"}
