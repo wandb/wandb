@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/google/uuid"
@@ -46,6 +47,10 @@ const (
 	rowBatchSuffix = `]}`
 
 	idempotencyKeyVersion = "v3"
+
+	// createTimeout bounds Create, retries included, since run.log()
+	// waits for it.
+	createTimeout = 5 * time.Minute
 )
 
 type Uploader struct {
@@ -473,10 +478,14 @@ func cesRowsFromFile(path string) iter.Seq2[[]byte, error] {
 // Create creates an EvalTable in CES and adds its columns.
 //
 // Call Finish on the result to add the table's rows and cut its version.
+// Create fails if it takes longer than createTimeout.
 func (u *Uploader) Create(
 	ctx context.Context,
 	table *EncodedTable,
 ) (*CreatedTable, error) {
+	ctx, cancel := context.WithTimeout(ctx, createTimeout)
+	defer cancel()
+
 	evalTables, err := u.evalTables()
 	if err != nil {
 		return nil, err
