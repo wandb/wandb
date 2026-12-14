@@ -27,7 +27,8 @@ if TYPE_CHECKING:
 EVAL_TABLE_ROW_INDEX_KEY = "row"
 UnsupportedMediaMode = Literal["stub", "raise"]
 _UNSUPPORTED_MEDIA_MODES = get_args(UnsupportedMediaMode)
-# CES's limit on example keys.
+# CES's limit on example keys, in characters (`rules.ExampleKey` in the
+# Evaluations service).
 _MAX_EXAMPLE_KEY_LENGTH = 2048
 
 
@@ -90,10 +91,10 @@ class EvalTable(Table):
                   subsequent `run.log()` calls are no-ops.
                 - "MUTABLE" and "INCREMENTAL": not currently supported for EvalTable.
             input_columns: Names of the input columns.
-                If set, designates these columns as inputs. Eval comparisons will match
-                rows based on matching values from input columns. If unset,
-                comparisons will match rows by their 1-indexed row position. The Weave
-                backend shows that position as an injected "row" input column.
+                If set, designates these columns as inputs. Unless `key_column` is set,
+                eval comparisons will match rows based on matching values from input
+                columns, or if this is unset, by their 1-indexed row position. The
+                Weave backend shows that position as an injected "row" input column.
             output_columns: Names of the output columns.
                 These represents the values to be compared. Any columns not designated
                 as input, output, or score, other than the key column, will default to
@@ -106,13 +107,10 @@ class EvalTable(Table):
                 this column's values instead of by their inputs or row position.
                 Values must be integers or non-empty strings of at most 2048
                 characters. Integers are compared as strings, so `7` and `"7"` are
-                the same key. Keys need not be unique, and comparisons match every
-                row with the same key. The column may also be an input or output
+                the same key. Keys need not be unique, and how comparisons match
+                repeated keys may change. The column may also be an input or output
                 column, but not a score column. If it's neither, it isn't logged as
-                an input or output. For example,
-                `EvalTable(columns=["id", "question", "answer"], data=...,
-                input_columns=["question"], key_column="id")` matches rows by
-                `id` and logs it only as the key.
+                an input or output.
             backend: Optional storage-backend override. The CoreWeave Evaluation
                 Service ("ces") is the default. Pass "weave" to use the Weave backend
                 from the private preview phase, which will be removed soon.
@@ -131,8 +129,8 @@ class EvalTable(Table):
             )
             run.log({"my_eval_1": et1})
             # If you don't specify columns or dataframe, but specify input, output,
-            # and score columns, we will infer the list of columns from the input,
-            # output, and score columns, in that order.
+            # or score columns or a key column, we will infer the list of columns
+            # from them, in that order.
 
             et2 = wandb.EvalTable(
                 columns=["image", "prediction", "score"],
@@ -153,6 +151,15 @@ class EvalTable(Table):
             # If you don't assign any input columns, comparisons will match by row
             # index, and the Weave backend will auto-inject a numeric "row" index
             # as the input column. All columns will be treated as outputs.
+
+            et4 = wandb.EvalTable(
+                columns=["id", "question", "answer"],
+                input_columns=["question"],
+                key_column="id",
+                data=[["q1", "2+2", "4"]],
+            )
+            run.log({"my_eval_4": et4})
+            # Comparisons will match rows by "id", which is logged only as the key.
         """
         if log_mode != "IMMUTABLE":
             raise UsageError("EvalTable currently only supports log_mode='IMMUTABLE'.")
@@ -313,17 +320,17 @@ class EvalTable(Table):
         input_cols: list[str],
         output_cols: list[str],
         score_cols: list[str],
-        key_col: str | None,
     ) -> None:
         all_assigned = set(input_cols) | set(output_cols) | set(score_cols)
         table_cols = set(self._string_columns())
 
         unknown = all_assigned - table_cols
         if unknown:
-            raise ValueError(
+            raise UsageError(
                 f"Column(s) {sorted(unknown)} listed in input/output/score_columns "
                 "do not exist in the table."
             )
+        key_col = self._key_column
         if key_col is not None and key_col not in table_cols:
             raise UsageError(
                 f"EvalTable key column {key_col!r} does not exist in the table."
@@ -381,7 +388,6 @@ class EvalTable(Table):
             self._input_columns,
             self._output_columns,
             self._score_columns,
-            self._key_column,
         )
 
         # Any column not listed in a role or as the key defaults to an output
@@ -405,60 +411,46 @@ class EvalTable(Table):
         # by position instead.
         inject_row_index = self._backend == "weave" and not self._input_columns
 
-        rows = [
-            self._write_row(
-                dict(zip(str_columns, row, strict=True)),
-                row_idx=row_idx,
-                columns_by_name=columns_by_name,
-                output_cols=output_cols,
-                inject_row_index=inject_row_index,
+        rows: list[WriteRow] = []
+        for row_idx, row in enumerate(self.data, start=1):
+            values = dict(zip(str_columns, row, strict=True))
+            inputs: dict[ColumnKey, Any] = (
+                {EVAL_TABLE_ROW_INDEX_KEY: row_idx}
+                if inject_row_index
+                else {columns_by_name[col]: values[col] for col in self._input_columns}
             )
-            for row_idx, row in enumerate(self.data, start=1)
-        ]
+
+            # Always use a dict so backends see a stable column-keyed shape;
+            # single-output is no exception.
+            if output_cols:
+                output: dict[ColumnKey, Any] | None = {
+                    columns_by_name[col]: values[col] for col in output_cols
+                }
+            else:
+                output = None
+
+            scores = {columns_by_name[col]: values[col] for col in self._score_columns}
+            example_key = (
+                None
+                if self._key_column is None
+                else _example_key(
+                    values[self._key_column], column=self._key_column, row=row_idx
+                )
+            )
+            rows.append(
+                WriteRow(
+                    inputs=inputs,
+                    output=output,
+                    scores=scores,
+                    example_key=example_key,
+                )
+            )
 
         return self._writer.write(
             name=self._run_log_key,
             rows=rows,
             ncols=len(self.columns),
             log_mode=self.log_mode,
-        )
-
-    def _write_row(
-        self,
-        values: dict[str, Any],
-        *,
-        row_idx: int,
-        columns_by_name: dict[str, ColumnKey],
-        output_cols: list[str],
-        inject_row_index: bool,
-    ) -> WriteRow:
-        """Split one row's values, keyed by string column name, by role."""
-        inputs: dict[ColumnKey, Any] = (
-            {EVAL_TABLE_ROW_INDEX_KEY: row_idx}
-            if inject_row_index
-            else {columns_by_name[col]: values[col] for col in self._input_columns}
-        )
-
-        # Always use a dict so backends see a stable column-keyed shape;
-        # single-output is no exception.
-        output: dict[ColumnKey, Any] | None = (
-            {columns_by_name[col]: values[col] for col in output_cols}
-            if output_cols
-            else None
-        )
-
-        example_key = (
-            None
-            if self._key_column is None
-            else _example_key(
-                values[self._key_column], column=self._key_column, row=row_idx
-            )
-        )
-        return WriteRow(
-            inputs=inputs,
-            output=output,
-            scores={columns_by_name[col]: values[col] for col in self._score_columns},
-            example_key=example_key,
         )
 
 

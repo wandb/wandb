@@ -1520,16 +1520,14 @@ pub struct UploadEvalTableRequest {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UploadEvalTableResponse {
-    #[prost(string, tag = "2")]
-    pub evaluation_version_id: ::prost::alloc::string::String,
     #[prost(string, tag = "1")]
-    pub evaluation_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
+    pub evaluation_version_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
     pub dataset_id: ::prost::alloc::string::String,
     /// Set if the upload failed, in which case the IDs are unset.
     ///
     /// The code is USAGE if the request's table is invalid.
-    #[prost(message, optional, tag = "5")]
+    #[prost(message, optional, tag = "3")]
     pub error: ::core::option::Option<ErrorInfo>,
 }
 /// EvalTableRecord: an EvalTable logged by an offline run, which
@@ -1592,7 +1590,8 @@ pub struct EvalTableRow {
     #[prost(message, repeated, tag = "3")]
     pub scores: ::prost::alloc::vec::Vec<EvalTableValue>,
     /// Identifies the row's example, for matching rows across evaluations.
-    /// If unset, CES derives it from the row's inputs.
+    /// If empty, CES derives it from the row's inputs. A row with neither
+    /// matches only itself.
     #[prost(string, tag = "4")]
     pub example_key: ::prost::alloc::string::String,
 }

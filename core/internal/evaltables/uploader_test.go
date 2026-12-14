@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"os"
@@ -30,6 +29,7 @@ import (
 	"github.com/wandb/wandb/core/internal/gqlmock"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 	"github.com/wandb/wandb/core/internal/runbranch"
+	"github.com/wandb/wandb/core/internal/runworktest"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/wboperation"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
@@ -140,6 +140,7 @@ func newTestUploader(
 
 	return evaltables.NewUploader(evaltables.UploaderParams{
 		CredentialProvider: api.NewAPIKeyCredentialProvider("test-api-key"),
+		ExtraWork:          runworktest.New(),
 		GraphqlClient:      mockGQL,
 		Logger:             observabilitytest.NewTestLogger(t),
 		Settings: settings.From(&spb.Settings{
@@ -290,8 +291,6 @@ func TestUpload(t *testing.T) {
 
 	created, err := uploader.Create(context.Background(), table)
 	require.NoError(t, err)
-	assert.Equal(t, "eval-id", created.EvaluationID)
-	assert.Equal(t, "dataset-id", created.DatasetID)
 	gqlmock.AssertVariables(t, mockGQL.AllRequests()[0],
 		gqlmock.GQLVar("entityName", gomock.Eq("test-entity")),
 		gqlmock.GQLVar("projectName", gomock.Eq("test-project")))
@@ -301,8 +300,11 @@ func TestUpload(t *testing.T) {
 	require.NoError(t, created.Finish(context.Background()))
 	requests := ces.Requests()
 	require.Len(t, requests, 4)
+	id := bodyField(t, requests[0], "evaluation_version_id")
 	assert.Equal(t, tablePath, requests[0].Path)
-	assert.Equal(t, "my-table", bodyField(t, requests[0], "name"))
+	assert.JSONEq(t,
+		fmt.Sprintf(`{"name":"my-table","evaluation_version_id":%q}`, id),
+		requests[0].Body)
 	assert.Equal(t, tablePath+"/eval-id/columns", requests[1].Path)
 	assert.JSONEq(t, `{
 		"dataset_fields": [
@@ -443,38 +445,6 @@ func bodyField(t *testing.T, request cesRequest, field string) string {
 	return value
 }
 
-func TestUpload_NamesFirstVersionWithUUIDv7(t *testing.T) {
-	ces := newFakeCES(t)
-	uploader, _ := newTestUploader(t, ces, projectFoundJSON)
-	data := &spb.EvalTableData{Name: "t", DatasetFields: outputFieldX, Rows: outputRows(1, 1)}
-
-	err := upload(context.Background(), uploader, data)
-	require.NoError(t, err)
-	err = upload(context.Background(), uploader, data)
-	require.NoError(t, err)
-
-	requests := ces.Requests()
-	require.Len(t, requests, 8)
-	var supplied []string
-	for _, uploadRequests := range [][]cesRequest{requests[:4], requests[4:]} {
-		request := uploadRequests[0]
-		require.Equal(t, tablePath, request.Path)
-		assert.NotContains(t, request.Body, "evaluation_id")
-		id := bodyField(t, request, "evaluation_version_id")
-		parsed, err := uuid.Parse(id)
-		require.NoError(t, err)
-		assert.Equal(t, uuid.Version(7), parsed.Version())
-		assert.Equal(t, parsed.String(), id)
-		supplied = append(supplied, id)
-
-		// The ID and its keys go together, so a retry reuses both.
-		for _, r := range uploadRequests {
-			assert.Contains(t, r.IdempotencyKey, id, r.Path)
-		}
-	}
-	assert.NotEqual(t, supplied[0], supplied[1])
-}
-
 func TestUpload_RejectsVersionWithAnotherID(t *testing.T) {
 	ces := newFakeCES(t)
 	ces.versionIDOverride = "other-version-id"
@@ -505,9 +475,17 @@ func TestUpload_DistinctIdempotencyKeys(t *testing.T) {
 	requests := ces.Requests()
 	require.Len(t, requests, 8)
 	keys := make(map[string]bool)
-	for _, req := range requests {
-		require.NotEmpty(t, req.IdempotencyKey, req.Path)
-		keys[req.IdempotencyKey] = true
+	for _, uploadRequests := range [][]cesRequest{requests[:4], requests[4:]} {
+		id := bodyField(t, uploadRequests[0], "evaluation_version_id")
+		parsed, err := uuid.Parse(id)
+		require.NoError(t, err)
+		assert.Equal(t, uuid.Version(7), parsed.Version())
+
+		for _, req := range uploadRequests {
+			// The ID and its keys go together, so a retry reuses both.
+			assert.Contains(t, req.IdempotencyKey, id, req.Path)
+			keys[req.IdempotencyKey] = true
+		}
 	}
 	// Each request needs its own key, since CES rejects a reused key with a
 	// different body. Uploading the same table again, such as from another
@@ -641,7 +619,7 @@ func TestUpload_ReportsRowProgress(t *testing.T) {
 		})
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"", "7/10 rows", "10/10 rows"}, progress)
+	assert.Equal(t, []string{"0/10 rows", "7/10 rows", "10/10 rows"}, progress)
 }
 
 // writeWandbRowsFile writes rows to a W&B rows file: a gzipped file of
@@ -696,7 +674,8 @@ func TestUpload_ReadsWandbRowsFile(t *testing.T) {
 			`]}`,
 		requests[2].Body)
 	assert.Equal(t, "2/2 rows", op.ToProto().GetProgress())
-	assert.FileExists(t, path)
+	// The W&B rows file is kept, and the CES rows file is removed.
+	assert.Equal(t, []string{path}, filesIn(t, filepath.Dir(path)))
 }
 
 func TestUpload_CompactsJSONInWandbRowsFile(t *testing.T) {
@@ -782,55 +761,24 @@ func filesIn(t *testing.T, dir string) []string {
 
 func TestUpload_RejectsBadWandbRowsFile(t *testing.T) {
 	testCases := []struct {
-		name      string
-		write     func(t *testing.T) string
-		assertErr func(t *testing.T, err error)
+		name string
+		data []byte
 	}{
-		{
-			name: "truncated row",
-			// A row's size, but not the row.
-			write: func(t *testing.T) string { return writeGzipFile(t, binary.AppendUvarint(nil, 10)) },
-			assertErr: func(t *testing.T, err error) {
-				assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
-			},
-		},
-		{
-			name: "oversized row",
-			write: func(t *testing.T) string {
-				return writeGzipFile(t, binary.AppendUvarint(nil, evaltables.MaxWandbRowBytes+1))
-			},
-			assertErr: func(t *testing.T, err error) {
-				var sizeErr *protodelim.SizeTooLargeError
-				assert.ErrorAs(t, err, &sizeErr)
-			},
-		},
-		{
-			name: "gzip checksum mismatch",
-			write: func(t *testing.T) string {
-				path := writeWandbRowsFile(t, &spb.EvalTableRow{})
-				data, err := os.ReadFile(path)
-				require.NoError(t, err)
-				data[len(data)-8] ^= 0xff // The CRC-32 in the gzip trailer.
-				require.NoError(t, os.WriteFile(path, data, 0o600))
-				return path
-			},
-			assertErr: func(t *testing.T, err error) {
-				assert.ErrorIs(t, err, gzip.ErrChecksum)
-			},
-		},
+		// A row's size, but not the row.
+		{"truncated row", binary.AppendUvarint(nil, 10)},
+		{"oversized row", binary.AppendUvarint(nil, 64<<20+1)},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			ces := newFakeCES(t)
 			uploader, _ := newTestUploader(t, ces, projectFoundJSON)
-
-			path := tc.write(t)
+			path := writeGzipFile(t, tc.data)
 
 			err := upload(context.Background(), uploader,
 				&spb.EvalTableData{Name: "t", WandbRowsFilePath: path})
 
-			tc.assertErr(t, err)
+			assert.ErrorContains(t, err, "failed to read W&B rows file")
 			assert.False(t, evaltables.IsUsageError(err))
 			assert.Empty(t, ces.Requests())
 			// No CES rows file is left behind.

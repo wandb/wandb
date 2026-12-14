@@ -16,7 +16,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Added
 
-- `EvalTable` accepts a `key_column` that identifies each row's example, so evaluation comparisons match rows by that column's values instead of by their inputs or position (@kelu-wandb in https://github.com/wandb/wandb/pull/13382)
+- `EvalTable` accepts a `key_column` that identifies each row's example, so evaluation comparisons match rows by that column's values instead of by their inputs or position. See: https://docs.wandb.ai/models/evaltables (@kelu-wandb in https://github.com/wandb/wandb/pull/13382)
 - Offline runs can log `EvalTable`, and `wandb sync` uploads the tables (@kelu-wandb in https://github.com/wandb/wandb/pull/13405)
 - The `Settings.clone()` method for safely deep-copying `wandb.Settings`. It can also be cloned with `copy.deepcopy()` (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - The `run.summary.items()` method, which returns all (key, value) pairs of a run's summary. Use `dict(run.summary.items())` to copy the summary, because `dict(run.summary)` runs in quadratic time (@dmitryduev in https://github.com/wandb/wandb/pull/13546)
@@ -32,7 +32,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - `Artifact.link()` now defers fetching the linked artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13250)
 - `Artifact.save()` now defers fetching the updated artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13258)
-- `run.log()` returns once a CES `EvalTable` and its columns are created, and uploads its rows in the background. `run.finish()` waits for the rows, and shows an error if they fail to upload (@kelu-wandb in https://github.com/wandb/wandb/pull/13592)
+- `run.log()` returns once a CES `EvalTable` and its columns are created, and uploads its rows in the background. `run.finish()` waits for the rows, and shows an error if they fail to upload. `run.log()` raises an error if CES takes more than 5 minutes to create the table (@kelu-wandb in https://github.com/wandb/wandb/pull/13592)
 
 ### Deprecated
 

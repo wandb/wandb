@@ -905,7 +905,6 @@ func TestHandleUploadEvalTable_OfflineRecordsTable(t *testing.T) {
 	assert.Nil(t, response.GetError())
 	assert.NotEmpty(t, response.GetEvaluationVersionId())
 	assert.Equal(t, forwarded.GetEvaluationVersionId(), response.GetEvaluationVersionId())
-	assert.Empty(t, response.GetEvaluationId())
 	assert.Empty(t, response.GetDatasetId())
 }
 

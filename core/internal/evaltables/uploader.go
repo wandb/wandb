@@ -1,21 +1,16 @@
 package evaltables
 
 import (
-	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"iter"
-	"os"
-	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/encoding/protodelim"
 
 	ces "github.com/wandb/cwevals-go"
 	"github.com/wandb/cwevals-go/option"
@@ -53,6 +48,10 @@ const (
 	// already_exists, and a changed body under the same key with 409
 	// idempotency_key_reuse.
 	idempotencyKeyVersion = "v3"
+
+	// createTimeout bounds creating a table for a request, retries
+	// included, since run.log() waits for the response.
+	createTimeout = 5 * time.Minute
 )
 
 type Uploader struct {
@@ -128,7 +127,6 @@ type EncodedTable struct {
 	runPath runbranch.RunPath
 	columns ces.EvalTableColumnNewParams
 
-	// nrows is the number of rows in the table.
 	nrows int
 
 	// evaluationVersionID is the ID that the table's first version gets.
@@ -164,18 +162,6 @@ func (t *EncodedTable) Close() error {
 		return nil
 	}
 	return removeCESRowsFile(t.cesRowsPath)
-}
-
-func removeCESRowsFile(path string) error {
-	if err := os.Remove(path); err != nil {
-		return fmt.Errorf("evaltables: failed to remove CES rows file: %v", err)
-	}
-	return nil
-}
-
-// EvaluationVersionID is the ID that the table's first version gets.
-func (t *EncodedTable) EvaluationVersionID() string {
-	return t.evaluationVersionID
 }
 
 // Encode validates an EvalTable of the run at runPath, encodes its rows,
@@ -391,99 +377,6 @@ func encodeScorers(
 	return params, nil
 }
 
-// writeCESRowsFile encodes the rows in a W&B rows file into a new CES rows
-// file next to it, one row's CES JSON per line, and returns its path and
-// number of rows. It removes the CES rows file on error.
-//
-// CES row JSON is compact, so it never contains a newline.
-func writeCESRowsFile(
-	ctx context.Context,
-	encoder *rowEncoder,
-	wandbRowsPath string,
-) (cesRowsPath string, nrows int, err error) {
-	wandbRowsFile, err := os.Open(wandbRowsPath)
-	if err != nil {
-		return "", 0, wandbRowsFileError(err)
-	}
-	defer func() { _ = wandbRowsFile.Close() }()
-	gzReader, err := gzip.NewReader(wandbRowsFile)
-	if err != nil {
-		return "", 0, wandbRowsFileError(err)
-	}
-	defer func() { _ = gzReader.Close() }()
-
-	file, err := os.CreateTemp(
-		filepath.Dir(wandbRowsPath), "wandb-eval-table-*.ces-rows.jsonl")
-	if err != nil {
-		return "", 0, fmt.Errorf("evaltables: failed to create CES rows file: %v", err)
-	}
-	defer func() {
-		if closeErr := file.Close(); err == nil && closeErr != nil {
-			err = cesRowsFileWriteError(closeErr)
-		}
-		if err != nil {
-			err = errors.Join(err, removeCESRowsFile(file.Name()))
-			cesRowsPath, nrows = "", 0
-		}
-	}()
-
-	nrows, err = writeCESRows(file, encoder.encodeRows(wandbRows(ctx, gzReader)))
-	return file.Name(), nrows, err
-}
-
-// writeCESRows writes each row's CES JSON on its own line and returns the
-// number of rows.
-func writeCESRows(w io.Writer, rows iter.Seq2[[]byte, error]) (int, error) {
-	writer := bufio.NewWriter(w)
-	nrows := 0
-	for rowJSON, err := range rows {
-		if err != nil {
-			return 0, err
-		}
-		if _, err := writer.Write(rowJSON); err != nil {
-			return 0, cesRowsFileWriteError(err)
-		}
-		if err := writer.WriteByte('\n'); err != nil {
-			return 0, cesRowsFileWriteError(err)
-		}
-		nrows++
-	}
-	if err := writer.Flush(); err != nil {
-		return 0, cesRowsFileWriteError(err)
-	}
-	return nrows, nil
-}
-
-func cesRowsFileWriteError(err error) error {
-	return fmt.Errorf("evaltables: failed to write CES rows file: %v", err)
-}
-
-// cesRowsFromFile returns the rows in a CES rows file.
-func cesRowsFromFile(path string) iter.Seq2[[]byte, error] {
-	return func(yield func([]byte, error) bool) {
-		file, err := os.Open(path)
-		if err != nil {
-			yield(nil, fmt.Errorf("evaltables: failed to read CES rows file: %v", err))
-			return
-		}
-		defer func() { _ = file.Close() }()
-
-		reader := bufio.NewReader(file)
-		for {
-			line, err := reader.ReadBytes('\n')
-			switch {
-			case errors.Is(err, io.EOF) && len(line) == 0:
-				return
-			case err != nil:
-				yield(nil, fmt.Errorf("evaltables: failed to read CES rows file: %v", err))
-				return
-			case !yield(line[:len(line)-1], nil):
-				return
-			}
-		}
-	}
-}
-
 // Create creates an EvalTable in CES and adds its columns.
 //
 // Call Finish on the result to add the table's rows and cut its version.
@@ -517,9 +410,9 @@ func (u *Uploader) Create(
 // CreatedTable is an EvalTable created in CES with its columns, whose
 // rows and version Finish adds.
 type CreatedTable struct {
-	// EvaluationID and DatasetID are the IDs that CES gave the table.
-	EvaluationID string
-	DatasetID    string
+	// evaluationID and datasetID are the IDs that CES gave the table.
+	evaluationID string
+	datasetID    string
 
 	logger     *observability.CoreLogger
 	evalTables *ces.EvalTableService
@@ -532,10 +425,28 @@ type CreatedTable struct {
 //
 // It reports progress to the operation in ctx, if any.
 func (c *CreatedTable) Finish(ctx context.Context) error {
-	if err := c.addRows(ctx, c.newProgress(ctx)); err != nil {
+	progress := c.newProgress(ctx)
+	progress.SetUnitsOfTotal(0, c.table.nrows, "rows")
+
+	if err := c.addRows(ctx, progress); err != nil {
 		return err
 	}
 	return c.cutVersion(ctx)
+}
+
+// response returns the response to the request that created the table.
+func (c *CreatedTable) response() *spb.UploadEvalTableResponse {
+	return &spb.UploadEvalTableResponse{
+		EvaluationVersionId: c.table.evaluationVersionID,
+		DatasetId:           c.datasetID,
+	}
+}
+
+// close removes the table's CES rows file, if it has one.
+func (c *CreatedTable) close() {
+	if err := c.table.Close(); err != nil {
+		c.logger.CaptureError("evaltables", err)
+	}
 }
 
 // newProgress returns the progress of the upload's operation, or nil if
@@ -562,14 +473,14 @@ func (c *CreatedTable) create(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("evaltables: failed to create EvalTable: %v", err)
 	}
-	c.EvaluationID = created.EvaluationID
-	c.DatasetID = created.DatasetID
+	c.evaluationID = created.EvaluationID
+	c.datasetID = created.DatasetID
 
 	columns := c.table.columns
 	columns.ScopeID = ces.F(c.scopeID)
 	_, err = c.evalTables.Columns.New(
 		ctx,
-		c.EvaluationID,
+		c.evaluationID,
 		columns,
 		c.keys.option("columns"),
 	)
@@ -594,7 +505,7 @@ func (c *CreatedTable) addRows(
 
 		if _, err := c.evalTables.Rows.Add(
 			ctx,
-			c.EvaluationID,
+			c.evaluationID,
 			ces.EvalTableRowAddParams{ScopeID: ces.F(c.scopeID)},
 			c.keys.option(fmt.Sprintf("rows-%d", batchIndex)),
 			// The rows are already JSON, so send them without decoding them
@@ -616,13 +527,14 @@ func (c *CreatedTable) addRows(
 func (c *CreatedTable) cutVersion(ctx context.Context) error {
 	version, err := c.evalTables.Versions.New(
 		ctx,
-		c.EvaluationID,
+		c.evaluationID,
 		ces.EvalTableVersionNewParams{ScopeID: ces.F(c.scopeID)},
 		c.keys.option("version"),
 	)
 	if err != nil {
 		return fmt.Errorf("evaltables: failed to cut version: %v", err)
 	}
+	// The table's marker references the version by this ID.
 	if version.EvaluationVersionID != c.table.evaluationVersionID {
 		return fmt.Errorf(
 			"evaltables: CES named the version %q instead of %q",
@@ -673,47 +585,6 @@ func (u *Uploader) projectScopeID(
 	u.scopeMu.Unlock()
 
 	return scopeID, nil
-}
-
-// maxWandbRowBytes limits the size of a row in a W&B rows file.
-//
-// It's larger than CES's request limit because a row's proto can be larger
-// than its CES JSON, such as for many small numbers. rowEncoder checks the
-// CES JSON's size.
-const maxWandbRowBytes = 64 << 20
-
-// wandbRows returns the rows in a W&B rows file, given its decompressed
-// contents: EvalTableRow messages, each preceded by its size as a varint.
-func wandbRows(
-	ctx context.Context,
-	rowsFile io.Reader,
-) iter.Seq2[*spb.EvalTableRow, error] {
-	return func(yield func(*spb.EvalTableRow, error) bool) {
-		reader := bufio.NewReader(rowsFile)
-		for {
-			if err := ctx.Err(); err != nil {
-				yield(nil, err)
-				return
-			}
-
-			row := &spb.EvalTableRow{}
-			err := protodelim.UnmarshalOptions{MaxSize: maxWandbRowBytes}.
-				UnmarshalFrom(reader, row)
-			switch {
-			case errors.Is(err, io.EOF):
-				return
-			case err != nil:
-				yield(nil, wandbRowsFileError(err))
-				return
-			case !yield(row, nil):
-				return
-			}
-		}
-	}
-}
-
-func wandbRowsFileError(err error) error {
-	return fmt.Errorf("evaltables: failed to read W&B rows file: %w", err)
 }
 
 type rowBatch struct {

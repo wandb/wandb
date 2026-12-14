@@ -15,8 +15,8 @@ import (
 // at runPath in CES and responds to the request, then adds its rows, all in
 // the background.
 //
-// Cancelling the request stops creating the table, and ending the run stops
-// the whole upload.
+// Cancelling the request or taking longer than createTimeout stops
+// creating the table, and ending the run stops the whole upload.
 func (u *Uploader) HandleRequest(
 	msg *spb.UploadEvalTableRequest,
 	runPath runbranch.RunPath,
@@ -29,37 +29,28 @@ func (u *Uploader) HandleRequest(
 		defer op.Finish()
 
 		beforeEndCtx := u.extraWork.BeforeEndCtx()
-		createCtx := beforeEndCtx
+		requestCtx := beforeEndCtx
 		if request != nil {
-			createCtx = request.Context()
+			requestCtx = request.Context()
 			cleanup := context.AfterFunc(beforeEndCtx, request.WillNotRespond)
 			defer cleanup()
 		}
-		createCtx = op.Context(createCtx)
+		requestCtx = op.Context(requestCtx)
 
-		table, err := Encode(createCtx, msg.GetTable(), runPath)
+		createCtx, cancel := context.WithTimeout(requestCtx, createTimeout)
+		defer cancel()
+		created, err := u.encodeAndCreate(createCtx, msg, runPath)
 		if err != nil {
-			respond(request, u.errorResponse(createCtx, err))
+			respond(request, u.errorResponse(requestCtx, err))
 			return
 		}
-		defer u.closeTable(table)
+		defer created.close()
 
-		created, err := u.create(
-			createCtx, table, msg.GetTable().GetUploadMediaPaths())
-		if err != nil {
-			respond(request, u.errorResponse(createCtx, err))
-			return
-		}
-
-		respond(request, &spb.UploadEvalTableResponse{
-			EvaluationId:        created.EvaluationID,
-			EvaluationVersionId: table.EvaluationVersionID(),
-			DatasetId:           created.DatasetID,
-		})
+		respond(request, created.response())
 
 		// Responding ends the request, so add rows until the run ends.
 		ctx := op.Context(beforeEndCtx)
-		if err := created.Finish(ctx); err != nil {
+		if err := created.Finish(ctx); err != nil && ctx.Err() == nil {
 			u.printer.Errorf("Failed to upload EvalTable %q: %v", name, err)
 			u.captureError(ctx, err)
 		}
@@ -114,24 +105,41 @@ func (u *Uploader) uploadRecord(
 	}
 	defer u.closeTable(table)
 
-	created, err := u.create(ctx, table, msg.GetTable().GetUploadMediaPaths())
+	if err := u.uploadMedia(msg.GetTable().GetUploadMediaPaths()); err != nil {
+		return err
+	}
+	created, err := u.Create(ctx, table)
 	if err != nil {
 		return err
 	}
 	return created.Finish(ctx)
 }
 
-// create uploads the run files that the table's media cells reference,
-// then creates the table in CES.
-func (u *Uploader) create(
+// encodeAndCreate validates and encodes the request's table, uploads the
+// run files that its media cells reference, and creates the table in CES.
+//
+// The caller must close the returned table.
+func (u *Uploader) encodeAndCreate(
 	ctx context.Context,
-	table *EncodedTable,
-	mediaPaths []string,
+	msg *spb.UploadEvalTableRequest,
+	runPath runbranch.RunPath,
 ) (*CreatedTable, error) {
-	if err := u.uploadMedia(mediaPaths); err != nil {
+	table, err := Encode(ctx, msg.GetTable(), runPath)
+	if err != nil {
 		return nil, err
 	}
-	return u.Create(ctx, table)
+
+	if err := u.uploadMedia(msg.GetTable().GetUploadMediaPaths()); err != nil {
+		u.closeTable(table)
+		return nil, err
+	}
+
+	created, err := u.Create(ctx, table)
+	if err != nil {
+		u.closeTable(table)
+		return nil, err
+	}
+	return created, nil
 }
 
 // errorResponse returns the response to a request whose table failed to

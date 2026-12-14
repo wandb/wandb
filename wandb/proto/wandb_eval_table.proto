@@ -21,14 +21,13 @@ message UploadEvalTableRequest {
 // In offline mode, where the table isn't uploaded until `wandb sync`, only
 // evaluation_version_id is set.
 message UploadEvalTableResponse {
-  string evaluation_version_id = 2;
-  string evaluation_id = 1;
-  string dataset_id = 3;
+  string evaluation_version_id = 1;
+  string dataset_id = 2;
 
   // Set if the upload failed, in which case the IDs are unset.
   //
   // The code is USAGE if the request's table is invalid.
-  ErrorInfo error = 5;
+  ErrorInfo error = 3;
 }
 
 /*
@@ -86,7 +85,8 @@ message EvalTableRow {
   repeated EvalTableValue scores = 3;
 
   // Identifies the row's example, for matching rows across evaluations.
-  // If unset, CES derives it from the row's inputs.
+  // If empty, CES derives it from the row's inputs. A row with neither
+  // matches only itself.
   string example_key = 4;
 }
 

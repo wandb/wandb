@@ -836,7 +836,7 @@ def test_column_role_mismatch_raises(run):
         data=[["x", 1]],
         input_columns=["nonexistent"],
     )
-    with pytest.raises(ValueError, match="do not exist in the table"):
+    with pytest.raises(UsageError, match="do not exist in the table"):
         run.log({"my_eval": et})
 
 

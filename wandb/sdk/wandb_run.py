@@ -1405,7 +1405,7 @@ class Run:
         assert self._interface
 
         handle = self._interface.deliver_upload_eval_table(request)
-        response = handle.wait_or(timeout=None).response.upload_eval_table_response
+        response = handle.wait_or(timeout=None)
         if error := ProtobufErrorHandler.to_exception(response.error):
             raise error
         return response
