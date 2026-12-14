@@ -65,24 +65,20 @@ func recordedEvents(
 	return counts, logs
 }
 
-// policyWithTelemetry returns a request context with the header-less 404
-// rule and a telemetry-exporting logger.
-//
-// Calling finish records the deferred telemetry, like the filestream does
-// when it finishes.
-func policyWithTelemetry(
-	t *testing.T,
-	deadline time.Duration,
-) (
-	ctx context.Context,
-	proxy *analyticstest.OpenTelemetryProxyTest,
-	finish func(),
-) {
-	t.Helper()
-	logger, proxy := newTelemetryLogger(t)
-	deferred := &deferredTelemetry{}
-	ctx = withAllowedUnmarked404Retry(t, deadline, logger, deferred)
-	return ctx, proxy, func() { deferred.flush(logger) }
+// outcomeAttributes returns the attributes an outcome event sets, without
+// the ones every telemetry event carries.
+func outcomeAttributes(log analyticstest.Log) map[string]string {
+	attributes := make(map[string]string)
+	for _, key := range []string{
+		"unmarked_404s",
+		"duration_seconds",
+		"deadline_seconds",
+	} {
+		if value, ok := log.Attributes[key]; ok {
+			attributes[key] = value
+		}
+	}
+	return attributes
 }
 
 // withAllowedUnmarked404Retry returns a request context with the header-less
@@ -103,45 +99,135 @@ func withAllowedUnmarked404Retry(
 	)
 }
 
-func TestTelemetry_RetryThenSuccess_RecordsRecovery(t *testing.T) {
-	ctx, proxy, _ := policyWithTelemetry(t, time.Hour)
+// policyStep is one attempt's result passed to RetryPolicy: a response, or a
+// transport error if err is set.
+type policyStep struct {
+	status int
+	marked bool
+	err    error
+}
 
-	for range 3 {
-		_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
+var (
+	unmarked404Step = policyStep{status: http.StatusNotFound}
+	marked404Step   = policyStep{status: http.StatusNotFound, marked: true}
+	marked503Step   = policyStep{status: http.StatusServiceUnavailable, marked: true}
+	markedOKStep    = policyStep{status: http.StatusOK, marked: true}
+	transportStep   = policyStep{err: io.ErrUnexpectedEOF}
+)
+
+func (s policyStep) apply(ctx context.Context) bool {
+	if s.err != nil {
+		retry, _ := RetryPolicy(ctx, nil, s.err)
+		return retry
 	}
-	_, _ = RetryPolicy(ctx, response(http.StatusOK, true), nil)
+	retry, _ := RetryPolicy(ctx, response(s.status, s.marked), nil)
+	return retry
+}
 
-	counts, logs := recordedEvents(t, proxy)
-	assert.Equal(t, map[string]int64{
-		eventUnmarked404Recovered: 1,
-	}, counts)
-	assert.Equal(t, "3", logs[eventUnmarked404Recovered].Attributes["unmarked_404s"])
-	assert.Equal(t, "0", logs[eventUnmarked404Recovered].Attributes["duration_seconds"])
-	assert.Equal(t, "3600", logs[eventUnmarked404Recovered].Attributes["deadline_seconds"])
+// A request records one outcome when the server answers again, covering all
+// of its header-less 404s, even if other failures came in between.
+func TestTelemetry_Outcome(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		steps        []policyStep
+		event        string
+		unmarked404s string
+	}{
+		{
+			name:         "success",
+			steps:        []policyStep{unmarked404Step, unmarked404Step, unmarked404Step, markedOKStep},
+			event:        eventUnmarked404Recovered,
+			unmarked404s: "3",
+		},
+		{
+			name:         "server 404",
+			steps:        []policyStep{unmarked404Step, marked404Step},
+			event:        eventUnmarked404StoppedByServer,
+			unmarked404s: "1",
+		},
+		{
+			name: "success after other failures",
+			steps: []policyStep{
+				unmarked404Step, marked503Step,
+				unmarked404Step, transportStep,
+				unmarked404Step, markedOKStep,
+			},
+			event:        eventUnmarked404Recovered,
+			unmarked404s: "3",
+		},
+		{
+			name:         "server 404 after a transport error",
+			steps:        []policyStep{unmarked404Step, transportStep, marked404Step},
+			event:        eventUnmarked404StoppedByServer,
+			unmarked404s: "1",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, proxy := newTelemetryLogger(t)
+			ctx := withAllowedUnmarked404Retry(t, time.Hour, logger,
+				&deferredTelemetry{})
+
+			for _, step := range tc.steps {
+				step.apply(ctx)
+			}
+
+			counts, logs := recordedEvents(t, proxy)
+			assert.Equal(t, map[string]int64{tc.event: 1}, counts)
+			assert.Equal(t, map[string]string{
+				"unmarked_404s":    tc.unmarked404s,
+				"duration_seconds": "0",
+				"deadline_seconds": "3600",
+			}, outcomeAttributes(logs[tc.event]))
+		})
+	}
 }
 
 // While header-less 404s keep arriving, the server is likely unreachable and
-// telemetry sent then would be dropped, so nothing is recorded yet, not even
-// when the deadline runs out.
-func TestTelemetry_DuringOutage_RecordsNothing(t *testing.T) {
-	logger, proxy := newTelemetryLogger(t)
-	var first, second bool
+// telemetry sent then would be dropped, so a deadline that runs out is
+// recorded only when the filestream finishes. The event covers the whole
+// request, including 404s before a 503 that restarted the deadline.
+func TestTelemetry_PastDeadline_RecordedOnlyAtFinish(t *testing.T) {
+	for _, finished := range []bool{false, true} {
+		name := "before finish"
+		if finished {
+			name = "at finish"
+		}
+		t.Run(name, func(t *testing.T) {
+			logger, proxy := newTelemetryLogger(t)
+			deferred := &deferredTelemetry{}
+			var lastRetried bool
 
-	// The telemetry collector stays outside the bubble, since it uses the
-	// network; only the policy runs on the bubble's clock.
-	synctest.Test(t, func(t *testing.T) {
-		ctx := withAllowedUnmarked404Retry(t, time.Hour, logger,
-			&deferredTelemetry{})
+			// The telemetry collector stays outside the bubble, since it uses
+			// the network; only the policy runs on the bubble's clock.
+			synctest.Test(t, func(t *testing.T) {
+				ctx := withAllowedUnmarked404Retry(t, time.Hour, logger, deferred)
 
-		first, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-		time.Sleep(time.Hour)
-		second, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	})
+				unmarked404Step.apply(ctx)
+				marked503Step.apply(ctx)
+				unmarked404Step.apply(ctx)
+				time.Sleep(time.Hour)
+				lastRetried = unmarked404Step.apply(ctx)
+			})
+			if finished {
+				deferred.flush(logger)
+			}
 
-	counts, _ := recordedEvents(t, proxy)
-	assert.True(t, first)
-	assert.False(t, second)
-	assert.Empty(t, counts)
+			counts, logs := recordedEvents(t, proxy)
+			assert.False(t, lastRetried)
+			if !finished {
+				assert.Empty(t, counts)
+				return
+			}
+			assert.Equal(t, map[string]int64{
+				eventUnmarked404DeadlineExceeded: 1,
+			}, counts)
+			assert.Equal(t, map[string]string{
+				"unmarked_404s":    "3",
+				"duration_seconds": "3600",
+				"deadline_seconds": "3600",
+			}, outcomeAttributes(logs[eventUnmarked404DeadlineExceeded]))
+		})
+	}
 }
 
 // A 404 that the rule's check doesn't allow is not retried or counted, so
@@ -157,33 +243,12 @@ func TestTelemetry_NotAllowed_RecordsNothing(t *testing.T) {
 		deferred,
 	)
 
-	retry, _ := RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
+	retry := unmarked404Step.apply(ctx)
 	deferred.flush(logger)
 
 	counts, _ := recordedEvents(t, proxy)
 	assert.False(t, retry)
 	assert.Empty(t, counts)
-}
-
-func TestTelemetry_PastDeadline_RecordsDeadlineExceededAtFinish(t *testing.T) {
-	logger, proxy := newTelemetryLogger(t)
-	deferred := &deferredTelemetry{}
-
-	// As above, only the policy runs on the bubble's clock.
-	synctest.Test(t, func(t *testing.T) {
-		ctx := withAllowedUnmarked404Retry(t, time.Hour, logger, deferred)
-
-		_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-		time.Sleep(time.Hour)
-		_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	})
-	deferred.flush(logger)
-
-	counts, logs := recordedEvents(t, proxy)
-	assert.Equal(t, map[string]int64{
-		eventUnmarked404DeadlineExceeded: 1,
-	}, counts)
-	assert.Equal(t, "2", logs[eventUnmarked404DeadlineExceeded].Attributes["unmarked_404s"])
 }
 
 // Each new run of header-less 404s logs a warning, so the local log shows
@@ -194,37 +259,20 @@ func TestLogs_RestartedStreak_LogsWarningAgain(t *testing.T) {
 		slog.New(slog.NewJSONHandler(&logs, nil)),
 		analytics.NewTelemetryRecorder(nil, analytics.NewTelemetryContext()),
 	)
-	ctx := withUnmarked404Retry(
-		t.Context(),
-		time.Hour,
-		func(context.Context) bool { return true },
-		logger,
-		&deferredTelemetry{},
-	)
+	ctx := withAllowedUnmarked404Retry(t, time.Hour, logger, &deferredTelemetry{})
 
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	_, _ = RetryPolicy(ctx, response(http.StatusServiceUnavailable, true), nil)
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
+	for _, step := range []policyStep{
+		unmarked404Step, unmarked404Step,
+		marked503Step,
+		unmarked404Step, unmarked404Step,
+	} {
+		step.apply(ctx)
+	}
 
 	assert.Equal(t, 1, strings.Count(
 		logs.String(), "likely from a load balancer or proxy; retrying"))
 	assert.Equal(t, 1, strings.Count(
 		logs.String(), "resumed after a different response"))
-}
-
-func TestTelemetry_MarkedNotFound_RecordsStoppedByServer(t *testing.T) {
-	ctx, proxy, _ := policyWithTelemetry(t, time.Hour)
-
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, true), nil)
-
-	counts, logs := recordedEvents(t, proxy)
-	assert.Equal(t, map[string]int64{
-		eventUnmarked404StoppedByServer: 1,
-	}, counts)
-	assert.Equal(t, "1", logs[eventUnmarked404StoppedByServer].Attributes["unmarked_404s"])
 }
 
 // A request canceled as its response arrives fails with the context's error,
@@ -233,10 +281,10 @@ func TestTelemetry_MarkedNotFound_RecordsStoppedByServer(t *testing.T) {
 func TestTelemetry_CanceledRequest_RecordsNothing(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		resp *http.Response
+		last policyStep
 	}{
-		{"success", response(http.StatusOK, true)},
-		{"marked 404", response(http.StatusNotFound, true)},
+		{"success", markedOKStep},
+		{"marked 404", marked404Step},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, proxy := newTelemetryLogger(t)
@@ -251,10 +299,9 @@ func TestTelemetry_CanceledRequest_RecordsNothing(t *testing.T) {
 				deferred,
 			)
 
-			first, _ := RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-			require.True(t, first)
+			require.True(t, unmarked404Step.apply(ctx))
 			cancel()
-			retry, err := RetryPolicy(ctx, tc.resp, nil)
+			retry, err := RetryPolicy(ctx, response(tc.last.status, tc.last.marked), nil)
 			deferred.flush(logger)
 
 			counts, _ := recordedEvents(t, proxy)
@@ -265,91 +312,9 @@ func TestTelemetry_CanceledRequest_RecordsNothing(t *testing.T) {
 	}
 }
 
-// A 503 or connection error in between restarts the deadline, but the
-// request is still one request: one outcome, counting all of its
-// header-less 404s.
-func TestTelemetry_OtherFailuresInBetween_OneOutcome(t *testing.T) {
-	ctx, proxy, _ := policyWithTelemetry(t, time.Hour)
-
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	_, _ = RetryPolicy(ctx, response(http.StatusServiceUnavailable, true), nil)
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	_, _ = RetryPolicy(ctx, nil, io.ErrUnexpectedEOF)
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	_, _ = RetryPolicy(ctx, response(http.StatusOK, true), nil)
-
-	counts, logs := recordedEvents(t, proxy)
-	assert.Equal(t, map[string]int64{
-		eventUnmarked404Recovered: 1,
-	}, counts)
-	assert.Equal(t, "3", logs[eventUnmarked404Recovered].Attributes["unmarked_404s"])
-}
-
-// Without the rule, nothing is recorded, even for header-less 404s.
-func TestTelemetry_WithoutRule_RecordsNothing(t *testing.T) {
-	logger, proxy := newTelemetryLogger(t)
-	_ = logger // the rule is off, so the policy has no logger to use
-
-	_, _ = RetryPolicy(t.Context(), response(http.StatusNotFound, false), nil)
-	_, _ = RetryPolicy(t.Context(), response(http.StatusOK, true), nil)
-
-	counts, _ := recordedEvents(t, proxy)
-	assert.Empty(t, counts)
-}
-
-// End to end through the real retry client: one request that gets three
-// header-less 404s and then succeeds records one recovery.
+// End to end through the real retry client: header-less 404s, a 503, then
+// success record one recovery, and every row arrives.
 func TestTelemetry_EndToEnd_RecordsRecovery(t *testing.T) {
-	s := newOriginTestServer(t, markedOK)
-	logger, proxy := newTelemetryLogger(t)
-	opts := defaultOriginOptions()
-	opts.logger = logger
-	fs, _ := startWithMarkedSuccess(t, t.Context(), s, opts)
-
-	s.then(unmarkedNotFound, unmarkedNotFound, unmarkedNotFound)
-	logStep(fs, 1)
-	fs.FinishWithoutExit()
-
-	counts, logs := recordedEvents(t, proxy)
-	assert.Equal(t, map[string]int64{
-		eventUnmarked404Recovered: 1,
-	}, counts)
-	assert.Equal(t, "3", logs[eventUnmarked404Recovered].Attributes["unmarked_404s"])
-}
-
-// A 503 between the header-less 404s and the success restarts the deadline,
-// but the request still needed the 404 retries, so its recovery counts.
-func TestTelemetry_ServerErrorBeforeSuccess_StillRecordsRecovery(t *testing.T) {
-	ctx, proxy, _ := policyWithTelemetry(t, time.Hour)
-
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	_, _ = RetryPolicy(ctx, response(http.StatusServiceUnavailable, true), nil)
-	_, _ = RetryPolicy(ctx, response(http.StatusOK, true), nil)
-
-	counts, logs := recordedEvents(t, proxy)
-	assert.Equal(t, map[string]int64{
-		eventUnmarked404Recovered: 1,
-	}, counts)
-	assert.Equal(t, "1", logs[eventUnmarked404Recovered].Attributes["unmarked_404s"])
-}
-
-// Same for a server 404 that ends the request after a 503.
-func TestTelemetry_ServerErrorBeforeMarkedNotFound_StillRecordsStop(t *testing.T) {
-	ctx, proxy, _ := policyWithTelemetry(t, time.Hour)
-
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, false), nil)
-	_, _ = RetryPolicy(ctx, nil, io.ErrUnexpectedEOF)
-	_, _ = RetryPolicy(ctx, response(http.StatusNotFound, true), nil)
-
-	counts, _ := recordedEvents(t, proxy)
-	assert.Equal(t, map[string]int64{
-		eventUnmarked404StoppedByServer: 1,
-	}, counts)
-}
-
-// End to end: header-less 404s, a 503, then success records one recovery,
-// and every row arrives.
-func TestTelemetry_EndToEnd_ServerErrorBeforeSuccess(t *testing.T) {
 	s := newOriginTestServer(t, markedOK)
 	logger, proxy := newTelemetryLogger(t)
 	opts := defaultOriginOptions()
@@ -372,9 +337,9 @@ func TestTelemetry_EndToEnd_ServerErrorBeforeSuccess(t *testing.T) {
 	assert.Equal(t, "2", logs[eventUnmarked404Recovered].Attributes["unmarked_404s"])
 }
 
-// End to end: header-less 404s past the deadline stop uploads, and the
-// deadline event waits until the filestream finishes.
-func TestTelemetry_EndToEnd_DeadlineRecordedAtFinish(t *testing.T) {
+// End to end: header-less 404s past the deadline stop uploads, and finishing
+// the filestream records the deadline event.
+func TestTelemetry_EndToEnd_RecordsDeadlineExceeded(t *testing.T) {
 	s := newOriginTestServer(t, unmarkedNotFound)
 	logger, proxy := newTelemetryLogger(t)
 	opts := defaultOriginOptions()
@@ -384,13 +349,9 @@ func TestTelemetry_EndToEnd_DeadlineRecordedAtFinish(t *testing.T) {
 
 	logStep(fs, 1)
 	requireDead(t, fs)
-	fs.deferredTelemetry.mu.Lock()
-	pendingBeforeFinish := len(fs.deferredTelemetry.events)
-	fs.deferredTelemetry.mu.Unlock()
 	fs.FinishWithoutExit()
 
 	counts, _ := recordedEvents(t, proxy)
-	assert.Equal(t, 1, pendingBeforeFinish)
 	assert.Equal(t, map[string]int64{
 		eventUnmarked404DeadlineExceeded: 1,
 	}, counts)

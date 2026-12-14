@@ -16,7 +16,8 @@ import (
 // sees them. These events are the only way to tell whether the retries help.
 //
 // Each event is a counter and a log record. The log record carries the
-// details: how long the 404s lasted and how many there were.
+// details: how long it has been since the request's first such 404, and how
+// many the request got.
 //
 // Telemetry is sent in batches to the same W&B server, through the same
 // load balancer or proxy. A batch sent while that is failing is dropped, so
@@ -73,7 +74,7 @@ func (s *unmarked404Retry) recordRecovered() {
 		"unmarked_404s", s.retriedCount)
 	s.logger.RecordTelemetry(
 		eventUnmarked404Recovered,
-		s.attributes(elapsed, s.retriedCount),
+		s.attributes(elapsed),
 	)
 }
 
@@ -82,16 +83,16 @@ func (s *unmarked404Retry) recordRecovered() {
 // The 404s are still arriving, so the telemetry waits for the filestream
 // to finish.
 func (s *unmarked404Retry) recordDeadlineExceeded() {
-	elapsed := time.Since(s.streakStart)
+	elapsed := time.Since(s.firstRetryAt)
 	s.logger.Error(
 		"filestream: 404s without the server's response-origin header"+
 			" lasted past the deadline; stopping",
-		"elapsed", elapsed,
+		"after", elapsed,
 		"deadline", s.deadline,
-		"unmarked_404s", s.streakLength)
+		"unmarked_404s", s.retriedCount)
 	s.deferred.add(
 		eventUnmarked404DeadlineExceeded,
-		s.attributes(elapsed, s.streakLength),
+		s.attributes(elapsed),
 	)
 }
 
@@ -105,21 +106,18 @@ func (s *unmarked404Retry) recordStoppedByServer() {
 		"unmarked_404s", s.retriedCount)
 	s.logger.RecordTelemetry(
 		eventUnmarked404StoppedByServer,
-		s.attributes(elapsed, s.retriedCount),
+		s.attributes(elapsed),
 	)
 }
 
-// attributes describes header-less 404s for an outcome event.
+// attributes describes the request's header-less 404s for an outcome event.
 //
-// Recovery and server stops count from the request's first such 404; the
-// deadline counts only the unbroken run that exceeded it.
-func (s *unmarked404Retry) attributes(
-	elapsed time.Duration,
-	count int,
-) map[string]string {
+// elapsed is the time since the request's first such 404. Every outcome
+// covers the whole request, including any other failures in between.
+func (s *unmarked404Retry) attributes(elapsed time.Duration) map[string]string {
 	return map[string]string{
 		"duration_seconds": wholeSeconds(elapsed),
-		"unmarked_404s":    strconv.Itoa(count),
+		"unmarked_404s":    strconv.Itoa(s.retriedCount),
 		"deadline_seconds": wholeSeconds(s.deadline),
 	}
 }

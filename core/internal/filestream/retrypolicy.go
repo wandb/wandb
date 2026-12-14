@@ -93,8 +93,8 @@ type unmarked404RetryKey struct{}
 // It tracks two things separately. The streak is the current unbroken run of
 // unmarked 404s, which the deadline measures; any other response ends it. The
 // request totals cover every unmarked 404 the request retried, so the
-// request's outcome is reported even if another failure, like a 503, came
-// between those 404s and the end of the request.
+// request's outcome is reported, and describes the whole request, even if
+// another failure, like a 503, came between those 404s.
 //
 // It is used by one request in one goroutine, so it is not lock-protected.
 type unmarked404Retry struct {
@@ -114,9 +114,6 @@ type unmarked404Retry struct {
 	//
 	// It is zero if the last response was not an unmarked 404.
 	streakStart time.Time
-
-	// streakLength is the number of unmarked 404s in the current run.
-	streakLength int
 
 	// firstRetryAt is when the request first retried an unmarked 404.
 	//
@@ -205,7 +202,6 @@ func (s *unmarked404Retry) shouldRetry(
 		}
 	}
 
-	s.streakLength++
 	s.retriedCount++
 	if s.streakStart.IsZero() {
 		s.startStreak(start)
@@ -237,7 +233,6 @@ func (s *unmarked404Retry) startStreak(start time.Time) {
 // request got a different response. This restarts the deadline.
 func (s *unmarked404Retry) endStreak() {
 	s.streakStart = time.Time{}
-	s.streakLength = 0
 }
 
 // recordOutcome reports how a request that retried unmarked 404s ended,
