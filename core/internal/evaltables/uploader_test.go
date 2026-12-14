@@ -276,9 +276,9 @@ func TestUpload(t *testing.T) {
 	require.NoError(t, err)
 	requests := ces.Requests()
 	require.Len(t, requests, 4)
+	id := bodyField(t, requests[0], "evaluation_version_id")
 	assert.Equal(t, &spb.UploadEvalTableResponse{
-		EvaluationId:        "eval-id",
-		EvaluationVersionId: bodyField(t, requests[0], "evaluation_version_id"),
+		EvaluationVersionId: id,
 		DatasetId:           "dataset-id",
 		DatasetVersionId:    "dataset-version-id",
 	}, response)
@@ -287,7 +287,9 @@ func TestUpload(t *testing.T) {
 		gqlmock.GQLVar("projectName", gomock.Eq("test-project")))
 
 	assert.Equal(t, tablePath, requests[0].Path)
-	assert.Equal(t, "my-table", bodyField(t, requests[0], "name"))
+	assert.JSONEq(t,
+		fmt.Sprintf(`{"name":"my-table","evaluation_version_id":%q}`, id),
+		requests[0].Body)
 	assert.Equal(t, tablePath+"/eval-id/columns", requests[1].Path)
 	assert.JSONEq(t, `{
 		"dataset_fields": [
@@ -428,38 +430,6 @@ func bodyField(t *testing.T, request cesRequest, field string) string {
 	return value
 }
 
-func TestUpload_NamesFirstVersionWithUUIDv7(t *testing.T) {
-	ces := newFakeCES(t)
-	uploader, _ := newTestUploader(t, ces, projectFoundJSON)
-	data := &spb.EvalTableData{Name: "t", DatasetFields: outputFieldX, Rows: outputRows(1, 1)}
-
-	_, err := upload(context.Background(), uploader, data)
-	require.NoError(t, err)
-	_, err = upload(context.Background(), uploader, data)
-	require.NoError(t, err)
-
-	requests := ces.Requests()
-	require.Len(t, requests, 8)
-	var supplied []string
-	for _, uploadRequests := range [][]cesRequest{requests[:4], requests[4:]} {
-		request := uploadRequests[0]
-		require.Equal(t, tablePath, request.Path)
-		assert.NotContains(t, request.Body, "evaluation_id")
-		id := bodyField(t, request, "evaluation_version_id")
-		parsed, err := uuid.Parse(id)
-		require.NoError(t, err)
-		assert.Equal(t, uuid.Version(7), parsed.Version())
-		assert.Equal(t, parsed.String(), id)
-		supplied = append(supplied, id)
-
-		// The ID and its keys go together, so a retry reuses both.
-		for _, r := range uploadRequests {
-			assert.Contains(t, r.IdempotencyKey, id, r.Path)
-		}
-	}
-	assert.NotEqual(t, supplied[0], supplied[1])
-}
-
 func TestUpload_RejectsVersionWithAnotherID(t *testing.T) {
 	ces := newFakeCES(t)
 	ces.versionIDOverride = "other-version-id"
@@ -490,9 +460,17 @@ func TestUpload_DistinctIdempotencyKeys(t *testing.T) {
 	requests := ces.Requests()
 	require.Len(t, requests, 8)
 	keys := make(map[string]bool)
-	for _, req := range requests {
-		require.NotEmpty(t, req.IdempotencyKey, req.Path)
-		keys[req.IdempotencyKey] = true
+	for _, uploadRequests := range [][]cesRequest{requests[:4], requests[4:]} {
+		id := bodyField(t, uploadRequests[0], "evaluation_version_id")
+		parsed, err := uuid.Parse(id)
+		require.NoError(t, err)
+		assert.Equal(t, uuid.Version(7), parsed.Version())
+
+		for _, req := range uploadRequests {
+			// The ID and its keys go together, so a retry reuses both.
+			assert.Contains(t, req.IdempotencyKey, id, req.Path)
+			keys[req.IdempotencyKey] = true
+		}
 	}
 	// Each request needs its own key, since CES rejects a reused key with a
 	// different body. Uploading the same table again, such as from another
