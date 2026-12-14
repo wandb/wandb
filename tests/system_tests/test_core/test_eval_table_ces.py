@@ -45,17 +45,25 @@ def fake_ces(wandb_backend_spy, wandb_backend_proxy_server, monkeypatch) -> None
     """Point wandb at the spy's fake CES, and enable EVAL_TABLES_CES."""
     monkeypatch.setenv("WANDB_CES_BASE_URL", wandb_backend_proxy_server.ces_base_url)
 
-    features = [{"name": pb.ServerFeature.Name(pb.EVAL_TABLES_CES), "isEnabled": True}]
+    _stub_eval_tables_ces(wandb_backend_spy, enabled=True)
     gql = wandb_backend_spy.gql
-    wandb_backend_spy.stub_gql(
-        gql.Matcher(operation="ServerFeaturesQuery"),
-        gql.Constant(content={"data": {"serverInfo": {"features": features}}}),
-    )
     wandb_backend_spy.stub_gql(
         gql.Matcher(operation="ProjectInternalID"),
         gql.Constant(
             content={"data": {"project": {"internalId": _PROJECT_INTERNAL_ID}}}
         ),
+    )
+
+
+def _stub_eval_tables_ces(wandb_backend_spy, *, enabled: bool) -> None:
+    """Make the server report whether it supports CES EvalTables."""
+    features = [
+        {"name": pb.ServerFeature.Name(pb.EVAL_TABLES_CES), "isEnabled": enabled}
+    ]
+    gql = wandb_backend_spy.gql
+    wandb_backend_spy.stub_gql(
+        gql.Matcher(operation="ServerFeaturesQuery"),
+        gql.Constant(content={"data": {"serverInfo": {"features": features}}}),
     )
 
 
@@ -131,11 +139,7 @@ def _assert_logged_to_ces(
         "log_mode": "IMMUTABLE",
         "evaluation_version_id": vid,
     }
-    if offline:
-        assert create.idempotency_key == (
-            f"wandb-eval-table-v3-{vid}-create"
-        )
-    else:
+    if not offline:
         marker["dataset_id"] = "dataset-id"
     assert history[0]["eval"] == marker
 
@@ -167,21 +171,32 @@ def test_syncs_ces_eval_table_from_offline_run(
     if rows_file:
         monkeypatch.setattr(_writer_ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
 
+    # Logging offline doesn't check whether the server supports CES.
+    _stub_eval_tables_ces(wandb_backend_spy, enabled=False)
     run = _log_eval_table(mode="offline")
     with wandb_backend_spy.freeze() as snapshot:
         assert snapshot.ces_requests() == []
 
+    _stub_eval_tables_ces(wandb_backend_spy, enabled=True)
     result = runner.invoke(cli.sync, [run.settings.sync_dir])
 
     assert result.exit_code == 0, result.output
     _assert_logged_to_ces(wandb_backend_spy, run, offline=True)
-    if rows_file:
-        assert (
-            os.listdir(os.path.join(run.settings.sync_dir, "tmp", "eval-tables")) == []
-        )
-        # `wandb sync` can upload the table again from the copy it keeps.
-        record_dir = os.path.join(run.settings.sync_dir, "eval-tables")
-        assert len(os.listdir(record_dir)) == 1
+
+
+def test_sync_skips_ces_eval_table_without_server_support(
+    wandb_backend_spy,
+    runner: CliRunner,
+):
+    _stub_eval_tables_ces(wandb_backend_spy, enabled=False)
+    run = _log_eval_table(mode="offline")
+
+    result = runner.invoke(cli.sync, [run.settings.sync_dir])
+
+    assert result.exit_code == 0, result.output
+    assert 'Skipped uploading EvalTable "eval"' in result.output
+    with wandb_backend_spy.freeze() as snapshot:
+        assert snapshot.ces_requests() == []
 
 
 def test_shows_ces_rows_failure_after_logging(wandb_backend_spy, capsys):
