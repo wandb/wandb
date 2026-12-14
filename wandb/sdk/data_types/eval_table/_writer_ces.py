@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import gzip
+import itertools
 import logging
 import math
 import os
@@ -106,36 +107,47 @@ def _number_cell(value: float, column: ColumnKey) -> etpb.EvalTableValue:
     return etpb.EvalTableValue(number_value=value)
 
 
-def _wandb_rows_file_dir(run: LocalRun) -> pathlib.Path:
-    """Return the directory for a run's W&B rows files."""
-    return pathlib.Path(run.sync_dir) / "tmp" / "eval-tables"
+def _serialized_rows_if_large(
+    rows: Iterable[etpb.EvalTableRow],
+) -> Iterator[bytes] | None:
+    """Return rows' serialized messages if they total over the rows file threshold.
 
-
-def _exceeds_rows_file_threshold(rows: Iterable[etpb.EvalTableRow]) -> bool:
-    """Return whether rows' serialized size is over the rows file threshold."""
+    Returns None for smaller tables, whose rows stay inline. Each row is
+    serialized once, and checking the size holds at most the threshold's worth
+    of messages.
+    """
+    rows_iter = iter(rows)
+    messages: list[bytes] = []
     total_bytes = 0
-    for row in rows:
-        total_bytes += row.ByteSize()
+    for row in rows_iter:
+        message = row.SerializeToString()
+        messages.append(message)
+        total_bytes += len(message)
         if total_bytes > _ROWS_FILE_THRESHOLD_BYTES:
-            return True
-    return False
+            return itertools.chain(
+                messages,
+                (row.SerializeToString() for row in rows_iter),
+            )
+    return None
 
 
 @contextlib.contextmanager
 def _move_large_rows_to_wandb_rows_file(
     table_data: etpb.EvalTableData,
-    *,
-    staging_dir: pathlib.Path,
+    run: LocalRun,
 ) -> Iterator[None]:
     """Move a large table's `rows` to a file at its `wandb_rows_file_path`.
 
-    The W&B rows file is in `staging_dir` and is deleted when the context exits.
-    That is safe because wandb-core finishes reading it before it responds.
+    The W&B rows file is in the run's `tmp` directory and is deleted when the
+    context exits. That is safe because wandb-core finishes reading it before
+    it responds.
     """
-    if not _exceeds_rows_file_threshold(table_data.rows):
+    messages = _serialized_rows_if_large(table_data.rows)
+    if messages is None:
         yield
         return
 
+    staging_dir = pathlib.Path(run.sync_dir, "tmp", "eval-tables")
     staging_dir.mkdir(parents=True, exist_ok=True)
     file = tempfile.NamedTemporaryFile(
         dir=staging_dir,
@@ -144,28 +156,29 @@ def _move_large_rows_to_wandb_rows_file(
     )
     try:
         with file:
-            _write_wandb_rows_file(file, table_data.rows)
+            _write_wandb_rows_file(file, messages)
         del table_data.rows[:]
         table_data.wandb_rows_file_path = file.name
         yield
     finally:
         # A failure to remove the file, such as on Windows if wandb-core
         # still has it open after an interrupt, is logged rather than raised,
-        # so that it can't replace the upload's result or error.
+        # so that it can't replace the upload's result or error. The file then
+        # stays in the run's `tmp` directory.
         try:
             os.remove(file.name)
         except OSError as e:
             _logger.warning("Failed to remove W&B rows file %s: %s", file.name, e)
 
 
-def _write_wandb_rows_file(file: IO[bytes], rows: Sequence[etpb.EvalTableRow]) -> None:
-    """Write rows gzipped, each preceded by its size as a varint.
+def _write_wandb_rows_file(file: IO[bytes], messages: Iterable[bytes]) -> None:
+    """Write serialized rows gzipped, each preceded by its size as a varint.
 
     This is protobuf's length-delimited encoding.
     """
+    # The file is local and deleted after the upload, so favor speed.
     with gzip.open(file, mode="wb", compresslevel=1) as rows_file:
-        for row in rows:
-            message = row.SerializeToString()
+        for message in messages:
             rows_file.write(_encode_varint(len(message)))
             rows_file.write(message)
 
@@ -223,9 +236,7 @@ class CESWriter:
         )
         self._record_media_telemetry(request)
 
-        with _move_large_rows_to_wandb_rows_file(
-            request.table, staging_dir=_wandb_rows_file_dir(bound_run.run)
-        ):
+        with _move_large_rows_to_wandb_rows_file(request.table, bound_run.run):
             response = bound_run.run._upload_eval_table(request)
 
         _logger.debug(
