@@ -147,23 +147,14 @@ _MEDIA_TYPES: tuple[tuple[type[Media], MediaType], ...] = (
     (Audio, "audio-file"),
     (Video, "video-file"),
 )
-SUPPORTED_WANDB_MEDIA_TYPES: tuple[type[Media], ...] = tuple(
-    media_class for media_class, _ in _MEDIA_TYPES
-)
 
 
-def is_supported_wandb_media(value: Any) -> bool:
-    return isinstance(value, SUPPORTED_WANDB_MEDIA_TYPES)
-
-
-def media_type(media: Media) -> MediaType:
-    """Return the `_type` of the media's W&B media JSON."""
+def media_type(value: Any) -> MediaType | None:
+    """Return the `_type` of the value's W&B media JSON, or None if unsupported."""
     for media_class, wandb_media_type in _MEDIA_TYPES:
-        if isinstance(media, media_class):
+        if isinstance(value, media_class):
             return wandb_media_type
-    raise UsageError(
-        f"CES EvalTable does not support media type {type(media).__name__!r}."
-    )
+    return None
 
 
 def prepare_media(
@@ -188,12 +179,7 @@ def prepare_media(
             _prepare_image_overlays(working_media, run, field, class_label_accumulator)
         )
 
-    media_json = json.dumps(
-        working_media.to_json(run),
-        allow_nan=False,
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
+    media_json = json.dumps(working_media.to_json(run))
     return PreparedMediaCell(media_json=media_json, run_files=tuple(run_files))
 
 
