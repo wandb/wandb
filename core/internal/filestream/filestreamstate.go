@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	"github.com/wandb/wandb/core/internal/nullify"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runsummary"
@@ -66,10 +67,26 @@ type FileStreamState struct {
 	ConsoleLineOffset int
 }
 
+func (s *FileStreamState) merge(request, next *FileStreamRequest) {
+	request.Merge(next)
+	if len(next.typedHistoryRows) == 0 {
+		return
+	}
+	if request.typedHistory == nil {
+		request.typedHistory = metricsbatch.NewHistoryAccumulator(s.MaxRequestSizeBytes)
+	}
+	for _, row := range next.typedHistoryRows {
+		request.typedHistory.Append(row)
+	}
+}
+
 // IsAtSizeLimit returns true if the next JSON chunk of the request could
 // contain more than around maxBytes of data.
 func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
-	approxSize := 0
+	approxSize, historyReady := request.typedHistory.SizeHint()
+	if historyReady {
+		return true
+	}
 
 	for _, line := range request.HistoryLines {
 		approxSize += len(line)
@@ -125,7 +142,11 @@ func (s *FileStreamState) Pop(
 	builder := &requestJSONBuilder{}
 	builder.MaxSizeBytes = s.MaxRequestSizeBytes
 
-	s.popHistory(builder, request)
+	if request.typedHistory.HasMore() {
+		s.popTypedHistory(builder, request)
+	} else {
+		s.popHistory(builder, request)
+	}
 	s.popEvents(builder, request)
 	s.popRunEvents(builder, request)
 
@@ -141,6 +162,22 @@ func (s *FileStreamState) Pop(
 	}
 
 	return builder.Build(), builder.HasMore
+}
+
+func (s *FileStreamState) popTypedHistory(
+	builder *requestJSONBuilder,
+	request *FileStreamRequest,
+) {
+	history := request.typedHistory
+	rows, sizeBytes := history.Pop()
+	builder.TypedHistory = &TypedHistoryChunk{
+		Offset: int64(s.HistoryLineNum),
+		Rows:   rows,
+	}
+	// History goes first, so an oversized singleton still makes progress.
+	builder.ApproxSizeBytes = sizeBytes
+	builder.HasMore = history.HasMore() || len(request.HistoryLines) > 0
+	s.HistoryLineNum += len(rows)
 }
 
 func (s *FileStreamState) popHistory(
@@ -357,6 +394,7 @@ type requestJSONBuilder struct {
 	HasMore                       bool
 
 	HistoryChunk      OffsetAndContent
+	TypedHistory      *TypedHistoryChunk
 	EventsChunk       OffsetAndContent
 	SummaryChunk      OffsetAndContent
 	ConsoleLinesChunk OffsetAndContent
@@ -386,6 +424,7 @@ func (b *requestJSONBuilder) TryAddSize(n int) bool {
 // Build returns the JSON value to upload.
 func (x *requestJSONBuilder) Build() *FileStreamRequestJSON {
 	requestJSON := &FileStreamRequestJSON{}
+	requestJSON.TypedHistory = x.TypedHistory
 	requestJSON.Files = make(map[string]OffsetAndContent)
 
 	if len(x.HistoryChunk.Content) > 0 {
