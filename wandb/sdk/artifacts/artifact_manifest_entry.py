@@ -11,6 +11,7 @@ import logging
 import os
 from contextlib import suppress
 from os.path import getsize
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Dict, Final, Optional, Union
 from urllib.parse import urlparse
 
@@ -21,7 +22,7 @@ from wandb._strutils import nameof
 from wandb.proto.wandb_telemetry_pb2 import Deprecated
 from wandb.sdk.artifacts._generated import ArtifactDigestAlgorithm
 from wandb.sdk.lib.deprecation import warn_and_record_deprecation
-from wandb.sdk.lib.filesystem import copy_or_overwrite_changed
+from wandb.sdk.lib.filesystem import copy_or_overwrite_changed, system_preferred_path
 from wandb.sdk.lib.hashutil import (
     B64Digest,
     ETag,
@@ -30,7 +31,7 @@ from wandb.sdk.lib.hashutil import (
     md5_file_b64,
     xxh128_file_b64,
 )
-from wandb.sdk.lib.paths import FilePathStr, LogicalPath, URIStr
+from wandb.sdk.lib.paths import FilePathStr, LogicalPath, StrPath, URIStr
 
 from ._models.base_model import ArtifactsBase
 from ._validators import validate_fspath
@@ -97,6 +98,17 @@ def _write_cached_checksum(file_path: str, checksum: str) -> None:
     except OSError:
         # Non-critical failure, just log it
         logger.debug(f"Failed to write checksum cache for {file_path!r}")
+
+
+def _is_inside(path: StrPath, root: StrPath) -> bool:
+    """Returns whether `path` is under `root` once symlinks are resolved."""
+    # `realpath` leaves symlink loops alone, so using them still raises OSError.
+    real_path = Path(os.path.realpath(path))
+    real_root = Path(os.path.realpath(root))
+    if real_path.is_relative_to(real_root):
+        return True
+    # A case-insensitive filesystem can spell the root in more than one way.
+    return any(p.exists() and p.samefile(real_root) for p in real_path.parents)
 
 
 class ArtifactManifestEntry(ArtifactsBase):
@@ -193,7 +205,20 @@ class ArtifactManifestEntry(ArtifactsBase):
         """
         artifact = self.parent_artifact()
         rootdir = artifact._add_download_root(root)
-        dest_path = validate_fspath(rootdir, self.path)
+        # Use the path that gets written, which has ':' replaced on Windows.
+        dest_path = str(
+            system_preferred_path(validate_fspath(rootdir, self.path), warn=True)
+        )
+        if not _is_inside(dest_path, system_preferred_path(rootdir)):
+            raise ValueError(
+                f"Cannot download {self.path!r} to {dest_path!r}:"
+                f" it resolves outside {rootdir!r} through a symlink"
+            )
+        # Copying a file onto a directory would write inside that directory.
+        if os.path.isdir(dest_path):
+            raise IsADirectoryError(
+                f"Cannot download {self.path!r} to {dest_path!r}: it is a directory"
+            )
 
         # Skip checking the cache (and possibly downloading) if the file already exists
         # and has the digest we're expecting.
@@ -209,7 +234,7 @@ class ArtifactManifestEntry(ArtifactsBase):
                 existing_hash = xxh128_file_b64(dest_path)
             else:
                 existing_hash = md5_file_b64(dest_path)
-        except (FileNotFoundError, IsADirectoryError):
+        except FileNotFoundError:
             logger.debug(f"unable to find {dest_path!r}, skip searching for file")
         else:
             _write_cached_checksum(dest_path, existing_hash)
