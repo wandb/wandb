@@ -151,6 +151,18 @@ def _encode_rows(
     ]
 
 
+def _number_cell(value: float, column: ColumnKey) -> pb.EvalTableValue:
+    """Return a float's typed cell, null for NaN."""
+    if math.isnan(value):
+        # JSON has no NaN literal; send null while retaining numeric schema.
+        return pb.EvalTableValue()
+    if not math.isfinite(value):
+        raise UsageError(
+            f"CES EvalTable column {column!r} contains a non-finite number."
+        )
+    return pb.EvalTableValue(number_value=value)
+
+
 def _ordered(
     values: Mapping[str, pb.EvalTableValue],
     names: Sequence[str],
@@ -576,16 +588,7 @@ class CESWriter:
                 )
             return pb.EvalTableValue(int_value=value), pb.EVAL_TABLE_VALUE_TYPE_INTEGER
         if isinstance(value, float):
-            if math.isnan(value):
-                # JSON has no NaN literal; send null while retaining numeric schema.
-                return pb.EvalTableValue(), pb.EVAL_TABLE_VALUE_TYPE_NUMBER
-            if not math.isfinite(value):
-                raise UsageError(
-                    f"CES EvalTable column {column!r} contains a non-finite number."
-                )
-            return pb.EvalTableValue(
-                number_value=value
-            ), pb.EVAL_TABLE_VALUE_TYPE_NUMBER
+            return _number_cell(value, column), pb.EVAL_TABLE_VALUE_TYPE_NUMBER
         if isinstance(value, str):
             return pb.EvalTableValue(
                 string_value=value
