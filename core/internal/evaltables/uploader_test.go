@@ -619,7 +619,7 @@ func TestUpload_ReportsRowProgress(t *testing.T) {
 		})
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"", "7/10 rows", "10/10 rows"}, progress)
+	assert.Equal(t, []string{"0/10 rows", "7/10 rows", "10/10 rows"}, progress)
 }
 
 // writeWandbRowsFile writes rows to a W&B rows file: a gzipped file of

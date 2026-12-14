@@ -411,7 +411,10 @@ type CreatedTable struct {
 //
 // It reports progress to the operation in ctx, if any.
 func (c *CreatedTable) Finish(ctx context.Context) error {
-	if err := c.addRows(ctx, c.newProgress(ctx)); err != nil {
+	progress := c.newProgress(ctx)
+	progress.SetUnitsOfTotal(0, c.table.nrows, "rows")
+
+	if err := c.addRows(ctx, progress); err != nil {
 		return err
 	}
 	return c.cutVersion(ctx)
