@@ -276,7 +276,6 @@ class WandbBackendSpy:
         self,
         request_raw: bytes,
         *,
-        method: str,
         path: str,
         idempotency_key: str | None,
     ) -> fastapi.Response:
@@ -289,7 +288,6 @@ class WandbBackendSpy:
         with self._lock:
             self._ces_requests.append(
                 CESRequest(
-                    method=method,
                     path=path,
                     idempotency_key=idempotency_key,
                     body=body,
@@ -663,9 +661,8 @@ class _RunData:
 
 @dataclasses.dataclass(frozen=True)
 class CESRequest:
-    """A request to the fake CoreWeave Evaluation Service (CES)."""
+    """A POST request to the fake CoreWeave Evaluation Service (CES)."""
 
-    method: str
     path: str
     idempotency_key: str | None
     body: Any

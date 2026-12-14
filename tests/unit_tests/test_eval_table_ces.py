@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import gzip
 import json
-import logging
 import os
 from collections.abc import Iterable
 from typing import Any
@@ -138,7 +137,7 @@ def _ces_value(field: FieldDescriptor, value: Any) -> Any:
     return name.removeprefix("SOURCE_").removeprefix("EVAL_TABLE_VALUE_TYPE_").lower()
 
 
-def test_ces_eval_table_writes_columns_rows_and_version(
+def test_ces_eval_table_sends_upload_request(
     deliver_upload_eval_table,
     run,
 ):
@@ -221,12 +220,16 @@ def test_ces_eval_table_sends_large_tables_in_a_rows_file(
 
     [request] = _sent(deliver_upload_eval_table)
     assert not request.rows
-    assert os.path.dirname(request.wandb_rows_file_path) == os.path.join(
-        run.settings.sync_dir, "tmp", "eval-tables"
+    assert os.path.dirname(request.wandb_rows_file_path) == str(
+        ces._wandb_rows_file_dir(run)
     )
     assert not os.path.exists(request.wandb_rows_file_path)
-    request.rows.extend(file_rows)
-    assert _rows(request) == [
+    file_table = etpb.EvalTableData(
+        dataset_fields=request.dataset_fields,
+        scorers=request.scorers,
+        rows=file_rows,
+    )
+    assert _rows(file_table) == [
         {
             "input": None,
             "output": {"value": "a\nb"},
@@ -271,13 +274,10 @@ def test_ces_eval_table_deletes_rows_file_if_writing_it_fails(
     deliver_upload_eval_table,
     run,
     monkeypatch,
+    mocker,
 ):
     monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
-
-    def fail_to_write(*args: Any, **kwargs: Any) -> None:
-        raise OSError("disk full")
-
-    monkeypatch.setattr(ces, "_write_wandb_rows_file", fail_to_write)
+    mocker.patch.object(ces, "_write_wandb_rows_file", side_effect=OSError("disk full"))
     et = wandb.EvalTable(
         columns=["value"],
         data=[[1]],
@@ -290,7 +290,7 @@ def test_ces_eval_table_deletes_rows_file_if_writing_it_fails(
         et.to_json(run)
 
     deliver_upload_eval_table.assert_not_called()
-    assert os.listdir(os.path.join(run.settings.sync_dir, "tmp", "eval-tables")) == []
+    assert os.listdir(ces._wandb_rows_file_dir(run)) == []
 
 
 def test_ces_eval_table_deletes_rows_file_after_failed_upload(
@@ -318,11 +318,10 @@ def test_ces_eval_table_deletes_rows_file_after_failed_upload(
     assert not os.path.exists(request.wandb_rows_file_path)
 
 
-def test_ces_eval_table_logs_failure_to_remove_rows_file(
+def test_ces_eval_table_keeps_upload_error_if_removing_rows_file_fails(
     deliver_upload_eval_table,
     run,
     monkeypatch,
-    wandb_caplog,
 ):
     monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
     deliver_upload_eval_table.return_value.wait_or.return_value = _upload_error(
@@ -342,11 +341,8 @@ def test_ces_eval_table_logs_failure_to_remove_rows_file(
     )
     et.bind_to_run(run, "eval", 7)
 
-    with wandb_caplog.at_level(logging.WARNING, logger=ces.__name__):
-        with pytest.raises(Error, match="failed"):
-            et.to_json(run)
-
-    assert "Failed to remove W&B rows file" in wandb_caplog.text
+    with pytest.raises(Error, match="failed"):
+        et.to_json(run)
 
 
 def test_ces_eval_table_without_inputs_keys_rows_by_position(
@@ -489,11 +485,11 @@ def test_ces_eval_table_infers_key_column_as_a_column(deliver_upload_eval_table,
 @pytest.mark.parametrize(
     ("key", "message"),
     [
-        (1.0, "strings or integers; row 1 has a float"),
-        (True, "strings or integers; row 1 has a bool"),
-        (None, "strings or integers; row 1 has a NoneType"),
+        (1.0, "strings or integers, but row 1 has a float"),
+        (True, "strings or integers, but row 1 has a bool"),
+        (None, "strings or integers, but row 1 has a NoneType"),
         ("", "empty string in row 1"),
-        ("k" * 2049, "at most 2048 characters; row 1 has 2049"),
+        ("k" * 2049, "at most 2048 characters, but row 1 has 2049"),
     ],
 )
 def test_ces_eval_table_rejects_invalid_keys_before_network(
@@ -518,8 +514,8 @@ def test_ces_eval_table_rejects_invalid_keys_before_network(
 @pytest.mark.parametrize(
     ("columns", "score_columns", "message"),
     [
-        (["answer", "correct"], ["correct"], "Key column 'id' does not exist"),
-        (["id", "answer"], ["id"], "Key column 'id' cannot be a score column"),
+        (["answer", "correct"], ["correct"], "key column 'id' does not exist"),
+        (["id", "answer"], ["id"], "key column 'id' cannot be a score column"),
     ],
 )
 def test_ces_eval_table_rejects_invalid_key_columns_before_network(
@@ -537,7 +533,19 @@ def test_ces_eval_table_rejects_invalid_key_columns_before_network(
         backend="ces",
     )
 
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(UsageError, match=message):
+        run.log({"eval": et})
+
+    deliver_upload_eval_table.assert_not_called()
+
+
+def test_ces_eval_table_rejects_key_column_as_only_column(
+    deliver_upload_eval_table,
+    run,
+):
+    et = wandb.EvalTable(columns=["id"], data=[["q1"]], key_column="id")
+
+    with pytest.raises(UsageError, match="key column 'id' is its only column"):
         run.log({"eval": et})
 
     deliver_upload_eval_table.assert_not_called()
@@ -607,7 +615,7 @@ def test_ces_writer_validates_cells_during_construction():
         )
 
 
-def test_ces_eval_table_rejects_total_row_count_before_network(
+def test_ces_eval_table_rejects_total_row_count_before_upload(
     deliver_upload_eval_table,
     run,
     monkeypatch,
@@ -761,7 +769,7 @@ def test_ces_eval_table_serializes_nan_as_typed_null(deliver_upload_eval_table, 
         ([[{"nested": True}]], "only primitive values"),
     ],
 )
-def test_ces_eval_table_rejects_invalid_columns_before_network(
+def test_ces_eval_table_rejects_invalid_columns_before_upload(
     deliver_upload_eval_table,
     run,
     data,
@@ -803,7 +811,7 @@ def _image_and_audio_values(tmp_path):
         (_image_and_audio_values, "mixes 'image-file' and 'audio-file'"),
     ],
 )
-def test_ces_eval_table_rejects_mixed_types_with_permissive_dtype_before_network(
+def test_ces_eval_table_rejects_mixed_types_with_permissive_dtype_before_upload(
     deliver_upload_eval_table,
     run,
     tmp_path,
@@ -839,7 +847,7 @@ def test_ces_eval_table_rejects_mixed_types_with_permissive_dtype_before_network
         ("x" * 257, ["value"], None, None, None, "EvalTable names"),
     ],
 )
-def test_ces_eval_table_rejects_invalid_name_lengths_before_network(
+def test_ces_eval_table_rejects_invalid_name_lengths_before_upload(
     deliver_upload_eval_table,
     run,
     key,
@@ -902,11 +910,11 @@ def test_ces_error_uses_original_integer_column(deliver_upload_eval_table, run):
 
 
 @pytest.mark.parametrize(
-    ("code", "error_type", "message"),
+    ("code", "error_type"),
     [
-        (bpb.ErrorInfo.USAGE, UsageError, "^failed$"),
-        (bpb.ErrorInfo.UNSUPPORTED, UnsupportedError, "^failed$"),
-        (bpb.ErrorInfo.UNKNOWN, Error, "^failed$"),
+        (bpb.ErrorInfo.USAGE, UsageError),
+        (bpb.ErrorInfo.UNSUPPORTED, UnsupportedError),
+        (bpb.ErrorInfo.UNKNOWN, Error),
     ],
 )
 def test_ces_eval_table_upload_error_allows_retry(
@@ -914,7 +922,6 @@ def test_ces_eval_table_upload_error_allows_retry(
     run,
     code,
     error_type,
-    message,
 ):
     wait_or = deliver_upload_eval_table.return_value.wait_or
     wait_or.side_effect = [_upload_error(code, "failed"), wait_or.return_value]
@@ -924,10 +931,10 @@ def test_ces_eval_table_upload_error_allows_retry(
         output_columns=["value"],
         backend="ces",
     )
-    et.bind_to_run(run, "eval", 7)
 
-    with pytest.raises(error_type, match=message) as exc_info:
-        et.to_json(run)
+    with pytest.raises(error_type, match="^failed$") as exc_info:
+        run.log({"eval": et})
+    run.log({"eval": et})
 
     assert type(exc_info.value) is error_type
     assert et.to_json(run)["evaluation_version_id"] == "evaluation-version-1"

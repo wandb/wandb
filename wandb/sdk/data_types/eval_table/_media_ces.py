@@ -47,9 +47,8 @@ _MediaT = TypeVar("_MediaT", bound=Media)
 class PreparedMediaCell:
     """Encoded W&B media JSON for one media cell.
 
-    `media_json` is the compact JSON sent to wandb-core (which rejects the table
-    if the cell's CES extension value is 3.5 MB or more of compact JSON,
-    ClickHouse's single-row insert limit).
+    `media_json` is the media's W&B JSON, which wandb-core converts into a CES
+    extension value.
 
     `run_files` lists the run files that the media references, relative to the
     run's files directory, whether or not this call placed them there. The caller
@@ -57,8 +56,7 @@ class PreparedMediaCell:
     """
 
     media_json: str
-    media_type: MediaType
-    run_files: tuple[str, ...]
+    run_files: tuple[LogicalPath, ...]
 
 
 @dataclass(frozen=True)
@@ -175,8 +173,7 @@ def prepare_media(
     class_label_accumulator: ClassLabelAccumulator | None = None,
 ) -> PreparedMediaCell:
     """Prepare supported media for one EvalTable cell in the active run."""
-    run_files: list[str] = []
-    wandb_media_type = media_type(media)
+    run_files: list[LogicalPath] = []
     working_media = (
         _image_for_run(media, run)
         if isinstance(media, Image)
@@ -191,11 +188,13 @@ def prepare_media(
             _prepare_image_overlays(working_media, run, field, class_label_accumulator)
         )
 
-    return _prepared_media_cell(
+    media_json = json.dumps(
         working_media.to_json(run),
-        media_type=wandb_media_type,
-        run_files=tuple(run_files),
+        allow_nan=False,
+        ensure_ascii=False,
+        separators=(",", ":"),
     )
+    return PreparedMediaCell(media_json=media_json, run_files=tuple(run_files))
 
 
 def _prepare_image_overlays(
@@ -221,25 +220,6 @@ def _prepare_image_overlays(
     if class_label_accumulator is None:
         accumulated_labels.flush(run)
     return run_files
-
-
-def _prepared_media_cell(
-    media_json: dict[str, Any],
-    *,
-    media_type: MediaType,
-    run_files: tuple[str, ...],
-) -> PreparedMediaCell:
-    encoded = json.dumps(
-        media_json,
-        allow_nan=False,
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-    return PreparedMediaCell(
-        media_json=encoded,
-        media_type=media_type,
-        run_files=run_files,
-    )
 
 
 def _media_for_run(media: _MediaT, run: Run) -> _MediaT:

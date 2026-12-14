@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from unittest.mock import MagicMock, call
 
 import pytest
@@ -47,6 +47,7 @@ def _media_write_rows(column, media):
             inputs={column: media},
             output=None,
             scores={},
+            example_key=None,
         )
     ]
 
@@ -105,6 +106,12 @@ def artifact_image_factory(tmp_path, monkeypatch):
                 {"id": class_id, "name": label}
                 for class_id, label in class_labels.items()
             ]
+        )
+        # Look up classes through the real saved-model guard; only `get` is faked.
+        source_artifact.is_draft.return_value = False
+        source_artifact._get_obj_entry.return_value = (None, wandb.Classes)
+        source_artifact._get_non_model = MethodType(
+            wandb.Artifact._get_non_model, source_artifact
         )
         source_artifact.get_entry.side_effect = entries.__getitem__
         source_artifact._local_path_to_name.side_effect = local_paths.get
@@ -272,7 +279,6 @@ def test_prepare_media_returns_image_media_json(run_factory, tmp_path):
 
     prepared = _media_ces.prepare_media(image, run, _IMAGE_FIELD)
 
-    assert prepared.media_type == "image-file"
     assert json.loads(prepared.media_json) == {
         "_type": "image-file",
         "sha256": digest,
@@ -342,7 +348,6 @@ def test_prepare_audio_and_video_returns_media_json(
         "key",
         f"{digest[: _media_ces._DIGEST_PATH_LENGTH]}{path.suffix}",
     )
-    assert prepared.media_type == media_type
     assert json.loads(prepared.media_json) == {
         "_type": media_type,
         "caption": caption,
@@ -419,6 +424,7 @@ _EXTERNAL_REFERENCE_MEDIA = [
 )
 def test_external_reference_media_is_null_by_default(
     run_factory,
+    deliver_upload_eval_table,
     tmp_path,
     monkeypatch,
     make_media,
@@ -433,13 +439,17 @@ def test_external_reference_media_is_null_by_default(
     writer = _writer_ces.CESWriter()
     writer.bind_to_run(run, "eval")
 
-    prepared = writer._build_write_payloads(
+    writer.write(
         name="eval",
         rows=_media_write_rows(column, media),
+        ncols=1,
+        log_mode="IMMUTABLE",
     )
 
-    assert prepared.rows[0].input.values[0].WhichOneof("value") is None
-    assert prepared.dataset_fields == [
+    [deliver_call] = deliver_upload_eval_table.call_args_list
+    sent = deliver_call.args[0].table
+    assert sent.rows[0].input.values[0].WhichOneof("value") is None
+    assert sent.dataset_fields == [
         etpb.EvalTableField(
             source=etpb.EvalTableField.SOURCE_INPUT,
             name=column,
@@ -469,9 +479,11 @@ def test_external_reference_media_raises_in_raise_mode(
     writer.bind_to_run(run, "eval")
 
     with pytest.raises(TypeError, match=error):
-        writer._build_write_payloads(
+        writer.write(
             name="eval",
             rows=_media_write_rows(column, media),
+            ncols=1,
+            log_mode="IMMUTABLE",
         )
 
 
@@ -785,7 +797,8 @@ def test_retry_after_failed_upload_resends_placed_media(
     run.log({"eval": table})
 
     first, retry = (
-        call.args[0].table for call in deliver_upload_eval_table.call_args_list
+        deliver_call.args[0].table
+        for deliver_call in deliver_upload_eval_table.call_args_list
     )
     assert len(first.upload_media_paths) == 1
     assert retry.upload_media_paths == first.upload_media_paths
@@ -801,8 +814,9 @@ def test_image_score_is_rejected_as_non_primitive(run_factory, tmp_path):
             inputs={"value": "x"},
             output=None,
             scores={"image": image},
+            example_key=None,
         )
     ]
 
     with pytest.raises(UsageError, match="only primitive values"):
-        writer._build_write_payloads(name="eval", rows=rows)
+        writer.write(name="eval", rows=rows, ncols=2, log_mode="IMMUTABLE")

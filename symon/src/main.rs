@@ -185,7 +185,7 @@ impl SystemMonitorService for SystemMonitorServiceImpl {
         &self,
         request: Request<GetMetadataRequest>,
     ) -> Result<Response<GetMetadataResponse>, Status> {
-        debug!("Received a GetMetadata request: {:?}", request);
+        debug!("Received a GetMetadata request");
 
         let metadata = self
             .metadata
@@ -223,7 +223,10 @@ impl SystemMonitorService for SystemMonitorServiceImpl {
         &self,
         request: Request<SubscribeRequest>,
     ) -> Result<Response<Self::SubscribeStream>, Status> {
-        debug!("Received a Subscribe request: {:?}", request);
+        debug!(
+            "Received a Subscribe request from {}",
+            request.get_ref().subscriber_id
+        );
 
         let rx = self.subscriptions.add(&request.into_inner())?;
         Ok(Response::new(ReceiverStream::new(rx)))
