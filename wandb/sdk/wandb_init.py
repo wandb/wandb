@@ -1053,6 +1053,16 @@ def _attach(
             "run_id": attach_id,
             "x_start_time": attach_settings.x_start_time.value,
             "mode": attach_settings.mode.value,
+            "x_history_value_encoding_json": (
+                attach_settings.x_history_value_encoding_json.value
+                if attach_settings.HasField("x_history_value_encoding_json")
+                else True
+            ),
+            "x_history_value_encoding_typed": (
+                attach_settings.x_history_value_encoding_typed.value
+                if attach_settings.HasField("x_history_value_encoding_typed")
+                else False
+            ),
         }
     )
 

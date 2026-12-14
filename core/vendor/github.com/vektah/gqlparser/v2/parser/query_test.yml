@@ -41,6 +41,12 @@ variables:
       message: 'Unexpected $'
       locations: [{ line: 1, column: 37 }]
 
+  - name: are not allowed in directives
+    input: 'query ($b: Int, $a: Int @d(x: $b)) { f }'
+    error:
+      message: 'Unexpected $'
+      locations: [{ line: 1, column: 31 }]
+
   - name: can have directives
     input: 'query ($withDirective: String @first @second, $withoutDirective: String) { f }'
     ast: |
@@ -363,6 +369,22 @@ values:
                 - <Argument>
                     Name: "short"
                     Value: "short"
+
+  - name: block string closes at first triple quote
+    input: '{ f(a: ["""x"""" ]) } # "]) }'
+    ast: |
+      <QueryDocument>
+        Operations: [OperationDefinition]
+        - <OperationDefinition>
+            Operation: Operation("query")
+            SelectionSet: [Selection]
+            - <Field>
+                Alias: "f"
+                Name: "f"
+                Arguments: [Argument]
+                - <Argument>
+                    Name: "a"
+                    Value: ["x"," ]) } # "]
 
   - name: list
     input: '{ f(id: [1,2]) }'
