@@ -10,7 +10,6 @@ import (
 const (
 	MaxRequestBodyBytes = maxRequestBodyBytes
 	TargetRowBatchBytes = targetRowBatchBytes
-	MaxWandbRowBytes    = maxWandbRowBytes
 )
 
 // ColumnsJSON returns the body of the table's column request, without its
