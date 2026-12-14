@@ -46,6 +46,11 @@ func NewEvalTableService(opts ...option.RequestOption) (r *EvalTableService) {
 // Use the returned `evaluation_id` for this table's column, row, and version
 // operations. The returned `dataset_id` identifies the underlying dataset.
 //
+// Supply `evaluation_version_id` to know the ID of the table's first version
+// before the service responds, such as to reference a table that a client logs
+// offline and uploads later. A retry with the same `Idempotency-Key` and ID
+// replays the first response.
+//
 // Request bodies must be at most 1 MiB. Bodies larger than the limit are rejected
 // with 413 Request Entity Too Large.
 func (r *EvalTableService) New(
@@ -136,6 +141,10 @@ type EvalTableNewParams struct {
 	ScopeID    param.Field[string]                 `path:"scope_id" api:"required"`
 	Name       param.Field[string]                 `                api:"required" json:"name"`
 	Attributes param.Field[map[string]interface{}] `                               json:"attributes"`
+	// ID of the version that the table's first create-eval-table-version call freezes,
+	// as a UUIDv7. Omit it for a generated ID. An ID that another evaluation version
+	// already has returns 409.
+	EvaluationVersionID param.Field[string] `json:"evaluation_version_id" format:"uuid"`
 	// Location of externally stored data, such as s3://bucket/prefix/ or
 	// hf://datasets/org/name. The service stores this URI as metadata and does not
 	// read from it. Dataset versions inherit it until you supply a replacement when

@@ -177,13 +177,14 @@ func (r EvalTableColumnNewResponseDatasetFieldsValueType) IsKnown() bool {
 type EvalTableColumnNewResponseDatasetFieldsExtensionType string
 
 const (
-	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbImage    EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-image"
-	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbAudio    EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-audio"
-	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbVideo    EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-video"
-	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbHTML     EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-html"
-	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbBokeh    EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-bokeh"
-	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbObject3d EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-object3d"
-	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbMolecule EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-molecule"
+	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbImage     EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-image"
+	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbAudio     EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-audio"
+	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbVideo     EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-video"
+	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbHTML      EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-html"
+	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbBokeh     EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-bokeh"
+	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbObject3d  EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-object3d"
+	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbMolecule  EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-molecule"
+	EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbImageList EvalTableColumnNewResponseDatasetFieldsExtensionType = "wandb-image-list"
 )
 
 func (r EvalTableColumnNewResponseDatasetFieldsExtensionType) IsKnown() bool {
@@ -194,7 +195,8 @@ func (r EvalTableColumnNewResponseDatasetFieldsExtensionType) IsKnown() bool {
 		EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbHTML,
 		EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbBokeh,
 		EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbObject3d,
-		EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbMolecule:
+		EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbMolecule,
+		EvalTableColumnNewResponseDatasetFieldsExtensionTypeWandbImageList:
 		return true
 	}
 	return false
@@ -338,13 +340,14 @@ func (r EvalTableColumnNewParamsDatasetFieldsValueType) IsKnown() bool {
 type EvalTableColumnNewParamsDatasetFieldsExtensionType string
 
 const (
-	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbImage    EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-image"
-	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbAudio    EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-audio"
-	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbVideo    EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-video"
-	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbHTML     EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-html"
-	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbBokeh    EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-bokeh"
-	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbObject3d EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-object3d"
-	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbMolecule EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-molecule"
+	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbImage     EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-image"
+	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbAudio     EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-audio"
+	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbVideo     EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-video"
+	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbHTML      EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-html"
+	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbBokeh     EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-bokeh"
+	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbObject3d  EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-object3d"
+	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbMolecule  EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-molecule"
+	EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbImageList EvalTableColumnNewParamsDatasetFieldsExtensionType = "wandb-image-list"
 )
 
 func (r EvalTableColumnNewParamsDatasetFieldsExtensionType) IsKnown() bool {
@@ -355,7 +358,8 @@ func (r EvalTableColumnNewParamsDatasetFieldsExtensionType) IsKnown() bool {
 		EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbHTML,
 		EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbBokeh,
 		EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbObject3d,
-		EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbMolecule:
+		EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbMolecule,
+		EvalTableColumnNewParamsDatasetFieldsExtensionTypeWandbImageList:
 		return true
 	}
 	return false

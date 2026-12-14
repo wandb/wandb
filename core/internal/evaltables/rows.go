@@ -42,8 +42,9 @@ type cesRow struct {
 	ExampleKey string         `json:"example_key,omitempty"`
 }
 
-// encodeRows stops after the first error, and errors encoding a row
-// satisfy IsUsageError.
+// encodeRows returns each row's CES JSON. It stops after the first error.
+// Errors encoding a row satisfy IsUsageError, and errors from rows pass
+// through unchanged.
 func (e *rowEncoder) encodeRows(
 	rows iter.Seq2[*spb.EvalTableRow, error],
 ) iter.Seq2[[]byte, error] {
