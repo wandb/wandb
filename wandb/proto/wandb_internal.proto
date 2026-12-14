@@ -6,6 +6,7 @@ import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "wandb/proto/wandb_base.proto";
+import "wandb/proto/wandb_eval_table.proto";
 import "wandb/proto/wandb_system_metrics.proto";
 import "wandb/proto/wandb_telemetry.proto";
 
@@ -207,18 +208,6 @@ message GitRepoRecord {
 message RunUpdateResult {
   RunRecord run = 1;
   ErrorInfo error = 2;
-}
-
-message ErrorInfo {
-  enum ErrorCode {
-    UNKNOWN = 0;
-    COMMUNICATION = 1;
-    AUTHENTICATION = 2;
-    USAGE = 3;
-    UNSUPPORTED = 4;
-  }
-  string message = 1;
-  ErrorCode code = 2;
 }
 
 // Complete the run and wait for it to upload.
@@ -785,6 +774,9 @@ message Request {
     // Requests collecting information about the system environment and resources.
     ProbeSystemInfoRequest probe_system_info = 83;
 
+    // Uploads an EvalTable to CES.
+    UploadEvalTableRequest upload_eval_table = 86;
+
     TestInjectRequest test_inject = 1000;
   }
 }
@@ -824,6 +816,7 @@ message Response {
     SyncResponse sync_response = 70;
     WaitForRunExitFlushResponse wait_for_run_exit_flush_response = 76;
     OperationStatsResponse operations_response = 74;
+    UploadEvalTableResponse upload_eval_table_response = 77;
     TestInjectResponse test_inject_response = 1000;
   }
 }

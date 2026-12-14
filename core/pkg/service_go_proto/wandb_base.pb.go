@@ -21,6 +21,61 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ErrorInfo_ErrorCode int32
+
+const (
+	ErrorInfo_UNKNOWN        ErrorInfo_ErrorCode = 0
+	ErrorInfo_COMMUNICATION  ErrorInfo_ErrorCode = 1
+	ErrorInfo_AUTHENTICATION ErrorInfo_ErrorCode = 2
+	ErrorInfo_USAGE          ErrorInfo_ErrorCode = 3
+	ErrorInfo_UNSUPPORTED    ErrorInfo_ErrorCode = 4
+)
+
+// Enum value maps for ErrorInfo_ErrorCode.
+var (
+	ErrorInfo_ErrorCode_name = map[int32]string{
+		0: "UNKNOWN",
+		1: "COMMUNICATION",
+		2: "AUTHENTICATION",
+		3: "USAGE",
+		4: "UNSUPPORTED",
+	}
+	ErrorInfo_ErrorCode_value = map[string]int32{
+		"UNKNOWN":        0,
+		"COMMUNICATION":  1,
+		"AUTHENTICATION": 2,
+		"USAGE":          3,
+		"UNSUPPORTED":    4,
+	}
+)
+
+func (x ErrorInfo_ErrorCode) Enum() *ErrorInfo_ErrorCode {
+	p := new(ErrorInfo_ErrorCode)
+	*p = x
+	return p
+}
+
+func (x ErrorInfo_ErrorCode) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ErrorInfo_ErrorCode) Descriptor() protoreflect.EnumDescriptor {
+	return file_wandb_proto_wandb_base_proto_enumTypes[0].Descriptor()
+}
+
+func (ErrorInfo_ErrorCode) Type() protoreflect.EnumType {
+	return &file_wandb_proto_wandb_base_proto_enumTypes[0]
+}
+
+func (x ErrorInfo_ErrorCode) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ErrorInfo_ErrorCode.Descriptor instead.
+func (ErrorInfo_ErrorCode) EnumDescriptor() ([]byte, []int) {
+	return file_wandb_proto_wandb_base_proto_rawDescGZIP(), []int{3, 0}
+}
+
 // _RecordInfo, _RequestInfo: extra info for all records and requests
 type XRecordInfo struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -163,6 +218,58 @@ func (x *XResultInfo) GetXTracelogId() string {
 	return ""
 }
 
+type ErrorInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Message       string                 `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
+	Code          ErrorInfo_ErrorCode    `protobuf:"varint,2,opt,name=code,proto3,enum=wandb_internal.ErrorInfo_ErrorCode" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ErrorInfo) Reset() {
+	*x = ErrorInfo{}
+	mi := &file_wandb_proto_wandb_base_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ErrorInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ErrorInfo) ProtoMessage() {}
+
+func (x *ErrorInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_wandb_proto_wandb_base_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ErrorInfo.ProtoReflect.Descriptor instead.
+func (*ErrorInfo) Descriptor() ([]byte, []int) {
+	return file_wandb_proto_wandb_base_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ErrorInfo) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *ErrorInfo) GetCode() ErrorInfo_ErrorCode {
+	if x != nil {
+		return x.Code
+	}
+	return ErrorInfo_UNKNOWN
+}
+
 var File_wandb_proto_wandb_base_proto protoreflect.FileDescriptor
 
 const file_wandb_proto_wandb_base_proto_rawDesc = "" +
@@ -176,7 +283,16 @@ const file_wandb_proto_wandb_base_proto_rawDesc = "" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\"/\n" +
 	"\v_ResultInfo\x12 \n" +
 	"\f_tracelog_id\x18d \x01(\tR\n" +
-	"TracelogIdB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
+	"TracelogId\"\xbb\x01\n" +
+	"\tErrorInfo\x12\x18\n" +
+	"\amessage\x18\x01 \x01(\tR\amessage\x127\n" +
+	"\x04code\x18\x02 \x01(\x0e2#.wandb_internal.ErrorInfo.ErrorCodeR\x04code\"[\n" +
+	"\tErrorCode\x12\v\n" +
+	"\aUNKNOWN\x10\x00\x12\x11\n" +
+	"\rCOMMUNICATION\x10\x01\x12\x12\n" +
+	"\x0eAUTHENTICATION\x10\x02\x12\t\n" +
+	"\x05USAGE\x10\x03\x12\x0f\n" +
+	"\vUNSUPPORTED\x10\x04B\x1bZ\x19core/pkg/service_go_protob\x06proto3"
 
 var (
 	file_wandb_proto_wandb_base_proto_rawDescOnce sync.Once
@@ -190,18 +306,22 @@ func file_wandb_proto_wandb_base_proto_rawDescGZIP() []byte {
 	return file_wandb_proto_wandb_base_proto_rawDescData
 }
 
-var file_wandb_proto_wandb_base_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_wandb_proto_wandb_base_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_wandb_proto_wandb_base_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_wandb_proto_wandb_base_proto_goTypes = []any{
-	(*XRecordInfo)(nil),  // 0: wandb_internal._RecordInfo
-	(*XRequestInfo)(nil), // 1: wandb_internal._RequestInfo
-	(*XResultInfo)(nil),  // 2: wandb_internal._ResultInfo
+	(ErrorInfo_ErrorCode)(0), // 0: wandb_internal.ErrorInfo.ErrorCode
+	(*XRecordInfo)(nil),      // 1: wandb_internal._RecordInfo
+	(*XRequestInfo)(nil),     // 2: wandb_internal._RequestInfo
+	(*XResultInfo)(nil),      // 3: wandb_internal._ResultInfo
+	(*ErrorInfo)(nil),        // 4: wandb_internal.ErrorInfo
 }
 var file_wandb_proto_wandb_base_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	0, // 0: wandb_internal.ErrorInfo.code:type_name -> wandb_internal.ErrorInfo.ErrorCode
+	1, // [1:1] is the sub-list for method output_type
+	1, // [1:1] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_wandb_proto_wandb_base_proto_init() }
@@ -214,13 +334,14 @@ func file_wandb_proto_wandb_base_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wandb_proto_wandb_base_proto_rawDesc), len(file_wandb_proto_wandb_base_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   3,
+			NumEnums:      1,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_wandb_proto_wandb_base_proto_goTypes,
 		DependencyIndexes: file_wandb_proto_wandb_base_proto_depIdxs,
+		EnumInfos:         file_wandb_proto_wandb_base_proto_enumTypes,
 		MessageInfos:      file_wandb_proto_wandb_base_proto_msgTypes,
 	}.Build()
 	File_wandb_proto_wandb_base_proto = out.File
