@@ -41,6 +41,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Fixed
 
+- Artifact downloads with `skip_cache=True` now replace stale destination files even when their size matches the requested file.
 - System metrics timestamps no longer shift by the time it took to collect the sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
 - Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - `wandb.Settings` now preserves its previous values when an assignment conflicts with an existing `resume`, `resume_from`, or `fork_from` setting (@dmitryduev in https://github.com/wandb/wandb/pull/13611)

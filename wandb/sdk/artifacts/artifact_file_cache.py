@@ -102,7 +102,8 @@ class ArtifactFileCache:
         self, path: Path, size: int, skip_cache: bool = False
     ) -> tuple[FilePathStr, bool, Opener]:
         opener = self._opener(path, size, skip_cache=skip_cache)
-        hit = path.is_file() and path.stat().st_size == size
+        # A download destination can hold unrelated contents of the same size.
+        hit = not skip_cache and path.is_file() and path.stat().st_size == size
         return FilePathStr(path), hit, opener
 
     def cleanup(
