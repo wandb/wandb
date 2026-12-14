@@ -550,7 +550,39 @@ func TestBrowserLoginIsNotUsedWhenAnAPIKeyIsSet(t *testing.T) {
 	assert.Equal(t, int64(0), exchanges.Load())
 }
 
-func TestBrowserLoginDoesNotFollowRedirects(t *testing.T) {
+func TestBrowserLoginFollowsRedirectsOnTheSameOrigin(t *testing.T) {
+	server := apitest.NewRecordingServer(apitest.WithHandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/oidc/token" {
+				http.Redirect(w, r, "/gateway/oidc/token", http.StatusTemporaryRedirect)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+				"access_token":  "wb_at_1",
+				"refresh_token": "wb_rt_1",
+				"expires_in":    time.Hour.Seconds(),
+			}))
+		}))
+	t.Cleanup(server.Close)
+	credentialsFile := writeCredentialsFile(t, t.TempDir(), server.URL, "wb_rt_stored")
+	provider, err := api.NewCredentialProvider(
+		browserLoginSettings(server.URL, credentialsFile),
+		observabilitytest.NewTestLogger(t).Logger,
+	)
+	require.NoError(t, err)
+
+	reqs, err := httplayerstest.MapRequest(t, provider, exampleGetRequest(t))
+
+	require.NoError(t, err)
+	assert.Equal(t, "Bearer wb_at_1", reqs[0].Header.Get("Authorization"))
+	exchanges := server.Requests()
+	require.Len(t, exchanges, 2)
+	assert.Equal(t, "/gateway/oidc/token", exchanges[1].URL.Path)
+	assert.Equal(t, "wb_rt_stored", parseForm(t, exchanges[1].Body).Get("refresh_token"))
+}
+
+func TestBrowserLoginDoesNotFollowRedirectsToAnotherOrigin(t *testing.T) {
 	other := apitest.NewRecordingServer()
 	t.Cleanup(other.Close)
 	server := apitest.NewRecordingServer(apitest.WithHandlerFunc(
