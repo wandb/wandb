@@ -1,3 +1,0 @@
-package media
-
-const ClickhouseSingleRowInsertBytesLimit = clickhouseSingleRowInsertBytesLimit
