@@ -24,12 +24,13 @@ func (client *clientImpl) logFinalResponseOnError(
 
 	// We don't consume the response body so that the code making the request
 	// can read and close it.
-	client.logger.Error(
-		"api: HTTP error",
+	args := []any{
 		"status", resp.StatusCode,
 		"method", req.Method,
 		"url", req.URL.String(),
-	)
+	}
+	args = append(args, responseOriginLogAttrs(resp)...)
+	client.logger.Error("api: HTTP error", args...)
 }
 
 // withRetryObservation wraps a retry policy to log retries.
@@ -81,12 +82,13 @@ func withRetryObservation(
 				bodyToLog = fmt.Sprintf("error reading body: %v", err)
 			}
 
-			logger.Info(
-				"api: retrying HTTP error",
+			args := []any{
 				"status", resp.StatusCode,
 				"url", resp.Request.URL.String(),
 				"body", bodyToLog,
-			)
+			}
+			args = append(args, responseOriginLogAttrs(resp)...)
+			logger.Info("api: retrying HTTP error", args...)
 
 			setLastRetriedError(ctx,
 				fmt.Sprintf("HTTP %d: %s",
