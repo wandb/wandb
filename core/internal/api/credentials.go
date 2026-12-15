@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -136,8 +135,7 @@ func NewCredentialProvider(
 // given retry settings.
 //
 // It must not use a credential provider: supplying credentials is what the
-// exchange is for. It only follows redirects that stay on the same scheme and
-// host, because a redirect resends the credentials in the request body.
+// exchange is for.
 func newTokenExchangeClient(
 	s *settings.Settings,
 	logger *slog.Logger,
@@ -149,22 +147,7 @@ func newTokenExchangeClient(
 	retry.InsecureDisableSSL = s.IsInsecureDisableSSL()
 	retry.Logger = logger
 	retry.PreRetryLayers = httplayers.DefaultHeaders(s.GetExtraHTTPHeaders())
-	retry.CheckRedirect = sameOriginRedirects
 	return NewClient(retry)
-}
-
-// sameOriginRedirects is a redirect policy for http.Client that does not
-// follow a redirect to a different scheme or host.
-//
-// A gateway in front of the server may redirect within its own origin.
-func sameOriginRedirects(req *http.Request, via []*http.Request) error {
-	if req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
-		return http.ErrUseLastResponse
-	}
-	if len(via) >= 10 {
-		return errors.New("api: stopped after 10 redirects")
-	}
-	return nil
 }
 
 // NewAPIKeyCredentialProvider returns a credential provider that uses the given
