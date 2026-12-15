@@ -16,16 +16,15 @@ message UploadEvalTableRequest {
 }
 
 message UploadEvalTableResponse {
-  string evaluation_id = 1;
-  string evaluation_version_id = 2;
-  string dataset_id = 3;
-  string dataset_version_id = 4;
+  string evaluation_version_id = 1;
+  string dataset_id = 2;
+  string dataset_version_id = 3;
 
   // Set if the upload failed, in which case the IDs are unset.
   //
   // The code is USAGE if the request's table is invalid, and UNSUPPORTED
   // in offline mode.
-  ErrorInfo error = 5;
+  ErrorInfo error = 4;
 }
 
 message EvalTableData {
