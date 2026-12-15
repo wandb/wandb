@@ -42,13 +42,17 @@ func NewEvaluationVersionRowCompareService(opts ...option.RequestOption) (r *Eva
 // appended as an eval table row or written with `example_key_fields`. Any other
 // case without an example key matches only itself, in versions that read its
 // dataset. The k-th copy of an example key in one version matches the k-th copy in
-// another. Each version reads its cases and selected scores at its own cutoff. A
-// row written before the service hashed example keys matches no other row.
+// another. Each version reads its cases and selected scores at its own cutoff.
+// Each version's row carries its own input, which can differ between versions when
+// rows match by a logged example key. A row written before the service hashed
+// example keys matches no other row.
 //
 // `filter` uses the rows operations' columns, without a version qualifier. Each
 // version's row is tested on its own, and a row is kept, with every version's
 // values, when any version's row passes. A version without a filter column reads
-// as null in it.
+// as null in it. A comparison matches none of the rows of a version whose column
+// cannot take it, by the value's type or because the column holds JSON, negated or
+// not. The request fails only when no version can take the comparison.
 //
 // `order_by` names one column of one compared version, as in
 // `v."<evaluation_version_id>".s.accuracy desc` or
@@ -56,6 +60,28 @@ func NewEvaluationVersionRowCompareService(opts ...option.RequestOption) (r *Eva
 // Without `order_by`, rows follow the reference's order, then each later version's
 // rows that earlier versions lack. Filtering and ordering apply before pagination,
 // and every page reports the total.
+//
+// Column selections resolve against the union of compared versions. Each version's
+// row returns only the selected fields and scores it has, including its own input
+// fields. Column selection changes the response shape without changing which rows
+// match or their order. Selected names resolve against the queried dataset version
+// and scorer versions, including JSON-valued columns. Fixed row fields and
+// complete attributes remain present. Exact selections return empty input/output
+// objects for unselected categories and non-object values, and an empty scores
+// array when no scores are selected. Missing fields and scores are omitted.
+// Explicit nulls remain present. Filters and sorting can use hidden columns.
+// Cursors bind row membership and ordering independently of column selection, so
+// callers can change columns while reading the same page or continuing a
+// traversal.
+//
+// Set `delta_score` and `delta_higher_is_better` to classify each row against a
+// single compared version. The row's `delta` contains both score values, the
+// compared-minus-reference difference, and its change classification. Missing rows
+// or scores are uncomparable. `delta_change` selects improved, regressed, or
+// unchanged rows before pagination and total counting. The delta is computed even
+// when its score is not selected in `columns`. If the deployment may include older
+// server versions, use the POST search operation with the delta fields to check
+// support.
 //
 // The encoded request target (path and query string) must be at most 8000 bytes.
 // Larger requests return 414 URI Too Long with error code `request_uri_too_long`.
@@ -140,19 +166,24 @@ func (r *EvaluationVersionRowCompareService) Search(
 type EvaluationVersionRowCompareListResponse struct {
 	Rows []EvaluationVersionRowCompareListResponseRow `json:"rows" api:"required"`
 	// Matched rows across every page.
-	TotalRows  int64                                       `json:"total_rows"  api:"required"`
-	NextCursor string                                      `json:"next_cursor"`
-	JSON       evaluationVersionRowCompareListResponseJSON `json:"-"`
+	TotalRows  int64  `json:"total_rows"  api:"required"`
+	NextCursor string `json:"next_cursor"`
+	// Sorted score column names that use different versions of the same scorer across
+	// the comparison. Missing columns and columns backed by different scorers do not
+	// count as mismatches.
+	ScorerVersionMismatches []string                                    `json:"scorer_version_mismatches"`
+	JSON                    evaluationVersionRowCompareListResponseJSON `json:"-"`
 }
 
 // evaluationVersionRowCompareListResponseJSON contains the JSON metadata for the
 // struct [EvaluationVersionRowCompareListResponse]
 type evaluationVersionRowCompareListResponseJSON struct {
-	Rows        apijson.Field
-	TotalRows   apijson.Field
-	NextCursor  apijson.Field
-	raw         string
-	ExtraFields map[string]apijson.Field
+	Rows                    apijson.Field
+	TotalRows               apijson.Field
+	NextCursor              apijson.Field
+	ScorerVersionMismatches apijson.Field
+	raw                     string
+	ExtraFields             map[string]apijson.Field
 }
 
 func (r *EvaluationVersionRowCompareListResponse) UnmarshalJSON(data []byte) (err error) {
@@ -165,16 +196,20 @@ func (r evaluationVersionRowCompareListResponseJSON) RawJSON() string {
 
 type EvaluationVersionRowCompareListResponseRow struct {
 	// Identifies the matched row within this comparison: the hash of its example key
-	// in hex, a colon, and its occurrence within each version, counted from 0. A row
-	// written before the service hashed example keys has its Case ID, a colon, and its
-	// version's index in evaluations instead.
+	// in hex, a colon, and its occurrence within each version, counted from 0.
+	// Removing a Case leaves the other occurrences' numbers unchanged, so a version's
+	// numbers can skip a value. A Case logged again for a removed example key takes
+	// the next number, so comparing with a version cut before the removal shows it and
+	// the removed Case as two unmatched rows. A row written before the service hashed
+	// example keys has its Case ID, a colon, and its version's index in evaluations
+	// instead.
 	ID string `json:"id" api:"required"`
 	// One entry per compared version, reference first.
 	Evaluations []EvaluationVersionRowCompareListResponseRowsEvaluation `json:"evaluations" api:"required"`
-	// The input of the first version with the row. Rows matched by a client example
-	// key can differ in input.
-	Input interface{}                                    `json:"input" api:"required"`
-	JSON  evaluationVersionRowCompareListResponseRowJSON `json:"-"`
+	// Selected scores and their change. Integer scores are JSON numbers. Use a
+	// lossless JSON decoder when they may exceed the IEEE 754 safe integer range.
+	Delta EvaluationVersionRowCompareListResponseRowsDelta `json:"delta"`
+	JSON  evaluationVersionRowCompareListResponseRowJSON   `json:"-"`
 }
 
 // evaluationVersionRowCompareListResponseRowJSON contains the JSON metadata for
@@ -182,7 +217,7 @@ type EvaluationVersionRowCompareListResponseRow struct {
 type evaluationVersionRowCompareListResponseRowJSON struct {
 	ID          apijson.Field
 	Evaluations apijson.Field
-	Input       apijson.Field
+	Delta       apijson.Field
 	raw         string
 	ExtraFields map[string]apijson.Field
 }
@@ -224,6 +259,7 @@ type EvaluationVersionRowCompareListResponseRowsEvaluationsRow struct {
 	Attributes map[string]interface{}                                           `json:"attributes"  api:"required"`
 	CaseID     string                                                           `json:"case_id"     api:"required"          format:"uuid"`
 	ExampleKey string                                                           `json:"example_key" api:"required,nullable"`
+	Input      interface{}                                                      `json:"input"       api:"required"`
 	Output     interface{}                                                      `json:"output"      api:"required"`
 	Scores     []EvaluationVersionRowCompareListResponseRowsEvaluationsRowScore `json:"scores"      api:"required"`
 	// Tag names on this case, sorted.
@@ -239,6 +275,7 @@ type evaluationVersionRowCompareListResponseRowsEvaluationsRowJSON struct {
 	Attributes  apijson.Field
 	CaseID      apijson.Field
 	ExampleKey  apijson.Field
+	Input       apijson.Field
 	Output      apijson.Field
 	Scores      apijson.Field
 	Tags        apijson.Field
@@ -256,11 +293,14 @@ func (r evaluationVersionRowCompareListResponseRowsEvaluationsRowJSON) RawJSON()
 }
 
 type EvaluationVersionRowCompareListResponseRowsEvaluationsRowScore struct {
-	ScoreID         string                                                             `json:"score_id"          api:"required" format:"uuid"`
-	ScorerID        string                                                             `json:"scorer_id"         api:"required" format:"uuid"`
-	ScorerVersionID string                                                             `json:"scorer_version_id" api:"required" format:"uuid"`
-	Value           interface{}                                                        `json:"value"             api:"required"`
-	JSON            evaluationVersionRowCompareListResponseRowsEvaluationsRowScoreJSON `json:"-"`
+	ScoreID         string      `json:"score_id"          api:"required" format:"uuid"`
+	ScorerID        string      `json:"scorer_id"         api:"required" format:"uuid"`
+	ScorerVersionID string      `json:"scorer_version_id" api:"required" format:"uuid"`
+	Value           interface{} `json:"value"             api:"required"`
+	// Canonical JSON object of score attributes, present when include_score_attributes
+	// is true.
+	Attributes map[string]interface{}                                             `json:"attributes"`
+	JSON       evaluationVersionRowCompareListResponseRowsEvaluationsRowScoreJSON `json:"-"`
 }
 
 // evaluationVersionRowCompareListResponseRowsEvaluationsRowScoreJSON contains the
@@ -271,6 +311,7 @@ type evaluationVersionRowCompareListResponseRowsEvaluationsRowScoreJSON struct {
 	ScorerID        apijson.Field
 	ScorerVersionID apijson.Field
 	Value           apijson.Field
+	Attributes      apijson.Field
 	raw             string
 	ExtraFields     map[string]apijson.Field
 }
@@ -283,22 +324,86 @@ func (r evaluationVersionRowCompareListResponseRowsEvaluationsRowScoreJSON) RawJ
 	return r.raw
 }
 
+// Selected scores and their change. Integer scores are JSON numbers. Use a
+// lossless JSON decoder when they may exceed the IEEE 754 safe integer range.
+type EvaluationVersionRowCompareListResponseRowsDelta struct {
+	// Change relative to the reference, interpreted using delta_higher_is_better.
+	// Missing rows or scores are uncomparable.
+	Change EvaluationVersionRowCompareListResponseRowsDeltaChange `json:"change" api:"required"`
+	// The selected score in the compared version, or null when the row or score is
+	// missing.
+	ComparedValue interface{} `json:"compared_value" api:"required"`
+	// Decimal string for compared value minus reference value, regardless of
+	// delta_higher_is_better. May use scientific notation. Boolean scores use false as
+	// 0 and true as 1. Null when either value is missing.
+	Delta string `json:"delta" api:"required,nullable"`
+	// The selected score in the reference, or null when the row or score is missing.
+	ReferenceValue interface{}                                          `json:"reference_value" api:"required"`
+	JSON           evaluationVersionRowCompareListResponseRowsDeltaJSON `json:"-"`
+}
+
+// evaluationVersionRowCompareListResponseRowsDeltaJSON contains the JSON metadata
+// for the struct [EvaluationVersionRowCompareListResponseRowsDelta]
+type evaluationVersionRowCompareListResponseRowsDeltaJSON struct {
+	Change         apijson.Field
+	ComparedValue  apijson.Field
+	Delta          apijson.Field
+	ReferenceValue apijson.Field
+	raw            string
+	ExtraFields    map[string]apijson.Field
+}
+
+func (r *EvaluationVersionRowCompareListResponseRowsDelta) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationVersionRowCompareListResponseRowsDeltaJSON) RawJSON() string {
+	return r.raw
+}
+
+// Change relative to the reference, interpreted using delta_higher_is_better.
+// Missing rows or scores are uncomparable.
+type EvaluationVersionRowCompareListResponseRowsDeltaChange string
+
+const (
+	EvaluationVersionRowCompareListResponseRowsDeltaChangeImproved     EvaluationVersionRowCompareListResponseRowsDeltaChange = "improved"
+	EvaluationVersionRowCompareListResponseRowsDeltaChangeRegressed    EvaluationVersionRowCompareListResponseRowsDeltaChange = "regressed"
+	EvaluationVersionRowCompareListResponseRowsDeltaChangeUnchanged    EvaluationVersionRowCompareListResponseRowsDeltaChange = "unchanged"
+	EvaluationVersionRowCompareListResponseRowsDeltaChangeUncomparable EvaluationVersionRowCompareListResponseRowsDeltaChange = "uncomparable"
+)
+
+func (r EvaluationVersionRowCompareListResponseRowsDeltaChange) IsKnown() bool {
+	switch r {
+	case EvaluationVersionRowCompareListResponseRowsDeltaChangeImproved,
+		EvaluationVersionRowCompareListResponseRowsDeltaChangeRegressed,
+		EvaluationVersionRowCompareListResponseRowsDeltaChangeUnchanged,
+		EvaluationVersionRowCompareListResponseRowsDeltaChangeUncomparable:
+		return true
+	}
+	return false
+}
+
 type EvaluationVersionRowCompareSearchResponse struct {
 	Rows []EvaluationVersionRowCompareSearchResponseRow `json:"rows" api:"required"`
 	// Matched rows across every page.
-	TotalRows  int64                                         `json:"total_rows"  api:"required"`
-	NextCursor string                                        `json:"next_cursor"`
-	JSON       evaluationVersionRowCompareSearchResponseJSON `json:"-"`
+	TotalRows  int64  `json:"total_rows"  api:"required"`
+	NextCursor string `json:"next_cursor"`
+	// Sorted score column names that use different versions of the same scorer across
+	// the comparison. Missing columns and columns backed by different scorers do not
+	// count as mismatches.
+	ScorerVersionMismatches []string                                      `json:"scorer_version_mismatches"`
+	JSON                    evaluationVersionRowCompareSearchResponseJSON `json:"-"`
 }
 
 // evaluationVersionRowCompareSearchResponseJSON contains the JSON metadata for the
 // struct [EvaluationVersionRowCompareSearchResponse]
 type evaluationVersionRowCompareSearchResponseJSON struct {
-	Rows        apijson.Field
-	TotalRows   apijson.Field
-	NextCursor  apijson.Field
-	raw         string
-	ExtraFields map[string]apijson.Field
+	Rows                    apijson.Field
+	TotalRows               apijson.Field
+	NextCursor              apijson.Field
+	ScorerVersionMismatches apijson.Field
+	raw                     string
+	ExtraFields             map[string]apijson.Field
 }
 
 func (r *EvaluationVersionRowCompareSearchResponse) UnmarshalJSON(data []byte) (err error) {
@@ -311,16 +416,20 @@ func (r evaluationVersionRowCompareSearchResponseJSON) RawJSON() string {
 
 type EvaluationVersionRowCompareSearchResponseRow struct {
 	// Identifies the matched row within this comparison: the hash of its example key
-	// in hex, a colon, and its occurrence within each version, counted from 0. A row
-	// written before the service hashed example keys has its Case ID, a colon, and its
-	// version's index in evaluations instead.
+	// in hex, a colon, and its occurrence within each version, counted from 0.
+	// Removing a Case leaves the other occurrences' numbers unchanged, so a version's
+	// numbers can skip a value. A Case logged again for a removed example key takes
+	// the next number, so comparing with a version cut before the removal shows it and
+	// the removed Case as two unmatched rows. A row written before the service hashed
+	// example keys has its Case ID, a colon, and its version's index in evaluations
+	// instead.
 	ID string `json:"id" api:"required"`
 	// One entry per compared version, reference first.
 	Evaluations []EvaluationVersionRowCompareSearchResponseRowsEvaluation `json:"evaluations" api:"required"`
-	// The input of the first version with the row. Rows matched by a client example
-	// key can differ in input.
-	Input interface{}                                      `json:"input" api:"required"`
-	JSON  evaluationVersionRowCompareSearchResponseRowJSON `json:"-"`
+	// Selected scores and their change. Integer scores are JSON numbers. Use a
+	// lossless JSON decoder when they may exceed the IEEE 754 safe integer range.
+	Delta EvaluationVersionRowCompareSearchResponseRowsDelta `json:"delta"`
+	JSON  evaluationVersionRowCompareSearchResponseRowJSON   `json:"-"`
 }
 
 // evaluationVersionRowCompareSearchResponseRowJSON contains the JSON metadata for
@@ -328,7 +437,7 @@ type EvaluationVersionRowCompareSearchResponseRow struct {
 type evaluationVersionRowCompareSearchResponseRowJSON struct {
 	ID          apijson.Field
 	Evaluations apijson.Field
-	Input       apijson.Field
+	Delta       apijson.Field
 	raw         string
 	ExtraFields map[string]apijson.Field
 }
@@ -371,6 +480,7 @@ type EvaluationVersionRowCompareSearchResponseRowsEvaluationsRow struct {
 	Attributes map[string]interface{}                                             `json:"attributes"  api:"required"`
 	CaseID     string                                                             `json:"case_id"     api:"required"          format:"uuid"`
 	ExampleKey string                                                             `json:"example_key" api:"required,nullable"`
+	Input      interface{}                                                        `json:"input"       api:"required"`
 	Output     interface{}                                                        `json:"output"      api:"required"`
 	Scores     []EvaluationVersionRowCompareSearchResponseRowsEvaluationsRowScore `json:"scores"      api:"required"`
 	// Tag names on this case, sorted.
@@ -386,6 +496,7 @@ type evaluationVersionRowCompareSearchResponseRowsEvaluationsRowJSON struct {
 	Attributes  apijson.Field
 	CaseID      apijson.Field
 	ExampleKey  apijson.Field
+	Input       apijson.Field
 	Output      apijson.Field
 	Scores      apijson.Field
 	Tags        apijson.Field
@@ -403,11 +514,14 @@ func (r evaluationVersionRowCompareSearchResponseRowsEvaluationsRowJSON) RawJSON
 }
 
 type EvaluationVersionRowCompareSearchResponseRowsEvaluationsRowScore struct {
-	ScoreID         string                                                               `json:"score_id"          api:"required" format:"uuid"`
-	ScorerID        string                                                               `json:"scorer_id"         api:"required" format:"uuid"`
-	ScorerVersionID string                                                               `json:"scorer_version_id" api:"required" format:"uuid"`
-	Value           interface{}                                                          `json:"value"             api:"required"`
-	JSON            evaluationVersionRowCompareSearchResponseRowsEvaluationsRowScoreJSON `json:"-"`
+	ScoreID         string      `json:"score_id"          api:"required" format:"uuid"`
+	ScorerID        string      `json:"scorer_id"         api:"required" format:"uuid"`
+	ScorerVersionID string      `json:"scorer_version_id" api:"required" format:"uuid"`
+	Value           interface{} `json:"value"             api:"required"`
+	// Canonical JSON object of score attributes, present when include_score_attributes
+	// is true.
+	Attributes map[string]interface{}                                               `json:"attributes"`
+	JSON       evaluationVersionRowCompareSearchResponseRowsEvaluationsRowScoreJSON `json:"-"`
 }
 
 // evaluationVersionRowCompareSearchResponseRowsEvaluationsRowScoreJSON contains
@@ -418,6 +532,7 @@ type evaluationVersionRowCompareSearchResponseRowsEvaluationsRowScoreJSON struct
 	ScorerID        apijson.Field
 	ScorerVersionID apijson.Field
 	Value           apijson.Field
+	Attributes      apijson.Field
 	raw             string
 	ExtraFields     map[string]apijson.Field
 }
@@ -428,6 +543,65 @@ func (r *EvaluationVersionRowCompareSearchResponseRowsEvaluationsRowScore) Unmar
 
 func (r evaluationVersionRowCompareSearchResponseRowsEvaluationsRowScoreJSON) RawJSON() string {
 	return r.raw
+}
+
+// Selected scores and their change. Integer scores are JSON numbers. Use a
+// lossless JSON decoder when they may exceed the IEEE 754 safe integer range.
+type EvaluationVersionRowCompareSearchResponseRowsDelta struct {
+	// Change relative to the reference, interpreted using delta_higher_is_better.
+	// Missing rows or scores are uncomparable.
+	Change EvaluationVersionRowCompareSearchResponseRowsDeltaChange `json:"change" api:"required"`
+	// The selected score in the compared version, or null when the row or score is
+	// missing.
+	ComparedValue interface{} `json:"compared_value" api:"required"`
+	// Decimal string for compared value minus reference value, regardless of
+	// delta_higher_is_better. May use scientific notation. Boolean scores use false as
+	// 0 and true as 1. Null when either value is missing.
+	Delta string `json:"delta" api:"required,nullable"`
+	// The selected score in the reference, or null when the row or score is missing.
+	ReferenceValue interface{}                                            `json:"reference_value" api:"required"`
+	JSON           evaluationVersionRowCompareSearchResponseRowsDeltaJSON `json:"-"`
+}
+
+// evaluationVersionRowCompareSearchResponseRowsDeltaJSON contains the JSON
+// metadata for the struct [EvaluationVersionRowCompareSearchResponseRowsDelta]
+type evaluationVersionRowCompareSearchResponseRowsDeltaJSON struct {
+	Change         apijson.Field
+	ComparedValue  apijson.Field
+	Delta          apijson.Field
+	ReferenceValue apijson.Field
+	raw            string
+	ExtraFields    map[string]apijson.Field
+}
+
+func (r *EvaluationVersionRowCompareSearchResponseRowsDelta) UnmarshalJSON(data []byte) (err error) {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func (r evaluationVersionRowCompareSearchResponseRowsDeltaJSON) RawJSON() string {
+	return r.raw
+}
+
+// Change relative to the reference, interpreted using delta_higher_is_better.
+// Missing rows or scores are uncomparable.
+type EvaluationVersionRowCompareSearchResponseRowsDeltaChange string
+
+const (
+	EvaluationVersionRowCompareSearchResponseRowsDeltaChangeImproved     EvaluationVersionRowCompareSearchResponseRowsDeltaChange = "improved"
+	EvaluationVersionRowCompareSearchResponseRowsDeltaChangeRegressed    EvaluationVersionRowCompareSearchResponseRowsDeltaChange = "regressed"
+	EvaluationVersionRowCompareSearchResponseRowsDeltaChangeUnchanged    EvaluationVersionRowCompareSearchResponseRowsDeltaChange = "unchanged"
+	EvaluationVersionRowCompareSearchResponseRowsDeltaChangeUncomparable EvaluationVersionRowCompareSearchResponseRowsDeltaChange = "uncomparable"
+)
+
+func (r EvaluationVersionRowCompareSearchResponseRowsDeltaChange) IsKnown() bool {
+	switch r {
+	case EvaluationVersionRowCompareSearchResponseRowsDeltaChangeImproved,
+		EvaluationVersionRowCompareSearchResponseRowsDeltaChangeRegressed,
+		EvaluationVersionRowCompareSearchResponseRowsDeltaChangeUnchanged,
+		EvaluationVersionRowCompareSearchResponseRowsDeltaChangeUncomparable:
+		return true
+	}
+	return false
 }
 
 type EvaluationVersionRowCompareListParams struct {
@@ -444,14 +618,31 @@ type EvaluationVersionRowCompareListParams struct {
 	//
 	// Use [option.WithScopeID] on the client to set a global default for this field.
 	ScopeID param.Field[string] `path:"scope_id" api:"required"`
-	// Comma-separated EvaluationVersion IDs to compare with the reference, in result
+	// Comma-separated evaluation version IDs to compare with the reference, in result
 	// order.
 	CompareTo param.Field[[]string] `query:"compare_to" api:"required"`
+	// Comma-separated i.<name>, o.<name>, or s.<name> selectors with
+	// input/output/score aliases and JSON-quoted names, such as i."two words". Omit,
+	// leave blank, or use _ for all dynamic columns. Use none for zero. Unknown names,
+	// duplicate selectors after alias normalization, and lists combining selectors
+	// with _ or none are rejected.
+	Columns param.Field[string] `query:"columns"`
 	// The previous response's next_cursor value. Omit for the first page.
 	Cursor param.Field[string] `query:"cursor"`
+	// Selects a change classification before pagination. Requires delta_score and
+	// delta_higher_is_better. Rows or scores missing from either version do not pass.
+	DeltaChange param.Field[EvaluationVersionRowCompareListParamsDeltaChange] `query:"delta_change"`
+	// Whether higher scores are better. Set to false when lower scores are better.
+	// Requires delta_score.
+	DeltaHigherIsBetter param.Field[bool] `query:"delta_higher_is_better"`
+	// Score column name for a row delta. Requires delta_higher_is_better and exactly
+	// one compare_to version. The score must be numeric or boolean, with the same type
+	// wherever present. A score absent from one version is uncomparable.
+	DeltaScore param.Field[string] `query:"delta_score"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//
@@ -469,6 +660,9 @@ type EvaluationVersionRowCompareListParams struct {
 	//
 	//	variant = "model-a" AND i.split = "test"
 	Filter param.Field[string] `query:"filter"`
+	// Include each score's attributes object in the response, such as judge
+	// rationales. Omit or set to false to leave score attributes out.
+	IncludeScoreAttributes param.Field[bool] `query:"include_score_attributes"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `query:"limit"`
 	// Column to sort by, optionally followed by desc for descending order. Without
@@ -484,6 +678,26 @@ func (r EvaluationVersionRowCompareListParams) URLQuery() (v url.Values) {
 		ArrayFormat:  apiquery.ArrayQueryFormatComma,
 		NestedFormat: apiquery.NestedQueryFormatBrackets,
 	})
+}
+
+// Selects a change classification before pagination. Requires delta_score and
+// delta_higher_is_better. Rows or scores missing from either version do not pass.
+type EvaluationVersionRowCompareListParamsDeltaChange string
+
+const (
+	EvaluationVersionRowCompareListParamsDeltaChangeImproved  EvaluationVersionRowCompareListParamsDeltaChange = "improved"
+	EvaluationVersionRowCompareListParamsDeltaChangeRegressed EvaluationVersionRowCompareListParamsDeltaChange = "regressed"
+	EvaluationVersionRowCompareListParamsDeltaChangeUnchanged EvaluationVersionRowCompareListParamsDeltaChange = "unchanged"
+)
+
+func (r EvaluationVersionRowCompareListParamsDeltaChange) IsKnown() bool {
+	switch r {
+	case EvaluationVersionRowCompareListParamsDeltaChangeImproved,
+		EvaluationVersionRowCompareListParamsDeltaChangeRegressed,
+		EvaluationVersionRowCompareListParamsDeltaChangeUnchanged:
+		return true
+	}
+	return false
 }
 
 type EvaluationVersionRowCompareSearchParams struct {
@@ -502,11 +716,28 @@ type EvaluationVersionRowCompareSearchParams struct {
 	ScopeID param.Field[string] `path:"scope_id" api:"required"`
 	// EvaluationVersion IDs to compare with the reference, in result order.
 	CompareTo param.Field[[]string] `json:"compare_to" api:"required" format:"uuid"`
+	// Comma-separated i.<name>, o.<name>, or s.<name> selectors with
+	// input/output/score aliases and JSON-quoted names, such as i."two words". Omit,
+	// leave blank, or use _ for all dynamic columns. Use none for zero. Unknown names,
+	// duplicate selectors after alias normalization, and lists combining selectors
+	// with _ or none are rejected.
+	Columns param.Field[string] `json:"columns"`
 	// The previous response's next_cursor value. Omit for the first page.
 	Cursor param.Field[string] `json:"cursor"`
+	// Selects a change classification before pagination. Requires delta_score and
+	// delta_higher_is_better. Rows or scores missing from either version do not pass.
+	DeltaChange param.Field[EvaluationVersionRowCompareSearchParamsDeltaChange] `json:"delta_change"`
+	// Whether higher scores are better. Set to false when lower scores are better.
+	// Requires delta_score.
+	DeltaHigherIsBetter param.Field[bool] `json:"delta_higher_is_better"`
+	// Score column name for a row delta. Requires delta_higher_is_better and exactly
+	// one compare_to version. The score must be numeric or boolean, with the same type
+	// wherever present. A score absent from one version is uncomparable.
+	DeltaScore param.Field[string] `json:"delta_score"`
 	// Selects rows using column comparisons joined with AND, OR, and NOT. Parentheses
 	// group expressions. NOT and - bind tighter than AND and OR, and mixing AND and OR
-	// at one level needs parentheses. Parentheses nest at most 32 deep.
+	// at one level needs parentheses. Parentheses nest at most 32 deep. A number
+	// compares numerically with an integer input, output, or score column.
 	//
 	// For string comparisons with = or !=, use these patterns:
 	//
@@ -524,6 +755,9 @@ type EvaluationVersionRowCompareSearchParams struct {
 	//
 	//	variant = "model-a" AND i.split = "test"
 	Filter param.Field[string] `json:"filter"`
+	// Include each score's attributes object in the response, such as judge
+	// rationales. Omit or set to false to leave score attributes out.
+	IncludeScoreAttributes param.Field[bool] `json:"include_score_attributes"`
 	// Maximum number of results to return in one page.
 	Limit param.Field[int64] `json:"limit"`
 	// Column to sort by, optionally followed by desc for descending order. Without
@@ -534,4 +768,24 @@ type EvaluationVersionRowCompareSearchParams struct {
 
 func (r EvaluationVersionRowCompareSearchParams) MarshalJSON() (data []byte, err error) {
 	return apijson.MarshalRoot(r)
+}
+
+// Selects a change classification before pagination. Requires delta_score and
+// delta_higher_is_better. Rows or scores missing from either version do not pass.
+type EvaluationVersionRowCompareSearchParamsDeltaChange string
+
+const (
+	EvaluationVersionRowCompareSearchParamsDeltaChangeImproved  EvaluationVersionRowCompareSearchParamsDeltaChange = "improved"
+	EvaluationVersionRowCompareSearchParamsDeltaChangeRegressed EvaluationVersionRowCompareSearchParamsDeltaChange = "regressed"
+	EvaluationVersionRowCompareSearchParamsDeltaChangeUnchanged EvaluationVersionRowCompareSearchParamsDeltaChange = "unchanged"
+)
+
+func (r EvaluationVersionRowCompareSearchParamsDeltaChange) IsKnown() bool {
+	switch r {
+	case EvaluationVersionRowCompareSearchParamsDeltaChangeImproved,
+		EvaluationVersionRowCompareSearchParamsDeltaChangeRegressed,
+		EvaluationVersionRowCompareSearchParamsDeltaChangeUnchanged:
+		return true
+	}
+	return false
 }

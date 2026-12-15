@@ -95,6 +95,26 @@ class _BoundRun:
     eval_table_key: str
 
 
+def _example_key(
+    key_column_value: str | None,
+    *,
+    has_inputs: bool,
+    row_number: int,
+) -> str:
+    """Return a row's CES example key, or "" for CES to derive it.
+
+    A row from a table with a key column uses its value. Otherwise, CES derives
+    the example key of a row with inputs from a hash of its whole input, so
+    comparisons match rows with equal inputs. A row without inputs is keyed by
+    its 1-indexed position.
+    """
+    if key_column_value is not None:
+        return key_column_value
+    if has_inputs:
+        return ""
+    return str(row_number)
+
+
 def _number_cell(value: float, column: ColumnKey) -> etpb.EvalTableValue:
     """Return a float's typed cell, null for NaN."""
     if math.isnan(value):
@@ -321,9 +341,6 @@ class CESWriter:
                 types=scorer_types,
                 order=scorer_order,
             )
-            # CES derives the example key of a row with inputs from a hash of
-            # its whole input, so comparisons match rows with equal inputs.
-            # Rows without inputs are keyed by position instead.
             encoded_rows.append(
                 etpb.EvalTableRow(
                     input=etpb.EvalTableRowValues(values=inputs) if inputs else None,
@@ -333,7 +350,11 @@ class CESWriter:
                         else etpb.EvalTableRowValues(values=output)
                     ),
                     scores=scores,
-                    example_key="" if inputs else str(row_number),
+                    example_key=_example_key(
+                        row.example_key,
+                        has_inputs=bool(inputs),
+                        row_number=row_number,
+                    ),
                 )
             )
 
