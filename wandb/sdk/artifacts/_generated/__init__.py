@@ -42,6 +42,7 @@ __all__ = [
     "REGISTRY_COLLECTIONS_GQL",
     "REGISTRY_HUGGING_FACE_IMPORTS_GQL",
     "REGISTRY_HUGGING_FACE_IMPORT_GQL",
+    "REGISTRY_HUGGING_FACE_IMPORT_MEMBERSHIP_GQL",
     "REGISTRY_HUGGING_FACE_SOURCE_GQL",
     "REGISTRY_TEAM_MEMBERS_GQL",
     "REGISTRY_USER_MEMBERS_GQL",
@@ -103,6 +104,7 @@ __all__ = [
     "DeleteRegistry",
     "RegistryHuggingFaceSource",
     "RegistryHuggingFaceImport",
+    "RegistryHuggingFaceImportMembership",
     "RegistryHuggingFaceImports",
     "RegistryUserMembers",
     "RegistryTeamMembers",
@@ -294,6 +296,7 @@ if TYPE_CHECKING:
         PROJECT_ARTIFACTS_GQL,
         REGISTRY_COLLECTIONS_GQL,
         REGISTRY_HUGGING_FACE_IMPORT_GQL,
+        REGISTRY_HUGGING_FACE_IMPORT_MEMBERSHIP_GQL,
         REGISTRY_HUGGING_FACE_IMPORTS_GQL,
         REGISTRY_HUGGING_FACE_SOURCE_GQL,
         REGISTRY_TEAM_MEMBERS_GQL,
@@ -318,6 +321,9 @@ if TYPE_CHECKING:
     from .project_artifacts import ProjectArtifacts
     from .registry_collections import RegistryCollections
     from .registry_hugging_face_import import RegistryHuggingFaceImport
+    from .registry_hugging_face_import_membership import (
+        RegistryHuggingFaceImportMembership,
+    )
     from .registry_hugging_face_imports import RegistryHuggingFaceImports
     from .registry_hugging_face_source import RegistryHuggingFaceSource
     from .registry_team_members import RegistryTeamMembers
@@ -373,6 +379,7 @@ _LAZY_IMPORTS = {
     "REGISTRY_COLLECTIONS_GQL": ".operations",
     "REGISTRY_HUGGING_FACE_IMPORTS_GQL": ".operations",
     "REGISTRY_HUGGING_FACE_IMPORT_GQL": ".operations",
+    "REGISTRY_HUGGING_FACE_IMPORT_MEMBERSHIP_GQL": ".operations",
     "REGISTRY_HUGGING_FACE_SOURCE_GQL": ".operations",
     "REGISTRY_TEAM_MEMBERS_GQL": ".operations",
     "REGISTRY_USER_MEMBERS_GQL": ".operations",
@@ -434,6 +441,7 @@ _LAZY_IMPORTS = {
     "DeleteRegistry": ".delete_registry",
     "RegistryHuggingFaceSource": ".registry_hugging_face_source",
     "RegistryHuggingFaceImport": ".registry_hugging_face_import",
+    "RegistryHuggingFaceImportMembership": ".registry_hugging_face_import_membership",
     "RegistryHuggingFaceImports": ".registry_hugging_face_imports",
     "RegistryUserMembers": ".registry_user_members",
     "RegistryTeamMembers": ".registry_team_members",
