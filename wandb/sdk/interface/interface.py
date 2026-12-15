@@ -15,6 +15,7 @@ from wandb.analytics import (
     TelemetryRecorder,
     get_telemetry_recorder,
 )
+from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.proto import wandb_telemetry_pb2 as tpb
 from wandb.sdk.lib import json_util as json
@@ -676,6 +677,16 @@ class InterfaceBase(abc.ABC):
         log_artifact: pb.LogArtifactRequest,
     ) -> MailboxHandle[pb.Result]:
         raise NotImplementedError
+
+    @abc.abstractmethod
+    def deliver_upload_eval_table(
+        self,
+        upload_eval_table: etpb.UploadEvalTableRequest,
+    ) -> MailboxHandle[etpb.UploadEvalTableResponse]:
+        """Upload an EvalTable to CES through wandb-core.
+
+        The response's `error` is set if the upload fails.
+        """
 
     def deliver_download_artifact(
         self,
