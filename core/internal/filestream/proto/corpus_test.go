@@ -11,6 +11,7 @@ import (
 	"github.com/wandb/simplejsonext"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch/testfixtures"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 )
 
@@ -38,12 +39,6 @@ type corpusCase struct {
 	description string
 	offset      int64
 	build       func(t *testing.T) *filestreamv1.FileStreamUpload
-}
-
-type typedValue struct {
-	kind  filestreamv1.MetricsBatch_Kind
-	value any
-	raw   string // original wire JSON for KIND_JSON
 }
 
 func TestCorpus(t *testing.T) {
@@ -97,7 +92,7 @@ func TestCorpus(t *testing.T) {
 			decoded := &filestreamv1.FileStreamUpload{}
 			require.NoError(t, proto.Unmarshal(pbBytes, decoded))
 
-			rows := decodeAndValidateUpload(t, decoded)
+			rows := testfixtures.DecodeUpload(t, decoded)
 			if decoded.History != nil {
 				assert.Equal(t, mc.Offset, decoded.History.Offset)
 				assert.Equal(t, mc.RowCount, decoded.History.RowCount)
@@ -137,7 +132,7 @@ func assertUploadsEquivalent(t *testing.T, want, got *filestreamv1.FileStreamUpl
 			require.NoError(t, err)
 			gv, err := simplejsonext.UnmarshalString(gotJSONs[i])
 			require.NoError(t, err)
-			assert.True(t, sameValue(wv, gv), "KIND_JSON cell %d differs", i)
+			assert.True(t, testfixtures.SameValue(wv, gv), "KIND_JSON cell %d differs", i)
 		}
 		wantClone.History.Batch.Jsons = nil
 		gotClone.History.Batch.Jsons = nil
