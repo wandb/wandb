@@ -11,30 +11,49 @@ import (
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
-// HandleRequest uploads the table in an UploadEvalTableRequest of the run
-// at runPath in the background, then responds to the request.
+// HandleRequest creates the table in an UploadEvalTableRequest of the run
+// at runPath in CES and responds to the request, then adds its rows, all in
+// the background.
 //
-// Cancelling the request or ending the run stops the upload.
+// Cancelling the request or taking longer than createTimeout stops
+// creating the table, and ending the run stops the whole upload.
 func (u *Uploader) HandleRequest(
 	msg *spb.UploadEvalTableRequest,
 	runPath runbranch.RunPath,
 	request *runwork.Request,
 ) {
-	op := u.operations.New(
-		fmt.Sprintf("uploading eval table %s", msg.GetTable().GetName()))
+	name := msg.GetTable().GetName()
+	op := u.operations.New(fmt.Sprintf("uploading eval table %s", name))
 
 	u.wg.Go(func() {
 		defer op.Finish()
 
 		beforeEndCtx := u.extraWork.BeforeEndCtx()
-		ctx := beforeEndCtx
+		requestCtx := beforeEndCtx
 		if request != nil {
-			ctx = request.Context()
+			requestCtx = request.Context()
 			cleanup := context.AfterFunc(beforeEndCtx, request.WillNotRespond)
 			defer cleanup()
 		}
+		requestCtx = op.Context(requestCtx)
 
-		respond(request, u.uploadRequest(op.Context(ctx), msg, runPath))
+		createCtx, cancel := context.WithTimeout(requestCtx, createTimeout)
+		defer cancel()
+		created, err := u.encodeAndCreate(createCtx, msg, runPath)
+		if err != nil {
+			respond(request, u.errorResponse(requestCtx, err))
+			return
+		}
+		defer created.close()
+
+		respond(request, created.response())
+
+		// Responding ends the request, so add rows until the run ends.
+		ctx := op.Context(beforeEndCtx)
+		if err := created.Finish(ctx); err != nil && ctx.Err() == nil {
+			u.printer.Errorf("Failed to upload EvalTable %q: %v", name, err)
+			u.captureError(ctx, err)
+		}
 	})
 }
 
@@ -43,59 +62,71 @@ func (u *Uploader) Finish() {
 	u.wg.Wait()
 }
 
-// uploadRequest validates the request's table, then uploads it and the run
-// files that its media cells reference.
-func (u *Uploader) uploadRequest(
+// encodeAndCreate validates and encodes the request's table, uploads the
+// run files that its media cells reference, and creates the table in CES.
+//
+// The caller must close the returned table.
+func (u *Uploader) encodeAndCreate(
 	ctx context.Context,
 	msg *spb.UploadEvalTableRequest,
 	runPath runbranch.RunPath,
-) *spb.UploadEvalTableResponse {
-	response, err := u.encodeAndUpload(ctx, msg, runPath)
+) (*CreatedTable, error) {
+	table, err := Encode(ctx, msg.GetTable(), runPath)
+	if err != nil {
+		return nil, err
+	}
 
-	switch {
-	case IsUsageError(err):
+	if err := u.uploadMedia(msg.GetTable().GetUploadMediaPaths()); err != nil {
+		u.closeTable(table)
+		return nil, err
+	}
+
+	created, err := u.Create(ctx, table)
+	if err != nil {
+		u.closeTable(table)
+		return nil, err
+	}
+	return created, nil
+}
+
+// errorResponse returns the response to a request whose table failed to
+// be created.
+func (u *Uploader) errorResponse(
+	ctx context.Context,
+	err error,
+) *spb.UploadEvalTableResponse {
+	if IsUsageError(err) {
 		return &spb.UploadEvalTableResponse{
 			Error: &spb.ErrorInfo{
 				Code:    spb.ErrorInfo_USAGE,
 				Message: err.Error(),
 			},
 		}
-	case err != nil:
-		// Don't report uploads stopped by the client or the run ending.
-		if ctx.Err() == nil {
-			u.logger.CaptureError(
-				"evaltables",
-				fmt.Errorf("evaltables: failed to upload EvalTable: %v", err),
-			)
-		}
-		return &spb.UploadEvalTableResponse{
-			Error: &spb.ErrorInfo{Message: err.Error()},
-		}
-	default:
-		return response
+	}
+
+	u.captureError(ctx, err)
+	return &spb.UploadEvalTableResponse{
+		Error: &spb.ErrorInfo{Message: err.Error()},
 	}
 }
 
-func (u *Uploader) encodeAndUpload(
-	ctx context.Context,
-	msg *spb.UploadEvalTableRequest,
-	runPath runbranch.RunPath,
-) (*spb.UploadEvalTableResponse, error) {
-	table, err := Encode(ctx, msg.GetTable(), runPath)
-	if err != nil {
-		return nil, err
+// captureError reports an unexpected upload error.
+//
+// It skips uploads stopped by the client or the run ending.
+func (u *Uploader) captureError(ctx context.Context, err error) {
+	if ctx.Err() != nil {
+		return
 	}
-	defer func() {
-		if err := table.Close(); err != nil {
-			u.logger.CaptureError("evaltables", err)
-		}
-	}()
+	u.logger.CaptureError(
+		"evaltables",
+		fmt.Errorf("evaltables: failed to upload EvalTable: %v", err),
+	)
+}
 
-	if err := u.uploadMedia(msg.GetTable().GetUploadMediaPaths()); err != nil {
-		return nil, err
+func (u *Uploader) closeTable(table *EncodedTable) {
+	if err := table.Close(); err != nil {
+		u.logger.CaptureError("evaltables", err)
 	}
-
-	return u.Upload(ctx, table)
 }
 
 // uploadMedia uploads media files, given as paths relative to the run's

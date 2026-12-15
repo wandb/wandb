@@ -15,7 +15,6 @@ def deliver_upload_eval_table(monkeypatch) -> unittest.mock.MagicMock:
     deliver.return_value.wait_or.return_value = etpb.UploadEvalTableResponse(
         evaluation_version_id="evaluation-version-1",
         dataset_id="dataset-1",
-        dataset_version_id="dataset-version-1",
     )
     monkeypatch.setattr(InterfaceShared, "deliver_upload_eval_table", deliver)
     return deliver

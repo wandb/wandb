@@ -160,7 +160,6 @@ def test_ces_eval_table_sends_upload_request(
         "log_mode": "IMMUTABLE",
         "evaluation_version_id": "evaluation-version-1",
         "dataset_id": "dataset-1",
-        "dataset_version_id": "dataset-version-1",
     }
     assert run._telemetry_obj.feature.eval_table is True
     assert run._telemetry_obj.feature.eval_table_ces is True

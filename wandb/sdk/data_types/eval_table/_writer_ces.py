@@ -274,7 +274,6 @@ class CESWriter:
                 "log_mode": log_mode,
                 "evaluation_version_id": response.evaluation_version_id,
                 "dataset_id": response.dataset_id,
-                "dataset_version_id": response.dataset_version_id,
             },
             logged_id=response.evaluation_version_id,
         )
