@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"maps"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -52,7 +51,7 @@ func TestHistoryChunkingParity(t *testing.T) {
 	requireHistoryOffsets(t, jsonl, 0, len(rows))
 	requireHistoryOffsets(t, typed, 0, len(rows))
 	for i, row := range jsonl {
-		require.True(t, maps.EqualFunc(row.value, typed[i].value, sameHistoryValue),
+		require.True(t, maps.EqualFunc(row.value, typed[i].value, testfixtures.SameHistoryValue),
 			"history row at offset %d differs", row.offset)
 	}
 }
@@ -207,28 +206,4 @@ func parityHistoryRows(t *testing.T) []*runhistory.RunHistory {
 		rows = append(rows, row)
 	}
 	return rows
-}
-
-func sameHistoryValue(a, b any) bool {
-	switch x := a.(type) {
-	case map[string]any:
-		y, ok := b.(map[string]any)
-		return ok && maps.EqualFunc(x, y, sameHistoryValue)
-	case []any:
-		y, ok := b.([]any)
-		return ok && slices.EqualFunc(x, y, sameHistoryValue)
-	case float64:
-		y, ok := b.(float64)
-		return ok && (math.Float64bits(x) == math.Float64bits(y) || math.IsNaN(x) && math.IsNaN(y))
-	case int64:
-		// JSONL emits some integral floats as integers. Never round an
-		// integer through float64 to compare them.
-		if y, ok := b.(float64); ok {
-			return y >= math.MinInt64 && y < -float64(math.MinInt64) && math.Trunc(y) == y &&
-				int64(y) == x
-		}
-		return a == b
-	default:
-		return a == b
-	}
 }
