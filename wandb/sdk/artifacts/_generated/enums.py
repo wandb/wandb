@@ -27,6 +27,10 @@ class ArtifactState(str, Enum):
     PENDING = "PENDING"
 
 
+class RegistryHuggingFaceImportRepoType(str, Enum):
+    MODEL = "MODEL"
+
+
 class RegistryHuggingFaceImportState(str, Enum):
     CREATED = "CREATED"
     FAILED = "FAILED"

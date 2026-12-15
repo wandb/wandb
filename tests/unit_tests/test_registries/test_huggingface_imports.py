@@ -3,12 +3,18 @@ from __future__ import annotations
 import itertools
 import json
 import pickle
+import re
 from typing import TYPE_CHECKING, Any
 
 from pytest import fixture, mark, raises
 from tests.fixtures.huggingface import import_fragment_dict
 from wandb import Settings
-from wandb.apis.public.registries import HuggingFaceImport, HuggingFaceImportError
+from wandb.apis.public import HuggingFaceImportCreationError
+from wandb.apis.public.registries import (
+    HuggingFaceImport,
+    HuggingFaceImportError,
+    Registry,
+)
 from wandb.apis.public.service_api import ServiceApi
 from wandb.errors.errors import CommError
 from wandb.sdk.artifacts._generated import RegistryHuggingFaceImportFragment
@@ -53,6 +59,226 @@ def gql(service_api):
 
     service_api.execute_graphql.side_effect = respond
     return payloads
+
+
+@fixture
+def registry(service_api: ServiceApi) -> Registry:
+    return Registry(
+        service_api, organization="acme", entity="acme-org", name="my-registry"
+    )
+
+
+class TestImportFromHuggingFace:
+    @fixture(autouse=True)
+    def entity_org(self, gql):
+        gql.append(
+            {
+                "entity": {
+                    "name": "my-team",
+                    "organization": {"name": "acme", "orgEntity": {"name": "acme-org"}},
+                    "user": None,
+                }
+            }
+        )
+
+    @mark.parametrize(
+        "entity,message",
+        [
+            (None, "was not found or is not a team"),
+            (
+                {"name": "my-team", "organization": None, "user": None},
+                "was not found or is not a team",
+            ),
+            (
+                {
+                    "name": "My-Team",
+                    "organization": {"name": "acme", "orgEntity": {"name": "My-Team"}},
+                    "user": None,
+                },
+                "was not found or is not a team",
+            ),
+            (
+                {
+                    "name": "my-team",
+                    "organization": {"name": "acme", "orgEntity": None},
+                    "user": None,
+                },
+                "was not found or is not a team",
+            ),
+            (
+                {
+                    "name": "my-team",
+                    "organization": {
+                        "name": "acme",
+                        "orgEntity": {"name": "other-org"},
+                    },
+                    "user": None,
+                },
+                "does not belong to registry organization",
+            ),
+        ],
+    )
+    def test_entity_checked_again_on_retry(
+        self, registry, service_api, gql, entity, message
+    ):
+        gql.insert(0, {"entity": entity})
+        gql.append(
+            {
+                "createRegistryHuggingFaceImport": {
+                    "registryHuggingFaceImport": import_fragment_dict()
+                }
+            }
+        )
+        kwargs = dict(entity="my-team", project="imports", collection="models")
+        with raises(ValueError, match=message):
+            registry.import_from_huggingface("org/model", **kwargs)
+
+        assert service_api.execute_graphql.call_count == 1
+        assert (
+            registry.import_from_huggingface("org/model", **kwargs).state == "RUNNING"
+        )
+        assert (
+            service_api.execute_graphql.call_args_list[0]
+            == service_api.execute_graphql.call_args_list[1]
+        )
+
+    @mark.parametrize("org_name", ["acme", "renamed-acme"])
+    def test_input_fields(self, registry, service_api, gql, org_name):
+        gql[0]["entity"]["organization"]["name"] = org_name
+        gql.append(
+            {
+                "createRegistryHuggingFaceImport": {
+                    "registryHuggingFaceImport": import_fragment_dict()
+                }
+            }
+        )
+
+        imported = registry.import_from_huggingface(
+            "org/model",
+            entity="my-team",
+            project="huggingface-imports",
+            collection="my-collection",
+            revision="main",
+            aliases=["prod"],
+            file_paths=[],
+            token_secret_name="hf-token",
+        )
+
+        variables = service_api.execute_graphql.call_args.kwargs["variables"]
+        assert variables["input"] == {
+            "entityName": "my-team",
+            "projectName": "huggingface-imports",
+            "hfRepoType": "MODEL",
+            "hfRepoId": "org/model",
+            "hfRevision": "main",
+            "registry": {
+                "registryName": "wandb-registry-my-registry",
+                "collectionName": "my-collection",
+            },
+            "aliases": ["prod"],
+            "filePaths": [],
+            "hfTokenSecretName": "hf-token",
+            "idempotencyKey": variables["input"]["idempotencyKey"],
+        }
+        assert re.fullmatch(r"[0-9a-f]{32}", variables["input"]["idempotencyKey"])
+        assert imported.events == []
+
+    @mark.parametrize("name", ["model", "wandb-registry-model"])
+    def test_saved_registry_project(self, service_api, gql, name):
+        registry = Registry(
+            service_api, organization="acme", entity="acme-org", name=name
+        )
+        registry.name = "unsaved"
+        gql.append(
+            {
+                "createRegistryHuggingFaceImport": {
+                    "registryHuggingFaceImport": import_fragment_dict()
+                }
+            }
+        )
+        registry.import_from_huggingface(
+            "org/model", entity="my-team", project="imports", collection="models"
+        )
+        assert (
+            service_api.execute_graphql.call_args.kwargs["variables"]["input"][
+                "registry"
+            ]["registryName"]
+            == f"wandb-registry-{name}"
+        )
+
+    def test_mutation_failure_mentions_key(self, registry, service_api, gql):
+        failure = WandbApiFailedError("server says no")
+        gql.append(failure)
+
+        with raises(CommError, match="my-key") as exc:
+            registry.import_from_huggingface(
+                "org/model",
+                entity="my-team",
+                project="huggingface-imports",
+                collection="my-collection",
+                idempotency_key="my-key",
+            )
+
+        assert exc.value.__cause__ is failure
+        assert isinstance(exc.value, HuggingFaceImportCreationError)
+        assert exc.value.idempotency_key == "my-key"
+        restored = pickle.loads(pickle.dumps(exc.value))
+        assert isinstance(restored, HuggingFaceImportCreationError)
+        assert restored.idempotency_key == "my-key"
+        assert str(restored) == str(exc.value)
+
+    def test_generated_key_survives_parse_failure(self, registry, service_api, gql):
+        gql.append({"createRegistryHuggingFaceImport": {}})
+
+        with raises(HuggingFaceImportCreationError) as exc:
+            registry.import_from_huggingface(
+                "org/model", entity="my-team", project="imports", collection="models"
+            )
+
+        key = service_api.execute_graphql.call_args.kwargs["variables"]["input"][
+            "idempotencyKey"
+        ]
+        assert f"idempotency_key={key!r}" in str(exc.value)
+        assert exc.value.idempotency_key == key
+
+    @mark.parametrize("silent", [False, True])
+    def test_interrupted_create_preserves_key(
+        self, registry, service_api, gql, silent, monkeypatch, capsys
+    ):
+        from wandb.errors import term
+
+        monkeypatch.setattr(term, "_silent", silent)
+        monkeypatch.setattr(term, "_show_info", True)
+        monkeypatch.setattr(term, "_logger", None)
+        interrupt = KeyboardInterrupt()
+        gql.append(interrupt)
+
+        with raises(KeyboardInterrupt) as exc:
+            registry.import_from_huggingface(
+                "org/model", entity="my-team", project="imports", collection="models"
+            )
+
+        key = service_api.execute_graphql.call_args.kwargs["variables"]["input"][
+            "idempotencyKey"
+        ]
+        assert exc.value is interrupt
+        assert f"Retry with idempotency_key={key!r}" in str(exc.value)
+        assert exc.value.idempotency_key == key
+        assert (key in capsys.readouterr().err) is not silent
+
+    def test_unusable_response_mentions_key(self, registry, service_api, gql):
+        # The import may have been created, so the key must survive.
+        gql.append({"createRegistryHuggingFaceImport": None})
+
+        with raises(HuggingFaceImportCreationError, match="my-key") as exc:
+            registry.import_from_huggingface(
+                "org/model",
+                entity="my-team",
+                project="huggingface-imports",
+                collection="my-collection",
+                idempotency_key="my-key",
+            )
+        assert exc.value.idempotency_key == "my-key"
 
 
 def make_import(service_api: ServiceApi, **overrides: Any) -> HuggingFaceImport:

@@ -13,6 +13,7 @@ class FetchOrgInfoFromEntity(GQLResult):
 
 
 class FetchOrgInfoFromEntityEntity(GQLResult):
+    name: str
     organization: OrgInfoFragment | None
     user: FetchOrgInfoFromEntityEntityUser | None
 

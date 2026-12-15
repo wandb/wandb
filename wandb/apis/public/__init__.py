@@ -16,6 +16,7 @@ __all__ = (
     "Files",
     "HistoryScan",  # doc:exclude
     "HuggingFaceImport",
+    "HuggingFaceImportCreationError",
     "HuggingFaceImportError",
     "HuggingFaceImportEvent",
     "HuggingFaceImports",  # doc:exclude
@@ -85,6 +86,7 @@ from wandb.apis.public.projects import Project, Projects, Sweeps
 from wandb.apis.public.query_generator import QueryGenerator
 from wandb.apis.public.registries import (
     HuggingFaceImport,
+    HuggingFaceImportCreationError,
     HuggingFaceImportError,
     HuggingFaceImportEvent,
     HuggingFaceImports,

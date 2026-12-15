@@ -1,6 +1,6 @@
 """W&B Public API for Hugging Face registry imports.
 
-The server performs the import. The client can inspect its state.
+The server performs the import; the client only starts it and polls its state.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import json
 import math
 import time
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from typing_extensions import Self, override
@@ -118,6 +119,28 @@ class HuggingFaceImportEvent:
     """A human-readable detail, if the server recorded one."""
 
 
+class HuggingFaceImportCreationError(CommError):
+    """The SDK could not confirm creation of a Hugging Face import.
+
+    If the outcome is uncertain, retry the same request with
+    `idempotency_key=error.idempotency_key` to avoid a duplicate import.
+    """
+
+    def __init__(
+        self, message: str, *, idempotency_key: str, exc: Exception | None = None
+    ) -> None:
+        self.idempotency_key = idempotency_key
+        """The key sent with the original create request."""
+        self._original_message = message
+        super().__init__(f"{message} (idempotency_key={idempotency_key!r})", exc)
+
+    def __reduce__(self) -> tuple[partial[Self], tuple[str]]:
+        # The underlying transport exception may not be pickleable.
+        return partial(type(self), idempotency_key=self.idempotency_key), (
+            self._original_message,
+        )
+
+
 class HuggingFaceImportError(Error):
     """A Hugging Face import finished unsuccessfully.
 
@@ -158,7 +181,9 @@ class HuggingFaceImportError(Error):
 class HuggingFaceImport:
     """A handle to a server-side Hugging Face import.
 
-    Returned by `Api.huggingface_import()` and `Api.huggingface_imports()`.
+    Returned by `Registry.import_from_huggingface()` and
+    `Api.huggingface_import()`. The import runs on the server; this object
+    only reports and polls its state.
     """
 
     def __init__(
@@ -186,7 +211,7 @@ class HuggingFaceImport:
 
     @property
     def error_code(self) -> str | None:
-        """The error code, fetched on first access for a failed list result."""
+        """The error code, fetched on first access for a failed list or create result."""
         details = self._failure_details()
         return details.error_code if details else None
 
@@ -282,7 +307,7 @@ class HuggingFaceImport:
     def events(self) -> list[HuggingFaceImportEvent]:
         """The events recorded for the import, oldest first.
 
-        List responses omit events. They are loaded by `refresh()`,
+        List and create responses omit events. They are loaded by `refresh()`,
         `wait()`, or fetching failure details.
         """
         if (current := self._attrs_with_events()) is None:
@@ -356,8 +381,9 @@ class HuggingFaceImport:
     def wait(self, timeout: float | None = None, *, poll_interval: float = 5.0) -> Self:
         """Poll the server until the import reaches a terminal state.
 
-        A finished handle from `Api.huggingface_imports()` tries to load
-        events and error details once within the remaining time.
+        A finished handle from `Api.huggingface_imports()` or
+        `Registry.import_from_huggingface()` tries to load events and error
+        details once within the remaining time.
 
         Args:
             timeout: Maximum number of seconds to wait. `None` waits
