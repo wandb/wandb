@@ -44,7 +44,12 @@ def spy_proxy(
             target_port=target_port,
             local_port=port,
         )
-        server = uvicorn.Server(uvicorn.Config(proxy._to_fast_api()))
+        server = uvicorn.Server(
+            uvicorn.Config(
+                proxy._to_fast_api(),
+                access_log=False,
+            )
+        )
 
         proxy_thread = threading.Thread(
             target=asyncio.run,
