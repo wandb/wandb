@@ -2,10 +2,10 @@
 package settings
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/wandb/wandb/core/internal/clients"
@@ -89,37 +89,29 @@ func (s *Settings) IsSharedMode() bool {
 	return s.Proto.XShared.GetValue()
 }
 
-// IsHistoryValueEncodingTyped reports whether history records include typed values.
-//
-// Defaults to false if no encoding is specified.
-func (s *Settings) IsHistoryValueEncodingTyped() bool {
-	forms := strings.Split(s.Proto.GetXHistoryValueEncoding().GetValue(), ",")
-	for _, form := range forms {
-		if strings.ToLower(strings.TrimSpace(form)) == "typed" {
-			return true
-		}
-	}
+// IsFileStreamHistoryProtoV1 reports whether filestream history uses the proto+v1 encoding.
+func (s *Settings) IsFileStreamHistoryProtoV1() bool {
+	return s.Proto.GetXFileStreamHistoryEncoding().GetValue() == "proto+v1"
+}
 
-	return false
+// IsHistoryValueEncodingTyped reports whether history records include typed values.
+func (s *Settings) IsHistoryValueEncodingTyped() bool {
+	return s.Proto.GetXHistoryValueEncodingTyped().GetValue()
 }
 
 // IsHistoryValueEncodingJSON reports whether history records include JSON values.
-//
-// Defaults to true if no encoding is specified.
+// An absent field defaults to true for clients that omit encoding settings.
 func (s *Settings) IsHistoryValueEncodingJSON() bool {
-	forms := strings.Split(s.Proto.GetXHistoryValueEncoding().GetValue(), ",")
-	hasJSON := false
-	hasTyped := false
-	for _, form := range forms {
-		trimmed := strings.ToLower(strings.TrimSpace(form))
-		switch trimmed {
-		case "json":
-			hasJSON = true
-		case "typed":
-			hasTyped = true
-		}
+	value := s.Proto.GetXHistoryValueEncodingJson()
+	return value == nil || value.GetValue()
+}
+
+// ValidateHistoryValueEncoding rejects settings that would discard history values.
+func (s *Settings) ValidateHistoryValueEncoding() error {
+	if !s.IsHistoryValueEncodingJSON() && !s.IsHistoryValueEncodingTyped() {
+		return errors.New("at least one history value encoding must be enabled")
 	}
-	return hasJSON || !hasTyped
+	return nil
 }
 
 // The ID of the run.
@@ -220,16 +212,6 @@ func (s *Settings) GetBaseURL() string {
 	return s.Proto.BaseUrl.GetValue()
 }
 
-// An approximate maximum request size for the filestream API.
-func (s *Settings) GetFileStreamMaxBytes() int32 {
-	return s.Proto.XFileStreamMaxBytes.GetValue()
-}
-
-// Whether to gzip filestream request bodies.
-func (s *Settings) IsFileStreamGzipEnabled() bool {
-	return !s.Proto.XFileStreamNoGzip.GetValue()
-}
-
 // Additional headers to add to all outgoing HTTP requests.
 func (s *Settings) GetExtraHTTPHeaders() http.Header {
 	extraHeaders := s.Proto.XExtraHttpHeaders.GetValue()
@@ -242,6 +224,26 @@ func (s *Settings) GetExtraHTTPHeaders() http.Header {
 		h.Set(key, value)
 	}
 	return h
+}
+
+// The W&B-provided application or feature being used.
+//
+// SDKs or applications that wrap the W&B SDK can provide a different value
+// for telemetry purposes.
+//
+// This is set as the X-Wandb-Application request header where appropriate.
+func (s *Settings) GetApplication() string {
+	return s.Proto.XApplication.GetValue()
+}
+
+// An approximate maximum request size for the filestream API.
+func (s *Settings) GetFileStreamMaxBytes() int32 {
+	return s.Proto.XFileStreamMaxBytes.GetValue()
+}
+
+// Whether to gzip filestream request bodies.
+func (s *Settings) IsFileStreamGzipEnabled() bool {
+	return !s.Proto.XFileStreamNoGzip.GetValue()
 }
 
 // Maximum number of retries for filestream operations.
@@ -537,10 +539,6 @@ func (s *Settings) IsDisableStats() bool {
 	return s.Proto.XDisableStats.GetValue()
 }
 
-func (s *Settings) IsEnableServerSideDerivedSummary() bool {
-	return s.Proto.XServerSideDerivedSummary.GetValue()
-}
-
 // Determines whether to save internal wandb files and metadata.
 //
 // In a distributed setting, this is useful for avoiding file overwrites from secondary processes
@@ -646,6 +644,12 @@ func (s *Settings) GetStatsGpuType() string {
 // Whether to track the process-specific metrics for the entire process tree.
 func (s *Settings) GetStatsTrackProcessTree() bool {
 	return s.Proto.XStatsTrackProcessTree.GetValue()
+}
+
+// IsStatsTyped reports whether to store the typed form of each system
+// metrics sample in the transaction log, next to the legacy items.
+func (s *Settings) IsStatsTyped() bool {
+	return s.Proto.XStatsTyped.GetValue()
 }
 
 // Whether to skip cgroup resource limits for system metric percentages.

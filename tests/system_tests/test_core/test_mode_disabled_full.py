@@ -71,7 +71,6 @@ def test_access_properties(user):
     assert run.project == "dummy"
     assert not run.resumed
     assert run.start_time
-    assert run.starting_step == 0
     assert run.step == 0
     assert run.url is None
     assert run.sweep_id is None

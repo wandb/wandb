@@ -185,6 +185,9 @@ func (w *Walker) walkDirectives(
 	}
 }
 
+// walkValue annotates the values inside value with their expected types, for the rules that
+// read them. validator/internal/literal's check gives each value the same type as it checks
+// literals; a change to how one descends belongs in both.
 func (w *Walker) walkValue(value *ast.Value) {
 	if value.Kind == ast.Variable && w.CurrentOperation != nil {
 		value.VariableDefinition = w.CurrentOperation.VariableDefinitions.ForName(value.Raw)

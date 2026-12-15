@@ -1,4 +1,6 @@
+import contextlib
 import enum
+import importlib.metadata
 import json
 import os
 import platform
@@ -731,3 +733,12 @@ def test_image_id_from_k8s_removes_only_the_scheme(monkeypatch):
         mock.patch("urllib.request.urlopen", return_value=response),
     ):
         assert util.image_id_from_k8s() == image_id
+
+
+def test_working_set_matches_importlib_metadata():
+    expected = set()
+    for d in importlib.metadata.distributions():
+        with contextlib.suppress(KeyError, UnicodeDecodeError, TypeError):
+            expected.add((d.metadata["Name"], d.version))
+
+    assert {(d.key, d.version) for d in util.working_set()} == expected

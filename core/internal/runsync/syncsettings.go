@@ -21,6 +21,11 @@ func MakeSyncSettings(
 ) *settings.Settings {
 	syncSettings := proto.CloneOf(globalSettings)
 
+	// For telemetry. We allow overriding this with an environment variable.
+	if syncSettings.XApplication.GetValue() == "" {
+		syncSettings.XApplication = wrapperspb.String("wandb-sync")
+	}
+
 	// Syncing ignores offline mode, finish_timeout and init_timeout
 	syncSettings.XOffline = nil
 	syncSettings.FinishTimeout = nil

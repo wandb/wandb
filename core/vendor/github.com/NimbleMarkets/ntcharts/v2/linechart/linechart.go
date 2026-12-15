@@ -51,6 +51,7 @@ type Model struct {
 	yStep           int            // number of steps when displaying Y axis values
 	xScale          Scale          // how X values are spaced along the X axis
 	yScale          Scale          // how Y values are spaced along the Y axis
+	xNice, yNice    bool           // label round values on a linear axis (WithNiceTicks)
 	focus           bool
 
 	// the expected min and max values
@@ -79,8 +80,16 @@ type Model struct {
 	MaxInterpolationPoints int   // maximum points to interpolate for lines/circles
 	y2                     *Axis // right Y axis; nil when there is none. Never written through: Model copies share it.
 
+	yRaw  rawBounds // un-widened left Y bounds set by SetNiceYRange
+	y2Raw rawBounds // un-widened right Y bounds set by SetNiceY2Range
+
 	zoneManager *zone.Manager // provides mouse functionality
 	zoneID      string
+}
+
+type rawBounds struct {
+	min, max float64
+	set      bool
 }
 
 // New returns a linechart Model initialized with given width, height,
@@ -116,7 +125,7 @@ func New(w, h int, minX, maxX, minY, maxY float64, opts ...Option) Model {
 }
 
 // getGraphSizeAndOrigin calculates and returns the linechart origin and graph width and height
-func getGraphSizeAndOrigin(w, h int, minY, maxY float64, xStep, yStep int, yScale Scale, yFmter LabelFormatter) (canvas.Point, int, int) {
+func getGraphSizeAndOrigin(w, h int, minY, maxY float64, xStep, yStep int, yScale Scale, yNice bool, yFmter LabelFormatter) (canvas.Point, int, int) {
 	// graph width and height exclude area used by axes
 	// origin point is canvas coordinates of where axes are drawn
 	origin := canvas.Point{X: 0, Y: h - 1}
@@ -133,10 +142,10 @@ func getGraphSizeAndOrigin(w, h int, minY, maxY float64, xStep, yStep int, yScal
 		// of all values to be displayed
 		var lastVal string
 		valueLen := 0
-		if yScale == ScaleLog {
-			// a log axis labels round values where they fall,
+		if yScale == ScaleLog || yNice {
+			// a log or nice axis labels round values where they fall,
 			// so measure the labels that will be drawn
-			for _, t := range yTicks(minY, maxY, gHeight, yStep, yFmter) {
+			for _, t := range yAxisTicks(minY, maxY, gHeight, yStep, yScale, yFmter) {
 				if len(t.label) > valueLen {
 					valueLen = len(t.label)
 				}
@@ -177,6 +186,7 @@ func (m *Model) UpdateGraphSizes() {
 		m.xStep,
 		m.yStep,
 		m.yScale,
+		m.yNice && m.yScale != ScaleLog,
 		m.YLabelFormatter,
 	)
 	if m.y2Drawn() {
@@ -279,10 +289,103 @@ func (m *Model) SetXStep(xStep int) {
 	m.UpdateGraphSizes()
 }
 
+// SetNiceTicks sets whether a linear X or Y axis labels round values —
+// multiples of 1, 2 or 5 times a power of ten, or of 25 times one — on the
+// row or column where each falls, using the smallest such stride whose
+// labels are clear of each other (Y labels at least yStep rows apart, X
+// labels three columns apart). Nice Y ticks apply to a linear right axis
+// too. A log axis is unaffected. See NiceRange for a
+// range that starts and ends on a label.
+func (m *Model) SetNiceTicks(x, y bool) {
+	m.xNice, m.yNice = x, y
+	m.UpdateGraphSizes()
+	if m.refitNiceYRanges() {
+		m.UpdateGraphSizes()
+	}
+}
+
 // SetYStep updates the number of steps when displaying Y axis values.
 func (m *Model) SetYStep(yStep int) {
 	m.yStep = yStep
 	m.UpdateGraphSizes()
+	if m.refitNiceYRanges() {
+		m.UpdateGraphSizes()
+	}
+}
+
+// SetNiceYRange sets the un-widened left Y range and widens it to whole ticks
+// with NiceRangeWithFormat when nice Y ticks are enabled on a linear axis.
+// Resize, SetNiceTicks and SetYStep re-apply the widening from min..max;
+// SetYRange, SetYAxis and SetYScale replace or clear it.
+func (m *Model) SetNiceYRange(min, max float64) {
+	min, max = m.yScale.sanitize(min, max)
+	m.yRaw = rawBounds{min: min, max: max, set: true}
+	lo, hi := m.fitNiceY(min, max)
+	m.minY, m.maxY = lo, hi
+	m.viewMinY, m.viewMaxY = lo, hi
+	m.UpdateGraphSizes()
+}
+
+func (m *Model) fitNiceY(min, max float64) (float64, float64) {
+	if m.yNice && m.yScale != ScaleLog && m.graphHeight > 0 && m.yStep > 0 {
+		fmter := m.YLabelFormatter
+		if fmter == nil {
+			fmter = DefaultLabelFormatter()
+		}
+		return NiceRangeWithFormat(min, max, m.graphHeight, m.yStep, fmter)
+	}
+	return min, max
+}
+
+func (m *Model) fitNiceY2(min, max float64) (float64, float64) {
+	if m.y2 != nil && m.yNice && m.y2.Scale != ScaleLog && m.graphHeight > 0 && m.yStep > 0 {
+		fmter := m.y2.LabelFormatter
+		if fmter == nil {
+			fmter = DefaultLabelFormatter()
+		}
+		return NiceRangeWithFormat(min, max, m.graphHeight, m.yStep, fmter)
+	}
+	return min, max
+}
+
+func (m *Model) refitNiceYRanges() bool {
+	if m.graphHeight < 1 {
+		return false
+	}
+	changed := false
+	if m.yRaw.set {
+		unzoomed := m.viewMinY == m.minY && m.viewMaxY == m.maxY
+		lo, hi := m.fitNiceY(m.yRaw.min, m.yRaw.max)
+		if lo != m.minY || hi != m.maxY {
+			m.minY, m.maxY = lo, hi
+			changed = true
+		}
+		if unzoomed {
+			if m.viewMinY != lo || m.viewMaxY != hi {
+				m.viewMinY, m.viewMaxY = lo, hi
+				changed = true
+			}
+		} else {
+			vMin, vMax := math.Max(lo, m.viewMinY), math.Min(hi, m.viewMaxY)
+			if !(vMin < vMax) {
+				vMin, vMax = lo, hi
+			}
+			if vMin != m.viewMinY || vMax != m.viewMaxY {
+				m.viewMinY, m.viewMaxY = vMin, vMax
+				changed = true
+			}
+		}
+	}
+	if m.y2Raw.set && m.y2 != nil {
+		lo, hi := m.fitNiceY2(m.y2Raw.min, m.y2Raw.max)
+		if lo != m.y2.Min || hi != m.y2.Max {
+			a := *m.y2
+			a.Min, a.Max = lo, hi
+			m.y2 = &a
+			changed = true
+		}
+	}
+	return changed
 }
 
 // SetXRange updates the minimum and maximum expected X values.
@@ -310,6 +413,7 @@ func (m *Model) SetXRange(min, max float64) {
 // range (see Axis), so the layout is recomputed.
 func (m *Model) SetYRange(min, max float64) {
 	min, max = m.yScale.sanitize(min, max)
+	m.yRaw = rawBounds{}
 	m.minY = min
 	m.maxY = max
 	m.UpdateGraphSizes()
@@ -369,6 +473,9 @@ func (m *Model) Resize(w, h int) {
 	m.Canvas.ViewWidth = w
 	m.Canvas.ViewHeight = h
 	m.UpdateGraphSizes()
+	if m.refitNiceYRanges() {
+		m.UpdateGraphSizes()
+	}
 }
 
 // AutoAdjustRange automatically adjusts both the expected X and Y values
@@ -387,6 +494,19 @@ func (m *Model) AutoAdjustRange(f canvas.Float64Point) (b bool) {
 	// the display range (if not zoomed in)
 	b = m.autoAdjustX(f.X)
 	minY, maxY := m.minY, m.maxY
+	if m.yRaw.set {
+		if m.AutoMinY && f.Y < m.yRaw.min {
+			m.yRaw.min = f.Y
+		}
+		if m.AutoMaxY && f.Y > m.yRaw.max {
+			m.yRaw.max = f.Y
+		}
+		if (m.AutoMinY && f.Y < m.minY) || (m.AutoMaxY && f.Y > m.maxY) {
+			if m.refitNiceYRanges() {
+				b = true
+			}
+		}
+	}
 	if m.AutoMinY && (f.Y < m.minY) {
 		if m.minY == m.viewMinY {
 			m.viewMinY = f.Y
@@ -461,8 +581,8 @@ func (m *Model) drawYLabel(n int) {
 	if n <= 0 {
 		return
 	}
-	if m.yScale == ScaleLog {
-		for _, t := range yTicks(m.viewMinY, m.viewMaxY, m.graphHeight, n, m.YLabelFormatter) {
+	if m.yScale == ScaleLog || m.yNice {
+		for _, t := range yAxisTicks(m.viewMinY, m.viewMaxY, m.graphHeight, n, m.yScale, m.YLabelFormatter) {
 			m.Canvas.SetStringWithStyle(canvas.Point{X: m.origin.X - len(t.label), Y: m.origin.Y - t.pos}, t.label, m.LabelStyle)
 		}
 		return
@@ -493,7 +613,13 @@ func (m *Model) drawXLabel(n int) {
 		return
 	}
 	if m.xScale == ScaleLog {
-		m.drawXTicks(n)
+		last := m.graphWidth - 1
+		m.drawXTicks(logAxis{min: m.viewMinX, max: m.viewMaxX, size: m.graphWidth, last: last, step: n, format: m.XLabelFormatter, labelCells: true}.ticks())
+		return
+	}
+	if m.xNice {
+		last := m.graphWidth - 1
+		m.drawXTicks(niceAxis{min: m.viewMinX, max: m.viewMaxX, size: last, last: last, step: n, format: m.XLabelFormatter, labelCells: true}.ticks())
 		return
 	}
 	var lastVal string
@@ -548,6 +674,15 @@ func (m *Model) drawXLabel(n int) {
 	}
 }
 
+// yAxisTicks returns the labels of a log Y axis, or else of a linear one
+// with nice ticks, over graphHeight rows at least n rows apart.
+func yAxisTicks(min, max float64, graphHeight, n int, scale Scale, fmter LabelFormatter) []tick {
+	if scale == ScaleLog {
+		return yTicks(min, max, graphHeight, n, fmter)
+	}
+	return niceAxis{min: min, max: max, size: graphHeight, last: graphHeight, step: n, format: fmter}.ticks()
+}
+
 // yTicks returns the labels of a log Y axis showing min..max over
 // graphHeight rows, at least n rows apart.
 func yTicks(min, max float64, graphHeight, n int, fmter LabelFormatter) []tick {
@@ -555,14 +690,13 @@ func yTicks(min, max float64, graphHeight, n int, fmter LabelFormatter) []tick {
 	return logAxis{min: min, max: max, size: graphHeight, last: graphHeight, step: n, format: fmter}.ticks()
 }
 
-// drawXTicks draws the labels of a log X axis below it, at least n columns
-// apart, each on the column where its value falls. The collision and
-// final-label rules are those of drawXLabel.
-func (m *Model) drawXTicks(n int) {
+// drawXTicks draws the labels of a log or nice X axis below it, each on the
+// column where its value falls. The collision and final-label rules are
+// those of drawXLabel.
+func (m *Model) drawXTicks(ticks []tick) {
 	var lastVal string
 	last := m.graphWidth - 1
-	axis := logAxis{min: m.viewMinX, max: m.viewMaxX, size: m.graphWidth, last: last, step: n, format: m.XLabelFormatter, labelCells: true}
-	for _, t := range axis.ticks() {
+	for _, t := range ticks {
 		i, s := t.pos, t.label
 		// can only set if rune to the left of target coordinates is empty
 		if c := m.Canvas.Cell(canvas.Point{X: m.origin.X + i - 1, Y: m.origin.Y + 1}); c.Rune != runes.Null {
@@ -953,4 +1087,21 @@ func (m Model) View() (r string) {
 		r = m.zoneManager.Mark(m.zoneID, r)
 	}
 	return
+}
+
+// PointCell returns the terminal cell used by DrawRune for a data point.
+// Points outside the current plot (including nonfinite or invalid log values)
+// have no cell. Coordinates are local to the chart canvas.
+func (m *Model) PointCell(f canvas.Float64Point) (canvas.Point, bool) {
+	if !m.drawable(f) {
+		return canvas.Point{}, false
+	}
+	p := canvas.CanvasPointFromFloat64Point(m.origin, m.ScaleFloat64Point(f))
+	if m.yStep > 0 {
+		p.X++
+	}
+	if m.xStep > 0 {
+		p.Y--
+	}
+	return p, m.inPlot(p)
 }

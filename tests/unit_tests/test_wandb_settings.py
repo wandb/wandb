@@ -1,4 +1,5 @@
 import copy
+import dataclasses
 import json
 import os
 import pathlib
@@ -7,15 +8,101 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+import types
+import typing
+from collections.abc import Sequence
+from itertools import permutations
 from unittest import mock
 
 import pytest
 import wandb
 from wandb import Settings
 from wandb.errors import UsageError
+from wandb.sdk import wandb_settings
 from wandb.sdk.lib.run_moment import RunMoment
 
 from tests.fixtures.mock_wandb_log import MockWandbLog
+
+
+def _is_immutable_type(t: type) -> bool:
+    """Returns True if the type is immutable in Python."""
+    if t in (str, bool, int, float, types.NoneType):
+        return True
+
+    if typing.get_origin(t) is typing.Literal:
+        return True
+
+    # Interestingly, api_key is types.UnionType and job_source is typing.Union.
+    # Some Pydantic quirk!
+    if typing.get_origin(t) in (typing.Union, types.UnionType, tuple, frozenset):
+        # Ellipsis is used in the 'tuple[str, ...]' syntax.
+        return all(
+            x is Ellipsis or _is_immutable_type(x)  #
+            for x in typing.get_args(t)
+        )
+
+    return False
+
+
+def _is_deepcopy_safe(t: type) -> bool:
+    """Returns True for types considered safe to deepcopy."""
+    if _is_immutable_type(t):
+        return True
+
+    # Someone could create a weird subclass of one of these,
+    # but that's on them!
+    if typing.get_origin(t) in (
+        set,
+        dict,
+        list,
+        Sequence,
+        typing.Union,
+        types.UnionType,
+        tuple,
+        frozenset,
+    ):
+        return all(_is_deepcopy_safe(x) for x in typing.get_args(t))
+
+    if dataclasses.is_dataclass(t):
+        return all(_is_deepcopy_safe(x) for x in typing.get_type_hints(t).values())
+
+    return False
+
+
+def test_deepcopy_settings():
+    for name, info in Settings.model_fields.items():
+        t = info.annotation
+        assert t, name  # Every field should be annotated.
+
+        if name in wandb_settings._SHALLOW_COPY_SETTINGS:
+            continue
+
+        elif name in wandb_settings._DEEP_COPY_SETTINGS:
+            assert _is_deepcopy_safe(t), name
+
+        else:
+            assert _is_immutable_type(t), name
+
+
+def test_clone__selectively_deep_copies():
+    # Prereqs to make sure the test is testing stuff.
+    assert "x_extra_http_headers" in wandb_settings._DEEP_COPY_SETTINGS
+    assert "stop_fn" in wandb_settings._SHALLOW_COPY_SETTINGS
+    with pytest.raises(TypeError):
+        copy.deepcopy(threading.Event().set)
+
+    s1 = wandb.Settings()
+    s1.entity = "entity"  # should shallow copy / doesn't matter
+    s1.stop_fn = threading.Event().set  # unsafe to deepcopy
+    s1.x_extra_http_headers = {"header": "value"}  # must deepcopy
+
+    s2 = s1.clone()
+    s1.x_extra_http_headers["new"] = "xyz"
+
+    assert s2.entity == "entity"
+    assert s2.x_extra_http_headers == {"header": "value"}
+    assert s2.stop_fn is s1.stop_fn
 
 
 def test_unexpected_arguments():
@@ -314,6 +401,7 @@ def test_validate_base_url(url):
         "https://wandb.ai",
         "https://app.wandb.ai",
         "http://api.wandb.ai",  # insecure
+        "http://api.forge.coreweave.com",  # insecure
         # only http(s) schemes are allowed
         "ftp://wandb.ai",
         # unsafe characters
@@ -528,10 +616,37 @@ def test_setup_offline():
     assert wandb.setup(settings=login_settings)._get_entity() is None
 
 
-def test_mutual_exclusion_of_branching_args():
-    run_id = "test"
-    with pytest.raises(ValueError):
-        Settings(run_id=run_id, resume_from=f"{run_id}?_step=10", resume="allow")
+@pytest.mark.parametrize(
+    ("first", "second"), permutations(("resume", "resume_from", "fork_from"), 2)
+)
+def test_mutual_exclusion_of_branching_args(first, second):
+    values = {
+        "resume": "allow",
+        "resume_from": "parent?_step=10",
+        "fork_from": "parent?_step=10",
+    }
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        Settings(**{first: values[first], second: values[second]})
+
+    settings = Settings(**{first: values[first]})
+    original = getattr(settings, first)
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        setattr(settings, second, values[second])
+
+    assert getattr(settings, second) is None
+    assert getattr(settings, first) == original
+    assert settings.model_fields_set == {first}
+
+
+def test_disabled_resume_allows_fork():
+    settings = Settings(resume=False, fork_from="parent?_step=10")
+    settings.resume = False
+    assert settings.resume is None
+    assert settings.fork_from == RunMoment(run="parent", value=10)
+
+    settings.fork_from = None
+    settings.resume = True
+    assert settings.resume == "auto"
 
 
 def test_resume_from_with_mismatched_run_id():
@@ -742,47 +857,105 @@ def test_infer_git_root_skips_if_disable_git(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "value, expected",
-    [
-        ("json", "json"),
-        ("json,typed", "json,typed"),
-        ("typed,json", "typed,json"),
-        (" JSON , Typed ", "json,typed"),
-    ],
+    "json_form, typed_form",
+    [(True, False), (False, True), (True, True), (False, False)],
 )
-def test_history_value_encoding(value, expected):
-    s = Settings(x_history_value_encoding=value)
-
-    assert s.x_history_value_encoding == expected
-
-
-def test_history_value_encoding_default():
-    assert Settings().x_history_value_encoding == "json"
-
-
-@pytest.mark.parametrize("value", ["typed", " TYPED ", "typed,typed"])
-def test_history_value_encoding_rejects_typed_only(value):
-    with pytest.raises(ValueError, match="Use 'json,typed'"):
-        Settings(x_history_value_encoding=value)
-
-    settings = Settings()
-    with pytest.raises(ValueError, match="Use 'json,typed'"):
-        settings.x_history_value_encoding = value
-    assert settings.x_history_value_encoding == "json"
+def test_history_value_encoding(json_form, typed_form):
+    s = Settings(
+        x_history_value_encoding_json=json_form,
+        x_history_value_encoding_typed=typed_form,
+    )
+    proto = s.to_proto()
+    assert proto.HasField("x_history_value_encoding_json")
+    assert proto.HasField("x_history_value_encoding_typed")
+    assert proto.x_history_value_encoding_json.value is json_form
+    assert proto.x_history_value_encoding_typed.value is typed_form
 
 
-@pytest.mark.parametrize("value", ["", "cbor", "typed,cbor", "json,"])
-def test_history_value_encoding_unrecognized(
-    value,
-    mock_wandb_log: MockWandbLog,
+def test_history_value_encoding_defaults():
+    s = Settings()
+    assert s.x_history_value_encoding_json is True
+    assert s.x_history_value_encoding_typed is False
+    assert (
+        Settings(x_history_value_encoding_typed=True).x_history_value_encoding_json
+        is True
+    )
+
+
+@pytest.mark.parametrize(
+    "value, expected", [("true", True), ("false", False), ("1", True), ("0", False)]
+)
+def test_history_value_encoding_environment_boolean(value, expected):
+    s = Settings()
+    s.update_from_env_vars({"WANDB__HISTORY_VALUE_ENCODING_TYPED": value})
+    assert s.x_history_value_encoding_typed is expected
+
+
+def test_history_value_encoding_old_setting_removed():
+    with pytest.raises(ValueError, match="Extra inputs"):
+        Settings(x_history_value_encoding="typed")
+    s = Settings()
+    s.update_from_env_vars({"WANDB__HISTORY_VALUE_ENCODING": "typed"})
+    assert s.x_history_value_encoding_json is True
+    assert s.x_history_value_encoding_typed is False
+
+
+@pytest.mark.parametrize(
+    "key", ["x_history_value_encoding_json", "_history_value_encoding_json"]
+)
+def test_history_value_encoding_init_dict_merges_with_env(monkeypatch, key):
+    monkeypatch.setenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", "true")
+    wandb.teardown()
+    try:
+        with wandb.init(
+            mode="disabled",
+            project="init-proj",
+            settings={key: False},
+        ) as run:
+            assert run.settings.x_history_value_encoding_json is False
+            assert run.settings.x_history_value_encoding_typed is True
+            assert run.settings.project == "init-proj"
+    finally:
+        wandb.teardown()
+
+
+def test_history_value_encoding_file_merges_with_env(
+    tmp_path: pathlib.Path,
+    monkeypatch,
 ):
-    s = Settings(x_history_value_encoding=value)
+    (tmp_path / "settings").write_text(
+        "[default]\nproject = file-project\nx_history_value_encoding_json = false\n"
+    )
+    monkeypatch.setenv("WANDB_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("WANDB_MODE", "disabled")
+    monkeypatch.setenv("WANDB__HISTORY_VALUE_ENCODING_TYPED", "true")
+    wandb.teardown()
+    try:
+        wl = wandb.setup()
+        assert wl.settings.project == "file-project"
+        assert wl.settings.x_history_value_encoding_json is False
+        assert wl.settings.x_history_value_encoding_typed is True
+    finally:
+        wandb.teardown()
 
-    assert s.x_history_value_encoding == "json"
-    mock_wandb_log.assert_warned("Ignoring unsupported x_history_value_encoding")
+
+@pytest.mark.parametrize(
+    "value, expected", [("jsonl", "jsonl"), (" Proto+V1 ", "proto+v1")]
+)
+def test_file_stream_history_encoding_in_proto(value, expected):
+    s = Settings(x_file_stream_history_encoding=value)
+
+    assert s.x_file_stream_history_encoding == expected
+    assert s.to_proto().x_file_stream_history_encoding.value == expected
 
 
-def test_history_value_encoding_in_proto():
-    s = Settings(x_history_value_encoding="json,typed")
+def test_file_stream_history_encoding_default():
+    assert Settings().x_file_stream_history_encoding == "jsonl"
 
-    assert s.to_proto().x_history_value_encoding.value == "json,typed"
+
+@pytest.mark.parametrize("value", ["", "cbor", "jsonl,proto+v1"])
+def test_file_stream_history_encoding_unrecognized(value, mock_wandb_log: MockWandbLog):
+    s = Settings(x_file_stream_history_encoding=value)
+
+    assert s.x_file_stream_history_encoding == "jsonl"
+    mock_wandb_log.assert_warned("Ignoring unsupported x_file_stream_history_encoding")
