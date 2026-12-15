@@ -95,15 +95,13 @@ func TestConfigSerialize(t *testing.T) {
 	)
 }
 
-func TestAddInternalData(t *testing.T) {
+func TestSetInternalData(t *testing.T) {
 	runConfig := runconfig.New()
 	telemetry := &spb.TelemetryRecord{}
 
-	runConfig.AddInternalData(
-		telemetry,
-		[]map[string]any{},
-		map[string]any{"a": map[string]any{"b": "c"}},
-	)
+	runConfig.SetTelemetry(telemetry)
+	runConfig.SetCustomMetrics([]map[string]any{})
+	runConfig.SetEnvironment(map[string]any{"a": map[string]any{"b": "c"}})
 
 	assert.Equal(t,
 		map[string]any{

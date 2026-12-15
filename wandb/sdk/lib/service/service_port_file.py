@@ -43,6 +43,7 @@ def poll_for_token(
             occurs, or there's an issue reading the port file.
     """
     end_time = _MONOTONIC() + timeout
+    delay = 0.01
 
     while _MONOTONIC() < end_time:
         if (code := proc.poll()) is not None:
@@ -58,7 +59,8 @@ def poll_for_token(
         if token := _poll_once(file):
             return token
 
-        _SLEEP(max(0, min(0.2, end_time - _MONOTONIC())))
+        _SLEEP(max(0, min(delay, end_time - _MONOTONIC())))
+        delay = min(1.5 * delay, 0.2)
 
     raise ServicePollForTokenError(
         f"Failed to read port info after {timeout} seconds"
@@ -67,7 +69,7 @@ def poll_for_token(
 
 
 _UNIX_NAME_RE = re.compile(r"unix=(.+)")
-_TCP_PORT_RE = re.compile(r"sock=(\d+)")
+_TCP_PORT_SECRET_RE = re.compile(r"sock=(\d+) secret=(.+)")
 
 
 def _poll_once(file: pathlib.Path) -> service_token.ServiceToken | None:
@@ -95,10 +97,11 @@ def _poll_once(file: pathlib.Path) -> service_token.ServiceToken | None:
                 parent_pid=os.getpid(),
                 path=match.group(1),
             )
-        elif match := _TCP_PORT_RE.fullmatch(line):
+        elif match := _TCP_PORT_SECRET_RE.fullmatch(line):
             return service_token.TCPServiceToken(
                 parent_pid=os.getpid(),
                 port=int(match.group(1)),
+                secret=match.group(2),
             )
 
     raise ServicePollForTokenError(

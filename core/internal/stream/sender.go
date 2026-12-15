@@ -21,6 +21,7 @@ import (
 	"github.com/wandb/wandb/core/internal/filetransfer"
 	"github.com/wandb/wandb/core/internal/gql"
 	"github.com/wandb/wandb/core/internal/mailbox"
+	"github.com/wandb/wandb/core/internal/metricruntime"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/paths"
 	"github.com/wandb/wandb/core/internal/pathtree"
@@ -28,6 +29,7 @@ import (
 	"github.com/wandb/wandb/core/internal/runfiles"
 	"github.com/wandb/wandb/core/internal/runhandle"
 	"github.com/wandb/wandb/core/internal/runhistory"
+	"github.com/wandb/wandb/core/internal/runmetric"
 	"github.com/wandb/wandb/core/internal/runsummary"
 	"github.com/wandb/wandb/core/internal/runupserter"
 	"github.com/wandb/wandb/core/internal/runwork"
@@ -132,6 +134,9 @@ type Sender struct {
 
 	// runSummary is the full summary for the run
 	runSummary *runsummary.RunSummary
+
+	// metricHandler tracks metric customizations set by `define_metric()`.
+	metricHandler *runmetric.MetricHandler
 
 	// stepTracker assigns increasing _step values and updates summary _step.
 	stepTracker *HistoryStepTracker
@@ -260,6 +265,7 @@ func (f *SenderFactory) NewWithFileStream(
 		mailbox:           f.Mailbox,
 		runHandle:         f.RunHandle,
 		runSummary:        runsummary.New(),
+		metricHandler:     runmetric.New(),
 		stepTracker:       NewHistoryStepTracker(f.Logger),
 		runHistorySampler: runhistory.NewRunHistorySampler(),
 		consoleLogsSender: runconsolelogs.New(consoleLogsSenderParams),
@@ -494,10 +500,8 @@ func (s *Sender) startFileStreamAfterRunInit() {
 
 		upserter, err := s.runHandle.Upserter()
 		if err != nil {
-			s.logger.CaptureError(
-				"stream",
-				fmt.Errorf("sender: startFileStreamAfterRunInit: %v", err),
-			)
+			s.logger.Error(
+				fmt.Sprintf("sender: startFileStreamAfterRunInit: %v", err))
 			return
 		}
 
@@ -667,9 +671,18 @@ func (s *Sender) finishRunSync(
 	// Finish uploading captured console logs.
 	s.consoleLogsSender.Finish()
 
-	// Upload the run's finalized summary and config.
+	// Finalize and upload the run's summary and config.
 	s.mu.Lock()
 	if upserterOrNil != nil {
+		// Set the final _runtime summary based on the exit record.
+		updates := metricruntime.SetInSummary(
+			runsummary.NoUpdates(),
+			metricruntime.FromExitRecord(
+				upserterOrNil.StartRuntime(),
+				exitRecord,
+			))
+		s.updateSummary(updates)
+
 		s.uploadSummaryFile()
 		upserterOrNil.Finish()
 		s.uploadConfigFile(upserterOrNil)
@@ -921,9 +934,23 @@ func (s *Sender) sendHistory(record *spb.HistoryRecord) {
 
 	s.runHistorySampler.SampleNext(history)
 
-	var step int64
+	summaryUpdates := runsummary.NoUpdates()
+
+	if runtime := metricruntime.FromHistoryRecord(
+		upserter.StartRuntime(),
+		history,
+		record,
+	); runtime != -1 {
+		metricruntime.SetInHistory(history, runtime)
+		metricruntime.SetInSummary(summaryUpdates, runtime)
+	}
+
 	if !s.settings.IsSharedMode() {
-		step = s.stepTracker.ApplyHistoryStep(upserter, history)
+		step := s.stepTracker.ApplyHistoryStep(
+			upserter.StartingStep(),
+			history,
+		)
+		summaryUpdates.SetFromHistory(stepMetric, step)
 	}
 
 	if s.fileStream != nil {
@@ -934,19 +961,7 @@ func (s *Sender) sendHistory(record *spb.HistoryRecord) {
 		})
 	}
 
-	if !s.settings.IsSharedMode() &&
-		!s.settings.IsEnableServerSideDerivedSummary() {
-		s.updateSummaryStep(step)
-	}
-}
-
-func (s *Sender) updateSummaryStep(step int64) {
-	updates := runsummary.NoUpdates().Set(stepMetric, step)
-
-	updates.Apply(s.runSummary)
-	if s.fileStream != nil {
-		s.fileStream.StreamUpdate(&fs.SummaryUpdate{Updates: updates})
-	}
+	s.updateSummary(summaryUpdates)
 }
 
 func (s *Sender) sendSummary(_ *spb.Record, summary *spb.SummaryRecord) {
@@ -963,8 +978,18 @@ func (s *Sender) sendSummary(_ *spb.Record, summary *spb.SummaryRecord) {
 		)
 		// Continue, partial success is possible.
 	}
-	updates.Ignore(stepMetric) // Always use the step from history records.
 
+	// Always ignore the step and runtime summaries. The step can be derived
+	// from history records, and the runtime from history and exit records.
+	updates.Ignore(stepMetric)
+	metricruntime.IgnoreInSummary(updates)
+
+	s.updateSummary(updates)
+}
+
+// updateSummary applies updates to the run summary and streams them to
+// the backend if we are online.
+func (s *Sender) updateSummary(updates *runsummary.Updates) {
 	updates.Apply(s.runSummary)
 	if s.fileStream != nil {
 		s.fileStream.StreamUpdate(&fs.SummaryUpdate{Updates: updates})
@@ -1202,7 +1227,7 @@ func (s *Sender) sendExit(
 }
 
 // sendMetric updates the metrics in the run config.
-func (s *Sender) sendMetric(_ *spb.Record, metrics *spb.MetricRecord) {
+func (s *Sender) sendMetric(_ *spb.Record, metric *spb.MetricRecord) {
 	if s.settings.IsOffline() {
 		return
 	}
@@ -1212,7 +1237,18 @@ func (s *Sender) sendMetric(_ *spb.Record, metrics *spb.MetricRecord) {
 		return
 	}
 
-	upserter.UpdateMetrics(metrics)
+	// Skip uploading expanded metrics.
+	if metric.GetExpandedFromGlob() {
+		return
+	}
+
+	if err := s.metricHandler.ProcessRecord(metric); err != nil {
+		s.logger.CaptureError("stream",
+			fmt.Errorf("sender: sendMetric: %v", err))
+		return
+	}
+
+	upserter.UpdateMetrics(s.metricHandler.ToRunConfigData())
 }
 
 // sendFiles uploads files according to a FilesRecord

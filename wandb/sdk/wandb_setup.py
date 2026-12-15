@@ -459,10 +459,10 @@ def _setup(
         if load_settings:
             current_singleton._update(settings)
 
-        if start_service and not current_singleton.settings._noop:
-            current_singleton.ensure_service()
-
         _singleton = current_singleton
+
+    if start_service and not current_singleton.settings._noop:
+        current_singleton.ensure_service()
 
     # Update after configuring the _singleton.
     #

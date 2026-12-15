@@ -61,6 +61,10 @@ func GetSignedUrlsWithLiveSteps(
 // DownloadRunHistoryFile downloads a run history file from a given URL
 // to the provided file path.
 //
+// The file is downloaded next to filePath and renamed into place once it
+// is complete, so that filePath never holds part of a file: another reader
+// of it, or a later call that finds it cached, sees the whole file or none.
+//
 // The path where the file will be written to must already exist before
 // calling this function.
 func DownloadRunHistoryFile(
@@ -69,13 +73,15 @@ func DownloadRunHistoryFile(
 	fileUrl string,
 	filePath string,
 ) (err error) {
-	file, err := os.Create(filePath)
+	file, err := os.CreateTemp(filepath.Dir(filePath), filepath.Base(filePath)+".*")
 	if err != nil {
 		return err
 	}
 	defer func() {
-		if closeErr := file.Close(); closeErr != nil && err == nil {
-			err = closeErr
+		// A second Close after the one below does nothing.
+		_ = file.Close()
+		if err != nil {
+			_ = os.Remove(file.Name())
 		}
 	}()
 
@@ -94,8 +100,17 @@ func DownloadRunHistoryFile(
 	}
 	defer resp.Body.Close()
 
-	_, err = io.Copy(file, resp.Body)
-	return err
+	if _, err := io.Copy(file, resp.Body); err != nil {
+		return err
+	}
+	// os.CreateTemp makes the file readable by its owner only.
+	if err := file.Chmod(0o644); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), filePath)
 }
 
 func extractStepValuesFromLiveData(liveData []any) ([]int64, error) {

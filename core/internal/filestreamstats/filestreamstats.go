@@ -79,6 +79,12 @@ const (
 	ContentEncodingGzip = "gzip"
 )
 
+// Request results describe the outcome of a filestream request.
+const (
+	RequestResultOK    = "ok"
+	RequestResultError = "error"
+)
+
 // Metric names. The convention is
 // <application>.<subsystem>.<entity>.<measurement>.
 const (
@@ -303,32 +309,41 @@ type RequestReport struct {
 	// Compressed reports whether the body was gzipped.
 	Compressed bool
 
-	// HTTPDuration is the request itself, retries included.
-	HTTPDuration time.Duration
+	// Result is the request's outcome, one of the RequestResult constants.
+	Result string
 }
 
 // RecordRequest reports one filestream request that carried data.
+//
+// Every request is counted, tagged with its result. Only requests with
+// RequestResultOK report their size and count toward the bytes uploaded.
 func (s *Stats) RecordRequest(ctx context.Context, report RequestReport) {
 	if s == nil {
 		return
 	}
 
 	s.requests.Add(1)
-	s.requestBytes.Add(int64(report.CompressedBytes))
 
 	wireEncoding := s.WireEncoding()
-	contentEncoding := ContentEncodingRaw
-	if report.Compressed {
-		contentEncoding = ContentEncodingGzip
-	}
-
 	s.recorder.IncrementCounter(
 		ctx,
 		MetricRequestCount,
 		&analytics.LowCardinalityAttributes{
-			WireEncoding: wireEncoding,
+			WireEncoding:  wireEncoding,
+			RequestResult: report.Result,
 		},
 	)
+
+	if report.Result != RequestResultOK {
+		return
+	}
+
+	s.requestBytes.Add(int64(report.CompressedBytes))
+
+	contentEncoding := ContentEncodingRaw
+	if report.Compressed {
+		contentEncoding = ContentEncodingGzip
+	}
 
 	s.recorder.RecordHistogram(
 		ctx,

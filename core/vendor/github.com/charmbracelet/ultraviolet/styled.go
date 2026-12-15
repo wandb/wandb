@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"image/color"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/ansi/parser"
 )
 
 // StyledString is a string that can be decomposed into a series of styled
@@ -329,6 +331,131 @@ func printString[T []byte | string](
 	}
 
 	return lines
+}
+
+// IndependentLine reports whether line, one line of a styled string, draws
+// the same on its own as it does in the whole string, as
+// [StyledString.Draw] draws it without wrapping, with the width method m,
+// provided the lines above it are independent too. A program that keeps what
+// it drew can then draw again only the lines that changed.
+//
+// A line is independent when it:
+//
+//   - is valid UTF-8, since a cut-off rune groups with what follows it;
+//   - carries no pass-through sequence, which rides on the next cell drawn,
+//     or with none after it on the last one, either of which may be on
+//     another line;
+//   - has no zero-width mark before its first character, which joins the
+//     last cell drawn on the line above;
+//   - unless it is the last line, as last says, leaves no style, hyperlink
+//     or sequence open for the line below.
+//
+// It reads line by the rules Draw draws by, so the two change together.
+func IndependentLine(m WidthMethod, line string, last bool) bool {
+	if !utf8.ValidString(line) {
+		return false
+	}
+
+	decode := ansi.DecodeSequenceWc[string]
+	if m == ansi.GraphemeWidth {
+		decode = ansi.DecodeSequence[string]
+	}
+	if plainLine(line, decode, last) {
+		return true
+	}
+
+	p := ansi.GetParser()
+	defer ansi.PutParser(p)
+
+	var style Style
+	var link Link
+	var state byte
+	var printed bool
+	for len(line) > 0 {
+		// Printable ASCII opens nothing: it is skipped a run at a time.
+		if state == parser.GroundState && line[0] >= 0x20 && line[0] < 0x7f {
+			n := 1
+			for n < len(line) && line[n] >= 0x20 && line[n] < 0x7f {
+				n++
+			}
+			line, printed = line[n:], true
+			continue
+		}
+		seq, width, n, newState := decode(line, state, p)
+		switch {
+		case width > 0:
+			printed = true
+		case ansi.HasCsiPrefix(seq) && p.Command() == 'm':
+			ReadStyle(p.Params(), &style)
+		case ansi.HasOscPrefix(seq) && p.Command() == 8:
+			ReadLink(p.Data(), &link)
+		case ansi.HasApcPrefix(seq) || ansi.HasDcsPrefix(seq) || ansi.HasSosPrefix(seq) || ansi.HasPmPrefix(seq):
+			return false
+		case !printed && len(seq) > 0 && seq[0] >= 0xc0:
+			return false
+		}
+		state, line = newState, line[n:]
+	}
+	return last || state == parser.GroundState && style.IsZero() && link.IsZero()
+}
+
+// plainLine is a quick [IndependentLine] for the common line: one whose only
+// sequences are CSI sequences and hyperlinks, whose last style sequence is a
+// reset, whose last hyperlink, if any, closes one without params, and whose
+// first character is printed rather than a mark. It reports false for any
+// other line, which is then read in full.
+func plainLine(line string, decode func(string, byte, *ansi.Parser) (string, int, int, byte), last bool) bool {
+	first, reset, link := true, true, false
+	for len(line) > 0 {
+		i := strings.IndexByte(line, ansi.ESC)
+		if i != 0 && first {
+			first = false
+			if c := line[0]; c < 0x20 || c == ansi.DEL {
+				return false // a mark after a control still joins the line above
+			} else if _, width, _, _ := decode(line, parser.GroundState, nil); width == 0 {
+				return false
+			}
+		}
+		if i < 0 {
+			break
+		}
+
+		line = line[i+1:]
+		if strings.HasPrefix(line, "]8;") {
+			// A hyperlink, up to a BEL or an ST.
+			n := 1
+			for n < len(line) && line[n] >= 0x20 {
+				n++
+			}
+			link = line[:n] != "]8;;"
+			switch {
+			case n < len(line) && line[n] == ansi.BEL:
+				line = line[n+1:]
+			case strings.HasPrefix(line[n:], "\x1b\\"):
+				line = line[n+2:]
+			default:
+				return false
+			}
+			continue
+		}
+
+		// Parameter and intermediate bytes, then a final byte.
+		if len(line) == 0 || line[0] != '[' {
+			return false
+		}
+		n := 1
+		for n < len(line) && line[n] >= 0x20 && line[n] < 0x40 {
+			n++
+		}
+		if n == len(line) || line[n] < 0x40 || line[n] > 0x7e {
+			return false
+		}
+		if line[n] == 'm' {
+			reset = n == 1 || line[1:n] == "0"
+		}
+		line = line[n+1:]
+	}
+	return last || reset && !link
 }
 
 // ReadStyle reads a Select Graphic Rendition (SGR) escape sequences from a
