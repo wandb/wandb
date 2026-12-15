@@ -158,18 +158,10 @@ func decodeHistoryUpload(
 			proto.Unmarshal(request.Body, &upload) == nil,
 			"could not decode typed upload",
 		)
-		for _, file := range upload.Files {
-			require.False(
-				t,
-				file.Name == filestream.HistoryFileName,
-				"typed upload contains JSONL history",
-			)
-		}
-		if upload.History == nil {
+		decoded := testfixtures.DecodeUpload(t, &upload)
+		if decoded == nil {
 			return 0, nil
 		}
-		decoded := testfixtures.DecodeBatch(t, upload.History.Batch)
-		require.EqualValues(t, upload.History.RowCount, len(decoded))
 		rows := make([]map[string]any, len(decoded))
 		for i, row := range decoded {
 			rows[i] = make(map[string]any, len(row))
