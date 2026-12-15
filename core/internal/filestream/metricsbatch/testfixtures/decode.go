@@ -16,6 +16,26 @@ type Cell struct {
 	Value any
 }
 
+// DecodeUpload checks the envelope history rules and decodes the inner batch.
+// It returns nil when the upload carries no typed history.
+func DecodeUpload(t *testing.T, upload *filestreamv1.FileStreamUpload) []map[string]Cell {
+	t.Helper()
+	if upload.History == nil {
+		return nil
+	}
+	for _, f := range upload.Files {
+		require.NotEqual(
+			t,
+			"wandb-history.jsonl",
+			f.Name,
+			"typed upload contains JSONL history",
+		)
+	}
+	rows := DecodeBatch(t, upload.History.Batch)
+	require.EqualValues(t, upload.History.RowCount, len(rows))
+	return rows
+}
+
 // DecodeBatch checks the inner wire batch and decodes its rows in order.
 func DecodeBatch(t *testing.T, batch *filestreamv1.MetricsBatch) []map[string]Cell {
 	t.Helper()
