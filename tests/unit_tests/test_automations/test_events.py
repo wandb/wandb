@@ -26,8 +26,6 @@ from wandb.automations import (
 from wandb.automations._generated import EventTriggeringConditionType
 from wandb.automations.events import SavedEvent
 
-from tests.fixtures.automation_filters import COLLECTION_NAME
-
 from ._strategies import (
     metric_change_filters,
     metric_threshold_filters,
@@ -268,11 +266,9 @@ def test_run_metric_zscore_events_without_run_filter(
 
 
 def test_link_artifact_events(scope):
-    collection_regex = "prod-.*"
-    declared_filter = COLLECTION_NAME.matches_regex(collection_regex)
-    expected_filter_dict = {
-        "$or": [{"$and": [{"collection_name": {"$regex": collection_regex}}]}]
-    }
+    alias_regex = "prod-.*"
+    declared_filter = ArtifactEvent.alias.matches_regex(alias_regex)
+    expected_filter_dict = {"$or": [{"$and": [{"alias": {"$regex": alias_regex}}]}]}
 
     event = OnLinkArtifact(scope=scope, filter=declared_filter)
 
@@ -282,11 +278,9 @@ def test_link_artifact_events(scope):
 # Only ArtifactCollection scopes are supported for CREATE_ARTIFACT events
 @mark.parametrize("scope_type", [ScopeType.ARTIFACT_COLLECTION], indirect=True)
 def test_create_artifact_events(scope):
-    collection_regex = "prod-.*"
-    declared_filter = COLLECTION_NAME.matches_regex(collection_regex)
-    expected_filter_dict = {
-        "$or": [{"$and": [{"collection_name": {"$regex": collection_regex}}]}]
-    }
+    alias_regex = "prod-.*"
+    declared_filter = ArtifactEvent.alias.matches_regex(alias_regex)
+    expected_filter_dict = {"$or": [{"$and": [{"alias": {"$regex": alias_regex}}]}]}
 
     event = OnCreateArtifact(scope=scope, filter=declared_filter)
 

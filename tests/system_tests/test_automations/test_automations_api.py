@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Any
 
 import wandb
 from pytest import FixtureRequest, fixture, mark, raises, skip
-from tests.fixtures.automation_filters import MUTATION_FILTER_FIELDS
-from wandb._filters import FilterExpr
+from wandb._filters import FilterableField, FilterExpr
 from wandb.apis.public import ArtifactCollection, Project, Registry
 from wandb.automations import (
     ActionType,
+    ArtifactEvent,
     Automation,
     DoNothing,
     EventType,
@@ -797,12 +797,18 @@ class TestUpdateAutomation:
         old_automation: Automation,
         event_type: EventType,
         artifact_collection: ArtifactCollection,
+        collection_name_field: FilterableField,
     ):
         """Updating an automation with a new event must preserve its filter."""
         event_cls = self.MUTATION_EVENT_CLASSES[event_type]
+        field = (
+            ArtifactEvent.alias
+            if event_type == EventType.ADD_ARTIFACT_ALIAS
+            else collection_name_field
+        )
         new_event = event_cls(
             scope=artifact_collection,
-            filter=MUTATION_FILTER_FIELDS[event_type] == "prod",
+            filter=field == "prod",
         )
         expected_filter = new_event.filter
 

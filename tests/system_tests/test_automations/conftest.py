@@ -8,9 +8,8 @@ from typing import TYPE_CHECKING, TypeAlias
 
 import wandb
 from pytest import FixtureRequest, fixture, skip
-from tests.fixtures.automation_filters import COLLECTION_NAME
 from wandb import Artifact
-from wandb._filters import FilterExpr
+from wandb._filters import FilterableField, FilterExpr
 from wandb.apis.public import ArtifactCollection, Organization, Project, Registry, Team
 from wandb.automations import (
     ActionType,
@@ -350,8 +349,14 @@ def scope(request: FixtureRequest, scope_type: ScopeType) -> ScopableWandbType:
 # ------------------------------------------------------------------------------
 # (Input) event fixtures
 @fixture
-def collection_filter() -> FilterExpr:
-    return COLLECTION_NAME.matches_regex("^my-artifact.*")
+def collection_name_field() -> FilterableField:
+    # The server supports this field but ArtifactEvent doesn't expose it.
+    return FilterableField(server_name="collection_name")
+
+
+@fixture
+def collection_filter(collection_name_field: FilterableField) -> FilterExpr:
+    return collection_name_field.matches_regex("^my-artifact.*")
 
 
 @fixture
