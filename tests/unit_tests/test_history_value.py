@@ -260,25 +260,33 @@ def partial_history_items(record_q) -> dict[str, pb.HistoryItem]:
 
 
 @pytest.mark.parametrize(
-    "encoding, want_typed",
+    "want_json, want_typed",
     [
-        ("json", False),
-        ("json,typed", True),
-        ("typed,json", True),
+        (True, False),
+        (False, True),
+        (True, True),
     ],
 )
 def test_publish_partial_history_honors_the_setting(
     mock_run,
     record_q,
-    encoding,
+    want_json,
     want_typed,
 ):
-    run = mock_run(settings={"x_history_value_encoding": encoding})
+    run = mock_run(
+        settings={
+            "x_history_value_encoding_json": want_json,
+            "x_history_value_encoding_typed": want_typed,
+        }
+    )
 
     run.log({"loss": 0.5})
 
     item = partial_history_items(record_q)["loss"]
-    assert item.value_json == "0.5"
+    if want_json:
+        assert item.value_json == "0.5"
+    else:
+        assert item.value_json == ""
     if want_typed:
         assert item.WhichOneof("value") == "number"
         assert item.number == 0.5
@@ -297,7 +305,12 @@ def test_publish_partial_history_defaults_to_json_only(mock_run, record_q):
 
 
 def test_publish_partial_history_dual_write_mixed_row(mock_run, record_q):
-    run = mock_run(settings={"x_history_value_encoding": "json,typed"})
+    run = mock_run(
+        settings={
+            "x_history_value_encoding_json": True,
+            "x_history_value_encoding_typed": True,
+        }
+    )
     values = {
         "int": 1,
         "float": 1.0,
