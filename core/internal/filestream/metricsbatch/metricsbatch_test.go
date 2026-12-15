@@ -2,9 +2,7 @@ package metricsbatch
 
 import (
 	"fmt"
-	"maps"
 	"math"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,26 +50,6 @@ func roundTripBatch(t *testing.T, batch *filestreamv1.MetricsBatch) *filestreamv
 	return decoded
 }
 
-// sameValue reports whether two decoded values are identical, with no
-// conversion between int64 and float64. Floats compare by bits, but
-// NaN matches NaN.
-func sameValue(a, b any) bool {
-	switch x := a.(type) {
-	case float64:
-		y, ok := b.(float64)
-		return ok && (math.Float64bits(x) == math.Float64bits(y) ||
-			math.IsNaN(x) && math.IsNaN(y))
-	case []any:
-		y, ok := b.([]any)
-		return ok && slices.EqualFunc(x, y, sameValue)
-	case map[string]any:
-		y, ok := b.(map[string]any)
-		return ok && maps.EqualFunc(x, y, sameValue)
-	default:
-		return a == b
-	}
-}
-
 func joinedErrors(err error) []error {
 	if err == nil {
 		return nil
@@ -110,7 +88,7 @@ func TestFixtures(t *testing.T) {
 
 			expected, err := simplejsonext.UnmarshalString(f.JSON)
 			require.NoError(t, err)
-			assert.True(t, sameValue(expected, got.Value),
+			assert.True(t, testfixtures.SameValue(expected, got.Value),
 				"expected %#v, got %#v", expected, got.Value)
 		})
 	}

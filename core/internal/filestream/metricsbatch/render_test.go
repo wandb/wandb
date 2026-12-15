@@ -53,7 +53,7 @@ func TestRowAppendJSONFixtures(t *testing.T) {
 // round-tripped through simplejsonext, where integral floats like 1.0
 // render as 1 and parse back as int64.
 func sameRenderedValue(want, got any) bool {
-	if sameValue(want, got) {
+	if testfixtures.SameValue(want, got) {
 		return true
 	}
 	if wf, ok := want.(float64); ok {
@@ -144,7 +144,7 @@ func TestRowAppendJSONMatchesToExtendedJSON(t *testing.T) {
 			require.True(t, ok, "missing key %q", k)
 			assert.True(
 				t,
-				sameValue(wantVal, gotVal),
+				testfixtures.SameValue(wantVal, gotVal),
 				"key %q: got %#v (%T), want %#v (%T)",
 				k, gotVal, gotVal, wantVal, wantVal,
 			)
