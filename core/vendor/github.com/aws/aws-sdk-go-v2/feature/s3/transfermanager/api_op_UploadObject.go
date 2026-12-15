@@ -844,7 +844,7 @@ func (u *uploader) upload(ctx context.Context) (*UploadObjectOutput, error) {
 			o.RequestChecksumCalculation = u.options.RequestChecksumCalculation
 			o.APIOptions = append(o.APIOptions,
 				middleware.AddSDKAgentKeyValue(middleware.FeatureMetadata, userAgentKey, goModuleVersion),
-				addFeatureUserAgent,
+				addFeatureUserAgent(customPartSizeFeatures(u.options)...),
 				func(s *smithymiddleware.Stack) error {
 					return s.Finalize.Insert(&setS3ExpressDefaultChecksum{}, "ResolveEndpointV2", smithymiddleware.After)
 				},
@@ -1201,7 +1201,8 @@ func (u *multiUploader) fail(ctx context.Context, clientOptions ...func(*s3.Opti
 	defer cancel()
 	_, err := u.options.S3.AbortMultipartUpload(freshCtx, params, clientOptions...)
 	if err != nil {
-		u.seterr(fmt.Errorf("failed to abort multipart upload (%v), triggered after multipart upload failed: %v", err, u.geterr()))
+		// Upload workers have finished; retain both failure causes.
+		u.err = errors.Join(err, u.err)
 	}
 }
 
@@ -1267,14 +1268,26 @@ func (*setS3ExpressDefaultChecksum) HandleFinalize(
 	return next.HandleFinalize(ctx, in)
 }
 
-func addFeatureUserAgent(stack *smithymiddleware.Stack) error {
-	ua, err := getOrAddRequestUserAgent(stack)
-	if err != nil {
-		return err
-	}
+func addFeatureUserAgent(features ...middleware.UserAgentFeature) func(*smithymiddleware.Stack) error {
+	return func(stack *smithymiddleware.Stack) error {
+		ua, err := getOrAddRequestUserAgent(stack)
+		if err != nil {
+			return err
+		}
 
-	ua.AddUserAgentFeature(middleware.UserAgentFeatureS3Transfer)
-	return nil
+		ua.AddUserAgentFeature(middleware.UserAgentFeatureS3Transfer)
+		for _, f := range features {
+			ua.AddUserAgentFeature(f)
+		}
+		return nil
+	}
+}
+
+func customPartSizeFeatures(o Options) []middleware.UserAgentFeature {
+	if o.PartSizeBytes == defaultPartSizeBytes {
+		return nil
+	}
+	return []middleware.UserAgentFeature{middleware.UserAgentFeatureS3CustomPartSize}
 }
 
 func getOrAddRequestUserAgent(stack *smithymiddleware.Stack) (*middleware.RequestUserAgent, error) {

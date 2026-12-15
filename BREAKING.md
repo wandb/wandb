@@ -82,3 +82,8 @@ When preparing a release that can include breaking changes, consider applying ch
     - Owner: @dmitryduev
     - Deprecated after 0.29.0 (https://github.com/wandb/wandb/pull/12715)
     - Can do in 1.0, once `ray`, `deepchem` and the other packages that check `wandb.api.api_key` before logging in have migrated to `wandb.login(prompt=False)`
+
+- Remove the `Run.start_time` property
+    - Owner: @timoffex
+    - Deprecated after 0.31.3 (https://github.com/wandb/wandb/pull/13533)
+    - Can do anytime; this property was likely intended to be private

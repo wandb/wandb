@@ -42,9 +42,6 @@ func TestRecreatesProto(t *testing.T) {
 		JobType: "job type",
 		SweepId: "sweep ID",
 
-		StartingStep: 123,
-		Runtime:      987,
-
 		Tags: []string{"tag1", "tag2"},
 
 		// Summary is set to an empty value on the result (rather than unset).
@@ -53,7 +50,6 @@ func TestRecreatesProto(t *testing.T) {
 		Resume: true,
 
 		Resumed: true,
-		Forked:  true,
 
 		StartTime: timestamppb.New(time.Now()),
 	}

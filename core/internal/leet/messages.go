@@ -84,6 +84,10 @@ type ConsoleLogMsg struct {
 	Text     string
 	IsStderr bool
 	Time     time.Time
+
+	// Logger marks whole lines written with run.write_logs or by a captured
+	// logger, from an output_logger record, instead of terminal output.
+	Logger bool
 }
 
 // ErrorMsg wraps an error.

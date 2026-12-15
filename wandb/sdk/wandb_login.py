@@ -338,7 +338,7 @@ def _verify_login(
     from wandb.apis.public.service_api import ServiceApi
 
     if service_api is None:
-        settings = wandb_setup.singleton().settings.model_copy()
+        settings = wandb_setup.singleton().settings.clone()
         wbauth.set_auth_settings(settings, auth)
 
         service_api = ServiceApi(

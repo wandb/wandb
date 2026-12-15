@@ -7,7 +7,6 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -94,28 +93,29 @@ func TestAddWorkAfterClose(t *testing.T) {
 }
 
 func TestCloseDuringAddWork(t *testing.T) {
-	logs := bytes.Buffer{}
-	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{}))
-	rw := runwork.New(0, observability.NewCoreLogger(
-		logger,
-		analytics.NewTelemetryRecorder(nil, analytics.NewTelemetryContext()),
-	))
-	req := newTestRequest(t)
+	synctest.Test(t, func(t *testing.T) {
+		logs := bytes.Buffer{}
+		logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{}))
+		rw := runwork.New(0, observability.NewCoreLogger(
+			logger,
+			analytics.NewTelemetryRecorder(nil, analytics.NewTelemetryContext()),
+		))
+		req := newTestRequest(t)
 
-	go func() {
-		// Increase odds that Close() happens while AddWork() is
-		// blocked on a channel write.
-		<-time.After(5 * time.Millisecond)
+		go rw.AddWork(runwork.Work{
+			WorkImpl: runwork.WorkFromRecord(&spb.Record{}),
+			Request:  req,
+		})
+		synctest.Wait() // wait for AddWork to block on the unbuffered channel
+		assert.NoError(t, req.Context().Err())
+
 		rw.Close()
-	}()
-	rw.AddWork(runwork.Work{
-		WorkImpl: runwork.WorkFromRecord(&spb.Record{}),
-		Request:  req,
-	})
-	<-rw.Chan()
 
-	assert.Contains(t, logs.String(), "runwork: ignoring record after close")
-	assertCancelled(t, req.Context())
+		_, ok := <-rw.Chan()
+		assert.False(t, ok)
+		assert.Contains(t, logs.String(), "runwork: ignoring record after close")
+		assertCancelled(t, req.Context())
+	})
 }
 
 func TestCloseAfterClose(t *testing.T) {
