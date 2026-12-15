@@ -17,7 +17,7 @@ from typing import Any, Literal
 from urllib.parse import quote, unquote
 
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int32Value, StringValue
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo
 from typing_extensions import Self, override
 
 import wandb
@@ -93,17 +93,7 @@ immutable. For example, `deepcopy(threading.Event().set)` raises an error,
 so a Callable can't be deep-copied.
 """
 
-HISTORY_VALUE_ENCODING_JSON = "json"
-HISTORY_VALUE_ENCODING_TYPED = "typed"
-
-HISTORY_VALUE_ENCODINGS = (
-    HISTORY_VALUE_ENCODING_JSON,
-    HISTORY_VALUE_ENCODING_TYPED,
-)
-"""The forms `x_history_value_encoding` accepts."""
-
-HISTORY_VALUE_ENCODING_DEFAULT = HISTORY_VALUE_ENCODING_JSON
-"""The form written when `x_history_value_encoding` is unset or unrecognized."""
+_BRANCHING_SETTINGS = ("fork_from", "resume", "resume_from")
 
 
 class Settings(BaseModel, validate_assignment=True):
@@ -706,6 +696,15 @@ class Settings(BaseModel, validate_assignment=True):
     <!-- lazydoc-ignore -->
     """
 
+    x_file_stream_history_encoding: str = "jsonl"
+    """History upload encoding: "jsonl" (default) or "proto+v1".
+
+    Protobuf uploads require server support. An unrecognized value falls back
+    to "jsonl" with a warning.
+
+    <!-- lazydoc-ignore -->
+    """
+
     x_file_stream_max_bytes: int | None = None
     """An approximate maximum request size for the filestream API.
 
@@ -834,13 +833,14 @@ class Settings(BaseModel, validate_assignment=True):
     <!-- lazydoc-ignore -->
     """
 
-    x_history_value_encoding: str = HISTORY_VALUE_ENCODING_DEFAULT
-    """Which forms of each logged history value the SDK writes.
+    x_history_value_encoding_typed: bool = False
+    """Whether history records include typed values.
 
-    A comma-separated list of "json" and "typed", in any order. With
-    "json", the SDK writes the legacy JSON form of the value. With "typed",
-    it writes the typed form of the value. The default is "json". An
-    unrecognized value falls back to the default with a warning.
+    <!-- lazydoc-ignore -->
+    """
+
+    x_history_value_encoding_json: bool = True
+    """Whether history records include JSON values. At least one encoding must be enabled.
 
     <!-- lazydoc-ignore -->
     """
@@ -1074,7 +1074,7 @@ class Settings(BaseModel, validate_assignment=True):
     in development and release-candidate versions, off in releases.
     """
 
-    x_stats_typed: bool = False
+    x_stats_typed: bool = True
     """Store the typed form of each system metrics sample in the transaction log.
 
     The typed sample is stored next to the legacy items, which are always
@@ -1130,21 +1130,25 @@ class Settings(BaseModel, validate_assignment=True):
                 new_values[key] = values[key]
         return new_values
 
-    @model_validator(mode="after")
-    def validate_mutual_exclusion_of_branching_args(self) -> Self:
-        """Check if `fork_from`, `resume`, and `resume_from` are mutually exclusive.
+    @field_validator(*_BRANCHING_SETTINGS, mode="after")
+    @classmethod
+    def validate_mutual_exclusion_of_branching_args(
+        cls, value: RunMoment | str | None, info: ValidationInfo
+    ) -> RunMoment | str | None:
+        """Reject conflicting branch settings before committing a field assignment.
 
         <!-- lazydoc-ignore -->
         """
-        if (
-            sum(o is not None for o in [self.fork_from, self.resume, self.resume_from])
-            > 1
+        if value is not None and any(
+            info.data.get(field) is not None
+            for field in _BRANCHING_SETTINGS
+            if field != info.field_name
         ):
             raise ValueError(
                 "`fork_from`, `resume`, or `resume_from` are mutually exclusive. "
                 "Please specify only one of them."
             )
-        return self
+        return value
 
     @model_validator(mode="after")
     def validate_skip_transaction_log(self):
@@ -1267,6 +1271,18 @@ class Settings(BaseModel, validate_assignment=True):
             return json.loads(value)
         return value
 
+    @field_validator("x_file_stream_history_encoding", mode="after")
+    @classmethod
+    def validate_file_stream_history_encoding(cls, value: str) -> str:
+        encoding = value.strip().lower()
+        if encoding not in ("jsonl", "proto+v1"):
+            wandb.termwarn(
+                "Ignoring unsupported x_file_stream_history_encoding. Using 'jsonl'.",
+                repeat=False,
+            )
+            return "jsonl"
+        return encoding
+
     @field_validator("x_file_stream_max_line_bytes", mode="after")
     @classmethod
     def validate_file_stream_max_line_bytes(cls, value):
@@ -1312,32 +1328,6 @@ class Settings(BaseModel, validate_assignment=True):
                 "If you want to rewind the current run, please use `resume_from` instead."
             )
         return run_moment
-
-    @field_validator("x_history_value_encoding", mode="after")
-    @classmethod
-    def validate_x_history_value_encoding(cls, value: str) -> str:
-        """Normalize the history value encoding. Reject typed-only values.
-
-        <!-- lazydoc-ignore -->
-        """
-        forms = [form.strip().lower() for form in value.split(",")]
-
-        if any(form not in HISTORY_VALUE_ENCODINGS for form in forms):
-            wandb.termwarn(
-                f"Ignoring unsupported x_history_value_encoding {value!r}."
-                f" Writing {HISTORY_VALUE_ENCODING_DEFAULT!r} history values.",
-                repeat=False,
-            )
-            return HISTORY_VALUE_ENCODING_DEFAULT
-
-        if HISTORY_VALUE_ENCODING_JSON not in forms:
-            raise ValueError(
-                "Typed-only history encoding is unavailable. Use 'json,typed' or 'json'."
-            )
-
-        # Store the stripped, lowercased forms so that a reader can split
-        # on "," and compare without parsing again.
-        return ",".join(forms)
 
     @field_validator("http_proxy", mode="after")
     @classmethod

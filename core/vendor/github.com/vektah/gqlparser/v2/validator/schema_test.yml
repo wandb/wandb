@@ -1012,13 +1012,19 @@ inputs:
       message: 'Bar.value has invalid default value: Int cannot represent non-integer value: "x"'
       locations: [{line: 2, column: 17}]
 
-  - name: Int default must fit in 32 bits
+  - name: Int default may exceed 32 bits
     input: |
       input Bar {
         value: Int = 2147483648
       }
+
+  - name: Int default must fit in 64 bits
+    input: |
+      input Bar {
+        value: Int = 9223372036854775808
+      }
     error:
-      message: 'Bar.value has invalid default value: Int cannot represent non 32-bit signed integer value: 2147483648'
+      message: 'Bar.value has invalid default value: Int cannot represent non 32-bit signed integer value: 9223372036854775808'
       locations: [{line: 2, column: 16}]
 
   - name: Int default cannot be a list
