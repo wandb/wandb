@@ -32,13 +32,14 @@ unless the terminal answers `OK`, so remote hosts, container namespaces, and
 terminals without `t=s` fall back automatically. `KittySharedMemorySupported()` checks
 producer support only.
 
-Native objects use random `/ntc-` names, exclusive creation, and mode 0600.
-Descriptors and mappings are closed after filling. The terminal reads and
-unlinks each object. Submitted frames remain available while the terminal drains
-its input; abandoned retired frames are removed after five seconds. Pending
-objects are capped at 64 MiB per process, with direct fallback when that limit is
-reached. Frames discarded before submission are unlinked immediately.
-`SetImage(nil)` releases the model's current and retired objects.
+Objects use random `/ntc-` names (with exclusive creation and mode 0600 on native
+POSIX builds, where descriptors and mappings are closed after filling). Both native
+and browser terminals read and delete each object when parsing its `t=s` APC.
+Submitted frames remain available while terminal output drains asynchronously
+(including browser WASM polling); abandoned retired frames are removed after five
+seconds. Pending objects are capped at 64 MiB per process, with direct fallback
+when that limit is reached. Frames discarded before submission are unlinked
+immediately. `SetImage(nil)` releases the model's current and retired objects.
 
 Native tests include a separate reader process and delayed-consumption cleanup:
 
