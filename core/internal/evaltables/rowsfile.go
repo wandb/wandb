@@ -9,41 +9,27 @@ import (
 	"io"
 	"iter"
 	"os"
-	"path/filepath"
 
 	"google.golang.org/protobuf/encoding/protodelim"
 
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
-// writeCESRowsFile encodes the rows in a W&B rows file into a new CES rows
-// file next to it, one row's CES JSON per line, and returns its path and
-// number of rows. It removes the CES rows file on error.
+// writeCESRowsFile writes rows' CES JSON into a new CES rows file in dir,
+// one row per line, and returns its path and number of rows. It removes
+// the CES rows file on error.
 //
 // CES row JSON is compact, so it never contains a newline.
 func writeCESRowsFile(
-	ctx context.Context,
-	encoder *rowEncoder,
-	wandbRowsPath string,
+	dir string,
+	rows iter.Seq2[[]byte, error],
 ) (string, int, error) {
-	wandbRowsFile, err := os.Open(wandbRowsPath)
-	if err != nil {
-		return "", 0, wandbRowsFileError(err)
-	}
-	defer func() { _ = wandbRowsFile.Close() }()
-	gzReader, err := gzip.NewReader(wandbRowsFile)
-	if err != nil {
-		return "", 0, wandbRowsFileError(err)
-	}
-	defer func() { _ = gzReader.Close() }()
-
-	file, err := os.CreateTemp(
-		filepath.Dir(wandbRowsPath), "wandb-eval-table-*.ces-rows.jsonl")
+	file, err := os.CreateTemp(dir, "wandb-eval-table-*.ces-rows.jsonl")
 	if err != nil {
 		return "", 0, fmt.Errorf("evaltables: failed to create CES rows file: %v", err)
 	}
 
-	nrows, err := writeCESRows(file, encoder.encodeRows(wandbRows(ctx, gzReader)))
+	nrows, err := writeCESRows(file, rows)
 	if closeErr := file.Close(); err == nil && closeErr != nil {
 		err = cesRowsFileWriteError(closeErr)
 	}
@@ -120,14 +106,27 @@ func removeCESRowsFile(path string) error {
 // CES JSON's size.
 const maxWandbRowBytes = 64 << 20
 
-// wandbRows returns the rows in a W&B rows file, given its decompressed
-// contents: EvalTableRow messages, each preceded by its size as a varint.
-func wandbRows(
+// wandbRowsFromFile returns the rows in a W&B rows file: a gzipped file
+// of EvalTableRow messages, each preceded by its size as a varint.
+func wandbRowsFromFile(
 	ctx context.Context,
-	rowsFile io.Reader,
+	path string,
 ) iter.Seq2[*spb.EvalTableRow, error] {
 	return func(yield func(*spb.EvalTableRow, error) bool) {
-		reader := bufio.NewReader(rowsFile)
+		file, err := os.Open(path)
+		if err != nil {
+			yield(nil, wandbRowsFileError(err))
+			return
+		}
+		defer func() { _ = file.Close() }()
+		gzReader, err := gzip.NewReader(file)
+		if err != nil {
+			yield(nil, wandbRowsFileError(err))
+			return
+		}
+		defer func() { _ = gzReader.Close() }()
+
+		reader := bufio.NewReader(gzReader)
 		for {
 			if err := ctx.Err(); err != nil {
 				yield(nil, err)
