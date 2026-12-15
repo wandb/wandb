@@ -41,7 +41,8 @@ func (info PortInfo) WriteToFile(path string) error {
 
 // writeToNewFile creates a new file and writes the info to it.
 func (info PortInfo) writeToNewFile(path string) (err error) {
-	f, err := os.Create(path)
+	// Only the user may read the file, because it holds the localhost secret.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return fmt.Errorf("server/listeners: create port file: %v", err)
 	}
@@ -60,11 +61,10 @@ func (info PortInfo) writeToNewFile(path string) (err error) {
 		}
 	}
 	if info.LocalhostPort != 0 {
-		if _, err = fmt.Fprintf(f, "sock=%d\n", info.LocalhostPort); err != nil {
+		if _, err = fmt.Fprintf(
+			f, "sock=%d secret=%s\n", info.LocalhostPort, info.LocalhostSecret,
+		); err != nil {
 			return fmt.Errorf("server/listeners: write port to port file: %v", err)
-		}
-		if _, err = fmt.Fprintf(f, "secret=%s\n", info.LocalhostSecret); err != nil {
-			return fmt.Errorf("server/listeners: write secret to port file: %v", err)
 		}
 	}
 

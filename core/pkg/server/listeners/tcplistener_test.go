@@ -18,17 +18,20 @@ func TestTCPListener_RequiresSecret(t *testing.T) {
 
 	// Sends data on a new connection and returns what the server reads.
 	roundTrip := func(sent string) (string, error) {
-		client, err := net.Dial("tcp", listener.Addr().String())
-		require.NoError(t, err)
-		defer func() { _ = client.Close() }()
-		_, err = client.Write([]byte(sent))
-		require.NoError(t, err)
+		go func() {
+			client, err := net.Dial("tcp", listener.Addr().String())
+			if !assert.NoError(t, err) {
+				return
+			}
+			_, err = client.Write([]byte(sent))
+			assert.NoError(t, err)
+			assert.NoError(t, client.Close())
+		}()
 
 		server, err := listener.Accept()
 		require.NoError(t, err)
 		defer func() { _ = server.Close() }()
-		got := make([]byte, len("request"))
-		_, err = io.ReadFull(server, got)
+		got, err := io.ReadAll(server)
 		return string(got), err
 	}
 
