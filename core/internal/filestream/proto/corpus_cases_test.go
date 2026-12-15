@@ -33,11 +33,7 @@ func historyUpload(
 	rows ...*metricsbatch.Row,
 ) *filestreamv1.FileStreamUpload {
 	t.Helper()
-	b := metricsbatch.NewBuilder()
-	for _, r := range rows {
-		b.Append(r)
-	}
-	batch := b.Finish()
+	batch := metricsbatch.Build(rows)
 	return &filestreamv1.FileStreamUpload{
 		History: &filestreamv1.MetricsBatchChunk{
 			Offset:   offset,
