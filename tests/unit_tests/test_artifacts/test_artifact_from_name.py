@@ -1,15 +1,18 @@
 from unittest.mock import Mock
 
 import pytest
+from wandb.apis.public.artifacts import Artifacts
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk.artifacts._generated import (
     FETCH_LINKED_ARTIFACTS_GQL,
     UPDATE_ARTIFACT_GQL,
+    ArtifactAliasTarget,
     ArtifactFragment,
     ArtifactMembershipAliases,
     ArtifactMembershipByName,
     FetchLinkedArtifacts,
     LinkArtifact,
+    ProjectArtifacts,
 )
 from wandb.sdk.artifacts._validators import FullArtifactPath
 from wandb.sdk.artifacts.artifact import Artifact
@@ -27,7 +30,6 @@ def _membership_dict(
     canonical_project="canonical-project",
 ):
     artifact = ArtifactFragment(
-        name="test-collection",
         version_index=version_index,
         artifact_type={"name": "dataset"},
         artifact_sequence={
@@ -60,6 +62,7 @@ def _membership_dict(
         "createdAt": "PLACEHOLDER",
         "artifactCollection": {
             "__typename": "ArtifactPortfolio",
+            "id": "portfolio-id",
             "name": "test-collection",
             "project": {
                 "id": "UHJvamVjdDox",
@@ -83,11 +86,14 @@ def _membership_data(**kwargs):
     )
 
 
-def _alias_page(aliases, *, has_next_page=False, end_cursor=None):
+def _alias_page(
+    aliases, *, has_next_page=False, end_cursor=None, membership_id="PLACEHOLDER"
+):
     return ArtifactMembershipAliases.model_validate(
         {
             "project": {
                 "artifactCollectionMembership": {
+                    "id": membership_id,
                     "aliasesConnection": {
                         "pageInfo": {
                             "hasNextPage": has_next_page,
@@ -97,7 +103,7 @@ def _alias_page(aliases, *, has_next_page=False, end_cursor=None):
                             {"node": {"id": "PLACEHOLDER", "alias": alias}}
                             for alias in aliases
                         ],
-                    }
+                    },
                 }
             }
         }
@@ -112,6 +118,7 @@ def _linked_artifacts_response():
                     "edges": [
                         {
                             "node": {
+                                "id": "linked-membership-id",
                                 "versionIndex": 7,
                                 "createdAt": "PLACEHOLDER",
                                 "aliases": [
@@ -119,6 +126,7 @@ def _linked_artifacts_response():
                                 ],
                                 "artifactCollection": {
                                     "__typename": "ArtifactPortfolio",
+                                    "id": "linked-portfolio-id",
                                     "name": "linked-collection",
                                     "project": {
                                         "id": "UHJvamVjdDox",
@@ -194,6 +202,23 @@ def test_from_name_defers_all_alias_pages_and_uses_canonical_identity():
     assert service_api.execute_graphql.call_count == 3
 
 
+@pytest.mark.parametrize("after_first_page", [False, True])
+def test_aliases_reject_reused_collection_name(after_first_page):
+    pages = [_alias_page(["replacement"], membership_id="different")]
+    if after_first_page:
+        pages.insert(
+            0, _alias_page(["first"], has_next_page=True, end_cursor="cursor-1")
+        )
+    service_api = _service_api(_membership_data(), *pages)
+    artifact = Artifact._from_name(path=_PATH, service_api=service_api)
+
+    with pytest.raises(ValueError, match="membership changed"):
+        _ = artifact.aliases
+
+    assert artifact._aliases is None
+    assert artifact._saved_aliases is None
+
+
 def test_aliases_retry_starts_over_after_failed_later_page():
     service_api = _service_api(
         _membership_data(),
@@ -210,6 +235,49 @@ def test_aliases_retry_starts_over_after_failed_later_page():
     assert artifact._aliases is None
     assert artifact.aliases == ["first", "best"]
     assert service_api.variable_snapshots[3]["cursor"] is None
+
+
+def test_listed_link_uses_portfolio_version_without_version_alias():
+    source = _membership_dict()["artifact"]
+    collection = {
+        "__typename": "ArtifactPortfolio",
+        "id": "portfolio-id",
+    }
+    page = {
+        **collection,
+        "artifacts": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+            "edges": [{"version": "v7", "node": source}],
+        },
+    }
+    target = {
+        **collection,
+        "artifactMembership": {"id": "membership-id", "artifact": {"id": source["id"]}},
+    }
+    service_api = _service_api(
+        ProjectArtifacts.model_validate(
+            {"project": {"artifactType": {"artifactCollection": page}}}
+        ),
+        ArtifactAliasTarget.model_validate({"project": {"artifactCollection": target}}),
+        {},  # AddAliases
+        None,  # No access to the source project
+        {},  # UnlinkArtifact
+    )
+    link = next(Artifacts(service_api, "team", "project", "portfolio", "dataset"))
+    assert link.version == "v7"
+    assert link.source_version == "v3"
+
+    link.aliases = ["prod"]
+    link.save()
+    assert service_api.variable_snapshots[1]["version"] == "v7"
+    assert service_api.variable_snapshots[2]["input"]["aliases"][0]["alias"] == "prod"
+
+    link.unlink()
+    assert (
+        service_api.variable_snapshots[-1]["input"]["artifactPortfolioID"]
+        == "portfolio-id"
+    )
 
 
 def test_linked_artifacts_uses_own_aliases_not_source_later_pages(mocker):

@@ -4,6 +4,7 @@
 __all__ = [
     "ADD_ALIASES_GQL",
     "ADD_ARTIFACT_COLLECTION_TAGS_GQL",
+    "ARTIFACT_ALIAS_TARGET_GQL",
     "ARTIFACT_BY_ID_GQL",
     "ARTIFACT_COLLECTION_ALIASES_GQL",
     "ARTIFACT_CREATED_BY_GQL",
@@ -590,6 +591,7 @@ query ProjectArtifacts($entity: String!, $project: String!, $type: String!, $col
     artifactType(name: $type) {
       artifactCollection(name: $collection) {
         __typename
+        id
         artifacts(after: $cursor, first: $perPage, order: $order, filters: $filters) {
           totalCount
           pageInfo {
@@ -885,6 +887,7 @@ query FetchLinkedArtifacts($artifactID: ID!) {
     artifactMemberships {
       edges {
         node {
+          id
           versionIndex
           createdAt
           aliases {
@@ -892,6 +895,7 @@ query FetchLinkedArtifacts($artifactID: ID!) {
           }
           artifactCollection {
             __typename
+            id
             ...CollectionInfoFragment
           }
         }
@@ -1077,6 +1081,7 @@ fragment ArtifactMembershipFragment on ArtifactCollectionMembership {
     ...ArtifactAliasFragment
   }
   artifactCollection {
+    id
     ...CollectionInfoFragment
   }
   artifact {
@@ -1116,10 +1121,28 @@ fragment TagFragment on Tag {
 }
 """
 
+ARTIFACT_ALIAS_TARGET_GQL = """
+query ArtifactAliasTarget($entity: String!, $project: String!, $collection: String!, $version: String!) {
+  project(name: $project, entityName: $entity) {
+    artifactCollection(name: $collection) {
+      __typename
+      id
+      artifactMembership(aliasName: $version) {
+        id
+        artifact {
+          id
+        }
+      }
+    }
+  }
+}
+"""
+
 ARTIFACT_MEMBERSHIP_ALIASES_GQL = """
 query ArtifactMembershipAliases($entity: String!, $project: String!, $name: String!, $cursor: String, $perPage: Int!) {
   project(name: $project, entityName: $entity) {
     artifactCollectionMembership(name: $name) {
+      id
       aliasesConnection(after: $cursor, first: $perPage) {
         pageInfo {
           ...PageInfoFragment
@@ -1299,6 +1322,7 @@ fragment ArtifactMembershipFragment on ArtifactCollectionMembership {
     ...ArtifactAliasFragment
   }
   artifactCollection {
+    id
     ...CollectionInfoFragment
   }
   artifact {
@@ -1407,6 +1431,7 @@ fragment ArtifactMembershipFragment on ArtifactCollectionMembership {
     ...ArtifactAliasFragment
   }
   artifactCollection {
+    id
     ...CollectionInfoFragment
   }
   artifact {
@@ -1576,6 +1601,7 @@ fragment ArtifactMembershipFragment on ArtifactCollectionMembership {
     ...ArtifactAliasFragment
   }
   artifactCollection {
+    id
     ...CollectionInfoFragment
   }
   artifact {

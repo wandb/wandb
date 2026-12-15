@@ -79,6 +79,7 @@ fragment ArtifactMembershipFragment on ArtifactCollectionMembership {
     ...ArtifactAliasFragment
   }
   artifactCollection {
+    id
     ...CollectionInfoFragment
   }
   artifact {
@@ -100,6 +101,7 @@ query ProjectArtifacts(
   project(entityName: $entity, name: $project) {
     artifactType(name: $type) {
       artifactCollection(name: $collection) {
+        id
         artifacts(
           after: $cursor
           first: $perPage
@@ -177,12 +179,14 @@ query FetchLinkedArtifacts($artifactID: ID!) {
     artifactMemberships {
       edges {
         node {
+          id
           versionIndex
           createdAt
           aliases {
             ...ArtifactAliasFragment
           }
           artifactCollection {
+            id
             ...CollectionInfoFragment
           }
         }
@@ -218,6 +222,19 @@ query ArtifactMembershipByName(
   }
 }
 
+# Resolve the same collection path the alias mutations use.
+query ArtifactAliasTarget($entity: String!, $project: String!, $collection: String!, $version: String!) {
+  project(name: $project, entityName: $entity) {
+    artifactCollection(name: $collection) {
+      id
+      artifactMembership(aliasName: $version) {
+        id
+        artifact { id }
+      }
+    }
+  }
+}
+
 # Paginates `ArtifactCollectionMembership.aliasesConnection`. Used to fetch an
 # entire membership's aliases lazily, on the first access to
 # `Artifact.aliases`, rather than fetching them with the rest of the
@@ -231,6 +248,7 @@ query ArtifactMembershipAliases(
 ) {
   project(name: $project, entityName: $entity) {
     artifactCollectionMembership(name: $name) {
+      id
       aliasesConnection(after: $cursor, first: $perPage) {
         pageInfo {
           ...PageInfoFragment
