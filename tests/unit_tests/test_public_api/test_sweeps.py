@@ -5,10 +5,11 @@ import pytest
 from wandb.apis.public.sweeps import (
     Sweep,
     _agent_heartbeat,
+    _set_sweep_state,
     _sweep_with_runs,
     _upsert_sweep,
 )
-from wandb.errors import CommError, UnsupportedError
+from wandb.errors import CommError, UnsupportedError, UsageError
 from wandb.proto import wandb_api_pb2 as apb
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk.lib.service.service_connection import WandbApiFailedError
@@ -38,6 +39,100 @@ def _make_sweep(
         },
     )
     return sweep
+
+
+@pytest.mark.parametrize(
+    "method, current, requested, returned",
+    [
+        ("pause", "RUNNING", "PAUSED", "PAUSED"),
+        ("resume", "PAUSED", "RUNNING", "RUNNING"),
+        ("resume", "FINISHED", "RUNNING", "RUNNING"),
+        ("stop", "RUNNING", "FINISHED", "STOPPING"),
+        ("cancel", "PENDING", "CANCELED", "CANCELED"),
+    ],
+)
+def test_sweep_controls(mocker, method, current, requested, returned):
+    sweep = _make_sweep(mocker)
+    sweep._attrs["state"] = "FINISHED"  # The server has a newer state.
+    execute = sweep._service_api.execute_graphql
+    execute.side_effect = [
+        {"project": {"sweep": {"id": "sweep-node-id", "state": current}}},
+        {"upsertSweep": {"sweep": {"state": returned}}},
+    ]
+
+    getattr(sweep, method)()
+
+    lookup, update = execute.call_args_list
+    assert "runs" not in lookup.args[0]
+    assert lookup.kwargs["variables"] == {
+        "entity": "entity",
+        "project": "project",
+        "sweep": "sweep-name",
+    }
+    assert "upsertSweep" in update.args[0]
+    assert update.kwargs["variables"] == {
+        "entityName": "entity",
+        "projectName": "project",
+        "id": "sweep-node-id",
+        "state": requested,
+    }
+    assert sweep.state == returned
+
+
+@pytest.mark.parametrize(
+    "method, current, message",
+    [
+        ("pause", "PENDING", "Cannot pause pending sweep"),
+        ("stop", "FINISHED", "Sweep already finished"),
+        ("cancel", "CANCELED", "Sweep already canceled"),
+    ],
+)
+def test_sweep_controls_reject_invalid_transitions(mocker, method, current, message):
+    sweep = _make_sweep(
+        mocker,
+        graphql_response={"project": {"sweep": {"id": "node-id", "state": current}}},
+    )
+    sweep._attrs["state"] = "RUNNING"
+
+    with pytest.raises(UsageError, match=message):
+        getattr(sweep, method)()
+
+    sweep._service_api.execute_graphql.assert_called_once()
+
+
+def test_sweep_control_failure_preserves_state(mocker):
+    sweep = _make_sweep(mocker)
+    sweep._attrs["state"] = "RUNNING"
+    sweep._service_api.execute_graphql.side_effect = [
+        {"project": {"sweep": {"id": "node-id", "state": "RUNNING"}}},
+        WandbApiFailedError("Permission denied"),
+    ]
+
+    with pytest.raises(CommError, match="Permission denied"):
+        sweep.cancel()
+
+    assert sweep.state == "RUNNING"
+
+
+def test_set_sweep_state_uses_api_defaults(mocker):
+    api = mocker.Mock()
+    api.settings = {"entity": "default-entity", "project": "default-project"}
+    execute = api._service_api.execute_graphql
+    execute.side_effect = [
+        {"project": {"sweep": {"id": "node-id", "state": "RUNNING"}}},
+        {"upsertSweep": {"sweep": {"state": "PAUSED"}}},
+    ]
+
+    _set_sweep_state(api, "sweep-name", "PAUSED")
+
+    lookup, update = execute.call_args_list
+    assert lookup.kwargs["variables"] == {**api.settings, "sweep": "sweep-name"}
+    assert update.kwargs["variables"] == {
+        "entityName": "default-entity",
+        "projectName": "default-project",
+        "id": "node-id",
+        "state": "PAUSED",
+    }
 
 
 def test_enqueue_run_sends_correct_mutation(mocker):
