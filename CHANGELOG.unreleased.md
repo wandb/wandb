@@ -59,3 +59,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `Artifact.download(skip_cache=True)` no longer changes where later downloads in the same process are written (@dmitryduev in https://github.com/wandb/wandb/pull/13624)
 - Artifact cache files written by wandb-core respect the umask instead of being world-writable (@dmitryduev in https://github.com/wandb/wandb/pull/13630)
 - Launch agents in secure mode reject jobs that set `resource_args.kubernetes.configFile` (@dmitryduev in https://github.com/wandb/wandb/pull/13620)
+- Setting the server address to `http://api.forge.coreweave.com` now raises an error that asks for HTTPS, as `http://api.wandb.ai` already did (@dmitryduev in https://github.com/wandb/wandb/pull/13660)
