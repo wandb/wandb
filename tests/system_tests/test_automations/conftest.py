@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, TypeAlias
 
 import wandb
 from pytest import FixtureRequest, fixture, skip
+from tests.fixtures.automation_filters import COLLECTION_NAME
 from wandb import Artifact
 from wandb._filters import FilterExpr
 from wandb.apis.public import ArtifactCollection, Organization, Project, Registry, Team
@@ -349,6 +350,11 @@ def scope(request: FixtureRequest, scope_type: ScopeType) -> ScopableWandbType:
 # ------------------------------------------------------------------------------
 # (Input) event fixtures
 @fixture
+def collection_filter() -> FilterExpr:
+    return COLLECTION_NAME.matches_regex("^my-artifact.*")
+
+
+@fixture
 def alias_filter() -> FilterExpr:
     return ArtifactEvent.alias.matches_regex("^my-artifact.*")
 
@@ -359,18 +365,18 @@ def tag_filter() -> FilterExpr:
 
 
 @fixture
-def on_create_artifact(scope, alias_filter) -> OnCreateArtifact:
-    return OnCreateArtifact(scope=scope, filter=alias_filter)
+def on_create_artifact(scope, collection_filter) -> OnCreateArtifact:
+    return OnCreateArtifact(scope=scope, filter=collection_filter)
 
 
 @fixture
-def on_link_artifact(scope, alias_filter) -> OnLinkArtifact:
-    return OnLinkArtifact(scope=scope, filter=alias_filter)
+def on_link_artifact(scope, collection_filter) -> OnLinkArtifact:
+    return OnLinkArtifact(scope=scope, filter=collection_filter)
 
 
 @fixture
-def on_unlink_artifact(scope, alias_filter) -> OnUnlinkArtifact:
-    return OnUnlinkArtifact(scope=scope, filter=alias_filter)
+def on_unlink_artifact(scope, collection_filter) -> OnUnlinkArtifact:
+    return OnUnlinkArtifact(scope=scope, filter=collection_filter)
 
 
 @fixture

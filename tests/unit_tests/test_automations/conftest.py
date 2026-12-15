@@ -46,6 +46,8 @@ from wandb.automations.automations import Automation
 from wandb.automations.events import InputEvent, OnRunState, SavedEvent
 from wandb.sdk.artifacts._generated import ArtifactCollectionFragment, RegistryFragment
 
+from tests.fixtures.automation_filters import COLLECTION_NAME, MUTATION_FILTER_FIELDS
+
 # default Hypothesis settings
 settings.register_profile("default", max_examples=100)
 settings.load_profile("default")
@@ -304,7 +306,7 @@ def on_create_artifact(scope: ScopableWandbType) -> OnCreateArtifact:
 
     return OnCreateArtifact(
         scope=scope,
-        filter=ArtifactEvent.alias.matches_regex("^prod-.*"),
+        filter=COLLECTION_NAME.matches_regex("^prod-.*"),
     )
 
 
@@ -352,13 +354,15 @@ def on_remove_collection_tag(scope: ScopableWandbType) -> OnRemoveCollectionTag:
 def on_link_artifact(scope: ScopableWandbType) -> OnLinkArtifact:
     return OnLinkArtifact(
         scope=scope,
-        filter=ArtifactEvent.alias.matches_regex("^prod-.*"),
+        filter=COLLECTION_NAME.matches_regex("^prod-.*"),
     )
 
 
 @fixture
 def on_unlink_artifact(scope: ScopableWandbType) -> OnUnlinkArtifact:
-    return OnUnlinkArtifact(scope=scope)
+    return OnUnlinkArtifact(
+        scope=scope, filter=COLLECTION_NAME.matches_regex("^prod-.*")
+    )
 
 
 @fixture
@@ -430,20 +434,8 @@ def input_event(request: FixtureRequest, event_type: EventType) -> InputEvent:
     return request.getfixturevalue(event2fixture[event_type])
 
 
-_MUTATION_EVENT_TYPES = (
-    EventType.ADD_ARTIFACT_ALIAS,
-    EventType.ADD_ARTIFACT_TAG,
-    EventType.ADD_COLLECTION_TAG,
-    EventType.LINK_ARTIFACT,
-    EventType.REMOVE_ARTIFACT_TAG,
-    EventType.REMOVE_COLLECTION_TAG,
-    EventType.CREATE_ARTIFACT,
-    EventType.UNLINK_ARTIFACT,
-)
-
-
 @fixture(
-    params=_MUTATION_EVENT_TYPES,
+    params=tuple(MUTATION_FILTER_FIELDS),
     ids=lambda x: f"mutation_event={x.value}",
 )
 def mutation_event_type(request: FixtureRequest) -> EventType:
@@ -454,7 +446,8 @@ def mutation_event_type(request: FixtureRequest) -> EventType:
 @fixture
 def saved_event(mutation_event_type: EventType) -> SavedEvent:
     """A realistic SavedEvent with a non-empty wrapped filter."""
-    wrapped_filter = {"filter": {"$or": [{"$and": [{"alias": {"$eq": "latest"}}]}]}}
+    field = str(MUTATION_FILTER_FIELDS[mutation_event_type])
+    wrapped_filter = {"filter": {"$or": [{"$and": [{field: {"$eq": "latest"}}]}]}}
     return SavedEvent(
         event_type=mutation_event_type,
         filter=json.dumps(wrapped_filter),

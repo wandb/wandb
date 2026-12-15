@@ -7,7 +7,6 @@ from pydantic import ValidationError
 from pytest import FixtureRequest, fixture, mark, raises
 from wandb.automations import (
     ActionType,
-    ArtifactEvent,
     EventType,
     NewAutomation,
     OnAddArtifactAlias,
@@ -32,6 +31,8 @@ from wandb.automations._inputs import (
 from wandb.automations.actions import InputAction
 from wandb.automations.automations import Automation
 from wandb.automations.events import InputEvent, OnRunState
+
+from tests.fixtures.automation_filters import COLLECTION_NAME, MUTATION_FILTER_FIELDS
 
 
 class TestPrepareToCreate:
@@ -85,7 +86,7 @@ class TestPrepareToCreate:
     def test_registry_scoped_artifact_event(self, registry, do_nothing):
         event = OnLinkArtifact(
             scope=registry,
-            filter=ArtifactEvent.alias == "prod",
+            filter=COLLECTION_NAME == "prod",
         )
 
         assert isinstance(event.scope, RegistryScope)
@@ -314,16 +315,17 @@ class TestPrepareToUpdate:
     ):
         """Updating an automation with a new InputEvent must preserve the event filter."""
         event_cls = self.MUTATION_EVENT_CLASSES[mutation_event_type]
+        field = MUTATION_FILTER_FIELDS[mutation_event_type]
         new_event = event_cls(
             scope=artifact_collection,
-            filter=ArtifactEvent.alias == "prod",
+            filter=field == "prod",
         )
 
         result = prepare_to_update(saved_automation, event=new_event)
         event_filter = json.loads(result.event_filter)
 
         assert event_filter != {"$and": []}
-        assert event_filter == {"$or": [{"$and": [{"alias": {"$eq": "prod"}}]}]}
+        assert event_filter == {"$or": [{"$and": [{str(field): {"$eq": "prod"}}]}]}
 
     def test_update_without_event_preserves_existing_filter(
         self,
@@ -334,7 +336,8 @@ class TestPrepareToUpdate:
         event_filter = json.loads(result.event_filter)
 
         assert event_filter != {"$and": []}
-        assert event_filter == {"$or": [{"$and": [{"alias": {"$eq": "latest"}}]}]}
+        field = str(MUTATION_FILTER_FIELDS[saved_automation.event.event_type])
+        assert event_filter == {"$or": [{"$and": [{field: {"$eq": "latest"}}]}]}
 
     def test_update_name_only_preserves_filter(
         self,
@@ -346,7 +349,8 @@ class TestPrepareToUpdate:
 
         assert result.name == "new-name"
         assert event_filter != {"$and": []}
-        assert event_filter == {"$or": [{"$and": [{"alias": {"$eq": "latest"}}]}]}
+        field = str(MUTATION_FILTER_FIELDS[saved_automation.event.event_type])
+        assert event_filter == {"$or": [{"$and": [{field: {"$eq": "latest"}}]}]}
 
     # --------------------------------------------------------------------------
     # Run-event update coverage
