@@ -6,6 +6,7 @@ import (
 
 	ces "github.com/wandb/cwevals-go"
 
+	"github.com/wandb/wandb/core/internal/evaltables/media"
 	"github.com/wandb/wandb/core/internal/runbranch"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -43,7 +44,7 @@ func Encode(
 	data *spb.EvalTableData,
 	runPath runbranch.RunPath,
 ) (*EncodedTable, error) {
-	columns, encoder, err := encodeColumns(data)
+	columns, encoder, err := encodeColumns(data, runPath)
 	if err != nil {
 		return nil, usageError{err}
 	}
@@ -69,8 +70,9 @@ func Encode(
 // before any CES request.
 func encodeColumns(
 	data *spb.EvalTableData,
+	runPath runbranch.RunPath,
 ) (ces.EvalTableColumnNewParams, *rowEncoder, error) {
-	encoder := &rowEncoder{}
+	encoder := &rowEncoder{mediaConverter: &media.Converter{RunPath: runPath}}
 
 	fields, err := encodeFields(encoder, data.GetDatasetFields())
 	if err != nil {
@@ -119,6 +121,7 @@ func encodeFields(
 		source, sourceOK := cesFieldSources[field.GetSource()]
 		valueType, valueTypeOK := cesFieldValueTypes[field.GetValueType()]
 		mediaType := field.GetWandbMediaType()
+		extensionType, isKnownMediaType := media.ExtensionType(mediaType)
 
 		switch {
 		case !sourceOK:
@@ -129,22 +132,37 @@ func encodeFields(
 			return nil, fmt.Errorf(
 				"field %q has unknown value type %v",
 				field.GetName(), field.GetValueType())
-		case mediaType != "":
+		case mediaType != "" && !isKnownMediaType:
 			return nil, fmt.Errorf(
 				"field %q has unknown media type %q",
 				field.GetName(), mediaType)
+		case mediaType != "" &&
+			field.GetValueType() != spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON:
+			return nil, fmt.Errorf(
+				"media field %q has value type %v, must be %v",
+				field.GetName(), field.GetValueType(),
+				spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_JSON)
 		case fieldKeys[key]:
 			return nil, fmt.Errorf("duplicate %s field %q", source, field.GetName())
 		}
 		fieldKeys[key] = true
 
-		params = append(params, ces.EvalTableColumnNewParamsDatasetField{
+		fieldParams := ces.EvalTableColumnNewParamsDatasetField{
 			Name:      ces.F(field.GetName()),
 			Source:    ces.F(source),
 			ValueType: ces.F(valueType),
-		})
+		}
+		if isKnownMediaType {
+			fieldParams.ExtensionType = ces.F(extensionType)
+			fieldParams.ExtensionSchemaVersion = ces.F(int64(media.SchemaVersion))
+		}
+		params = append(params, fieldParams)
 
-		column := rowColumn{name: field.GetName(), valueType: field.GetValueType()}
+		column := rowColumn{
+			name:      field.GetName(),
+			valueType: field.GetValueType(),
+			mediaType: mediaType,
+		}
 		if field.GetSource() == spb.EvalTableField_SOURCE_INPUT {
 			encoder.inputs = append(encoder.inputs, column)
 		} else {
