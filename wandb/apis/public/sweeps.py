@@ -22,9 +22,9 @@ print(f"Metrics: {best_run.summary}")
 ```
 
 Note:
-    This module is part of the W&B Public API and provides read-only access
-    to sweep data. For creating and controlling sweeps, use the wandb.sweep()
-    and wandb.agent() functions from the main wandb package.
+    Use `wandb.sweep()` to create a sweep and `wandb.agent()` to run an agent.
+    To control an existing sweep, call `pause()`, `resume()`, `stop()`, or
+    `cancel()` on the `Sweep` returned by `wandb.Api().sweep()`.
 """
 
 from __future__ import annotations
@@ -285,8 +285,7 @@ class Sweep(Attrs):
         id (str): Sweep ID
         project (str): The name of the project the sweep belongs to
         config (dict): Dictionary containing the sweep configuration
-        state (str): The state of the sweep. Can be "Finished", "Failed",
-            "Crashed", or "Running".
+        state (str): The most recent sweep state reported by the server.
         expected_run_count (int): The number of expected runs for the sweep
     """
 
@@ -343,6 +342,27 @@ class Sweep(Attrs):
             self.runs = sweep.runs
 
         return self._attrs
+
+    def pause(self) -> None:
+        """Pause scheduling new runs while allowing active runs to finish."""
+        self._set_state("PAUSED")
+
+    def resume(self) -> None:
+        """Resume scheduling runs for this sweep."""
+        self._set_state("RUNNING")
+
+    def stop(self) -> None:
+        """End the sweep after active runs finish, without starting new runs."""
+        self._set_state("FINISHED")
+
+    def cancel(self) -> None:
+        """End the sweep and request termination of active runs."""
+        self._set_state("CANCELED")
+
+    def _set_state(self, state: SweepState) -> None:
+        self._attrs["state"] = _change_sweep_state(
+            self._service_api, self.id, state, entity=self.entity, project=self.project
+        )
 
     @property
     def order(self):
@@ -1022,27 +1042,36 @@ def _agent_heartbeat(
 def _get_sweep_state(
     api: Api, sweep: str, *, entity: str | None = None, project: str | None = None
 ) -> SweepState:
+    return _fetch_sweep_state(
+        api._service_api,
+        sweep,
+        entity=entity or api.settings["entity"],
+        project=project or api.settings["project"],
+    )["state"]
+
+
+def _fetch_sweep_state(
+    service_api: ServiceApi, sweep: str, *, entity: str | None, project: str | None
+) -> dict[str, Any]:
+    """Fetch the node ID and current state without loading any sweep runs."""
     query = """
         query GetSweepState($entity: String, $project: String, $sweep: String!) {
             project(name: $project, entityName: $entity) {
                 sweep(sweepName: $sweep) {
+                    id
                     state
                 }
             }
         }
         """
-    response = api._service_api.execute_graphql(
-        query,
-        variables={
-            "sweep": sweep,
-            "entity": entity or api.settings["entity"],
-            "project": project or api.settings["project"],
-        },
+    response = service_api.execute_graphql(
+        query, variables={"sweep": sweep, "entity": entity, "project": project}
     )
-    return response["project"]["sweep"]["state"]
+    if not response["project"] or not response["project"]["sweep"]:
+        raise ValueError(f"Sweep {entity}/{project}/{sweep} not found")
+    return response["project"]["sweep"]
 
 
-@normalize_exceptions
 def _set_sweep_state(
     api: Api,
     sweep: str,
@@ -1051,8 +1080,26 @@ def _set_sweep_state(
     entity: str | None = None,
     project: str | None = None,
 ) -> None:
+    _change_sweep_state(
+        api._service_api,
+        sweep,
+        state,
+        entity=entity or api.settings["entity"],
+        project=project or api.settings["project"],
+    )
+
+
+@normalize_exceptions
+def _change_sweep_state(
+    service_api: ServiceApi,
+    sweep: str,
+    state: SweepState,
+    *,
+    entity: str | None,
+    project: str | None,
+) -> str:
     assert state in ("RUNNING", "PAUSED", "CANCELED", "FINISHED")
-    s = _sweep_with_runs(api, sweep, "{}", entity=entity, project=project)
+    s = _fetch_sweep_state(service_api, sweep, entity=entity, project=project)
     curr_state = s["state"].upper()
     if state == "PAUSED" and curr_state not in ("PAUSED", "RUNNING"):
         raise UsageError(f"Cannot pause {curr_state.lower()} sweep.")
@@ -1060,7 +1107,7 @@ def _set_sweep_state(
         raise UsageError(f"Sweep already {curr_state.lower()}.")
     mutation = """
     mutation UpsertSweep(
-        $id: ID,
+        $id: ID!,
         $state: String,
         $entityName: String,
         $projectName: String
@@ -1072,17 +1119,18 @@ def _set_sweep_state(
             projectName: $projectName
         }){
             sweep {
-                name
+                state
             }
         }
     }
     """
-    api._service_api.execute_graphql(
+    response = service_api.execute_graphql(
         mutation,
         variables={
             "id": s["id"],
             "state": state,
-            "entityName": entity or api.settings["entity"],
-            "projectName": project or api.settings["project"],
+            "entityName": entity,
+            "projectName": project,
         },
     )
+    return response["upsertSweep"]["sweep"]["state"]
