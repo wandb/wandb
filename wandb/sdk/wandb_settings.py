@@ -32,6 +32,7 @@ from wandb._pydantic import (
 from wandb.errors import UsageError
 from wandb.proto import wandb_settings_pb2
 from wandb.sdk.lib import deprecation, settings_file, urls
+from wandb.sdk.system_metrics import MetricSelector
 
 from .lib import filesystem, ipython
 from .lib.run_moment import RunMoment
@@ -73,6 +74,8 @@ _DEEP_COPY_SETTINGS = (
     "x_stats_open_metrics_http_headers",
     "x_stats_disk_paths",
     "x_stats_gpu_device_ids",
+    "x_stats_keep",
+    "x_stats_drop",
 )
 """Settings that must be deep-copied when cloning a Settings instance.
 
@@ -1074,11 +1077,30 @@ class Settings(BaseModel, validate_assignment=True):
     in development and release-candidate versions, off in releases.
     """
 
+    x_stats_keep: Sequence[MetricSelector] = ("*",)
+    """System metrics to record for this run, before applying `x_stats_drop`.
+
+    A selector is a field path (`host.network.sent_bytes`), a group
+    (`host.network`), an OpenTelemetry name (`hw.gpu.utilization`), or a
+    dotted prefix ending in `.*` (`com.nvidia.*`). Prefixes match both paths
+    and names. Use `wandb.sdk.system_metrics.matching_metrics` to expand a regex.
+
+    By default `*` keeps everything. An empty list keeps nothing. Selection
+    only affects what the run records. To stop sampling, use `x_disable_stats`.
+    In the environment or a settings file, separate selectors with commas.
+    """
+
+    x_stats_drop: Sequence[MetricSelector] = ()
+    """Remove these system metrics from the selection made by `x_stats_keep`.
+
+    A drop always wins, regardless of order or specificity. For example,
+    `x_stats_drop=["host.network"]` omits all network readings.
+    """
+
     x_stats_typed: bool = True
     """Store the typed form of each system metrics sample in the transaction log.
 
-    The typed sample is stored next to the legacy items, which are always
-    written.
+    Selected measurements without a legacy key are only stored in this form.
     """
 
     x_sync: bool = False
@@ -1515,6 +1537,28 @@ class Settings(BaseModel, validate_assignment=True):
     def validate_x_stats_coreweave_metadata_base_url(cls, value):
         urls.validate_url(value)
         return value.rstrip("/")
+
+    @field_validator("x_stats_keep", "x_stats_drop", mode="wrap")
+    @classmethod
+    def validate_stats_selectors(cls, value, handler):
+        if isinstance(value, str):
+            value = tuple(s.strip() for s in value.split(",")) if value.strip() else ()
+        try:
+            return tuple(handler(value))
+        except ValidationError as exc:
+            # Avoid listing hundreds of literals for a single misspelling.
+            from difflib import get_close_matches
+            from typing import get_args
+
+            error = exc.errors()[0]
+            token = error["input"]
+            if error["type"] != "literal_error" or not isinstance(token, str):
+                raise
+            matches = get_close_matches(token, get_args(MetricSelector), n=1)
+            hint = f" Did you mean {matches[0]!r}?" if matches else ""
+            raise ValueError(
+                f"Unknown system metric selector {token!r}.{hint}"
+            ) from None
 
     @field_validator("x_stats_gpu_device_ids", mode="before")
     @classmethod

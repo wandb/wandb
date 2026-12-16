@@ -16,6 +16,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Added
 
+- Choose which system metrics a run records with `wandb.Settings(x_stats_keep=..., x_stats_drop=...)`. Keep defaults to `["*"]` and drop defaults to `[]`. For example, `x_stats_drop=["host.network"]` omits network readings even when keep selects them (@dmitryduev in https://github.com/wandb/wandb/pull/13674, https://github.com/wandb/wandb/pull/13675, https://github.com/wandb/wandb/pull/13676)
 - The `Settings.clone()` method for safely deep-copying `wandb.Settings`. It can also be cloned with `copy.deepcopy()` (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - The `run.summary.items()` method, which returns all (key, value) pairs of a run's summary. Use `dict(run.summary.items())` to copy the summary, because `dict(run.summary)` runs in quadratic time (@dmitryduev in https://github.com/wandb/wandb/pull/13546)
 - `wandb.Video` accepts an `audio` argument, a `wandb.Audio` that becomes the audio track of the logged video (@geoffhardy in https://github.com/wandb/wandb/pull/13522)
