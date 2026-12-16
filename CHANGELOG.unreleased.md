@@ -43,6 +43,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 - Corrected the `OnLinkArtifact` example to remove an unsupported alias filter (@matthoare117-wandb in https://github.com/wandb/wandb/pull/13661)
 - `Run.scan_history()` no longer returns the same step twice when part of a run's history is archived (@jstack-wandb in https://github.com/wandb/wandb/pull/13636)
+- Fixed `wandb sync` failing when a run was interrupted during shutdown and its `.wandb` file contained two exit records (@dmitryduev in https://github.com/wandb/wandb/pull/13691)
 - System metrics timestamps no longer shift by the time it took to collect the sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
 - Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - `wandb.Settings` now preserves its previous values when an assignment conflicts with an existing `resume`, `resume_from`, or `fork_from` setting (@dmitryduev in https://github.com/wandb/wandb/pull/13611)

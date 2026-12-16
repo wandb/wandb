@@ -138,7 +138,7 @@ func (r *RunReader) ProcessTransactionLog(ctx context.Context) (err error) {
 	// is updated to failed. This can happen when syncing a partially-written
 	// transaction log.
 	defer func() {
-		exitErr := r.sendExitIfNotSeen(ctx)
+		exitErr := r.sendExitIfNotSeen(ctx, nil)
 		err = FirstSyncError(r.logger, err, exitErr)
 	}()
 
@@ -161,11 +161,7 @@ func (r *RunReader) ProcessTransactionLog(ctx context.Context) (err error) {
 			r.parseAndAddWork(record)
 
 		case record.GetExit() != nil:
-			r.seenExit = true
-
-			// Block until the Exit is processed.
-			_, err := r.parseAndDoRequest(ctx, "sync-run-exit", record)
-			if err != nil {
+			if err := r.sendExitIfNotSeen(ctx, record); err != nil {
 				return err
 			}
 
@@ -184,24 +180,34 @@ func (r *RunReader) ProcessTransactionLog(ctx context.Context) (err error) {
 	}
 }
 
-// sendExitIfNotSeen creates and waits for an exit record if one wasn't seen.
-func (r *RunReader) sendExitIfNotSeen(ctx context.Context) error {
+// sendExitIfNotSeen sends the first exit and waits for it to finish.
+// Teardown can write a second exit if the client was interrupted during
+// finish. The sender only responds to the first one.
+//
+// Pass nil at the end of the log to supply a missing exit.
+func (r *RunReader) sendExitIfNotSeen(
+	ctx context.Context,
+	record *spb.Record,
+) error {
 	if r.seenExit {
 		return nil
 	}
+	r.seenExit = true
 
-	r.logger.Warn(
-		"runsync: no exit record encountered, using exit code 1 (failed)",
-	)
-
-	_, err := r.parseAndDoRequest(ctx, "sync-run-exit",
-		&spb.Record{
+	if record == nil {
+		r.logger.Warn(
+			"runsync: no exit record encountered, using exit code 1 (failed)",
+		)
+		record = &spb.Record{
 			RecordType: &spb.Record_Exit{
 				Exit: &spb.RunExitRecord{
 					ExitCode: 1,
 				},
 			},
-		})
+		}
+	}
+
+	_, err := r.parseAndDoRequest(ctx, "sync-run-exit", record)
 	return err
 }
 

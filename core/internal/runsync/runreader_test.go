@@ -187,6 +187,18 @@ func Test_TurnsAllRecordsIntoWork(t *testing.T) {
 		x.FakeRunWork.AllWorkImpls())
 }
 
+func Test_OnlySyncsFirstExit(t *testing.T) {
+	x := setup(t, exitRecord(3), exitRecord(0))
+	x.FakeRunWork.QueueResponse(&spb.ServerResponse{})
+	exitWork := &testWork{}
+	x.MockRecordParser.EXPECT().Parse(isExitRecord(3)).Return(exitWork)
+
+	err := x.RunReader.ProcessTransactionLog(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, []runwork.WorkImpl{exitWork}, x.FakeRunWork.AllWorkImpls())
+}
+
 func Test_CreatesExitRecordIfNotSeen(t *testing.T) {
 	x := setup(t, &spb.Record{Num: 1})
 	x.FakeRunWork.QueueResponse(&spb.ServerResponse{}) // for the exit record
