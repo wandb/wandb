@@ -28,6 +28,7 @@ jobs:
         run: |
           cargo update --manifest-path parquet-rust-wrapper/Cargo.toml
           cargo update --manifest-path symon/Cargo.toml
+          cargo update --manifest-path experimental/rust-sdk/Cargo.toml
 
       - name: Create pull request
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8
@@ -36,7 +37,8 @@ jobs:
           delete-branch: true
           title: "chore(deps): update rust dependencies"
           body: >
-            Updates `parquet-rust-wrapper/Cargo.lock` and `symon/Cargo.lock`
+            Updates `parquet-rust-wrapper/Cargo.lock`, `symon/Cargo.lock`
+            and `experimental/rust-sdk/Cargo.lock`
             to the latest dependency versions allowed by their `Cargo.toml`
             requirements, preferring versions compatible with the release
             Rust toolchain.
