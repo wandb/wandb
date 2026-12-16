@@ -177,22 +177,18 @@ type updateArtifactManifestAttrs = gql.UpdateArtifactManifestUpdateArtifactManif
 type serverFileResponse struct {
 	name            string
 	birthArtifactID string
+	uploadUrl       *string
+	uploadHeaders   []string
 
-	// artifactID is the artifact the upload URLs were requested for. It
-	// differs from birthArtifactID when an earlier version of the artifact
-	// has a file with the same content.
+	// artifactID is the artifact version being saved. The server signs new
+	// part URLs only for an artifact that is still pending, which this one
+	// is and the one of birthArtifactID may not be.
 	artifactID string
-
-	uploadUrl     *string
-	uploadHeaders []string
 
 	// Used only for multipart uploads.
 	uploadID            string
 	storagePath         *string
 	multipartUploadInfo multipartUploadInfo
-
-	// receivedAt is when the server returned the upload URLs.
-	receivedAt time.Time
 }
 
 type uploadResult struct {
@@ -604,7 +600,6 @@ func (as *ArtifactSaver) batchFileDataRetriever(
 		errorChan <- fmt.Errorf("requesting upload URLs failed: %v", err)
 		return
 	}
-	receivedAt := time.Now()
 	batchDetails := response.CreateArtifactFiles.Files.Edges
 	if len(batch) != len(batchDetails) {
 		errorChan <- fmt.Errorf("expected %v upload URLs, got %v", len(batch), len(batchDetails))
@@ -618,7 +613,6 @@ func (as *ArtifactSaver) batchFileDataRetriever(
 			uploadUrl:       edge.Node.UploadUrl,
 			uploadHeaders:   edge.Node.UploadHeaders,
 			storagePath:     edge.Node.StoragePath,
-			receivedAt:      receivedAt,
 		}
 		if edge.Node.UploadMultipartUrls != nil {
 			resp.uploadID = edge.Node.UploadMultipartUrls.UploadID
@@ -663,50 +657,35 @@ func newUploadTask(
 	}
 }
 
-// multipartURLRefresher returns the refresher for a multipart upload, or nil
-// if the server cannot sign new part URLs.
-//
-// It is a method so that uploadMultipart stays under the gocognit limit.
-func (as *ArtifactSaver) multipartURLRefresher(
+// multipartPartURLRefresher returns a function that asks the server for a
+// new upload URL for one part of a multipart upload, or nil if the server
+// cannot sign new part URLs for the file.
+func (as *ArtifactSaver) multipartPartURLRefresher(
 	fileInfo serverFileResponse,
-	partData []gql.UploadPartsInput,
-) *multipartURLRefresher {
-	if !as.serverRefreshesMultipartUploadURLs {
+	part gql.UploadPartsInput,
+) func() (string, error) {
+	if !as.serverRefreshesMultipartUploadURLs || fileInfo.storagePath == nil {
 		return nil
 	}
-	return newMultipartURLRefresher(as.ctx, as.graphqlClient, as.logger, fileInfo, partData)
-}
 
-// addMultipartPartTask queues the upload of the part at index.
-//
-// With a refresher, the part takes its URL from the refresher when it starts
-// and is retried with a new URL if storage rejects it. description names
-// the part in the progress display and firstTry is the operation of its
-// first upload.
-func (as *ArtifactSaver) addMultipartPartTask(
-	task *filetransfer.DefaultUploadTask,
-	refresher *multipartURLRefresher,
-	index int,
-	description string,
-	firstTry *wboperation.WandbOperation,
-) {
-	if refresher == nil {
-		as.fileTransferManager.AddTask(task)
-		return
+	return func() (string, error) {
+		response, err := gql.RefreshArtifactMultipartUploadURLs(
+			as.ctx, as.graphqlClient,
+			fileInfo.artifactID, *fileInfo.storagePath, fileInfo.uploadID,
+			[]gql.UploadPartsInput{part},
+		)
+		if err != nil {
+			return "", err
+		}
+
+		payload := response.GetRefreshArtifactMultipartUploadURLs()
+		if payload == nil ||
+			len(payload.UploadUrlParts) != 1 ||
+			payload.UploadUrlParts[0].UploadUrl == "" {
+			return "", errors.New("server did not return one upload URL")
+		}
+		return payload.UploadUrlParts[0].UploadUrl, nil
 	}
-
-	as.fileTransferManager.AddTask(&multipartPartTask{
-		upload:    task,
-		refresher: refresher,
-		index:     index,
-		retryContext: func() (context.Context, func()) {
-			// The part is shown once: the retry takes the place of the
-			// first try, which has ended.
-			firstTry.Finish()
-			retry := wboperation.Get(as.ctx).Subtask(description)
-			return retry.Context(as.ctx), retry.Finish
-		},
-	})
 }
 
 func (as *ArtifactSaver) uploadMultipart(
@@ -734,19 +713,18 @@ func (as *ArtifactSaver) uploadMultipart(
 	// Record start time for network upload phase
 	uploadStartTime := time.Now()
 
-	refresher := as.multipartURLRefresher(fileInfo, partData)
-
 	partInfo := fileInfo.multipartUploadInfo
 	for i, part := range partInfo {
-		description := fmt.Sprintf(
-			"%s (%d/%d)",
-			fileInfo.name, i+1, len(partInfo),
-		)
-		suboperation := wboperation.Get(as.ctx).Subtask(description)
+		suboperation := wboperation.Get(as.ctx).Subtask(
+			fmt.Sprintf(
+				"%s (%d/%d)",
+				fileInfo.name, i+1, len(partInfo),
+			))
 		// Headers are set per-part below, so none are passed here.
 		task := newUploadTask(fileInfo, path, nil)
 		task.Context = suboperation.Context(as.ctx)
 		task.Url = part.UploadUrl
+		task.RefreshURL = as.multipartPartURLRefresher(fileInfo, partData[i])
 		task.Offset = int64(i) * chunkSize
 		remainingSize := statInfo.Size() - task.Offset
 		task.Size = min(remainingSize, chunkSize)
@@ -765,7 +743,7 @@ func (as *ArtifactSaver) uploadMultipart(
 			wg.Done()
 		}
 		wg.Add(1)
-		as.addMultipartPartTask(task, refresher, i, description, suboperation)
+		as.fileTransferManager.AddTask(task)
 	}
 
 	go func() {

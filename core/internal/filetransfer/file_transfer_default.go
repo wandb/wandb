@@ -1,7 +1,6 @@
 package filetransfer
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -76,85 +75,92 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 		return err
 	}
 
-	req, err := retryablehttp.NewRequest(http.MethodPut, task.Url, requestBody)
+	resp, err := ft.put(task, task.Url, requestBody)
 	if err != nil {
 		return err
 	}
-	maps.Copy(req.Header, task.Headers)
-	if task.Context != nil {
-		req = req.WithContext(task.Context)
-	}
-	resp, err := ft.client.Do(req)
-	if err != nil {
-		return err
+	if task.RefreshURL != nil && mayBeExpiredURL(resp.StatusCode) {
+		resp, err = ft.putWithNewURL(task, requestBody, resp)
+		if err != nil {
+			return err
+		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return newUploadHTTPError(resp)
+		// Try to read the body to know the detail error message
+		return attachErrorResponseBody(
+			"file transfer: upload: failed to upload: status: "+resp.Status,
+			resp,
+		)
 	}
 	task.Response = resp
 
 	return nil
 }
 
-// UploadHTTPError is the error of an upload that the server answered with a
-// status outside 2xx.
-type UploadHTTPError struct {
-	// StatusCode is the HTTP status code of the response.
-	StatusCode int
-
-	// Status is the HTTP status line of the response, like "403 Forbidden".
-	Status string
-
-	// Body is the first 1024 bytes of the response body.
-	Body []byte
-
-	// BodyErr is the error from reading the response body, if any.
-	BodyErr error
-}
-
-// newUploadHTTPError reads the first 1024 bytes of the response body
-// and closes it.
-func newUploadHTTPError(resp *http.Response) *UploadHTTPError {
-	body, err := readErrorResponseBody(resp)
-	return &UploadHTTPError{
-		StatusCode: resp.StatusCode,
-		Status:     resp.Status,
-		Body:       body,
-		BodyErr:    err,
+// put sends the body of the task to the URL with a PUT request.
+func (ft *DefaultFileTransfer) put(
+	task *DefaultUploadTask,
+	uploadURL string,
+	body io.Reader,
+) (*http.Response, error) {
+	req, err := retryablehttp.NewRequest(http.MethodPut, uploadURL, body)
+	if err != nil {
+		return nil, err
 	}
+	maps.Copy(req.Header, task.Headers)
+	if task.Context != nil {
+		req = req.WithContext(task.Context)
+	}
+	return ft.client.Do(req)
 }
 
-func (e *UploadHTTPError) Error() string {
-	return formatErrorResponseBody(
-		"file transfer: upload: failed to upload: status: "+e.Status,
-		e.Body,
-		e.BodyErr,
+// mayBeExpiredURL reports whether the status is one that storage returns
+// for an expired upload URL.
+//
+// Storage returns the same statuses for other errors, such as a wrong MD5.
+func mayBeExpiredURL(statusCode int) bool {
+	return statusCode == http.StatusBadRequest ||
+		statusCode == http.StatusUnauthorized ||
+		statusCode == http.StatusForbidden
+}
+
+// putWithNewURL sends the body again after the task's URL was rejected,
+// this time to a URL from task.RefreshURL.
+//
+// rejected is the response to the first request.
+func (ft *DefaultFileTransfer) putWithNewURL(
+	task *DefaultUploadTask,
+	body io.Reader,
+	rejected *http.Response,
+) (*http.Response, error) {
+	rejection := attachErrorResponseBody(
+		"file transfer: upload: failed to upload: status: "+rejected.Status,
+		rejected,
 	)
-}
+	ft.logger.Warn(
+		"file transfer: upload rejected, retrying with a new URL",
+		"path", task.Path,
+		"error", rejection,
+	)
 
-// readErrorResponseBody returns the first 1024 bytes of the response body
-// and closes it.
-func readErrorResponseBody(resp *http.Response) ([]byte, error) {
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
-	resp.Body.Close()
-	return body, err
-}
-
-// formatErrorResponseBody returns the error prefix followed by the response
-// body, or by the error from reading it.
-func formatErrorResponseBody(errPrefix string, body []byte, bodyErr error) string {
-	if bodyErr != nil {
-		return fmt.Sprintf("%s: error reading body: %s", errPrefix, bodyErr)
+	newURL, err := task.RefreshURL()
+	if err != nil {
+		return nil, fmt.Errorf("getting a new URL after %v: %w", rejection, err)
 	}
-	return fmt.Sprintf("%s: body: %s", errPrefix, string(body))
+	return ft.put(task, newURL, body)
 }
 
 // attachErrorResponseBody returns an error with the error prefix and
 // the first 1024 bytes of the response body. It closes the response
 // body after reading the first 1024 bytes.
 func attachErrorResponseBody(errPrefix string, resp *http.Response) error {
-	body, err := readErrorResponseBody(resp)
-	return errors.New(formatErrorResponseBody(errPrefix, body, err))
+	// Only read first 1024 bytes of error message
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	resp.Body.Close()
+	if err != nil {
+		return fmt.Errorf("%s: error reading body: %s", errPrefix, err)
+	}
+	return fmt.Errorf("%s: body: %s", errPrefix, string(body))
 }
 
 // Download implements FileTransfer.Download

@@ -3,12 +3,14 @@ package filetransfer_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/hashicorp/go-retryablehttp"
@@ -359,27 +361,137 @@ func TestDefaultFileTransfer_UploadConnectionClosed(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestDefaultFileTransfer_UploadErrorHasStatusAndBody(t *testing.T) {
-	path := writeTempFile(t, []byte("test data"))
-	errorBody := "<Error><Code>ExpiredToken</Code></Error>"
-	testURL := runServer(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(errorBody))
+// refreshTestServer is a server that rejects uploads to /first with the
+// given status and accepts uploads to any other path.
+//
+// Returns the server's URL and a function that returns the requests it got.
+func refreshTestServer(
+	t *testing.T,
+	rejectStatus int,
+) (string, func() []*http.Request) {
+	t.Helper()
+
+	var mu sync.Mutex
+	var requests []*http.Request
+	url := runServer(t, func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		mu.Lock()
+		requests = append(requests, r)
+		mu.Unlock()
+
+		if r.URL.Path == "/first" {
+			w.WriteHeader(rejectStatus)
+			_, _ = w.Write([]byte("rejected"))
+		}
 	})
+	return url, func() []*http.Request {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]*http.Request(nil), requests...)
+	}
+}
+
+func TestDefaultFileTransfer_UploadRetriesRejectedUploadWithNewURL(t *testing.T) {
+	for _, status := range []int{
+		http.StatusBadRequest,
+		http.StatusUnauthorized,
+		http.StatusForbidden,
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			path := writeTempFile(t, []byte("some test data here"))
+			testURL, requests := refreshTestServer(t, status)
+			refreshes := 0
+			task := &filetransfer.DefaultUploadTask{
+				Path:    path,
+				Url:     testURL + "/first",
+				Offset:  5,
+				Size:    9,
+				Headers: http.Header{"X-Test": {"value"}},
+				RefreshURL: func() (string, error) {
+					refreshes++
+					return testURL + "/second", nil
+				},
+			}
+
+			err := newFileTransfer(t).Upload(task)
+
+			require.NoError(t, err)
+			assert.Equal(t, 1, refreshes)
+			assert.Equal(t, http.StatusOK, task.Response.StatusCode)
+			require.Len(t, requests(), 2)
+			for i, wantPath := range []string{"/first", "/second"} {
+				request := requests()[i]
+				body, _ := io.ReadAll(request.Body)
+				assert.Equal(t, wantPath, request.URL.Path)
+				assert.Equal(t, "test data", string(body))
+				assert.EqualValues(t, 9, request.ContentLength)
+				assert.Equal(t, "value", request.Header.Get("X-Test"))
+			}
+		})
+	}
+}
+
+func TestDefaultFileTransfer_UploadGetsOneNewURL(t *testing.T) {
+	path := writeTempFile(t, []byte("test data"))
+	testURL, requests := refreshTestServer(t, http.StatusForbidden)
+	refreshes := 0
 
 	err := newFileTransfer(t).Upload(&filetransfer.DefaultUploadTask{
 		Path: path,
-		Url:  testURL,
+		Url:  testURL + "/first",
+		RefreshURL: func() (string, error) {
+			refreshes++
+			return testURL + "/first", nil
+		},
 	})
 
-	var httpErr *filetransfer.UploadHTTPError
-	require.ErrorAs(t, err, &httpErr)
-	assert.Equal(t, http.StatusForbidden, httpErr.StatusCode)
-	assert.Equal(t, errorBody, string(httpErr.Body))
-	assert.NoError(t, httpErr.BodyErr)
-	assert.Equal(t,
-		"file transfer: upload: failed to upload: status: 403 Forbidden: body: "+errorBody,
-		err.Error())
+	assert.EqualError(t, err,
+		"file transfer: upload: failed to upload: status: 403 Forbidden: body: rejected")
+	assert.Equal(t, 1, refreshes)
+	assert.Len(t, requests(), 2)
+}
+
+func TestDefaultFileTransfer_UploadFailsWhenRefreshURLFails(t *testing.T) {
+	path := writeTempFile(t, []byte("test data"))
+	testURL, requests := refreshTestServer(t, http.StatusForbidden)
+	refreshErr := errors.New("refresh failed")
+
+	err := newFileTransfer(t).Upload(&filetransfer.DefaultUploadTask{
+		Path:       path,
+		Url:        testURL + "/first",
+		RefreshURL: func() (string, error) { return "", refreshErr },
+	})
+
+	assert.ErrorIs(t, err, refreshErr)
+	assert.ErrorContains(t, err, "403 Forbidden: body: rejected")
+	assert.Len(t, requests(), 1)
+}
+
+func TestDefaultFileTransfer_UploadGetsNoNewURLForOtherStatuses(t *testing.T) {
+	for _, status := range []int{
+		http.StatusNotFound,
+		http.StatusRequestEntityTooLarge,
+		http.StatusNotImplemented,
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			path := writeTempFile(t, []byte("test data"))
+			testURL, requests := refreshTestServer(t, status)
+
+			err := newFileTransfer(t).Upload(&filetransfer.DefaultUploadTask{
+				Path: path,
+				Url:  testURL + "/first",
+				RefreshURL: func() (string, error) {
+					t.Error("RefreshURL was called")
+					return "", nil
+				},
+			})
+
+			assert.ErrorContains(t, err, http.StatusText(status))
+			assert.Len(t, requests(), 1)
+		})
+	}
 }
 
 func TestDefaultFileTransfer_UploadContextCancelled(t *testing.T) {
