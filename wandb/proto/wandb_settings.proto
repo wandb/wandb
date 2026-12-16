@@ -187,6 +187,12 @@ message Settings {
   // Whether history records include JSON values. Defaults to true when absent.
   google.protobuf.BoolValue x_history_value_encoding_json = 216;
 
+  // Whether to delete local media after a successful file transfer.
+  //
+  // Applies to SDK NOW files marked delete_after_upload. It has no effect in
+  // offline mode.
+  google.protobuf.BoolValue delete_media_after_upload = 213;
+
   // Maximum number of retries for file upload/download operations.
   google.protobuf.Int32Value x_file_transfer_retry_max = 150;
   // Initial wait in-between file upload/download retries.

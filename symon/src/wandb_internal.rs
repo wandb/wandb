@@ -2255,6 +2255,9 @@ pub struct FilesItem {
     /// What kind of file it is.
     #[prost(enumeration = "files_item::FileType", tag = "3")]
     pub r#type: i32,
+    /// Core may discard the run-local file after a successful transfer.
+    #[prost(bool, tag = "4")]
+    pub delete_after_upload: bool,
 }
 /// Nested message and enum types in `FilesItem`.
 pub mod files_item {
