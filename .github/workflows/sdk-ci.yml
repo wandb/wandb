@@ -93,6 +93,7 @@ jobs:
           workspaces: |
             parquet-rust-wrapper
             symon
+            experimental/rust-sdk
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test parquet-rust-wrapper
         working-directory: parquet-rust-wrapper
@@ -102,6 +103,18 @@ jobs:
         run: |
           cargo test --verbose
           cargo check --features build-proto --bin build_proto
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          # Keep in sync with RUST_TOOLCHAIN in release-sdk.yml.
+          toolchain: "1.88.0"
+          components: rustfmt, clippy
+      - name: Test and package the experimental Rust SDK
+        working-directory: experimental/rust-sdk
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
+          cargo package --locked
 
   code-check:
     name: Code checks
@@ -132,6 +145,7 @@ jobs:
           workspaces: |
             parquet-rust-wrapper
             symon
+            experimental/rust-sdk
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check generated files
         run: |
