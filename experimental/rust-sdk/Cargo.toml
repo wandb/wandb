@@ -12,19 +12,31 @@ include = ["src/**", "examples/basic/main.rs", "tests/**", "tools/build_proto.rs
 keywords = ["machine-learning", "experiment-tracking", "mlops", "wandb"]
 categories = ["development-tools", "science"]
 
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+browser-login = ["dep:base64", "dep:form_urlencoded", "dep:httparse", "dep:sha2", "dep:subtle", "dep:ureq"]
+
 [dependencies]
+base64 = { version = "0.23", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
+form_urlencoded = { version = "1.2", optional = true }
 fs2 = "0.4"
 http = "1"
+httparse = { version = "1", optional = true }
 percent-encoding = "2.3"
 prost = "0.14"
 prost-types = "0.14"
 rand = "0.9"
 serde_json = "1.0"
+sha2 = { version = "0.10", optional = true }
+subtle = { version = "2.6", optional = true }
 tempfile = "3.10"
 thiserror = "2.0"
 tracing = "0.1"
+ureq = { version = "3.5", default-features = false, features = ["rustls"], optional = true }
 
 [dev-dependencies]
 prost-build = "0.14"
