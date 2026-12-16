@@ -100,10 +100,6 @@ type treeNode[T any] struct {
 	Value T
 }
 
-func (t treeData[T]) Child(key string) IterNode[T] {
-	return t[key]
-}
-
 func (t treeData[T]) Children() iter.Seq2[string, IterNode[T]] {
 	return func(yield func(string, IterNode[T]) bool) {
 		for key, node := range t {
@@ -132,6 +128,8 @@ func New[T any]() *PathTree[T] {
 }
 
 // Iter returns an iterator over the tree.
+//
+// The tree must not be modified while the iterator is in use.
 func (pt *PathTree[T]) Iter() Iter[T] {
 	return pt.tree
 }

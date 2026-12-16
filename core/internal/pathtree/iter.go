@@ -5,8 +5,13 @@ import (
 )
 
 // Iter is an iterator over a PathTree.
+//
+// An iterator should be consumed quickly. The behavior of an iterator is
+// undefined if any underlying tree is modified.
+//
+// Iterators are not concurrency-aware and may only be used in one goroutine.
 type Iter[T any] interface {
-	Child(key string) IterNode[T]
+	// Children iterates over all children of the tree.
 	Children() iter.Seq2[string, IterNode[T]]
 }
 
