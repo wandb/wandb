@@ -48,7 +48,7 @@ from .lib.deprecation import UNSET, DoNotSet, warn_and_record_deprecation
 from .mailbox import wait_with_progress
 from .wandb_helper import parse_config
 from .wandb_run import Run, TeardownHook, TeardownStage
-from .wandb_settings import CandidateSettings, Settings
+from .wandb_settings import PartialSettings, Settings
 
 if TYPE_CHECKING:
     from .interface.interface import InterfaceBase
@@ -182,7 +182,7 @@ class _WandbInit:
     def _logger(self) -> wandb_setup.Logger:
         return self._wl._get_logger()
 
-    def maybe_login(self, init_settings: CandidateSettings) -> None:
+    def maybe_login(self, init_settings: PartialSettings) -> None:
         """Log in if we are not creating an offline or disabled run.
 
         This may change the W&B singleton settings.
@@ -281,7 +281,7 @@ class _WandbInit:
 
     def make_run_settings(
         self,
-        init_settings: CandidateSettings,
+        init_settings: PartialSettings,
     ) -> tuple[Settings, _PrinterCallback]:
         """Returns the run's settings and any warnings.
 
@@ -1042,7 +1042,7 @@ def _attach(
         raise UsageError(f"Unable to attach to run {attach_id}") from e
 
     settings = _wl.settings._resolve(
-        CandidateSettings(
+        PartialSettings(
             run_id=attach_id,
             x_start_time=attach_settings.x_start_time.value,
             mode=attach_settings.mode.value,
@@ -1400,9 +1400,9 @@ def init(  # noqa: C901
     init_telemetry = telemetry.TelemetryRecord()
 
     if isinstance(settings, Settings):
-        init_settings = CandidateSettings(**settings._overrides())
+        init_settings = PartialSettings(**settings._overrides())
     else:
-        init_settings = CandidateSettings(**(settings or {}))
+        init_settings = PartialSettings(**(settings or {}))
 
     # Explicit function arguments take precedence over settings
     if job_type is not None:

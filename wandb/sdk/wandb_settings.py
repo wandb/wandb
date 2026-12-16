@@ -481,9 +481,6 @@ class Settings(BaseModel, validate_assignment=True):
     resume: Literal["allow", "must", "never", "auto"] | None = None
     """Specifies the resume behavior for the run.
 
-    Omit this setting to inherit it. Explicitly setting `resume=None` on
-    `wandb.Settings` clears an inherited resume policy.
-
     Options:
     - "must": Resumes from an existing run with the same ID. If no such run exists,
        it will result in failure.
@@ -2137,7 +2134,7 @@ class Settings(BaseModel, validate_assignment=True):
         <!-- lazydoc-ignore -->
         """
         if settings:
-            self.update_from_settings(CandidateSettings(**_filter_overrides(settings)))
+            self.update_from_settings(PartialSettings(**_filter_overrides(settings)))
 
     def update_from_settings(self, settings: Settings) -> None:
         """Update settings from another instance of `Settings`.
@@ -2160,7 +2157,7 @@ class Settings(BaseModel, validate_assignment=True):
         """Validate the complete snapshot, including defaults fixed at setup."""
         updates = overrides._overrides() if overrides else {}
         # model_copy preserves model_fields_set but doesn't validate. With
-        # revalidate_instances="always", even a CandidateSettings is checked.
+        # revalidate_instances="always", even a PartialSettings is checked.
         return Settings.model_validate(self.model_copy(update=updates))
 
     # Helper methods.
@@ -2385,7 +2382,7 @@ class Settings(BaseModel, validate_assignment=True):
         self.program_relpath = program
 
 
-class CandidateSettings(Settings):
+class PartialSettings(Settings):
     """Parsed defaults or overrides that a later source may still change.
 
     Use `_resolve` to produce a checked Settings before starting a run or
@@ -2396,8 +2393,7 @@ class CandidateSettings(Settings):
 
 
 def _filter_overrides(values: dict[str, Any]) -> dict[str, Any]:
-    # resume=False normalizes to None, but still overrides inherited resume.
-    return {k: v for k, v in values.items() if v is not None or k == "resume"}
+    return {k: v for k, v in values.items() if v is not None}
 
 
 def _parse_system_settings(

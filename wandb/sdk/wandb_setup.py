@@ -42,7 +42,7 @@ from .lib import config_util, identity
 if TYPE_CHECKING:
     from wandb.sdk import wandb_run
     from wandb.sdk.lib.service.service_connection import ServiceConnection
-    from wandb.sdk.wandb_settings import CandidateSettings, Settings
+    from wandb.sdk.wandb_settings import PartialSettings, Settings
 
 
 class _EarlyLogger:
@@ -193,7 +193,7 @@ class _WandbSetup:
         *,
         system_settings_path: str | None,
         disable_sagemaker: bool,
-    ) -> CandidateSettings:
+    ) -> PartialSettings:
         """Load settings from environment variables, config files, etc.
 
         Args:
@@ -203,9 +203,9 @@ class _WandbSetup:
             disable_sagemaker: If true, skips modifying settings based on
                 SageMaker.
         """
-        from wandb.sdk.wandb_settings import CandidateSettings
+        from wandb.sdk.wandb_settings import PartialSettings
 
-        settings = CandidateSettings()
+        settings = PartialSettings()
 
         # the pid of the process to monitor for system stats
         pid = os.getpid()

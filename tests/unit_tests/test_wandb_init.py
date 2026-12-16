@@ -43,17 +43,20 @@ def test_init_keyword_overrides_conflicting_settings_dict():
         assert run.settings.fork_from.run == "parent"
 
 
-def test_init_clears_inherited_resume_without_changing_defaults(monkeypatch, tmp_path):
+@pytest.mark.parametrize("resume", [False, None])
+def test_init_preserves_inherited_resume(monkeypatch, tmp_path, resume):
     (tmp_path / "settings").write_text("[default]\nresume = allow\n")
     monkeypatch.setenv("WANDB_CONFIG_DIR", str(tmp_path))
-    monkeypatch.setenv("WANDB_FORK_FROM", "parent?_step=10")
 
-    with wandb.init(mode="disabled", resume=False) as run:
-        assert run.settings.resume is None
-        assert run.settings.fork_from.run == "parent"
+    with wandb.init(mode="disabled", resume=resume) as run:
+        assert run.settings.resume == "allow"
 
     with pytest.raises(ValueError, match="mutually exclusive"):
-        wandb.init(mode="disabled")
+        wandb.init(
+            mode="disabled",
+            settings=wandb.Settings(resume=resume),
+            fork_from="parent?_step=10",
+        )
 
 
 def test_no_root_dir_access__uses_temp_dir(tmp_path, monkeypatch):
