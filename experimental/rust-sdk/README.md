@@ -1,5 +1,145 @@
 # W&B Rust SDK (experimental)
 
-This synchronous preview logs JSON metrics, config and summary values to online and offline runs. The API may change. It requires Rust 1.88 and a separate `wandb-core` executable on `PATH` or at `WANDB_CORE_PATH`.
+Track a training run from Rust with [Weights & Biases](https://wandb.ai). This **experimental, synchronous SDK** implements a small subset of the Python SDK. The public API and the protocol used to talk to `wandb-core` may change between releases.
 
-From this directory, run `WANDB_MODE=offline cargo run --example basic` to try the SDK without an account. Set `WANDB_API_KEY` for an online run.
+| Supported | Outside this preview |
+| --- | --- |
+| Online runs, offline logs and multiple runs per session | Resume, fork, shared and disabled modes |
+| JSON metrics, one history row per call | Custom steps, partial rows, images, tables and other media |
+| Initial config, config updates, summary updates and readback | Artifacts, sweeps and queries for past runs |
+| API keys, identity federation, saved sessions and opt-in browser login | Notebook prompts and process-wide login state |
+| Run IDs, names, tags, links and exit codes | Automatic system metrics, console capture and code snapshots |
+
+## Install
+
+Use Rust 1.88 or newer. The crate includes the protocol bindings and builds without Python or `protoc`. Your program needs a **separate `wandb-core` executable** at runtime. Put it on `PATH` or set `WANDB_CORE_PATH` to the executable. The client starts it locally and connects over a Unix domain socket on Unix or loopback TCP on Windows.
+
+Pin the crate and core versions together. For a stable release, use the Python wheel with the same version number as the crate. For the initial development preview, use this tested pairing in a virtual environment.
+
+```sh
+cargo new wandb-demo
+cd wandb-demo
+cargo add wandb@=0.31.4-dev.1
+python -m pip install 'wandb==0.31.3'
+export WANDB_CORE_PATH="$(python -c 'from wandb.util import get_core_path; print(get_core_path())')"
+```
+
+To try an unpublished checkout, use `cargo add wandb --path /path/to/wandb/experimental/rust-sdk` in place of the versioned command. See the [contributor guide](https://github.com/wandb/wandb/blob/main/experimental/rust-sdk/DEVELOPMENT.md) to build a matching core from source.
+
+## Log a run offline
+
+Save this as `src/main.rs` and run `cargo run`. Offline mode needs no account.
+
+```no_run
+use wandb::{Mode, Settings, json};
+
+fn main() -> wandb::Result<()> {
+    let run = wandb::init(Settings {
+        mode: Some(Mode::Offline),
+        config: Some(json!({"learning_rate": 0.001})),
+        ..Settings::for_project("rust-demo")
+    })?;
+
+    run.update_config(json!({"batch_size": 64}))?;
+    for epoch in 1..=3 {
+        run.log(json!({"epoch": epoch, "loss": 1.0 / f64::from(epoch)}))?;
+    }
+    run.update_summary(json!({"best_accuracy": 0.94}))?;
+    println!("Summary: {}", run.summary()?);
+    println!("Run directory: {}", run.sync_dir().display());
+    run.finish()
+}
+```
+
+Each `log` call takes a JSON object. Core assigns the step and updates the summary with the latest metric values. The client adds a Unix timestamp in seconds unless you supply `_timestamp`. Use finite numbers because `json!` converts NaN and infinities to JSON null. Config and summary updates also take JSON objects.
+
+Runs are stored under `WANDB_DIR/wandb` (default `./wandb`). To upload an offline run later, sign in with the W&B CLI and run `wandb sync <run-directory>` using the printed path.
+
+## Connect to W&B
+
+Remove the explicit `mode` from the example and set `WANDB_MODE=online` (the default). `wandb::init` never prompts. It returns an error if online credentials are missing. `run.url()` returns the online link or `None` offline.
+
+Explicit fields in `Settings` override environment variables. You can set `WANDB_PROJECT`, `WANDB_ENTITY`, `WANDB_NAME`, `WANDB_RUN_ID` and comma-separated `WANDB_TAGS`. For a dedicated or self-managed server, set `WANDB_BASE_URL` to its trusted API endpoint. The default is `https://api.forge.coreweave.com`. Authentication requires HTTPS except for local tests on `127.0.0.1` or `[::1]`.
+
+The SDK checks credentials in this order.
+
+1. Set either `Settings::api_key` or `Settings::identity_token_file` for a specific run.
+2. For unattended jobs, provide either `WANDB_API_KEY` or `WANDB_IDENTITY_TOKEN_FILE` through your secret manager. Supplying both at the same level is an error.
+3. The SDK reads the matching machine entry from `NETRC`, `~/.netrc` or `~/_netrc`. The port must match. For the new cloud endpoint it also checks the legacy `api.wandb.ai` entry. Catch-all passwords are ignored.
+4. It checks the global W&B settings file in `WANDB_CONFIG_DIR` (default `~/.config/wandb`) for a key matching the server. A project checkout cannot redirect this lookup.
+5. It reuses a saved browser login for the same API URL. Core refreshes expired tokens.
+
+For identity federation, point the identity token file at a readable JWT. Core exchanges it and caches access tokens in `WANDB_CREDENTIALS_FILE` (default `~/.config/wandb/credentials.json`). Keep the source JWT and the cache in separate files. Browser logins use a separate section of that cache. Keep credential files private and use absolute paths.
+
+Use `settings.has_credentials()?` to check locally. To verify credentials before a run, use `session.authenticate(&settings)?` on an existing session or `wandb::login(&mut settings, Default::default())?`. The latter returns `Some(default_entity)` on success or `None` offline or when credentials are absent. Failed verification returns an error.
+
+### Prompt in a terminal
+
+The following example offers account creation, sign-in or offline logging when no credentials are configured. The key is hidden during input. Pass the same settings to `init` to use the selection.
+
+```no_run
+use std::time::Duration;
+use wandb::{LoginOptions, LoginPrompt, Settings};
+
+fn main() -> wandb::Result<()> {
+    let mut settings = Settings::for_project("rust-demo");
+    wandb::login(&mut settings, LoginOptions {
+        prompt: LoginPrompt::IfMissing,
+        timeout: Some(Duration::from_secs(120)),
+        ..Default::default()
+    })?;
+    let run = wandb::init(settings)?;
+    run.finish()
+}
+```
+
+Use `LoginPrompt::Always` to sign in again and `force: true` to offer only an existing account. A timeout or cancellation returns an error. The default `LoginPrompt::Never` works without a terminal. Set `save: true` to write a verified explicit or pasted API key to netrc. The SDK leaves environment keys in the environment and refuses unsafe file updates. Offline mode skips login entirely.
+
+### Sign in with a local browser
+
+Enable the optional `browser-login` feature and use a server that supports W&B browser sign-in. This flow opens a temporary loopback listener, uses PKCE and writes a refreshable login to the credentials file. Remove higher-priority keys or identity tokens first. Only the initial browser sign-in needs the feature.
+
+```no_run
+# #[cfg(feature = "browser-login")]
+# fn main() -> wandb::Result<()> {
+let settings = wandb::Settings::for_project("rust-demo");
+wandb::login_with_browser(&settings, |url| {
+    eprintln!("Open this URL in a browser on this machine: {url}");
+    Ok(())
+})?;
+wandb::init(settings)?.finish()?;
+# Ok(())
+# }
+# #[cfg(not(feature = "browser-login"))]
+# fn main() {}
+```
+
+The callback must return immediately. Show the consent URL only to the person signing in. The SDK waits up to five minutes for the local browser redirect. Use an API key or identity federation for remote workers.
+
+## Share a service across runs
+
+`wandb::init` starts a service for one run. Reuse a `Session` to avoid starting a process for each trial. Each run has independent settings and its own connection. Leave `WANDB_RUN_ID` unset to generate a fresh ID per trial.
+
+```no_run
+use wandb::{Session, Settings, json};
+
+fn main() -> wandb::Result<()> {
+    let session = Session::new()?;
+    for seed in [1, 2] {
+        let run = session.init_run(Settings {
+            run_name: Some(format!("trial-{seed}")),
+            config: Some(json!({"seed": seed})),
+            ..Settings::for_project("rust-demo")
+        })?;
+        run.log(json!({"score": 0.9}))?;
+        run.finish()?;
+    }
+    Ok(())
+}
+```
+
+## Completion and errors
+
+- Calls block the current thread. In an async program, use a blocking worker.
+- A successful `log` means the client wrote to the local socket. Call `finish()` to wait for core to flush, or `finish_with_exit_code(1)` for a failed job. Dropping a run attempts a failed exit and waits briefly for core. Cleanup can block, and errors during drop are only logged.
+- `finish` reports connection failures and timeouts. Core can report completion even if the server rejected an individual upload. Check `logs/debug-internal.log` in the run directory if data is missing.
