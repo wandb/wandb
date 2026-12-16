@@ -1193,15 +1193,12 @@ class Settings(BaseModel, validate_assignment=True):
         """
         urls.validate_url(value)
         value = urls.normalize_forge_base_url(value)
-        # wandb.ai-specific checks
         if re.match(r".*wandb\.ai[^\.]*$", value) and "api." not in value:
             # user might guess app.wandb.ai or wandb.ai is the default cloud server
             raise ValueError(
                 f"{value} is not a valid server address,"
                 f" did you mean {urls.DEFAULT_BASE_URL}?"
             )
-        elif re.match(r".*wandb\.ai[^\.]*$", value) and not value.startswith("https"):
-            raise ValueError(f"http is not secure, please use {urls.DEFAULT_BASE_URL}")
         return value.rstrip("/")
 
     @field_validator("code_dir", mode="before")

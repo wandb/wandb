@@ -28,7 +28,8 @@ type wrappedRoundTripper struct {
 func (rt wrappedRoundTripper) RoundTrip(
 	req *http.Request,
 ) (*http.Response, error) {
-	resp, err := rt.fn(req)
+	// Clone because a RoundTripper must not modify its request, and wrappers do.
+	resp, err := rt.fn(req.Clone(req.Context()))
 
 	// Unwrap url.Error, since http.Client.Do() will wrap this in a url.Error.
 	//
