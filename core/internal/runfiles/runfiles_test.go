@@ -67,6 +67,14 @@ func rel(t *testing.T, path string) paths.RelativePath {
 	return *relPath
 }
 
+func cleanupNow(path string) *spb.FilesRecord {
+	return &spb.FilesRecord{Files: []*spb.FilesItem{{
+		Path:              path,
+		Policy:            spb.FilesItem_NOW,
+		DeleteAfterUpload: true,
+	}}}
+}
+
 func TestUploader(t *testing.T) {
 	var fakeFileStream *filestreamtest.FakeFileStream
 	var fakeFileTransfer *filetransfertest.FakeFileTransferManager
@@ -88,6 +96,7 @@ func TestUploader(t *testing.T) {
 
 	// The _offline mode to set on Settings.
 	var isOffline bool
+	var deleteAfterUpload bool
 
 	// Resets test objects and runs a given test.
 	runTest := func(
@@ -100,6 +109,7 @@ func TestUploader(t *testing.T) {
 		syncDir = t.TempDir()
 		ignoreGlobs = []string{}
 		isOffline = false
+		deleteAfterUpload = false
 		configure()
 
 		fakeFileStream = filestreamtest.NewFakeFileStream()
@@ -112,9 +122,10 @@ func TestUploader(t *testing.T) {
 		fakeFileWatcher = watchertest.NewFakeWatcher()
 
 		settings := settings.From(&spb.Settings{
-			SyncDir:     &wrapperspb.StringValue{Value: syncDir},
-			IgnoreGlobs: &spb.ListStringValue{Value: ignoreGlobs},
-			XOffline:    &wrapperspb.BoolValue{Value: isOffline},
+			SyncDir:                &wrapperspb.StringValue{Value: syncDir},
+			IgnoreGlobs:            &spb.ListStringValue{Value: ignoreGlobs},
+			XOffline:               &wrapperspb.BoolValue{Value: isOffline},
+			DeleteMediaAfterUpload: wrapperspb.Bool(deleteAfterUpload),
 		})
 		filesDir = settings.GetFilesDir()
 
@@ -131,6 +142,246 @@ func TestUploader(t *testing.T) {
 
 		t.Run(name, test)
 	}
+
+	const name = "media/image.png"
+	publishUntilURLRequested := func() chan struct{} {
+		requested, release := make(chan struct{}), make(chan struct{})
+		mockGQLClient.StubMatchOnce(gomock.Cond(func(any) bool {
+			close(requested)
+			<-release
+			return true
+		}), `{"createRunFiles":{"files":[{"name":"media/image.png","uploadUrl":"url"}]}}`)
+		uploader.Process(cleanupNow(name))
+		<-requested
+		return release
+	}
+
+	runTest("republishing the same media while a URL is pending uploads it once",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, name)
+			writeEmptyFile(t, path)
+			release := publishUntilURLRequested()
+			uploader.Process(cleanupNow(name))
+			close(release)
+			uploader.Finish()
+
+			assert.Len(t, mockGQLClient.AllRequests(), 1)
+			assert.Len(t, fakeFileTransfer.Tasks(), 1)
+			assert.NoFileExists(t, path)
+		})
+
+	runTest("older transfer keeps the file while a newer URL is pending",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, name)
+			writeEmptyFile(t, path)
+			fakeFileTransfer.ShouldCompleteImmediately = false
+			stubCreateRunFilesOneFile(mockGQLClient, name)
+			uploader.Process(cleanupNow(name))
+			uploader.(UploaderTesting).FlushSchedulingForTest()
+			require.Len(t, fakeFileTransfer.Tasks(), 1)
+
+			// Leave the file unchanged so only the pending publication prevents deletion.
+			release := publishUntilURLRequested()
+			fakeFileTransfer.Tasks()[0].Complete(nil)
+			assert.FileExists(t, path)
+			close(release)
+
+			uploader.(UploaderTesting).FlushSchedulingForTest()
+			require.Len(t, fakeFileTransfer.Tasks(), 2)
+			fakeFileTransfer.Tasks()[1].Complete(nil)
+			uploader.Finish()
+			assert.NoFileExists(t, path)
+		})
+
+	runTest("KeepLocal prevents media deletion while an upload URL is pending",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, name)
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+			require.NoError(t, os.WriteFile(path, []byte("image"), 0o600))
+
+			release := publishUntilURLRequested()
+			uploader.KeepLocal(rel(t, name))
+			close(release)
+			uploader.(UploaderTesting).FlushSchedulingForTest()
+			require.Len(t, fakeFileTransfer.Tasks(), 1)
+			require.FileExists(t, path)
+
+			// Retained files don't need a second transfer for unchanged content.
+			stubCreateRunFilesOneFile(mockGQLClient, name)
+			uploader.Process(cleanupNow(name))
+			uploader.Finish()
+			assert.Len(t, fakeFileTransfer.Tasks(), 1)
+			assert.FileExists(t, path)
+		})
+
+	runTest("after a batch URL request fails, only the file published again uploads",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			const other = "media/other.png"
+			writeEmptyFile(t, filepath.Join(filesDir, name))
+			writeEmptyFile(t, filepath.Join(filesDir, other))
+			requested, release := make(chan struct{}), make(chan struct{})
+			mockGQLClient.StubMatchWithError(gomock.Cond(func(any) bool {
+				close(requested)
+				<-release
+				return true
+			}), os.ErrPermission)
+			stubCreateRunFilesOneFile(mockGQLClient, name)
+
+			record := cleanupNow(name)
+			record.Files = append(record.Files, cleanupNow(other).Files...)
+			uploader.Process(record)
+			<-requested
+			uploader.Process(cleanupNow(name))
+			uploader.Process(cleanupNow(name))
+			close(release)
+			uploader.Finish()
+
+			assert.Len(t, mockGQLClient.AllRequests(), 2)
+			assert.Len(t, fakeFileTransfer.Tasks(), 1)
+			assert.NoFileExists(t, filepath.Join(filesDir, name))
+			assert.FileExists(t, filepath.Join(filesDir, other))
+		})
+
+	runTest("a missing file still uploads if recreated and republished before its batch finishes",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, name)
+			writeEmptyFile(t, filepath.Join(filesDir, "other.txt"))
+			record := cleanupNow(name)
+			record.Files = append(record.Files, &spb.FilesItem{Path: "other.txt"})
+			requested, release := make(chan struct{}), make(chan struct{})
+			mockGQLClient.StubMatchOnce(gomock.Cond(func(any) bool {
+				close(requested)
+				<-release
+				return true
+			}), `{"createRunFiles":{"files":[{"name":"other.txt","uploadUrl":"url"}]}}`)
+			stubCreateRunFilesOneFile(mockGQLClient, name)
+
+			uploader.Process(record)
+			<-requested
+			writeEmptyFile(t, path)
+			uploader.Process(cleanupNow(name))
+			close(release)
+			uploader.Finish()
+
+			assert.Len(t, fakeFileTransfer.Tasks(), 2)
+			assert.NoFileExists(t, path)
+		})
+
+	runTest("a failed upload keeps the media until the queued retry succeeds",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, name)
+			writeEmptyFile(t, path)
+			fakeFileTransfer.ShouldCompleteImmediately = false
+			for range 2 {
+				stubCreateRunFilesOneFile(mockGQLClient, name)
+				uploader.Process(cleanupNow(name))
+				uploader.(UploaderTesting).FlushSchedulingForTest()
+			}
+			require.Len(t, fakeFileTransfer.Tasks(), 1)
+			first := fakeFileTransfer.Tasks()[0].(*filetransfer.DefaultUploadTask)
+			first.SetError(os.ErrPermission)
+			first.Complete(nil)
+			require.FileExists(t, path)
+			require.Len(t, fakeFileTransfer.Tasks(), 2)
+			fakeFileTransfer.Tasks()[1].Complete(nil)
+			uploader.Finish()
+			assert.NoFileExists(t, path)
+		})
+
+	for _, kind := range []string{"file", "symlink target"} {
+		runTest("cleanup preserves an atomically replaced "+kind,
+			func() { deleteAfterUpload = true },
+			func(t *testing.T) {
+				path := filepath.Join(filesDir, name)
+				target := path
+				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+				if kind == "symlink target" {
+					target = filepath.Join(t.TempDir(), filepath.Base(name))
+					require.NoError(t, os.Symlink(target, path))
+				}
+				require.NoError(t, os.WriteFile(target, []byte("old"), 0o600))
+				fakeFileTransfer.ShouldCompleteImmediately = false
+				stubCreateRunFilesOneFile(mockGQLClient, name)
+				uploader.Process(cleanupNow(name))
+				uploader.(UploaderTesting).FlushSchedulingForTest()
+				require.Len(t, fakeFileTransfer.Tasks(), 1)
+
+				require.NoError(t, os.WriteFile(target+".tmp", []byte("new"), 0o600))
+				require.NoError(t, os.Rename(target+".tmp", target))
+				fakeFileTransfer.Tasks()[0].Complete(nil)
+				uploader.Finish()
+
+				body, err := os.ReadFile(path)
+				require.NoError(t, err)
+				assert.Equal(t, "new", string(body))
+			})
+	}
+
+	runTest("NOW file cleanup keeps media needed by a symlink queued for END upload",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			writeEmptyFile(t, filepath.Join(filesDir, name))
+			link := filepath.Join(filesDir, "saved.png")
+			require.NoError(t, os.Symlink(filepath.FromSlash(name), link))
+			uploader.Process(&spb.FilesRecord{Files: []*spb.FilesItem{{
+				Path: "saved.png", Policy: spb.FilesItem_END,
+			}}})
+
+			stubCreateRunFilesOneFile(mockGQLClient, name)
+			uploader.Process(cleanupNow(name))
+			uploader.(UploaderTesting).FlushSchedulingForTest()
+			stubCreateRunFilesOneFile(mockGQLClient, "saved.png")
+			uploader.UploadRemaining()
+			uploader.Finish()
+
+			require.Len(t, fakeFileTransfer.Tasks(), 2)
+			task := fakeFileTransfer.Tasks()[1].(*filetransfer.DefaultUploadTask)
+			assert.Equal(t, link, task.Path)
+			assert.FileExists(t, task.Path)
+		})
+
+	runTest("cleanup excludes non-media files and directory symlinks",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			writeEmptyFile(t, filepath.Join(filesDir, "output.log"))
+			require.NoError(t, os.Mkdir(filepath.Join(filesDir, "media"), 0o755))
+			require.NoError(t, os.Symlink("..", filepath.Join(filesDir, "media", "alias")))
+			for _, path := range []string{"output.log", "media/alias/output.log"} {
+				stubCreateRunFilesOneFile(mockGQLClient, path)
+				uploader.Process(cleanupNow(path))
+				uploader.(UploaderTesting).FlushSchedulingForTest()
+			}
+			uploader.Finish()
+
+			assert.Len(t, fakeFileTransfer.Tasks(), 2)
+			assert.FileExists(t, filepath.Join(filesDir, "output.log"))
+		})
+
+	runTest("KeepLocal protects a differently cased alias",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, name)
+			writeEmptyFile(t, path)
+			const alias = "media/IMAGE.PNG"
+			_, err := os.Stat(filepath.Join(filesDir, alias))
+			if os.IsNotExist(err) {
+				t.Skip("case-sensitive filesystem")
+			}
+			require.NoError(t, err)
+			uploader.KeepLocal(rel(t, alias))
+			stubCreateRunFilesOneFile(mockGQLClient, name)
+			uploader.Process(cleanupNow(name))
+			uploader.Finish()
+
+			assert.Len(t, fakeFileTransfer.Tasks(), 1)
+			assert.FileExists(t, path)
+		})
 
 	policiesUploadImmediately := []spb.FilesItem_PolicyType{
 		spb.FilesItem_NOW,
