@@ -42,7 +42,13 @@ fn runs_are_independent_and_outlive_the_session_handle() -> wandb::Result<()> {
     assert!(std::fs::metadata(log)?.len() > 7);
 
     assert_eq!(second.summary()?["loss"], 0.4);
-    second.finish_with_exit_code(1)
+    let log = second.sync_dir().join("logs/debug-internal.log");
+    second.finish_with_exit_code(1)?;
+    // The last run also shuts down the service. If teardown overtakes
+    // stream removal, core sends this run a second exit.
+    let log = std::fs::read_to_string(log)?;
+    assert!(!log.contains("already got exit"));
+    Ok(())
 }
 
 #[test]
