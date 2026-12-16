@@ -669,16 +669,19 @@ func bindLeetHistoryFlags(fs *flag.FlagSet, opts *leetOptions) {
 			" e.g. _runtime. Rows without a finite value for it are left out.")
 	fs.IntVar(&q.Bins, "bins", 0,
 		"Aggregate each metric into this many equal-width bins over its x range"+
-			" instead of returning rows.")
+			" instead of returning rows. For a W&B URL the server chooses the bin edges,"+
+			" so about this many bins come back, each with x0 and x1 the first and last"+
+			" x it observed.")
 	fs.Func("min-step", "First _step to include.", setInt64(&q.MinStep))
 	fs.Func("max-step", "Last _step to include.", setInt64(&q.MaxStep))
-	fs.IntVar(&q.Last, "last", 0, "Return only the last N rows.")
+	fs.IntVar(&q.Last, "last", 0,
+		"Return only the last N rows, or for a W&B URL the rows of the last N steps.")
 	fs.IntVar(&q.Limit, "limit", 0, "Rows per call (default 100).")
 	fs.StringVar(&q.After, "after", "",
 		"The next_cursor of a previous call, to continue after the rows it returned.")
 	fs.BoolVar(&q.Follow, "follow", false,
 		"Keep printing new rows as the run writes them, one JSON object per poll,"+
-			" until it exits.")
+			" until it exits. Local runs only.")
 	fs.DurationVar(&q.IdleTimeout, "idle-timeout", leet.RunCrashTimeout,
 		"With --follow, stop once the run's file has gone this long without"+
 			" a write. 0 waits forever.")
@@ -919,7 +922,7 @@ func runLeetRuns(opts *leetOptions, _ *observability.CoreLogger) int {
 
 func runLeetHistory(opts *leetOptions, _ *observability.CoreLogger) int {
 	if opts.remoteRun != nil {
-		return queryExit(leet.ErrRemoteNotAvailable)
+		return queryExit(leet.QueryRemoteHistory(opts.remoteRun, opts.history, os.Stdout))
 	}
 	return queryExit(
 		leet.QueryHistory(opts.wandbDir, opts.runFile, opts.run, opts.history, os.Stdout))

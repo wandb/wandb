@@ -420,8 +420,7 @@ func (s *historyScan) envelope(warnings []string) (map[string]any, error) {
 		return nil, err
 	}
 
-	keys := slices.AppendSeq(make([]string, 0, len(s.axes)), maps.Keys(s.axes))
-	slices.Sort(keys)
+	keys := sortedKeys(s.axes)
 	skipped := make(map[string]any)
 	for key := range s.nonNumeric {
 		if _, ok := s.axes[key]; !ok {

@@ -295,7 +295,8 @@ def runs(
     type=int,
     default=None,
     metavar="N",
-    help="Aggregate each metric into N equal-width bins instead of returning rows.",
+    help="Aggregate each metric into N equal-width bins instead of returning rows."
+    " For a URL the server chooses the bin edges and returns about N bins.",
 )
 @click.option(
     "--min-step", type=int, default=None, metavar="N", help="First _step to include."
@@ -304,7 +305,11 @@ def runs(
     "--max-step", type=int, default=None, metavar="N", help="Last _step to include."
 )
 @click.option(
-    "--last", type=int, default=None, metavar="N", help="Return only the last N rows."
+    "--last",
+    type=int,
+    default=None,
+    metavar="N",
+    help="Return only the last N rows, or for a URL the rows of the last N steps.",
 )
 @click.option(
     "--limit",
@@ -323,7 +328,8 @@ def runs(
     "--follow",
     "-f",
     is_flag=True,
-    help="Keep printing new rows as the run writes them, one JSON object per poll.",
+    help="Keep printing new rows as the run writes them, one JSON object per poll."
+    " Local runs only.",
 )
 @click.option(
     "--idle-timeout",
@@ -361,10 +367,11 @@ def history(
         wandb leet history --keys train/loss --min-step 4000 --max-step 4400
         wandb leet history --keys train/loss --last 50 --follow
         wandb leet history ./wandb --run sim-unstable-L32 --keys 'eval/*'
+        wandb leet history --keys loss https://wandb.ai/<entity>/<project>/runs/<run-id>
 
-    PATH can be a .wandb file, a run directory containing one, or a
-    wandb directory. If PATH is not provided, the configured wandb
-    directory is used.
+    PATH can be a .wandb file, a run directory containing one, a wandb
+    directory, or the URL of a W&B run to read it from the server. If PATH
+    is not provided, the configured wandb directory is used.
     """  # noqa: D301 -- the \b escape is click's marker to not rewrap Examples.
     launch_query(
         "history",
@@ -853,7 +860,7 @@ def launch_query(
     """
     env = None
     if path is not None and path.startswith(("https://", "http://")):
-        if command in ("history", "system"):
+        if command == "system":
             _fatal(f"`wandb leet {command}` requires a local .wandb file.")
         source_args, env = _remote_query_source(path, flags)
     else:
