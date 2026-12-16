@@ -13,7 +13,7 @@ import traceback
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 from urllib.parse import quote, unquote
 
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int32Value, StringValue
@@ -94,6 +94,7 @@ so a Callable can't be deep-copied.
 """
 
 _BRANCHING_SETTINGS = ("fork_from", "resume", "resume_from")
+_OFFLINE_MODES = ("offline", "dryrun")
 
 
 class Settings(BaseModel, validate_assignment=True):
@@ -139,6 +140,7 @@ class Settings(BaseModel, validate_assignment=True):
         use_attribute_docstrings=True,  # for field descriptions
         revalidate_instances="always",
     )
+    _defer_dependencies: ClassVar[bool] = False
 
     # Public settings.
 
@@ -478,6 +480,9 @@ class Settings(BaseModel, validate_assignment=True):
 
     resume: Literal["allow", "must", "never", "auto"] | None = None
     """Specifies the resume behavior for the run.
+
+    Omit this setting to inherit it. Explicitly setting `resume=None` on
+    `wandb.Settings` clears an inherited resume policy.
 
     Options:
     - "must": Resumes from an existing run with the same ID. If no such run exists,
@@ -1130,35 +1135,58 @@ class Settings(BaseModel, validate_assignment=True):
                 new_values[key] = values[key]
         return new_values
 
-    @field_validator(*_BRANCHING_SETTINGS, mode="after")
+    # Check both ends of each dependency: construction sees only earlier
+    # fields, and assignment validates only the field being changed.
+    @field_validator(*_BRANCHING_SETTINGS, "run_id", mode="after")
     @classmethod
-    def validate_mutual_exclusion_of_branching_args(
+    def validate_branching_settings(
         cls, value: RunMoment | str | None, info: ValidationInfo
     ) -> RunMoment | str | None:
-        """Reject conflicting branch settings before committing a field assignment.
+        """Reject conflicting branch settings before committing an assignment.
 
         <!-- lazydoc-ignore -->
         """
-        if value is not None and any(
-            info.data.get(field) is not None
-            for field in _BRANCHING_SETTINGS
-            if field != info.field_name
-        ):
+        if cls._defer_dependencies or value is None:
+            return value
+
+        fields = {**info.data, info.field_name: value}
+        if sum(fields.get(k) is not None for k in _BRANCHING_SETTINGS) > 1:
             raise ValueError(
                 "`fork_from`, `resume`, or `resume_from` are mutually exclusive. "
                 "Please specify only one of them."
             )
+
+        run_id = fields.get("run_id")
+        fork = fields.get("fork_from")
+        rewind = fields.get("resume_from")
+        if fork and run_id == fork.run:
+            raise ValueError(
+                "Provided `run_id` is the same as the run to `fork_from`. "
+                "Please provide a different `run_id` or remove the `run_id` argument. "
+                "If you want to rewind the current run, please use `resume_from` instead."
+            )
+        if rewind and run_id is not None and run_id != rewind.run:
+            raise ValueError(
+                "Both `run_id` and `resume_from` have been specified with different ids."
+            )
         return value
 
-    @model_validator(mode="after")
-    def validate_skip_transaction_log(self):
+    @field_validator("mode", "x_skip_transaction_log", mode="after")
+    @classmethod
+    def validate_skip_transaction_log(
+        cls, value: str | bool, info: ValidationInfo
+    ) -> str | bool:
         """Validate x_skip_transaction_log.
 
         <!-- lazydoc-ignore -->
         """
-        if self._offline and self.x_skip_transaction_log:
+        if cls._defer_dependencies:
+            return value
+        fields = {**info.data, info.field_name: value}
+        offline = fields.get("mode") in _OFFLINE_MODES
+        if offline and fields.get("x_skip_transaction_log"):
             raise ValueError("Cannot skip transaction log in offline mode")
-        return self
+        return value
 
     # Field validators.
     @field_validator("anonymous", mode="after")
@@ -1303,29 +1331,6 @@ class Settings(BaseModel, validate_assignment=True):
             return str(value)
         return value
 
-    @field_validator("fork_from", mode="before")
-    @classmethod
-    def validate_fork_from(cls, value, values) -> RunMoment | None:
-        """Validate the fork_from field.
-
-        <!-- lazydoc-ignore -->
-        """
-        run_moment = cls._runmoment_preprocessor(value)
-
-        values = values.data
-
-        if (
-            run_moment
-            and values.get("run_id") is not None
-            and values.get("run_id") == run_moment.run
-        ):
-            raise ValueError(
-                "Provided `run_id` is the same as the run to `fork_from`. "
-                "Please provide a different `run_id` or remove the `run_id` argument. "
-                "If you want to rewind the current run, please use `resume_from` instead."
-            )
-        return run_moment
-
     @field_validator("http_proxy", mode="after")
     @classmethod
     def validate_http_proxy(cls, value):
@@ -1428,27 +1433,6 @@ class Settings(BaseModel, validate_assignment=True):
         if value is True:
             return "auto"
         return value
-
-    @field_validator("resume_from", mode="before")
-    @classmethod
-    def validate_resume_from(cls, value, values) -> RunMoment | None:
-        """Validate the resume_from field.
-
-        <!-- lazydoc-ignore -->
-        """
-        run_moment = cls._runmoment_preprocessor(value)
-
-        values = values.data
-
-        if (
-            run_moment
-            and values.get("run_id") is not None
-            and values.get("run_id") != run_moment.run
-        ):
-            raise ValueError(
-                "Both `run_id` and `resume_from` have been specified with different ids."
-            )
-        return run_moment
 
     @field_validator("root_dir", mode="before")
     @classmethod
@@ -1728,7 +1712,7 @@ class Settings(BaseModel, validate_assignment=True):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def _offline(self) -> bool:
-        return self.mode in ("offline", "dryrun")
+        return self.mode in _OFFLINE_MODES
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -2040,6 +2024,7 @@ class Settings(BaseModel, validate_assignment=True):
             env.USER_EMAIL: "email",
         }
 
+        overrides = {}
         for setting, value in environ.items():
             if not setting.startswith(env_prefix):
                 continue
@@ -2058,10 +2043,9 @@ class Settings(BaseModel, validate_assignment=True):
             if key in ("ignore_globs", "run_tags"):
                 value = value.split(",")
 
-            if value is None:
-                continue
+            overrides[key] = value
 
-            setattr(self, key, value)
+        self.update_from_dict(overrides)
 
     def update_from_system_environment(self):
         """Update settings from the system environment.
@@ -2152,18 +2136,32 @@ class Settings(BaseModel, validate_assignment=True):
 
         <!-- lazydoc-ignore -->
         """
-        for key, value in dict(settings).items():
-            if value is not None:
-                setattr(self, key, value)
+        if settings:
+            self.update_from_settings(CandidateSettings(**_filter_overrides(settings)))
 
     def update_from_settings(self, settings: Settings) -> None:
         """Update settings from another instance of `Settings`.
 
         <!-- lazydoc-ignore -->
         """
-        d = {field: getattr(settings, field) for field in settings.model_fields_set}
-        if d:
-            self.update_from_dict(d)
+        updates = settings._overrides()
+        if not updates:
+            return
+        candidate = type(self).model_validate(self.model_copy(update=updates))
+        # Replaying assignments would validate intermediate combinations again.
+        self.__dict__.update({k: getattr(candidate, k) for k in updates})
+        self.model_fields_set.update(updates)
+
+    def _overrides(self) -> dict[str, Any]:
+        # model_dump() would convert RunMoment values to dictionaries.
+        return _filter_overrides({k: getattr(self, k) for k in self.model_fields_set})
+
+    def _resolve(self, overrides: Settings | None) -> Settings:
+        """Validate the complete snapshot, including defaults fixed at setup."""
+        updates = overrides._overrides() if overrides else {}
+        # model_copy preserves model_fields_set but doesn't validate. With
+        # revalidate_instances="always", even a CandidateSettings is checked.
+        return Settings.model_validate(self.model_copy(update=updates))
 
     # Helper methods.
 
@@ -2328,6 +2326,7 @@ class Settings(BaseModel, validate_assignment=True):
 
         return f"{self.app_url}/{quote(self.entity or '')}/{quote(self.project or '')}"
 
+    @field_validator("fork_from", "resume_from", mode="before")
     @staticmethod
     def _runmoment_preprocessor(
         val: RunMoment | str | None,
@@ -2384,6 +2383,21 @@ class Settings(BaseModel, validate_assignment=True):
             os.path.join(self.x_jupyter_root, program)
         )
         self.program_relpath = program
+
+
+class CandidateSettings(Settings):
+    """Parsed defaults or overrides that a later source may still change.
+
+    Use `_resolve` to produce a checked Settings before starting a run or
+    returning from an explicit wandb.setup().
+    """
+
+    _defer_dependencies = True
+
+
+def _filter_overrides(values: dict[str, Any]) -> dict[str, Any]:
+    # resume=False normalizes to None, but still overrides inherited resume.
+    return {k: v for k, v in values.items() if v is not None or k == "resume"}
 
 
 def _parse_system_settings(

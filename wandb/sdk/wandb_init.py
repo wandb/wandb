@@ -48,7 +48,7 @@ from .lib.deprecation import UNSET, DoNotSet, warn_and_record_deprecation
 from .mailbox import wait_with_progress
 from .wandb_helper import parse_config
 from .wandb_run import Run, TeardownHook, TeardownStage
-from .wandb_settings import Settings
+from .wandb_settings import CandidateSettings, Settings
 
 if TYPE_CHECKING:
     from .interface.interface import InterfaceBase
@@ -182,7 +182,7 @@ class _WandbInit:
     def _logger(self) -> wandb_setup.Logger:
         return self._wl._get_logger()
 
-    def maybe_login(self, init_settings: Settings) -> None:
+    def maybe_login(self, init_settings: CandidateSettings) -> None:
         """Log in if we are not creating an offline or disabled run.
 
         This may change the W&B singleton settings.
@@ -195,8 +195,7 @@ class _WandbInit:
         #
         # Calling login() may change settings on the singleton,
         # so these may not be the final run settings.
-        run_settings = self._wl.settings.clone()
-        run_settings.update_from_settings(init_settings)
+        run_settings = self._wl.settings._resolve(init_settings)
 
         # NOTE: _noop or _offline can become true after _login().
         #   _noop happens if _login hits a timeout.
@@ -282,7 +281,7 @@ class _WandbInit:
 
     def make_run_settings(
         self,
-        init_settings: Settings,
+        init_settings: CandidateSettings,
     ) -> tuple[Settings, _PrinterCallback]:
         """Returns the run's settings and any warnings.
 
@@ -290,16 +289,11 @@ class _WandbInit:
             init_settings: Settings passed to `wandb.init()` or set via
                 keyword arguments.
         """
-        warning_callbacks: list[_PrinterCallback] = [
-            self.warn_env_vars_change_after_setup(),
-            self.clear_run_path_if_sweep_or_launch(init_settings),
-        ]
-
-        # Inherit global settings.
-        settings = self._wl.settings.clone()
-
-        # Apply settings from wandb.init() call.
-        settings.update_from_settings(init_settings)
+        # Ignore sweep/launch overrides before validating the run ID for login.
+        path_warning = self.clear_run_path_if_sweep_or_launch(init_settings)
+        self.maybe_login(init_settings)
+        warning_callbacks = [self.warn_env_vars_change_after_setup(), path_warning]
+        settings = self._wl.settings._resolve(init_settings)
 
         # For telemetry. Can be overridden by `wandb.init()` caller.
         if not settings.x_application:
@@ -1047,23 +1041,22 @@ def _attach(
     except Exception as e:
         raise UsageError(f"Unable to attach to run {attach_id}") from e
 
-    settings = _wl.settings.clone()
-    settings.update_from_dict(
-        {
-            "run_id": attach_id,
-            "x_start_time": attach_settings.x_start_time.value,
-            "mode": attach_settings.mode.value,
-            "x_history_value_encoding_json": (
+    settings = _wl.settings._resolve(
+        CandidateSettings(
+            run_id=attach_id,
+            x_start_time=attach_settings.x_start_time.value,
+            mode=attach_settings.mode.value,
+            x_history_value_encoding_json=(
                 attach_settings.x_history_value_encoding_json.value
                 if attach_settings.HasField("x_history_value_encoding_json")
                 else True
             ),
-            "x_history_value_encoding_typed": (
+            x_history_value_encoding_typed=(
                 attach_settings.x_history_value_encoding_typed.value
                 if attach_settings.HasField("x_history_value_encoding_typed")
                 else False
             ),
-        }
+        )
     )
 
     logger.info("attach backend started and connected")
@@ -1406,11 +1399,10 @@ def init(  # noqa: C901
     """
     init_telemetry = telemetry.TelemetryRecord()
 
-    init_settings = Settings()
-    if isinstance(settings, dict):
-        init_settings = Settings(**settings)
-    elif isinstance(settings, Settings):
-        init_settings = settings.clone()
+    if isinstance(settings, Settings):
+        init_settings = CandidateSettings(**settings._overrides())
+    else:
+        init_settings = CandidateSettings(**(settings or {}))
 
     # Explicit function arguments take precedence over settings
     if job_type is not None:
@@ -1467,7 +1459,6 @@ def init(  # noqa: C901
 
         wi = _WandbInit(wl, init_telemetry)
 
-        wi.maybe_login(init_settings)
         run_settings, show_warnings = wi.make_run_settings(init_settings)
 
         # Create a telemetry recorder once we know run specific settings,

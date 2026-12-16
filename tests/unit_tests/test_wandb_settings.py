@@ -649,11 +649,46 @@ def test_disabled_resume_allows_fork():
     assert settings.resume == "auto"
 
 
-def test_resume_from_with_mismatched_run_id():
-    settings = Settings(run_id="other")
+@pytest.mark.parametrize(
+    ("field", "run_id", "message"),
+    [
+        ("resume_from", "other", "different ids"),
+        ("fork_from", "parent", "same as"),
+    ],
+)
+def test_conflicting_branch_run_id(field, run_id, message):
+    values = {field: "parent?_step=10", "run_id": run_id}
+    with pytest.raises(ValueError, match=message):
+        Settings(**values)
+
+    for first, second in permutations(values):
+        settings = Settings(**{first: values[first]})
+        with pytest.raises(ValueError, match=message):
+            setattr(settings, second, values[second])
+        assert getattr(settings, second) is None
+        assert settings.model_fields_set == {first}
+
+
+def test_offline_assignment_preserves_settings():
+    settings = Settings(x_skip_transaction_log=True)
+    with pytest.raises(ValueError, match="transaction log"):
+        settings.mode = "offline"
+    assert settings.mode == "online"
+    assert settings.model_fields_set == {"x_skip_transaction_log"}
+
+
+def test_environment_update_validates_all_fields_together():
+    settings = Settings(run_id="old")
+    settings.update_from_env_vars(
+        {"WANDB_RESUME_FROM": "parent?_step=10", "WANDB_RUN_ID": "parent"}
+    )
+    assert settings.run_id == settings.resume_from.run == "parent"
 
     with pytest.raises(ValueError, match="different ids"):
-        settings.resume_from = "test?_step=10"
+        settings.update_from_dict({"project": "new", "run_id": "other"})
+    assert settings.project is None
+    assert settings.run_id == "parent"
+    assert settings.model_fields_set == {"resume_from", "run_id"}
 
 
 def test_resume_from_with_matching_run_id():
