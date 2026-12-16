@@ -18,4 +18,5 @@ var (
 	QueryRemoteSummaryWith = queryRemoteSummary
 	QueryRemoteConsoleWith = queryRemoteConsole
 	QueryRemoteHistoryWith = queryRemoteHistory
+	QueryRemoteSystemWith  = queryRemoteSystem
 )

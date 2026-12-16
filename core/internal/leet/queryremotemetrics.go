@@ -40,6 +40,17 @@ func QueryRemoteHistory(params *RemoteRunParams, q HistoryQuery, w io.Writer) er
 	return queryRemoteHistory(clients, params, q, w)
 }
 
+// QueryRemoteSystem writes the leet.system/1 object of QuerySystem for the
+// W&B run params names, read from the W&B server, which serves system
+// metrics in bins only.
+func QueryRemoteSystem(params *RemoteRunParams, q SystemQuery, w io.Writer) error {
+	clients, err := newRemoteClients(params.BaseURL, observability.NewNoOpLogger())
+	if err != nil {
+		return err
+	}
+	return queryRemoteSystem(clients, params, q, w)
+}
+
 // remoteHistoryCursor is the step where the next page of remote history
 // rows starts.
 type remoteHistoryCursor struct {
@@ -566,4 +577,99 @@ func addCounts(a, b any) any {
 		return nil
 	}
 	return x + y
+}
+
+func queryRemoteSystem(
+	c *remoteClients,
+	params *RemoteRunParams,
+	q SystemQuery,
+	w io.Writer,
+) error {
+	if err := q.validate(); err != nil {
+		return err
+	}
+	if q.Bins == 0 {
+		return &QueryError{
+			Code:    "not_available",
+			Message: "system metrics of a remote run are served in bins only: pass --bins N",
+		}
+	}
+	since, sinceAgo, err := parseSince(q.Since)
+	if err != nil {
+		return err
+	}
+	info, err := c.runInfo(params)
+	if err != nil {
+		return err
+	}
+	since = info.sinceTime(since, sinceAgo)
+
+	var keys, known []string
+	for _, key := range info.systemMetricKeys() {
+		name := systemKeyPrefix + strings.TrimPrefix(key, "system/")
+		known = append(known, name)
+		if len(q.Keys) == 0 ||
+			slices.ContainsFunc(q.Keys, func(p string) bool { return matchKey(p, name) }) {
+			keys = append(keys, key)
+		}
+	}
+	spec := map[string]any{
+		"keys":  append([]string{"_timestamp"}, keys...),
+		"bins":  q.Bins,
+		"xAxis": "_timestamp",
+	}
+	if !since.IsZero() {
+		spec["minX"] = since.Unix()
+	}
+	var buckets []any
+	if len(keys) > 0 {
+		if buckets, err = c.bucketedHistory(params, spec); err != nil {
+			return err
+		}
+	}
+
+	series, lo, hi, rows := remoteSeries(buckets, "_timestamp", keys)
+	names := make([]string, 0, len(series))
+	for _, entry := range series {
+		entry := entry.(map[string]any)
+		name := systemKeyPrefix + strings.TrimPrefix(entry["key"].(string), "system/")
+		entry["key"] = name
+		entry["title"], entry["unit"] = systemMetricTitleUnit(name)
+		names = append(names, name)
+	}
+	requested := q.Keys
+	if requested == nil {
+		requested = []string{}
+	}
+	out := map[string]any{
+		"schema":           "leet.system/1",
+		"source":           params.remoteSource(params.RunID),
+		"state":            strings.ToLower(info.runState.String()),
+		"state_detail":     info.state,
+		"exit_code":        nil,
+		"run_id":           info.runId,
+		"run_name":         orNil(info.displayName),
+		"requested_keys":   requested,
+		"keys":             names,
+		"x_axis":           "_timestamp",
+		"skipped_keys":     map[string]any{},
+		"exact":            false,
+		"retrieval_method": "remote_bucketed",
+		"rows_scanned":     rows,
+		"coverage": map[string]any{
+			"first_x":         nil,
+			"last_x":          nil,
+			"requested_since": rfc3339OrNil(since),
+		},
+		"series":      series,
+		"truncated":   false,
+		"has_more":    false,
+		"next_cursor": nil,
+		"warnings":    unmatchedKeyWarnings(q.Keys, known),
+	}
+	if lo <= hi {
+		coverage := out["coverage"].(map[string]any)
+		coverage["first_x"], coverage["last_x"] = lo, hi
+	}
+	return encodeJSON(w, out, "")
 }

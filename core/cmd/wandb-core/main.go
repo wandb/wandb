@@ -728,7 +728,9 @@ func bindLeetSystemFlags(fs *flag.FlagSet, opts *leetOptions) {
 			" duration (e.g. 10m) of the run's last sample, or of now while it runs.")
 	fs.IntVar(&q.Bins, "bins", 0,
 		"Aggregate each metric into this many equal-width bins over time"+
-			" instead of returning rows.")
+			" instead of returning rows. Required for a W&B URL, whose system metrics"+
+			" the server serves in bins only, choosing the bin edges itself so about"+
+			" this many come back.")
 	fs.IntVar(&q.Last, "last", 0, "Return only the last N samples.")
 	fs.IntVar(&q.Limit, "limit", 0, "Samples to return (default 100).")
 }
@@ -946,7 +948,7 @@ func runLeetConsole(opts *leetOptions, _ *observability.CoreLogger) int {
 
 func runLeetSystem(opts *leetOptions, _ *observability.CoreLogger) int {
 	if opts.remoteRun != nil {
-		return queryExit(leet.ErrRemoteNotAvailable)
+		return queryExit(leet.QueryRemoteSystem(opts.remoteRun, opts.system, os.Stdout))
 	}
 	return queryExit(
 		leet.QuerySystem(opts.wandbDir, opts.runFile, opts.run, opts.system, os.Stdout))
