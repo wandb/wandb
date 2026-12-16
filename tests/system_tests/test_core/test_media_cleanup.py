@@ -186,6 +186,23 @@ def test_republish_missing_media_while_batch_uploads(wandb_backend_spy):
     assert not missing.exists()
 
 
+def test_saved_end_copy_uploads_after_original_media_is_deleted(wandb_backend_spy):
+    settings = wandb.Settings(delete_media_after_upload=True, symlink=True)
+    with wandb.init(settings=settings) as run:
+        run_dir = pathlib.Path(run.dir)
+        with _pending_media_urls(run, wandb_backend_spy) as requested:
+            run.log({"video": _video(0)})
+            assert requested.wait(10)
+            (source,) = _media_files(run_dir)
+            (saved,) = run.save(source, base_path=source.parent, policy="end")
+
+        _wait_for_media_deleted(run_dir)
+        assert not source.exists()
+
+    path = pathlib.Path(saved).relative_to(run_dir).as_posix()
+    assert _downloaded_file_bytes(run, path) == b"fake video 0"
+
+
 @pytest.mark.parametrize("alias", ["same-path", "symlink", "different-case"])
 def test_end_save_keeps_pending_media(wandb_backend_spy, alias):
     with wandb.init(settings=wandb.Settings(delete_media_after_upload=True)) as run:
