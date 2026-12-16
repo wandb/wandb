@@ -366,7 +366,7 @@ var leetCommands = []*leetCommand{
 	{
 		name:      "runs",
 		args:      "[<wandb-directory>]",
-		short:     "List the runs of a wandb directory as JSON",
+		short:     "List the runs of a wandb directory or a W&B project as JSON",
 		mode:      "runs",
 		isScript:  true,
 		bindFlags: bindLeetRunsFlags,
@@ -624,11 +624,25 @@ func bindLeetQueryFlags(fs *flag.FlagSet, opts *leetOptions) {
 		"The run to read: its directory name, its ID or its display name."+
 			" Defaults to the newest run in the wandb directory.",
 	)
+	fs.StringVar(
+		&opts.remoteURL,
+		"remote-url",
+		"",
+		"W&B URL of the run, https://<host>/<entity>/<project>/runs/<id>,"+
+			" instead of a local file.",
+	)
 }
 
 func bindLeetRunsFlags(fs *flag.FlagSet, opts *leetOptions) {
 	q := &opts.runs
 	fs.StringVar(&opts.runFile, "run-file", "", "Path to a .wandb file, to list only its run.")
+	fs.StringVar(
+		&opts.remoteURL,
+		"remote-url",
+		"",
+		"W&B URL of the project, https://<host>/<entity>/<project>,"+
+			" instead of a local directory.",
+	)
 	fs.StringVar(&q.Filter, "filter", "",
 		"List only the runs matching this filter, in the language of the LEET runs"+
 			" sidebar, e.g. 'name:resnet cfg.lr>=0.001'.")
@@ -638,7 +652,8 @@ func bindLeetRunsFlags(fs *flag.FlagSet, opts *leetOptions) {
 		" crashed or unknown.", appendKeys(&q.State))
 	fs.Func("summary-keys", "Comma-separated summary keys or globs with * and ? to return"+
 		" per run, e.g. 'val/loss,train/*', as updated in the last 2 MiB of the file."+
-		" A glob never matches keys starting with _.",
+		" A glob never matches keys starting with _. Local paths only; for a W&B URL"+
+		" read the run's summary instead.",
 		appendKeys(&q.SummaryKeys))
 	fs.IntVar(&q.Limit, "limit", 0, "Runs to return, 0 for the default of 200.")
 }
@@ -781,6 +796,13 @@ func validateLeetInspectOptions(opts *leetOptions) error {
 
 func validateLeetQuerySource(opts *leetOptions) error {
 	switch {
+	case opts.remoteURL != "" && (opts.wandbDir != "" || opts.runFile != "" || opts.run != ""):
+		return errors.New(
+			"--remote-url cannot be used with a wandb directory, --run-file or --run")
+	case opts.remoteURL != "":
+		var err error
+		opts.remoteRun, err = leet.ParseRemoteURL(opts.remoteURL)
+		return err
 	case opts.wandbDir == "" && opts.runFile == "":
 		return errors.New("wandb directory path or --run-file required")
 	case opts.runFile != "" && opts.run != "":
@@ -878,49 +900,52 @@ func runLeetInspector(opts *leetOptions, logger *observability.CoreLogger) int {
 	return exitCodeSuccess
 }
 
-func runLeetRuns(opts *leetOptions, _ *observability.CoreLogger) int {
-	err := leet.ListRuns(opts.wandbDir, opts.runFile, opts.runs, os.Stdout)
+// queryExit reports a query's error as a JSON line and returns its exit code.
+func queryExit(err error) int {
 	if err != nil {
 		leet.WriteQueryError(os.Stderr, err)
 		return exitCodeErrorInternal
 	}
 	return exitCodeSuccess
+}
+
+func runLeetRuns(opts *leetOptions, _ *observability.CoreLogger) int {
+	if opts.remoteRun != nil {
+		return queryExit(leet.ListRemoteRuns(opts.remoteRun, opts.runs, os.Stdout))
+	}
+	return queryExit(leet.ListRuns(opts.wandbDir, opts.runFile, opts.runs, os.Stdout))
 }
 
 func runLeetHistory(opts *leetOptions, _ *observability.CoreLogger) int {
-	err := leet.QueryHistory(opts.wandbDir, opts.runFile, opts.run, opts.history, os.Stdout)
-	if err != nil {
-		leet.WriteQueryError(os.Stderr, err)
-		return exitCodeErrorInternal
+	if opts.remoteRun != nil {
+		return queryExit(leet.ErrRemoteNotAvailable)
 	}
-	return exitCodeSuccess
+	return queryExit(
+		leet.QueryHistory(opts.wandbDir, opts.runFile, opts.run, opts.history, os.Stdout))
 }
 
 func runLeetSummary(opts *leetOptions, _ *observability.CoreLogger) int {
-	err := leet.QuerySummary(opts.wandbDir, opts.runFile, opts.run, opts.summaryQuery, os.Stdout)
-	if err != nil {
-		leet.WriteQueryError(os.Stderr, err)
-		return exitCodeErrorInternal
+	if opts.remoteRun != nil {
+		return queryExit(leet.ErrRemoteNotAvailable)
 	}
-	return exitCodeSuccess
+	return queryExit(
+		leet.QuerySummary(opts.wandbDir, opts.runFile, opts.run, opts.summaryQuery, os.Stdout))
 }
 
 func runLeetConsole(opts *leetOptions, _ *observability.CoreLogger) int {
-	err := leet.QueryConsole(opts.wandbDir, opts.runFile, opts.run, opts.console, os.Stdout)
-	if err != nil {
-		leet.WriteQueryError(os.Stderr, err)
-		return exitCodeErrorInternal
+	if opts.remoteRun != nil {
+		return queryExit(leet.ErrRemoteNotAvailable)
 	}
-	return exitCodeSuccess
+	return queryExit(
+		leet.QueryConsole(opts.wandbDir, opts.runFile, opts.run, opts.console, os.Stdout))
 }
 
 func runLeetSystem(opts *leetOptions, _ *observability.CoreLogger) int {
-	err := leet.QuerySystem(opts.wandbDir, opts.runFile, opts.run, opts.system, os.Stdout)
-	if err != nil {
-		leet.WriteQueryError(os.Stderr, err)
-		return exitCodeErrorInternal
+	if opts.remoteRun != nil {
+		return queryExit(leet.ErrRemoteNotAvailable)
 	}
-	return exitCodeSuccess
+	return queryExit(
+		leet.QuerySystem(opts.wandbDir, opts.runFile, opts.run, opts.system, os.Stdout))
 }
 
 // runLeetSession prints the reply of the running LEET. A reply that carries
