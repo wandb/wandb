@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -57,9 +58,27 @@ func TestSymonRunTailFollowsGrowingLog(t *testing.T) {
 	require.NoError(t, w.Close())
 	tail.read(time.Now().Add(time.Second))
 	require.Equal(t, int64(3), tail.progress.Step)
-	require.Equal(t, 4.0, tail.progress.StepRate)
+	require.Positive(t, tail.progress.StepRate)
+	require.Less(t, tail.progress.StepRate, 4.0)
 	require.Equal(t, "train.loss", tail.progress.Metric)
 	require.Equal(t, []float64{1.25, 0.75}, tail.progress.Values)
+}
+
+func TestSymonRunTailStepRateDecaysWhileIdle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var tail symonRunTail
+		tail.addStep(loggedStep{at: time.Now().Add(-4 * time.Second), step: 0})
+		tail.addStep(loggedStep{at: time.Now(), step: 8})
+
+		tail.read(time.Now())
+		require.Equal(t, 2.0, tail.progress.StepRate)
+		time.Sleep(4 * time.Second)
+		tail.read(time.Now())
+		require.Equal(t, 1.0, tail.progress.StepRate)
+		time.Sleep(time.Minute)
+		tail.read(time.Now())
+		require.Zero(t, tail.progress.StepRate)
+	})
 }
 
 func TestSymonRunTailStepRateExpires(t *testing.T) {

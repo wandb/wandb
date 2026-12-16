@@ -130,11 +130,14 @@ func (t *symonRunTail) read(deadline time.Time) {
 		}
 		break
 	}
-	t.trimSteps(time.Now())
+	now := time.Now()
+	t.trimSteps(now)
 	t.progress.StepRate = 0
 	if n := len(t.steps); n >= 2 {
 		first, last := t.steps[0], t.steps[n-1]
-		t.progress.StepRate = float64(last.step-first.step) / last.at.Sub(first.at).Seconds()
+		// Include idle time since the last step and tolerate clock skew.
+		elapsed := max(now.Sub(first.at), last.at.Sub(first.at))
+		t.progress.StepRate = float64(last.step-first.step) / elapsed.Seconds()
 	}
 }
 
