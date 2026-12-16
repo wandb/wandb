@@ -54,7 +54,7 @@ func NewFrom(tree map[string]any) *RunConfig {
 func (rc *RunConfig) Serialize(format Format) ([]byte, error) {
 
 	value := make(map[string]any)
-	for treeKey, treeValue := range rc.pathTree.CloneTree() {
+	for treeKey, treeValue := range pathtree.ToNestedMaps(rc.pathTree.Iter()) {
 		value[treeKey] = map[string]any{"value": treeValue}
 	}
 
@@ -182,7 +182,7 @@ func (rc *RunConfig) addUnsetKeysFromSubtree(
 }
 
 func (rc *RunConfig) CloneTree() map[string]any {
-	return rc.pathTree.CloneTree()
+	return pathtree.ToNestedMaps(rc.pathTree.Iter())
 }
 
 // keyPath returns the key path for the given config item.
