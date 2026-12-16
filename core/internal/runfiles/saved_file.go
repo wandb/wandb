@@ -44,8 +44,8 @@ type savedFile struct {
 	operations      *wboperation.WandbOperations
 
 	// The run's files directory, used to confine deletion.
-	filesDir string
-	cleanup  *mediaCleanup
+	filesDir  string
+	retention *localRetention
 
 	// The path to the actual file.
 	realPath string
@@ -94,7 +94,7 @@ func newSavedFile(
 	operations *wboperation.WandbOperations,
 	filesDir string,
 	runPath paths.RelativePath,
-	cleanup *mediaCleanup,
+	retention *localRetention,
 ) *savedFile {
 	return &savedFile{
 		beforeRunEndCtx: beforeRunEndCtx,
@@ -103,7 +103,7 @@ func newSavedFile(
 		logger:          logger,
 		operations:      operations,
 		filesDir:        filesDir,
-		cleanup:         cleanup,
+		retention:       retention,
 		realPath:        filepath.Join(filesDir, string(runPath)),
 		runPath:         runPath,
 
@@ -158,10 +158,10 @@ func (f *savedFile) keepLocal() {
 	defer f.Unlock()
 
 	f.cleanupPolicy = keepPermanently
-	if f.cleanup != nil {
-		f.cleanup.mu.Lock()
-		f.cleanup.kept[f.realPath] = struct{}{}
-		f.cleanup.mu.Unlock()
+	if f.retention != nil {
+		f.retention.mu.Lock()
+		f.retention.keptPaths[f.realPath] = struct{}{}
+		f.retention.mu.Unlock()
 	}
 }
 
@@ -298,10 +298,10 @@ func (f *savedFile) onFinishUpload(
 	f.Unlock()
 }
 
-// mediaCleanup serializes retention with removal across different run paths.
-type mediaCleanup struct {
-	mu   sync.Mutex
-	kept map[string]struct{}
+// localRetention serializes retention with removal across different run paths.
+type localRetention struct {
+	mu        sync.Mutex
+	keptPaths map[string]struct{}
 }
 
 type cleanupSource struct {
@@ -348,10 +348,9 @@ func (f *savedFile) removeLocalFile(source cleanupSource) {
 		}
 	}
 
-	f.cleanup.mu.Lock()
-	defer f.cleanup.mu.Unlock()
-	// Resolve at cleanup, not registration: an END link may have been retargeted.
-	for kept := range f.cleanup.kept {
+	f.retention.mu.Lock()
+	defer f.retention.mu.Unlock()
+	for kept := range f.retention.keptPaths {
 		if info, err := os.Stat(kept); err == nil && os.SameFile(info, current) {
 			return
 		}

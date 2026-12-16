@@ -156,7 +156,7 @@ func TestUploader(t *testing.T) {
 		return release
 	}
 
-	runTest("repeated media share a pending URL request",
+	runTest("republishing the same media while a URL is pending uploads it once",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
 			path := filepath.Join(filesDir, name)
@@ -195,7 +195,7 @@ func TestUploader(t *testing.T) {
 			assert.NoFileExists(t, path)
 		})
 
-	runTest("KeepLocal during URL lookup still protects the file after upload",
+	runTest("KeepLocal prevents media deletion while an upload URL is pending",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
 			path := filepath.Join(filesDir, name)
@@ -217,7 +217,7 @@ func TestUploader(t *testing.T) {
 			assert.FileExists(t, path)
 		})
 
-	runTest("failed URL lookup retries only media republished during the request",
+	runTest("after a batch URL request fails, only the file published again uploads",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
 			const other = "media/other.png"
@@ -246,7 +246,7 @@ func TestUploader(t *testing.T) {
 			assert.FileExists(t, filepath.Join(filesDir, other))
 		})
 
-	runTest("missing media republished while the rest of its batch succeeds",
+	runTest("a missing file still uploads if recreated and republished before its batch finishes",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
 			path := filepath.Join(filesDir, name)
@@ -272,7 +272,7 @@ func TestUploader(t *testing.T) {
 			assert.NoFileExists(t, path)
 		})
 
-	runTest("failed media transfer leaves the source for a queued retry",
+	runTest("a failed upload keeps the media until the queued retry succeeds",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
 			path := filepath.Join(filesDir, name)
@@ -323,7 +323,7 @@ func TestUploader(t *testing.T) {
 			})
 	}
 
-	runTest("END symlink stays readable after its target uploads",
+	runTest("NOW file cleanup keeps media needed by a symlink queued for END upload",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
 			writeEmptyFile(t, filepath.Join(filesDir, name))

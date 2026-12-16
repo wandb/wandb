@@ -43,8 +43,8 @@ type uploader struct {
 	// Files in the run's files directory that we know.
 	knownFiles map[paths.RelativePath]*savedFile
 
-	// Shared by all files so cleanup can protect other paths to the same file.
-	cleanup *mediaCleanup
+	// Shared by all files so retention can protect other paths to the same file.
+	retention *localRetention
 
 	// Files explicitly requested to be uploaded at the end of the run.
 	uploadAtEnd map[paths.RelativePath]struct{}
@@ -105,7 +105,7 @@ func newUploader(
 	}
 
 	if f.Settings.IsDeleteMediaAfterUpload() {
-		uploader.cleanup = &mediaCleanup{kept: make(map[string]struct{})}
+		uploader.retention = &localRetention{keptPaths: make(map[string]struct{})}
 	}
 
 	uploader.uploadBatcher = newUploadBatcher(
@@ -153,9 +153,7 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 
 		switch file.GetPolicy() {
 		case spb.FilesItem_NOW:
-			if u.cleanup == nil || !file.GetDeleteAfterUpload() ||
-				category != filetransfer.RunFileKindMedia ||
-				!strings.HasPrefix(filepath.ToSlash(string(runPath)), "media/") {
+			if !u.allowsMediaCleanup(file, runPath, category) {
 				savedFile.keepLocal()
 			} else if !savedFile.shouldRequestUploadURL() {
 				continue
@@ -168,7 +166,18 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 			u.uploadAtEnd[runPath] = struct{}{}
 			savedFile.keepLocal()
 
-			u.watchLiveFile(savedFile, file.GetPath())
+			if err := u.watcher.Watch(u.toRealPath(string(runPath)), func() {
+				u.uploadBatcher.Add(uploadBatch{runPath: savedFile})
+			}); err != nil {
+				u.logger.CaptureError(
+					"runfiles",
+					fmt.Errorf(
+						"runfiles: error watching file: %v",
+						err,
+					),
+					"path", file.GetPath(),
+				)
+			}
 
 		case spb.FilesItem_END:
 			u.uploadAtEnd[runPath] = struct{}{}
@@ -179,16 +188,24 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 	u.uploadBatcher.Add(nowFiles)
 }
 
-func (u *uploader) watchLiveFile(file *savedFile, originalPath string) {
-	if err := u.watcher.Watch(u.toRealPath(string(file.runPath)), func() {
-		u.uploadBatcher.Add(uploadBatch{file.runPath: file})
-	}); err != nil {
-		u.logger.CaptureError(
-			"runfiles",
-			fmt.Errorf("runfiles: error watching file: %v", err),
-			"path", originalPath,
-		)
+func (u *uploader) allowsMediaCleanup(
+	file *spb.FilesItem,
+	runPath paths.RelativePath,
+	category filetransfer.RunFileKind,
+) bool {
+	if u.retention == nil {
+		return false
 	}
+
+	if !file.GetDeleteAfterUpload() {
+		return false
+	}
+
+	if category != filetransfer.RunFileKindMedia {
+		return false
+	}
+
+	return strings.HasPrefix(filepath.ToSlash(string(runPath)), "media/")
 }
 
 func (u *uploader) KeepLocal(path paths.RelativePath) {
@@ -306,7 +323,7 @@ func (u *uploader) knownFile(runPath paths.RelativePath) *savedFile {
 			u.operations,
 			u.settings.GetFilesDir(),
 			runPath,
-			u.cleanup,
+			u.retention,
 		)
 	}
 
@@ -443,11 +460,11 @@ func (u *uploader) scheduleUploads(response *gql.CreateRunFilesResponse, files u
 		}
 		delete(files, runPath)
 
-		headers, err := filetransfer.ParseHeaders(response.CreateRunFiles.UploadHeaders)
-		if err != nil {
-			u.logger.Warn("runfiles: upload: error parsing headers", "error", err)
-		}
-		file.Upload(*f.UploadUrl, headers)
+		u.scheduleUploadTask(
+			file,
+			*f.UploadUrl,
+			response.CreateRunFiles.UploadHeaders,
+		)
 	}
 }
 
@@ -488,4 +505,17 @@ outerLoop:
 	}
 
 	return includedPaths
+}
+
+// Schedules a file upload task.
+func (u *uploader) scheduleUploadTask(
+	file *savedFile,
+	uploadURL string,
+	headers []string,
+) {
+	parsedHeaders, err := filetransfer.ParseHeaders(headers)
+	if err != nil {
+		u.logger.Warn("runfiles: upload: error parsing headers", "error", err)
+	}
+	file.Upload(uploadURL, parsedHeaders)
 }
