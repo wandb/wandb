@@ -107,7 +107,7 @@ class _WandbSetup:
         #            and logging is ready
         self._logger: Logger = _EarlyLogger()
 
-        self._settings: Settings | None = None
+        self._settings: PartialSettings | None = None
         self._settings_environ: dict[str, str] | None = None
 
     @property
@@ -249,11 +249,14 @@ class _WandbSetup:
         Args:
             settings: Overrides to apply, if any.
         """
+        from wandb.sdk.wandb_settings import PartialSettings, Settings
+
+        overrides = settings or PartialSettings()
         base = self._settings or self._load_settings(
-            system_settings_path=settings.settings_system if settings else None,
-            disable_sagemaker=settings.sagemaker_disable if settings else False,
+            system_settings_path=overrides.settings_system,
+            disable_sagemaker=overrides.sagemaker_disable,
         )
-        resolved = base._resolve(settings)
+        resolved = Settings._resolve(base, overrides)
         if not self._settings:
             wandb.termsetup(resolved, None)
         self._settings = resolved
@@ -274,7 +277,7 @@ class _WandbSetup:
         return self._logger
 
     @property
-    def settings(self) -> Settings:
+    def settings(self) -> PartialSettings:
         """The global wandb settings.
 
         Initializes settings if they have not yet been loaded.
@@ -290,7 +293,7 @@ class _WandbSetup:
         return self._settings
 
     @property
-    def settings_if_loaded(self) -> Settings | None:
+    def settings_if_loaded(self) -> PartialSettings | None:
         """The global wandb settings, or None if not yet loaded."""
         return self._settings
 

@@ -195,7 +195,7 @@ class _WandbInit:
         #
         # Calling login() may change settings on the singleton,
         # so these may not be the final run settings.
-        run_settings = self._wl.settings._resolve(init_settings)
+        run_settings = Settings._resolve(self._wl.settings, init_settings)
 
         # NOTE: _noop or _offline can become true after _login().
         #   _noop happens if _login hits a timeout.
@@ -238,7 +238,7 @@ class _WandbInit:
 
     def clear_run_path_if_sweep_or_launch(
         self,
-        init_settings: Settings,
+        init_settings: PartialSettings,
     ) -> _PrinterCallback:
         """Clear project/entity/run_id keys if in a Sweep or a Launch context.
 
@@ -293,7 +293,7 @@ class _WandbInit:
         path_warning = self.clear_run_path_if_sweep_or_launch(init_settings)
         self.maybe_login(init_settings)
         warning_callbacks = [self.warn_env_vars_change_after_setup(), path_warning]
-        settings = self._wl.settings._resolve(init_settings)
+        settings = Settings._resolve(self._wl.settings, init_settings)
 
         # For telemetry. Can be overridden by `wandb.init()` caller.
         if not settings.x_application:
@@ -1041,7 +1041,8 @@ def _attach(
     except Exception as e:
         raise UsageError(f"Unable to attach to run {attach_id}") from e
 
-    settings = _wl.settings._resolve(
+    settings = Settings._resolve(
+        _wl.settings,
         PartialSettings(
             run_id=attach_id,
             x_start_time=attach_settings.x_start_time.value,
@@ -1056,7 +1057,7 @@ def _attach(
                 if attach_settings.HasField("x_history_value_encoding_typed")
                 else False
             ),
-        )
+        ),
     )
 
     logger.info("attach backend started and connected")

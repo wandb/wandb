@@ -13,7 +13,7 @@ import traceback
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from datetime import datetime
-from typing import Any, ClassVar, Literal
+from typing import Any, Literal
 from urllib.parse import quote, unquote
 
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int32Value, StringValue
@@ -97,50 +97,15 @@ _BRANCHING_SETTINGS = ("fork_from", "resume", "resume_from")
 _OFFLINE_MODES = ("offline", "dryrun")
 
 
-class Settings(BaseModel, validate_assignment=True):
-    """Settings for the W&B SDK.
-
-    This class manages configuration settings for the W&B SDK,
-    ensuring type safety and validation of all settings. Settings are accessible
-    as attributes and can be initialized programmatically, through environment
-    variables (`WANDB_ prefix`), and with configuration files.
-
-    The settings are organized into three categories:
-    1. Public settings: Core configuration options that users can safely modify to customize
-       W&B's behavior for their specific needs.
-    2. Internal settings: Settings prefixed with 'x_' that handle low-level SDK behavior.
-       These settings are primarily for internal use and debugging. While they can be modified,
-       they are not considered part of the public API and may change without notice in future
-       versions.
-    3. Computed settings: Read-only settings that are automatically derived from other settings or
-       the environment.
-
-    Settings are loaded from multiple sources. When the same setting is supplied
-    by more than one source, the source listed later wins. From lowest to highest
-    precedence:
-
-    1. Default values defined on this `Settings` model.
-    2. Configuration files (`~/.config/wandb/settings`, or the `settings` file in
-       the directory named by the `WANDB_CONFIG_DIR` environment variable).
-    3. Environment variables (those prefixed with `WANDB_`, e.g. `WANDB_MODE`).
-    4. Values detected from the runtime environment, such as the hostname, the
-       running program/script path, the Python executable, the Docker image, and
-       Jupyter notebook details.
-    5. SageMaker settings, when running in an Amazon SageMaker environment.
-    6. The `settings` parameter of `wandb.setup()`.
-    7. The `settings` parameter of `wandb.init()`.
-    8. Certain `wandb.init()` parameters (for example, `mode=` overrides the
-       `mode` setting).
-    """
+class PartialSettings(BaseModel, validate_assignment=True):
+    """Parsed settings that may still need overrides to satisfy dependencies."""
 
     # Pydantic Model configuration.
     model_config = ConfigDict(
         extra="forbid",  # throw an error if extra fields are provided
         validate_default=True,  # validate default values
         use_attribute_docstrings=True,  # for field descriptions
-        revalidate_instances="always",
     )
-    _defer_dependencies: ClassVar[bool] = False
 
     # Public settings.
 
@@ -1132,59 +1097,6 @@ class Settings(BaseModel, validate_assignment=True):
                 new_values[key] = values[key]
         return new_values
 
-    # Check both ends of each dependency: construction sees only earlier
-    # fields, and assignment validates only the field being changed.
-    @field_validator(*_BRANCHING_SETTINGS, "run_id", mode="after")
-    @classmethod
-    def validate_branching_settings(
-        cls, value: RunMoment | str | None, info: ValidationInfo
-    ) -> RunMoment | str | None:
-        """Reject conflicting branch settings before committing an assignment.
-
-        <!-- lazydoc-ignore -->
-        """
-        if cls._defer_dependencies or value is None:
-            return value
-
-        fields = {**info.data, info.field_name: value}
-        if sum(fields.get(k) is not None for k in _BRANCHING_SETTINGS) > 1:
-            raise ValueError(
-                "`fork_from`, `resume`, or `resume_from` are mutually exclusive. "
-                "Please specify only one of them."
-            )
-
-        run_id = fields.get("run_id")
-        fork = fields.get("fork_from")
-        rewind = fields.get("resume_from")
-        if fork and run_id == fork.run:
-            raise ValueError(
-                "Provided `run_id` is the same as the run to `fork_from`. "
-                "Please provide a different `run_id` or remove the `run_id` argument. "
-                "If you want to rewind the current run, please use `resume_from` instead."
-            )
-        if rewind and run_id is not None and run_id != rewind.run:
-            raise ValueError(
-                "Both `run_id` and `resume_from` have been specified with different ids."
-            )
-        return value
-
-    @field_validator("mode", "x_skip_transaction_log", mode="after")
-    @classmethod
-    def validate_skip_transaction_log(
-        cls, value: str | bool, info: ValidationInfo
-    ) -> str | bool:
-        """Validate x_skip_transaction_log.
-
-        <!-- lazydoc-ignore -->
-        """
-        if cls._defer_dependencies:
-            return value
-        fields = {**info.data, info.field_name: value}
-        offline = fields.get("mode") in _OFFLINE_MODES
-        if offline and fields.get("x_skip_transaction_log"):
-            raise ValueError("Cannot skip transaction log in offline mode")
-        return value
-
     # Field validators.
     @field_validator("anonymous", mode="after")
     @classmethod
@@ -2060,25 +1972,8 @@ class Settings(BaseModel, validate_assignment=True):
         if os.getenv(env.DISABLE_GIT) is not None:
             self.disable_git = env.disable_git()
 
-        # Attempt to get notebook information if not already set by the user
-        if self._jupyter and (self.notebook_name is None or self.notebook_name == ""):
-            meta = wandb.jupyter.notebook_metadata(self.silent)  # type: ignore
-            self.x_jupyter_path = meta.get("path")
-            self.x_jupyter_name = meta.get("name")
-            self.x_jupyter_root = meta.get("root")
-        elif (
-            self._jupyter
-            and self.notebook_name is not None
-            and os.path.exists(self.notebook_name)
-        ):
-            self.x_jupyter_path = self.notebook_name
-            self.x_jupyter_name = self.notebook_name
-            self.x_jupyter_root = os.getcwd()
-        elif self._jupyter:
-            wandb.termwarn(
-                "WANDB_NOTEBOOK_NAME should be a path to a notebook file, "
-                f"couldn't find {self.notebook_name}.",
-            )
+        if self._jupyter:
+            self._update_notebook_metadata()
 
         # host is populated by update_from_env_vars if the corresponding env
         # vars exist -- but if they don't, we'll fill them in here.
@@ -2110,6 +2005,22 @@ class Settings(BaseModel, validate_assignment=True):
 
         self.program = program
 
+    def _update_notebook_metadata(self) -> None:
+        if not self.notebook_name:
+            meta = wandb.jupyter.notebook_metadata(self.silent)  # type: ignore
+            self.x_jupyter_path = meta.get("path")
+            self.x_jupyter_name = meta.get("name")
+            self.x_jupyter_root = meta.get("root")
+        elif os.path.exists(self.notebook_name):
+            self.x_jupyter_path = self.notebook_name
+            self.x_jupyter_name = self.notebook_name
+            self.x_jupyter_root = os.getcwd()
+        else:
+            wandb.termwarn(
+                "WANDB_NOTEBOOK_NAME should be a path to a notebook file, "
+                f"couldn't find {self.notebook_name}.",
+            )
+
     def infer_git_root(self) -> None:
         """Infer the git root from the root_dir setting using GitRepo.
 
@@ -2128,15 +2039,19 @@ class Settings(BaseModel, validate_assignment=True):
         if git_root is not None:
             self.git_root = str(git_root)
 
+    @classmethod
+    def _from_overrides(cls, values: dict[str, Any]) -> Self:
+        return cls(**_filter_overrides(values))
+
     def update_from_dict(self, settings: dict[str, Any]) -> None:
         """Update settings from a dictionary.
 
         <!-- lazydoc-ignore -->
         """
         if settings:
-            self.update_from_settings(PartialSettings(**_filter_overrides(settings)))
+            self.update_from_settings(PartialSettings._from_overrides(settings))
 
-    def update_from_settings(self, settings: Settings) -> None:
+    def update_from_settings(self, settings: PartialSettings) -> None:
         """Update settings from another instance of `Settings`.
 
         <!-- lazydoc-ignore -->
@@ -2144,7 +2059,7 @@ class Settings(BaseModel, validate_assignment=True):
         updates = settings._overrides()
         if not updates:
             return
-        candidate = type(self).model_validate(self.model_copy(update=updates))
+        candidate = type(self)._resolve(self, settings)
         # Replaying assignments would validate intermediate combinations again.
         self.__dict__.update({k: getattr(candidate, k) for k in updates})
         self.model_fields_set.update(updates)
@@ -2153,16 +2068,20 @@ class Settings(BaseModel, validate_assignment=True):
         # model_dump() would convert RunMoment values to dictionaries.
         return _filter_overrides({k: getattr(self, k) for k in self.model_fields_set})
 
-    def _resolve(self, overrides: Settings | None) -> Settings:
+    @classmethod
+    def _resolve(cls, base: PartialSettings, overrides: PartialSettings) -> Self:
         """Validate the complete snapshot, including defaults fixed at setup."""
-        updates = overrides._overrides() if overrides else {}
-        # model_copy preserves model_fields_set but doesn't validate. With
-        # revalidate_instances="always", even a PartialSettings is checked.
-        return Settings.model_validate(self.model_copy(update=updates))
+        updates = overrides._overrides()
+        result = cls.model_validate({**vars(base), **updates})
+        # Passing the defaults back to Pydantic marks them as explicit.
+        result.model_fields_set.intersection_update(
+            base.model_fields_set | updates.keys()
+        )
+        return result
 
     # Helper methods.
 
-    def clone(self) -> Settings:
+    def clone(self) -> Self:
         """Returns a deep copy of self.
 
         This should be used instead of Pydantic's `model_copy()`, which is
@@ -2193,41 +2112,18 @@ class Settings(BaseModel, validate_assignment=True):
             if k in CLIENT_ONLY_SETTINGS:
                 continue
 
-            # Special case for x_stats_open_metrics_filters.
             if k == "x_stats_open_metrics_filters":
-                if isinstance(v, (list, set, tuple)):
-                    setting = getattr(settings_proto, k)
-                    setting.sequence.value.extend(v)
-                elif isinstance(v, dict):
-                    setting = getattr(settings_proto, k)
-                    for key, value in v.items():
-                        for kk, vv in value.items():
-                            setting.mapping.value[key].value[kk] = vv
-                else:
-                    raise TypeError(f"Unsupported type {type(v)} for setting {k}")
-                continue
-
-            # Special case for RunMoment fields.
-            if k in ("fork_from", "resume_from"):
-                run_moment = (
-                    v
-                    if isinstance(v, RunMoment)
-                    else RunMoment(
-                        run=v.get("run"),
-                        value=v.get("value"),
-                        metric=v.get("metric"),
-                    )
+                _set_open_metrics_filters(
+                    settings_proto.x_stats_open_metrics_filters, v
                 )
+            elif k in ("fork_from", "resume_from"):
+                moment = getattr(self, k)
                 getattr(settings_proto, k).CopyFrom(
                     wandb_settings_pb2.RunMoment(
-                        run=run_moment.run,
-                        value=run_moment.value,
-                        metric=run_moment.metric,
+                        run=moment.run, value=moment.value, metric=moment.metric
                     )
                 )
-                continue
-
-            if isinstance(v, bool):
+            elif isinstance(v, bool):
                 getattr(settings_proto, k).CopyFrom(BoolValue(value=v))
             elif isinstance(v, int):
                 getattr(settings_proto, k).CopyFrom(Int32Value(value=v))
@@ -2240,14 +2136,8 @@ class Settings(BaseModel, validate_assignment=True):
                 sequence = getattr(settings_proto, k)
                 sequence.value.extend(v)
             elif isinstance(v, dict):
-                mapping = getattr(settings_proto, k)
-                for key, value in v.items():
-                    # we only support dicts with string values for now
-                    mapping.value[key] = value
-            elif v is None:
-                # None means that the setting value was not set.
-                pass
-            else:
+                getattr(settings_proto, k).value.update(v)
+            elif v is not None:
                 raise TypeError(f"Unsupported type {type(v)} for setting {k}")
 
         return settings_proto
@@ -2382,14 +2272,107 @@ class Settings(BaseModel, validate_assignment=True):
         self.program_relpath = program
 
 
-class PartialSettings(Settings):
-    """Parsed defaults or overrides that a later source may still change.
+class Settings(PartialSettings):
+    """Settings for the W&B SDK.
 
-    Use `_resolve` to produce a checked Settings before starting a run or
-    returning from an explicit wandb.setup().
+    This class manages configuration settings for the W&B SDK,
+    ensuring type safety and validation of all settings. Settings are accessible
+    as attributes and can be initialized programmatically, through environment
+    variables (`WANDB_ prefix`), and with configuration files.
+
+    The settings are organized into three categories:
+    1. Public settings: Core configuration options that users can safely modify to customize
+       W&B's behavior for their specific needs.
+    2. Internal settings: Settings prefixed with 'x_' that handle low-level SDK behavior.
+       These settings are primarily for internal use and debugging. While they can be modified,
+       they are not considered part of the public API and may change without notice in future
+       versions.
+    3. Computed settings: Read-only settings that are automatically derived from other settings or
+       the environment.
+
+    Settings are loaded from multiple sources. When the same setting is supplied
+    by more than one source, the source listed later wins. From lowest to highest
+    precedence:
+
+    1. Default values defined on this `Settings` model.
+    2. Configuration files (`~/.config/wandb/settings`, or the `settings` file in
+       the directory named by the `WANDB_CONFIG_DIR` environment variable).
+    3. Environment variables (those prefixed with `WANDB_`, e.g. `WANDB_MODE`).
+    4. Values detected from the runtime environment, such as the hostname, the
+       running program/script path, the Python executable, the Docker image, and
+       Jupyter notebook details.
+    5. SageMaker settings, when running in an Amazon SageMaker environment.
+    6. The `settings` parameter of `wandb.setup()`.
+    7. The `settings` parameter of `wandb.init()`.
+    8. Certain `wandb.init()` parameters (for example, `mode=` overrides the
+       `mode` setting).
     """
 
-    _defer_dependencies = True
+    # Check both ends of each dependency: construction sees only earlier
+    # fields, and assignment validates only the field being changed.
+    @field_validator(*_BRANCHING_SETTINGS, "run_id", mode="after")
+    @classmethod
+    def validate_branching_settings(
+        cls, value: RunMoment | str | None, info: ValidationInfo
+    ) -> RunMoment | str | None:
+        """Reject conflicting branch settings before committing an assignment.
+
+        <!-- lazydoc-ignore -->
+        """
+        if value is None:
+            return value
+
+        fields = {**info.data, info.field_name: value}
+        if sum(fields.get(k) is not None for k in _BRANCHING_SETTINGS) > 1:
+            raise ValueError(
+                "`fork_from`, `resume`, or `resume_from` are mutually exclusive. "
+                "Please specify only one of them."
+            )
+
+        run_id = fields.get("run_id")
+        fork = fields.get("fork_from")
+        rewind = fields.get("resume_from")
+        if fork and run_id == fork.run:
+            raise ValueError(
+                "Provided `run_id` is the same as the run to `fork_from`. "
+                "Please provide a different `run_id` or remove the `run_id` argument. "
+                "If you want to rewind the current run, please use `resume_from` instead."
+            )
+        if rewind and run_id is not None and run_id != rewind.run:
+            raise ValueError(
+                "Both `run_id` and `resume_from` have been specified with different ids."
+            )
+        return value
+
+    @field_validator("mode", "x_skip_transaction_log", mode="after")
+    @classmethod
+    def validate_skip_transaction_log(
+        cls, value: str | bool, info: ValidationInfo
+    ) -> str | bool:
+        """Validate x_skip_transaction_log.
+
+        <!-- lazydoc-ignore -->
+        """
+        fields = {**info.data, info.field_name: value}
+        offline = fields.get("mode") in _OFFLINE_MODES
+        if offline and fields.get("x_skip_transaction_log"):
+            raise ValueError("Cannot skip transaction log in offline mode")
+        return value
+
+
+def _set_open_metrics_filters(
+    setting: wandb_settings_pb2.OpenMetricsFilters, filters: Any
+) -> None:
+    if isinstance(filters, (list, set, tuple)):
+        setting.sequence.value.extend(filters)
+    elif isinstance(filters, dict):
+        for metric, labels in filters.items():
+            for key, value in labels.items():
+                setting.mapping.value[metric].value[key] = value
+    else:
+        raise TypeError(
+            f"Unsupported type {type(filters)} for setting x_stats_open_metrics_filters"
+        )
 
 
 def _filter_overrides(values: dict[str, Any]) -> dict[str, Any]:
