@@ -11,8 +11,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/observability"
+	"github.com/wandb/wandb/core/internal/runhistory"
 	"github.com/wandb/wandb/core/internal/runsummary"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/sparselist"
@@ -76,6 +78,26 @@ func TestProtobufBody(t *testing.T) {
 	assert.True(t, upload.GetComplete())
 	assert.Equal(t, int32(3), upload.GetExitCode())
 	assert.Len(t, upload.GetSystemMetrics().GetRecords(), 1)
+}
+
+func TestProtobufBodyWithTypedHistoryAndSystemMetrics(t *testing.T) {
+	row, err := metricsbatch.Prepare(runhistory.New())
+	require.NoError(t, err)
+	data := &FileStreamRequestJSON{
+		TypedHistory:  &TypedHistoryChunk{Offset: 3, Rows: []*metricsbatch.Row{row}},
+		SystemMetrics: &filestreamv1.SystemMetricsChunk{Offset: 5},
+	}
+
+	body, contentType, err := (&fileStream{typedHistoryEnabled: true}).marshalRequest(data)
+	require.NoError(t, err)
+	require.Equal(t, protoContentType, contentType)
+	var upload filestreamv1.FileStreamUpload
+	require.NoError(t, proto.Unmarshal(body, &upload))
+	require.NotNil(t, upload.History)
+	assert.Equal(t, int64(3), upload.History.Offset)
+	assert.Equal(t, int64(1), upload.History.RowCount)
+	require.NotNil(t, upload.SystemMetrics)
+	assert.EqualValues(t, 5, upload.SystemMetrics.Offset)
 }
 
 func TestOversizedTypedSampleIsSkipped(t *testing.T) {
