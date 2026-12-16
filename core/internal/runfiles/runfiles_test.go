@@ -144,27 +144,77 @@ func TestUploader(t *testing.T) {
 	}
 
 	const name = "media/image.png"
+	publishUntilURLRequested := func() chan struct{} {
+		requested, release := make(chan struct{}), make(chan struct{})
+		mockGQLClient.StubMatchOnce(gomock.Cond(func(any) bool {
+			close(requested)
+			<-release
+			return true
+		}), `{"createRunFiles":{"files":[{"name":"media/image.png","uploadUrl":"url"}]}}`)
+		uploader.Process(cleanupNow(name))
+		<-requested
+		return release
+	}
+
 	runTest("repeated media share a pending URL request",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
 			path := filepath.Join(filesDir, name)
 			writeEmptyFile(t, path)
-			record := cleanupNow(name)
-			requested, release := make(chan struct{}), make(chan struct{})
-			mockGQLClient.StubMatchOnce(gomock.Cond(func(any) bool {
-				close(requested)
-				<-release
-				return true
-			}), `{"createRunFiles":{"files":[{"name":"media/image.png","uploadUrl":"url"}]}}`)
-			uploader.Process(record)
-			<-requested
-			uploader.Process(record)
+			release := publishUntilURLRequested()
+			uploader.Process(cleanupNow(name))
 			close(release)
 			uploader.Finish()
 
 			assert.Len(t, mockGQLClient.AllRequests(), 1)
 			assert.Len(t, fakeFileTransfer.Tasks(), 1)
 			assert.NoFileExists(t, path)
+		})
+
+	runTest("older transfer keeps the file while a newer URL is pending",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, name)
+			writeEmptyFile(t, path)
+			fakeFileTransfer.ShouldCompleteImmediately = false
+			stubCreateRunFilesOneFile(mockGQLClient, name)
+			uploader.Process(cleanupNow(name))
+			uploader.(UploaderTesting).FlushSchedulingForTest()
+			require.Len(t, fakeFileTransfer.Tasks(), 1)
+
+			// Leave the file unchanged so only the pending publication prevents deletion.
+			release := publishUntilURLRequested()
+			fakeFileTransfer.Tasks()[0].Complete(nil)
+			assert.FileExists(t, path)
+			close(release)
+
+			uploader.(UploaderTesting).FlushSchedulingForTest()
+			require.Len(t, fakeFileTransfer.Tasks(), 2)
+			fakeFileTransfer.Tasks()[1].Complete(nil)
+			uploader.Finish()
+			assert.NoFileExists(t, path)
+		})
+
+	runTest("KeepLocal during URL lookup still protects the file after upload",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, name)
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+			require.NoError(t, os.WriteFile(path, []byte("image"), 0o600))
+
+			release := publishUntilURLRequested()
+			uploader.KeepLocal(rel(t, name))
+			close(release)
+			uploader.(UploaderTesting).FlushSchedulingForTest()
+			require.Len(t, fakeFileTransfer.Tasks(), 1)
+			require.FileExists(t, path)
+
+			// Retained files don't need a second transfer for unchanged content.
+			stubCreateRunFilesOneFile(mockGQLClient, name)
+			uploader.Process(cleanupNow(name))
+			uploader.Finish()
+			assert.Len(t, fakeFileTransfer.Tasks(), 1)
+			assert.FileExists(t, path)
 		})
 
 	runTest("failed URL lookup retries only media republished during the request",
