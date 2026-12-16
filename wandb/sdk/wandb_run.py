@@ -50,6 +50,7 @@ from wandb.sdk.lib.filesystem import (
     GlobStr,
     LinkStats,
     PolicyName,
+    copy_media_file,
     link_or_copy_with_policy,
     unlink_path,
     validate_glob_path,
@@ -2069,7 +2070,9 @@ class Run:
     ) -> list[str]:
         """Materialize matched files into the run's files/ dir for syncing.
 
-        Strategy:
+        With online media cleanup enabled, stage separate NOW and END saves
+        of run-local media as copies so uploads do not depend on the source.
+        Otherwise:
         1) If settings.symlink is True, try symlink.
         2) Else (or if symlink fails), try hardlink (same-volume files).
         3) Else copy and, if requested policy == "live", downgrade those files to "now".
@@ -2188,6 +2191,13 @@ class Run:
         stats = LinkStats()
         publish_entries: list[tuple[GlobStr, PolicyName]] = []
         created_targets: set[pathlib.Path] = set()
+        copy_saved_media = (
+            policy in ("now", "end")
+            and self._settings.delete_media_after_upload
+            and not self._settings._offline
+        )
+        media_root = files_root / "media"
+        resolved_media_root = media_root.resolve() if copy_saved_media else media_root
 
         for src in src_paths:
             # Preserve directory structure under base_path.
@@ -2204,11 +2214,19 @@ class Run:
                     continue
 
             dst.parent.mkdir(parents=True, exist_ok=True)
-            unlink_path(dst)
-
-            effective_policy = link_or_copy_with_policy(
-                self._settings, src, dst, policy, stats
-            )
+            if copy_saved_media and (
+                src.is_relative_to(media_root)
+                or src.resolve().is_relative_to(resolved_media_root)
+            ):
+                # Core would keep the original path if the save shared its inode.
+                copy_media_file(str(src), str(dst))
+                stats.record("copy")
+                effective_policy = policy
+            else:
+                unlink_path(dst)
+                effective_policy = link_or_copy_with_policy(
+                    self._settings, src, dst, policy, stats
+                )
             publish_entries.append(
                 (GlobStr(str(dst.relative_to(files_root))), effective_policy)
             )
