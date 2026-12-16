@@ -26,8 +26,10 @@ func MakeSyncSettings(
 		syncSettings.XApplication = wrapperspb.String("wandb-sync")
 	}
 
-	// Syncing ignores offline mode, finish_timeout and init_timeout
+	// Sync uploads online but must preserve local media for future replays.
 	syncSettings.XOffline = nil
+	syncSettings.DeleteMediaAfterUpload = nil
+
 	syncSettings.FinishTimeout = nil
 	syncSettings.InitTimeout = nil
 

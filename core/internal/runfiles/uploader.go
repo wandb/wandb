@@ -43,6 +43,9 @@ type uploader struct {
 	// Files in the run's files directory that we know.
 	knownFiles map[paths.RelativePath]*savedFile
 
+	// Shared by all files so cleanup can protect other paths to the same file.
+	cleanup *mediaCleanup
+
 	// Files explicitly requested to be uploaded at the end of the run.
 	uploadAtEnd map[paths.RelativePath]struct{}
 
@@ -101,6 +104,10 @@ func newUploader(
 		watcher: f.FileWatcher,
 	}
 
+	if f.Settings.IsDeleteMediaAfterUpload() {
+		uploader.cleanup = &mediaCleanup{kept: make(map[string]struct{})}
+	}
+
 	uploader.uploadBatcher = newUploadBatcher(
 		batchDelay,
 		uploader.upload,
@@ -144,14 +151,13 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 		savedFile := u.knownFile(runPath)
 		savedFile.SetCategory(category)
 
-		if !file.GetDeleteAfterUpload() {
-			savedFile.keepLocal()
-		}
-
 		switch file.GetPolicy() {
 		case spb.FilesItem_NOW:
-			if file.GetDeleteAfterUpload() && u.settings.IsDeleteMediaAfterUpload() &&
-				!savedFile.queueForCleanup() {
+			if u.cleanup == nil || !file.GetDeleteAfterUpload() ||
+				category != filetransfer.RunFileKindMedia ||
+				!strings.HasPrefix(filepath.ToSlash(string(runPath)), "media/") {
+				savedFile.keepLocal()
+			} else if !savedFile.shouldRequestUploadURL() {
 				continue
 			}
 			nowFiles[runPath] = savedFile
@@ -300,6 +306,7 @@ func (u *uploader) knownFile(runPath paths.RelativePath) *savedFile {
 			u.operations,
 			u.settings.GetFilesDir(),
 			runPath,
+			u.cleanup,
 		)
 	}
 
@@ -329,11 +336,19 @@ func (u *uploader) upload(files uploadBatch) {
 }
 
 func (u *uploader) uploadBatch(files uploadBatch) {
-	defer func() {
-		for _, file := range files {
-			file.cancelUploadURL()
+	// Drain coalesced publications here, even if Finish has closed the batcher.
+	for len(files) > 0 {
+		u.tryUploadBatch(files)
+		for path, file := range files {
+			if !file.retryAfterURLFailure() {
+				delete(files, path)
+			}
 		}
-	}()
+	}
+}
+
+// tryUploadBatch removes each file it successfully schedules from files.
+func (u *uploader) tryUploadBatch(files uploadBatch) {
 	if u.settings.IsOffline() {
 		return
 	}
@@ -350,6 +365,9 @@ func (u *uploader) uploadBatch(files uploadBatch) {
 
 	runPaths = u.filterNonExistingAndWarn(runPaths)
 	runPaths = u.filterIgnored(runPaths)
+	if len(runPaths) == 0 {
+		return
+	}
 
 	runSlashPaths := make([]string, len(runPaths))
 	for i, path := range runPaths {
@@ -384,19 +402,19 @@ func (u *uploader) uploadBatch(files uploadBatch) {
 		return
 	}
 
-	if len(runPaths) != len(files) {
-		requested := make(uploadBatch, len(runPaths))
-		for _, path := range runPaths {
-			requested[path] = files[path]
-			delete(files, path)
-		}
-		for _, file := range files {
-			file.cancelUploadURL()
-		}
-		files = requested
+	if len(runPaths) == len(files) {
+		u.scheduleUploads(createRunFilesResponse, files)
+		return
 	}
 
-	u.scheduleUploads(createRunFilesResponse, files)
+	// Never match a response to a filtered path, even if it now exists.
+	requested := make(uploadBatch, len(runPaths))
+	for _, path := range runPaths {
+		requested[path] = files[path]
+		delete(files, path)
+	}
+	u.scheduleUploads(createRunFilesResponse, requested)
+	maps.Copy(files, requested)
 }
 
 func (u *uploader) scheduleUploads(response *gql.CreateRunFilesResponse, files uploadBatch) {
