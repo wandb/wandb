@@ -25,6 +25,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `wandb leet summary` prints a run's state, latest metrics, config, the keys it logged with their last values and its last 50 console lines as one JSON object (@dmitryduev in https://github.com/wandb/wandb/pull/13236)
 - `wandb leet console` prints the console output of a run from its local `.wandb` file as one JSON object, with ANSI escapes stripped: `--grep` and `--since` select lines, `--last` keeps the last N of them, `--after` pages through them and `--follow` keeps printing new lines as a running run writes them (@dmitryduev in https://github.com/wandb/wandb/pull/13571)
 - `wandb leet system` prints the system metrics of a run (CPU, memory, GPU, disk, network) from its local `.wandb` file as one JSON object: the samples over time, or with `--bins N` their min, max, average and last value per bin with each metric's title and unit. `--keys 'system.gpu.*'`, `--since 10m` and `--last N` select samples (@dmitryduev in https://github.com/wandb/wandb/pull/13237)
+- `delete_media_after_upload` setting, to save disk space on long online runs. After a successful upload, W&B removes the run-directory copies of `wandb.Image`, `wandb.Video`, and `wandb.Audio` files (@jacobromero in https://github.com/wandb/wandb/pull/13527)
 
 ### Changed
 

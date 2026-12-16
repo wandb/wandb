@@ -21,6 +21,7 @@ class Audio(BatchableMedia):
     """W&B class for audio clips."""
 
     _log_type = "audio-file"
+    _delete_after_upload = True
 
     def __init__(
         self,

@@ -53,6 +53,7 @@ class Image(BatchableMedia):
     MAX_DIMENSION = 65500
 
     _log_type = "image-file"
+    _delete_after_upload = True
 
     format: str | None
     _grouping: int | None

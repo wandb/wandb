@@ -6,7 +6,7 @@ import pathlib
 import re
 import shutil
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import wandb
 from wandb import util
@@ -62,12 +62,14 @@ class Media(WBValue):
     _extension: str | None
     _sha256: str | None
     _size: int | None
+    _delete_after_upload: ClassVar[bool] = False
 
     def __init__(self, caption: str | None = None) -> None:
         super().__init__()
         self._path = None
         # The run under which this object is bound, if any.
         self._run = None
+        self._run_path: str | None = None
         self._caption = caption
 
     def _set_file(
@@ -128,7 +130,17 @@ class Media(WBValue):
         assert isinstance(self._sha256, str)
 
         assert run is not None, 'Argument "run" must not be None.'
-        self._run = run
+
+        keep_source = (
+            self._delete_after_upload
+            and not self._is_tmp
+            and run.settings.delete_media_after_upload
+            and not run.offline
+        )
+        if self._run is run and keep_source:
+            # In the event that the file has already been cleaned up,
+            # we can reuse the published path
+            return
 
         if self._extension is None:
             _, extension = os.path.splitext(os.path.basename(self._path))
@@ -140,12 +152,11 @@ class Media(WBValue):
 
         file_path = _wb_filename(key, step, id_, extension)
         media_path = os.path.join(self.get_media_subdir(), file_path)
-        new_path = os.path.join(self._run.dir, media_path)
+        new_path = os.path.join(run.dir, media_path)
         filesystem.mkdir_exists_ok(os.path.dirname(new_path))
 
         if self._is_tmp:
             shutil.move(self._path, new_path, copy_function=filesystem.copy_media_file)
-            self._path = new_path
             self._is_tmp = False
         elif run._settings.allow_media_symlink:
             filesystem.link_or_copy(
@@ -153,15 +164,18 @@ class Media(WBValue):
                 pathlib.Path(self._path).resolve(),
                 pathlib.Path(new_path),
             )
-            self._path = new_path
         else:
             try:
                 filesystem.copy_media_file(self._path, new_path)
             except shutil.SameFileError:
                 if not ignore_copy_err:
                     raise
-            self._path = new_path
-        run._publish_file(media_path)
+
+        # A file supplied by the user is still needed for later artifact logging.
+        self._path = os.path.abspath(self._path) if keep_source else new_path
+        self._run = run
+        self._run_path = media_path
+        run._publish_file(media_path, delete_after_upload=self._delete_after_upload)
 
     def to_json(self, run: wandb.Run | Artifact) -> dict:
         """Serialize the object into a JSON blob.
@@ -212,13 +226,8 @@ class Media(WBValue):
                     "We don't support referring to media files across runs."
                 )
 
-                # The following two assertions are guaranteed to pass
-                # by definition is_bound, but are needed for
-                # mypy to understand that these are strings below.
-                assert isinstance(self._path, str)
-                json_obj["path"] = LogicalPath(
-                    os.path.relpath(self._path, self._run.dir)
-                )
+                assert self._run_path is not None
+                json_obj["path"] = LogicalPath(self._run_path)
 
         elif isinstance(run, wandb.Artifact):
             if self.file_is_set():
