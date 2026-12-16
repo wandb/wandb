@@ -6,7 +6,10 @@ import (
 	"slices"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
+	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/nullify"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runsummary"
@@ -79,7 +82,7 @@ func (s *FileStreamState) merge(request, next *FileStreamRequest) {
 	}
 }
 
-// IsAtSizeLimit returns true if the next JSON chunk of the request could
+// IsAtSizeLimit returns true if the next chunk of the request could
 // contain more than around maxBytes of data.
 func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 	approxSize, historyReady := request.typedHistory.SizeHint()
@@ -94,8 +97,8 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 		}
 	}
 
-	for _, line := range request.EventsLines {
-		approxSize += len(line)
+	for i := range request.Events {
+		approxSize += request.Events[i].size()
 		if approxSize >= s.MaxRequestSizeBytes {
 			return true
 		}
@@ -121,7 +124,7 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 	return false
 }
 
-// Pop extracts a chunk of data from the request, limiting its JSON
+// Pop extracts a chunk of data from the request, limiting its wire
 // representation to approximately the maximum size.
 //
 // The second return value is true if there remains unsent data in the request.
@@ -202,27 +205,36 @@ func (s *FileStreamState) popEvents(
 	builder *requestJSONBuilder,
 	request *FileStreamRequest,
 ) {
-	poppedLines := false
-	defer func() {
-		if poppedLines {
-			// Free unused memory.
-			request.EventsLines = slices.Clone(request.EventsLines)
-		}
-	}()
+	if len(request.Events) == 0 {
+		return
+	}
 
+	// Each upload can carry one representation and one run start time.
+	first := request.Events[0]
+	typed := first.sample != nil
 	builder.EventsChunk.Offset = s.EventsLineNum
-
-	for len(request.EventsLines) > 0 {
-		line := request.EventsLines[0]
-
-		if !builder.TryAddSize(len(line)) {
+	for len(request.Events) > 0 {
+		event := request.Events[0]
+		if (event.sample != nil) != typed ||
+			(typed && !event.startTime.Equal(first.startTime)) ||
+			!builder.TryAddSize(event.size()) {
 			builder.HasMore = true
 			return
 		}
 
-		poppedLines = true
-		builder.EventsChunk.Content = append(builder.EventsChunk.Content, line)
-		request.EventsLines = request.EventsLines[1:]
+		if typed {
+			if builder.SystemMetrics == nil {
+				builder.SystemMetrics = &filestreamv1.SystemMetricsChunk{
+					Offset:       int64(s.EventsLineNum),
+					RunStartedAt: timestamppb.New(first.startTime),
+				}
+			}
+			builder.SystemMetrics.Records = append(builder.SystemMetrics.Records, event.sample)
+		} else {
+			builder.EventsChunk.Content = append(builder.EventsChunk.Content, event.Line)
+		}
+		request.Events[0] = Event{}
+		request.Events = request.Events[1:]
 		s.EventsLineNum++
 	}
 }
@@ -369,6 +381,7 @@ type requestJSONBuilder struct {
 	EventsChunk       OffsetAndContent
 	SummaryChunk      OffsetAndContent
 	ConsoleLinesChunk OffsetAndContent
+	SystemMetrics     *filestreamv1.SystemMetricsChunk
 
 	Uploaded     []string
 	Preempting   bool
@@ -411,6 +424,7 @@ func (x *requestJSONBuilder) Build() *FileStreamRequestJSON {
 	}
 
 	json.Uploaded = x.Uploaded
+	json.SystemMetrics = x.SystemMetrics
 	json.Preempting = nullify.NilIfZero(x.Preempting)
 	json.SummaryDelta = x.SummaryDelta
 
