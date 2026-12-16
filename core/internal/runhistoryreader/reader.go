@@ -143,6 +143,16 @@ func (h *HistoryReader) GetHistorySteps(
 	if err != nil {
 		return nil, err
 	}
+	if len(results) > 0 && len(livehistory) > 0 {
+		// Prefer Parquet for steps actually read from both sources.
+		archivedSteps := make(map[int64]bool, len(results))
+		for _, row := range results {
+			archivedSteps[row.StepValue()] = true
+		}
+		livehistory = slices.DeleteFunc(livehistory, func(row parquet.KeyValueList) bool {
+			return archivedSteps[row.StepValue()]
+		})
+	}
 	results = append(results, livehistory...)
 
 	steps := make([]int64, len(results))

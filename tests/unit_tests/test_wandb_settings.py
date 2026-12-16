@@ -401,6 +401,7 @@ def test_validate_base_url(url):
         "https://wandb.ai",
         "https://app.wandb.ai",
         "http://api.wandb.ai",  # insecure
+        "http://api.forge.coreweave.com",  # insecure
         # only http(s) schemes are allowed
         "ftp://wandb.ai",
         # unsafe characters
