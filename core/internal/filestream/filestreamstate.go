@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
@@ -98,16 +97,11 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 		}
 	}
 
-	for _, line := range request.EventsLines {
-		approxSize += len(line)
+	for i := range request.Events {
+		approxSize += request.Events[i].size()
 		if approxSize >= s.MaxRequestSizeBytes {
 			return true
 		}
-	}
-
-	approxSize += request.SystemMetricsSizeBytes
-	if approxSize >= s.MaxRequestSizeBytes && len(request.SystemMetrics) > 0 {
-		return true
 	}
 
 	// Use the last summary size to approximate the next.
@@ -211,69 +205,37 @@ func (s *FileStreamState) popEvents(
 	builder *requestJSONBuilder,
 	request *FileStreamRequest,
 ) {
-	// A stream sends its system metrics in one form, so a request holds
-	// typed samples or events lines, never both.
-	if len(request.SystemMetrics) > 0 {
-		s.popSystemMetrics(builder, request)
+	if len(request.Events) == 0 {
 		return
 	}
-	s.popEventsLines(builder, request)
-}
 
-func (s *FileStreamState) popEventsLines(
-	builder *requestJSONBuilder,
-	request *FileStreamRequest,
-) {
-	poppedLines := false
-	defer func() {
-		if poppedLines {
-			// Free unused memory.
-			request.EventsLines = slices.Clone(request.EventsLines)
-		}
-	}()
-
+	// Each upload can carry one representation and one run start time.
+	first := request.Events[0]
+	typed := first.sample != nil
 	builder.EventsChunk.Offset = s.EventsLineNum
-
-	for len(request.EventsLines) > 0 {
-		line := request.EventsLines[0]
-
-		if !builder.TryAddSize(len(line)) {
+	for len(request.Events) > 0 {
+		event := request.Events[0]
+		if (event.sample != nil) != typed ||
+			(typed && !event.startTime.Equal(first.startTime)) ||
+			!builder.TryAddSize(event.size()) {
 			builder.HasMore = true
 			return
 		}
 
-		poppedLines = true
-		builder.EventsChunk.Content = append(builder.EventsChunk.Content, line)
-		request.EventsLines = request.EventsLines[1:]
-		s.EventsLineNum++
-	}
-}
-
-func (s *FileStreamState) popSystemMetrics(
-	builder *requestJSONBuilder,
-	request *FileStreamRequest,
-) {
-	chunk := &filestreamv1.SystemMetricsChunk{
-		Offset: int64(
-			s.EventsLineNum,
-		),
-		RunStartedAt: timestamppb.New(request.SystemMetricsStartTime),
-	}
-	for len(request.SystemMetrics) > 0 {
-		record := request.SystemMetrics[0]
-		size := proto.Size(record)
-		if !builder.TryAddSize(size) {
-			builder.HasMore = true
-			break
+		if typed {
+			if builder.SystemMetrics == nil {
+				builder.SystemMetrics = &filestreamv1.SystemMetricsChunk{
+					Offset:       int64(s.EventsLineNum),
+					RunStartedAt: timestamppb.New(first.startTime),
+				}
+			}
+			builder.SystemMetrics.Records = append(builder.SystemMetrics.Records, event.sample)
+		} else {
+			builder.EventsChunk.Content = append(builder.EventsChunk.Content, event.Line)
 		}
-		chunk.Records = append(chunk.Records, record)
-		request.SystemMetrics = request.SystemMetrics[1:]
-		request.SystemMetricsSizeBytes -= size
+		request.Events[0] = Event{}
+		request.Events = request.Events[1:]
 		s.EventsLineNum++
-	}
-	if len(chunk.Records) > 0 {
-		builder.SystemMetrics = chunk
-		request.SystemMetrics = slices.Clone(request.SystemMetrics)
 	}
 }
 

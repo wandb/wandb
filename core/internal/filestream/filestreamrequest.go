@@ -11,6 +11,20 @@ import (
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
+// Event occupies one line in wandb-events.jsonl, either as JSON or as a
+// sample for the server to render.
+type Event struct {
+	Line string
+
+	sample      *spb.SystemMetricsSample
+	sampleBytes int
+	startTime   time.Time
+}
+
+func (e *Event) size() int {
+	return len(e.Line) + e.sampleBytes
+}
+
 // FileStreamRequest is data that can be sent via filestream.
 //
 // A key property of requests is that a sequence of requests can be
@@ -24,17 +38,8 @@ type FileStreamRequest struct {
 	typedHistoryRows []*metricsbatch.Row
 	typedHistory     *metricsbatch.HistoryAccumulator
 
-	// EventsLines is a list of lines to append to the run's system metrics.
-	//
-	// Each line is a JSON object mapping metric names to values.
-	EventsLines []string
-
-	// SystemMetrics is typed samples to append to the run's system metrics.
-	SystemMetrics []*spb.SystemMetricsSample
-
-	// SystemMetricsSizeBytes is the total encoded size of the pending samples.
-	SystemMetricsSizeBytes int
-	SystemMetricsStartTime time.Time
+	// Events share one offset. A synced log can switch formats between records.
+	Events []Event
 
 	// SummaryUpdates contains changes to the run's summary.
 	SummaryUpdates *runsummary.Updates
@@ -74,14 +79,8 @@ type FileStreamRequest struct {
 // The resulting request has the same effect as if this request was
 // sent first, and the next request was sent after.
 func (r *FileStreamRequest) Merge(next *FileStreamRequest) {
-	if r.SystemMetricsStartTime.IsZero() {
-		r.SystemMetricsStartTime = next.SystemMetricsStartTime
-	}
-
 	r.HistoryLines = append(r.HistoryLines, next.HistoryLines...)
-	r.EventsLines = append(r.EventsLines, next.EventsLines...)
-	r.SystemMetrics = append(r.SystemMetrics, next.SystemMetrics...)
-	r.SystemMetricsSizeBytes += next.SystemMetricsSizeBytes
+	r.Events = append(r.Events, next.Events...)
 
 	if r.SummaryUpdates == nil {
 		r.SummaryUpdates = next.SummaryUpdates

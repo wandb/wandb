@@ -91,7 +91,7 @@ func TestOversizedTypedSampleIsSkipped(t *testing.T) {
 		Logger: observability.NewNoOpLogger(),
 	}))
 
-	assert.Empty(t, request.SystemMetrics)
+	assert.Empty(t, request.Events)
 }
 
 func TestLegacyStatsUseJSON(t *testing.T) {
@@ -139,4 +139,51 @@ func TestProtobufWriterOverride(t *testing.T) {
 	assert.True(t, proto.Equal(writer, upload.SystemMetrics.Writer))
 	assert.Nil(t, upload.SystemMetrics.Records[0].Writer)
 	assert.True(t, proto.Equal(other, upload.SystemMetrics.Records[1].Writer))
+}
+
+// A synced log can contain both legacy records and typed samples. Each POST
+// carries just one representation, but they share the same events offset.
+func TestMixedStatsKeepLogOrder(t *testing.T) {
+	request := &FileStreamRequest{}
+	ctx := UpdateContext{
+		UseProto:    func() bool { return true },
+		MakeRequest: request.Merge,
+		Settings:    settings.New(),
+		Logger:      observability.NewNoOpLogger(),
+	}
+	for i := range 3 {
+		ts := timestamppb.New(time.Unix(100+int64(i), 0))
+		record := &spb.StatsRecord{Timestamp: ts}
+		if i == 1 {
+			record.Sample = &spb.SystemMetricsSample{Timestamp: ts, Sequence: 2}
+		}
+		require.NoError(t, (&StatsUpdate{Record: record, StartTime: time.Unix(100, 0)}).Apply(ctx))
+	}
+	request.Complete = true
+
+	state := FileStreamState{MaxRequestSizeBytes: 1 << 20, EventsLineNum: 7}
+	printer := observability.NewPrinter(0)
+	first, more := state.Pop(request, ctx.Logger, printer)
+	require.True(t, more)
+	require.Nil(t, first.Complete)
+	require.Nil(t, first.SystemMetrics)
+	require.Equal(t, 7, first.Files[EventsFileName].Offset)
+	require.Len(t, first.Files[EventsFileName].Content, 1)
+	require.Contains(t, first.Files[EventsFileName].Content[0], `"_timestamp":100`)
+
+	second, more := state.Pop(request, ctx.Logger, printer)
+	require.True(t, more)
+	require.Nil(t, second.Complete)
+	require.NotContains(t, second.Files, EventsFileName)
+	require.Equal(t, int64(8), second.SystemMetrics.GetOffset())
+	require.Len(t, second.SystemMetrics.GetRecords(), 1)
+	require.Equal(t, uint64(2), second.SystemMetrics.Records[0].Sequence)
+
+	last, more := state.Pop(request, ctx.Logger, printer)
+	require.False(t, more)
+	require.Equal(t, proto.Bool(true), last.Complete)
+	require.Nil(t, last.SystemMetrics)
+	require.Equal(t, 9, last.Files[EventsFileName].Offset)
+	require.Len(t, last.Files[EventsFileName].Content, 1)
+	require.Contains(t, last.Files[EventsFileName].Content[0], `"_timestamp":102`)
 }

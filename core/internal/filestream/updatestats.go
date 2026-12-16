@@ -34,9 +34,7 @@ func (u *StatsUpdate) Apply(ctx UpdateContext) error {
 			)
 		} else {
 			ctx.MakeRequest(&FileStreamRequest{
-				SystemMetrics:          []*spb.SystemMetricsSample{sample},
-				SystemMetricsSizeBytes: size,
-				SystemMetricsStartTime: u.StartTime,
+				Events: []Event{{sample: sample, sampleBytes: size, startTime: u.StartTime}},
 			})
 		}
 		return nil
@@ -85,7 +83,7 @@ func (u *StatsUpdate) Apply(ctx UpdateContext) error {
 		)
 	default:
 		ctx.MakeRequest(&FileStreamRequest{
-			EventsLines: []string{string(line)},
+			Events: []Event{{Line: string(line)}},
 		})
 	}
 
