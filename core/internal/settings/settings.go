@@ -652,6 +652,19 @@ func (s *Settings) IsStatsTyped() bool {
 	return s.Proto.XStatsTyped.GetValue()
 }
 
+// GetStatsKeep defaults to all measurements for clients that omit the setting.
+func (s *Settings) GetStatsKeep() []string {
+	if s.Proto.GetXStatsKeep() == nil {
+		return []string{"*"}
+	}
+	return s.Proto.XStatsKeep.GetValue()
+}
+
+// GetStatsDrop lists the selectors to remove after applying GetStatsKeep.
+func (s *Settings) GetStatsDrop() []string {
+	return s.Proto.GetXStatsDrop().GetValue()
+}
+
 // Whether to skip cgroup resource limits for system metric percentages.
 func (s *Settings) GetStatsNoCgroup() bool {
 	return s.Proto.XStatsNoCgroup.GetValue()
