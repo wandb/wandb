@@ -621,11 +621,19 @@ def session(args: tuple[str, ...], params: str) -> None:
     """Steer the LEET a user has open on a wandb directory.
 
     Sends one request to the running LEET and prints its JSON reply.
-    METHOD is status, which reports what LEET shows.
+    METHOD is one of status, runs.select, runs.deselect, runs.pin,
+    runs.open, runs.close, filter.set, metrics.focus, step.goto, action
+    and actions.
 
     \b
     Examples:
         wandb leet session status
+        wandb leet session runs.select --params '{"filter": "cfg.lr>=0.001"}'
+        wandb leet session filter.set --params '{"target": "metrics", "query": "loss"}'
+        wandb leet session metrics.focus --params '{"key": "train/loss"}'
+        wandb leet session step.goto --params '{"step": 4200}'
+        wandb leet session action --params '{"name": "workspace.next_page", "key": "n"}'
+        wandb leet session actions
 
     PATH is the wandb directory LEET shows. If PATH is not provided, the
     configured wandb directory is used.
