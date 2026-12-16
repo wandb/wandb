@@ -210,11 +210,10 @@ func (fs *fileStream) send(
 		return fmt.Errorf("filestream: failed to send: %v", err)
 	}
 
-	contentType := req.Header.Get("Content-Type")
 	if resp.StatusCode < 200 || resp.StatusCode > 300 {
 		// If we reach here, that means all retries were exhausted. This could
 		// mean, for instance, that the user's internet connection broke.
-		return uploadResponseError(resp, req.URL, contentType)
+		return uploadResponseError(resp, req.URL)
 	}
 	report.Result = filestreamstats.RequestResultOK
 
@@ -226,15 +225,12 @@ func (fs *fileStream) send(
 
 	fs.recordSuccessOrigin(resp)
 
-	fs.receiveFeedback(resp.Body, contentType, feedbackChan)
+	fs.receiveFeedback(resp.Body, feedbackChan)
 	return nil
 }
 
-func uploadResponseError(resp *http.Response, requestURL *url.URL, contentType string) error {
+func uploadResponseError(resp *http.Response, requestURL *url.URL) error {
 	defer resp.Body.Close()
-	if contentType == protoContentType {
-		return fmt.Errorf("filestream: failed to upload: %v url=%v", resp.Status, requestURL)
-	}
 	details, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
 	return fmt.Errorf(
 		"filestream: failed to upload: %v url=%v: %s",
@@ -246,7 +242,6 @@ func uploadResponseError(resp *http.Response, requestURL *url.URL, contentType s
 
 func (fs *fileStream) receiveFeedback(
 	body io.ReadCloser,
-	contentType string,
 	feedbackChan chan<- map[string]any,
 ) {
 	defer body.Close()
@@ -259,9 +254,7 @@ func (fs *fileStream) receiveFeedback(
 		return
 	}
 
-	if contentType != protoContentType {
-		fs.logger.Debug("filestream: post response", "response", res)
-	}
+	fs.logger.Debug("filestream: post response", "response", res)
 	feedbackChan <- res
 }
 

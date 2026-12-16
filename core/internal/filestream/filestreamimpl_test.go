@@ -303,6 +303,7 @@ func TestSendProtobufHistory(t *testing.T) {
 			requests := server.Requests()
 			fs.FinishWithoutExit()
 			assert.Equal(t, map[string]any{"stopped": true}, <-feedback)
+			assert.Contains(t, logs.String(), "filestream: post response")
 			assert.NotContains(t, logs.String(), "private-metric-key")
 			require.NoError(t, proxy.Shutdown(t.Context()))
 			count, ok := proxy.FindMetricWith(
