@@ -6,8 +6,8 @@ import (
 
 // Iter is an iterator over a PathTree.
 //
-// An iterator should be consumed quickly. The behavior of an iterator is
-// undefined if any underlying tree is modified.
+// An iterator may be used any number of times. It should be consumed quickly.
+// The behavior is undefined if the data is modified.
 //
 // Iterators are not concurrency-aware and may only be used in one goroutine.
 type Iter[T any] interface {
