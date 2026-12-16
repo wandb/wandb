@@ -657,10 +657,10 @@ func newUploadTask(
 	}
 }
 
-// multipartPartURLRefresher returns a function that asks the server for a
+// partURLRefresher returns a function that asks the server for a
 // new upload URL for one part of a multipart upload, or nil if the server
 // cannot sign new part URLs for the file.
-func (as *ArtifactSaver) multipartPartURLRefresher(
+func (as *ArtifactSaver) partURLRefresher(
 	fileInfo serverFileResponse,
 	part gql.UploadPartsInput,
 ) func() (string, error) {
@@ -724,7 +724,7 @@ func (as *ArtifactSaver) uploadMultipart(
 		task := newUploadTask(fileInfo, path, nil)
 		task.Context = suboperation.Context(as.ctx)
 		task.Url = part.UploadUrl
-		task.RefreshURL = as.multipartPartURLRefresher(fileInfo, partData[i])
+		task.RefreshURL = as.partURLRefresher(fileInfo, partData[i])
 		task.Offset = int64(i) * chunkSize
 		remainingSize := statInfo.Size() - task.Offset
 		task.Size = min(remainingSize, chunkSize)

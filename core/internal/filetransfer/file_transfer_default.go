@@ -70,17 +70,32 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 		}
 	}(file)
 
-	requestBody, err := getUploadRequestBody(task, file, ft.fileTransferStats, ft.logger)
+	newBody, err := getUploadRequestBody(task, file, ft.fileTransferStats, ft.logger)
 	if err != nil {
 		return err
 	}
 
-	resp, err := ft.put(task, task.Url, requestBody)
+	resp, err := ft.put(task, task.Url, newBody)
 	if err != nil {
 		return err
 	}
 	if task.RefreshURL != nil && mayBeExpiredURL(resp.StatusCode) {
-		resp, err = ft.putWithNewURL(task, requestBody, resp)
+		// The body is closed without reading it: the status is enough to
+		// decide, and the rest of the response may take long to arrive.
+		_ = resp.Body.Close()
+		ft.logger.Warn(
+			"file transfer: upload rejected, retrying with a new URL",
+			"path", task.Path,
+			"status", resp.Status,
+		)
+
+		newURL, err := task.RefreshURL()
+		if err != nil {
+			return fmt.Errorf(
+				"file transfer: upload: status: %s: getting a new URL: %w",
+				resp.Status, err)
+		}
+		resp, err = ft.put(task, newURL, newBody)
 		if err != nil {
 			return err
 		}
@@ -101,9 +116,9 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 func (ft *DefaultFileTransfer) put(
 	task *DefaultUploadTask,
 	uploadURL string,
-	body io.Reader,
+	newBody retryablehttp.ReaderFunc,
 ) (*http.Response, error) {
-	req, err := retryablehttp.NewRequest(http.MethodPut, uploadURL, body)
+	req, err := retryablehttp.NewRequest(http.MethodPut, uploadURL, newBody)
 	if err != nil {
 		return nil, err
 	}
@@ -122,32 +137,6 @@ func mayBeExpiredURL(statusCode int) bool {
 	return statusCode == http.StatusBadRequest ||
 		statusCode == http.StatusUnauthorized ||
 		statusCode == http.StatusForbidden
-}
-
-// putWithNewURL sends the body again after the task's URL was rejected,
-// this time to a URL from task.RefreshURL.
-//
-// rejected is the response to the first request.
-func (ft *DefaultFileTransfer) putWithNewURL(
-	task *DefaultUploadTask,
-	body io.Reader,
-	rejected *http.Response,
-) (*http.Response, error) {
-	rejection := attachErrorResponseBody(
-		"file transfer: upload: failed to upload: status: "+rejected.Status,
-		rejected,
-	)
-	ft.logger.Warn(
-		"file transfer: upload rejected, retrying with a new URL",
-		"path", task.Path,
-		"error", rejection,
-	)
-
-	newURL, err := task.RefreshURL()
-	if err != nil {
-		return nil, fmt.Errorf("getting a new URL after %v: %w", rejection, err)
-	}
-	return ft.put(task, newURL, body)
 }
 
 // attachErrorResponseBody returns an error with the error prefix and
@@ -259,12 +248,18 @@ func (ft *DefaultFileTransfer) Download(task *DefaultDownloadTask) error {
 	return nil
 }
 
+// getUploadRequestBody returns a function that returns the part of the file
+// that the task uploads.
+//
+// Each call returns a new reader, so that a request that is sent again does
+// not share a reader with the request before it, which net/http may still
+// be reading.
 func getUploadRequestBody(
 	task *DefaultUploadTask,
 	file *os.File,
 	fileTransferStats FileTransferStats,
 	logger *observability.CoreLogger,
-) (io.Reader, error) {
+) (retryablehttp.ReaderFunc, error) {
 	stat, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -298,42 +293,42 @@ func getUploadRequestBody(
 	//
 	// To have it understand 0 as 0, the body must be set to nil or
 	// the NoBody sentinel.
-	var requestBody io.Reader
 	if task.Size == 0 {
-		requestBody = http.NoBody
-	} else {
-		if task.Size > math.MaxInt {
-			return nil, fmt.Errorf("file transfer: file too large (%d bytes)", task.Size)
-		}
+		return func() (io.Reader, error) { return http.NoBody, nil }, nil
+	}
+	if task.Size > math.MaxInt {
+		return nil, fmt.Errorf("file transfer: file too large (%d bytes)", task.Size)
+	}
 
-		progress, err := wboperation.Get(task.Context).NewProgress()
-		if err != nil {
-			logger.CaptureError(
-				"filetransfer",
-				fmt.Errorf("file transfer: %v", err),
-			)
-		}
-
-		requestBody = NewProgressReader(
-			io.NewSectionReader(file, task.Offset, task.Size),
-			task.Size,
-			func(processed, total int64) {
-				if task.ProgressCallback != nil {
-					task.ProgressCallback(int(processed), int(total))
-				}
-
-				progress.SetBytesOfTotal(int(processed), int(total))
-
-				fileTransferStats.UpdateUploadStats(FileUploadInfo{
-					FileKind:      task.FileKind,
-					Path:          task.Path,
-					UploadedBytes: int64(processed),
-					TotalBytes:    int64(total),
-				})
-			},
+	progress, err := wboperation.Get(task.Context).NewProgress()
+	if err != nil {
+		logger.CaptureError(
+			"filetransfer",
+			fmt.Errorf("file transfer: %v", err),
 		)
 	}
-	return requestBody, nil
+	onProgress := func(processed, total int64) {
+		if task.ProgressCallback != nil {
+			task.ProgressCallback(int(processed), int(total))
+		}
+
+		progress.SetBytesOfTotal(int(processed), int(total))
+
+		fileTransferStats.UpdateUploadStats(FileUploadInfo{
+			FileKind:      task.FileKind,
+			Path:          task.Path,
+			UploadedBytes: int64(processed),
+			TotalBytes:    int64(total),
+		})
+	}
+
+	return func() (io.Reader, error) {
+		return NewProgressReader(
+			io.NewSectionReader(file, task.Offset, task.Size),
+			task.Size,
+			onProgress,
+		), nil
+	}, nil
 }
 
 // ensureSafeURL returns a download URL that is safe to use.

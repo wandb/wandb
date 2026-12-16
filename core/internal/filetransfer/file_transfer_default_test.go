@@ -433,6 +433,66 @@ func TestDefaultFileTransfer_UploadRetriesRejectedUploadWithNewURL(t *testing.T)
 	}
 }
 
+// Storage can reject a part before it has read all of it. The second request
+// must not share a reader with the first, which net/http may still be reading.
+func TestDefaultFileTransfer_UploadRetriesUploadRejectedEarly(t *testing.T) {
+	content := bytes.Repeat([]byte("0123456789abcdef"), 1<<20) // 16 MiB
+	path := writeTempFile(t, content)
+	received := make(chan []byte, 1)
+	testURL := runServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/first" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		received <- body
+	})
+
+	err := newFileTransfer(t).Upload(&filetransfer.DefaultUploadTask{
+		Path:       path,
+		Url:        testURL + "/first",
+		Offset:     16,
+		Size:       int64(len(content)) - 32,
+		RefreshURL: func() (string, error) { return testURL + "/second", nil },
+	})
+
+	require.NoError(t, err)
+	assert.True(t, bytes.Equal(content[16:len(content)-16], <-received))
+}
+
+// The body of a rejection can arrive long after its status, so the upload
+// must not wait for it before it asks for a new URL.
+func TestDefaultFileTransfer_UploadDoesNotReadRejectedBody(t *testing.T) {
+	path := writeTempFile(t, []byte("test data"))
+	refreshed := make(chan struct{})
+	testURL := runServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/first" {
+			return
+		}
+		w.Header().Set("Content-Length", "8")
+		w.WriteHeader(http.StatusForbidden)
+		w.(http.Flusher).Flush()
+		select {
+		case <-refreshed:
+		case <-r.Context().Done():
+		}
+	})
+	task := &filetransfer.DefaultUploadTask{
+		Path: path,
+		Url:  testURL + "/first",
+		RefreshURL: func() (string, error) {
+			close(refreshed)
+			return testURL + "/second", nil
+		},
+	}
+
+	err := newFileTransfer(t).Upload(task)
+
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, task.Response.StatusCode)
+}
+
 func TestDefaultFileTransfer_UploadGetsOneNewURL(t *testing.T) {
 	path := writeTempFile(t, []byte("test data"))
 	testURL, requests := refreshTestServer(t, http.StatusForbidden)
@@ -465,7 +525,7 @@ func TestDefaultFileTransfer_UploadFailsWhenRefreshURLFails(t *testing.T) {
 	})
 
 	assert.ErrorIs(t, err, refreshErr)
-	assert.ErrorContains(t, err, "403 Forbidden: body: rejected")
+	assert.ErrorContains(t, err, "403 Forbidden")
 	assert.Len(t, requests(), 1)
 }
 
