@@ -86,30 +86,28 @@ func (u *Updates) ToProto() (*spb.SummaryRecord, error) {
 	var errs []error
 	record := &spb.SummaryRecord{}
 
-	u.update.ForEachLeaf(func(path pathtree.TreePath, value any) bool {
+	for path, value := range pathtree.Leaves(u.update.Iter()) {
 		valueJSON, err := simplejsonext.MarshalToString(value)
 
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %v", toDottedPath(path), err))
-		} else {
-			record.Update = append(record.Update,
-				&spb.SummaryItem{
-					NestedKey:         path.Labels(),
-					ValueJson:         valueJSON,
-					LatestFromHistory: u.isFromHistory(path),
-				})
+			continue
 		}
 
-		return true
-	})
+		record.Update = append(record.Update,
+			&spb.SummaryItem{
+				NestedKey:         path.Labels(),
+				ValueJson:         valueJSON,
+				LatestFromHistory: u.isFromHistory(path),
+			})
+	}
 
-	u.remove.ForEachLeaf(func(path pathtree.TreePath, value struct{}) bool {
+	for path := range pathtree.Leaves(u.remove.Iter()) {
 		record.Remove = append(record.Remove,
 			&spb.SummaryItem{
 				NestedKey: path.Labels(),
 			})
-		return true
-	})
+	}
 
 	return record, errors.Join(errs...)
 }
@@ -166,29 +164,23 @@ func (u *Updates) Merge(newUpdates *Updates) {
 		return
 	}
 
-	newUpdates.update.ForEachLeaf(
-		func(path pathtree.TreePath, value any) bool {
-			u.update.Set(path, value)
-			u.remove.Remove(path)
+	for path, value := range pathtree.Leaves(newUpdates.update.Iter()) {
+		u.update.Set(path, value)
+		u.remove.Remove(path)
 
-			if newUpdates.isFromHistory(path) {
-				u.fromHistory.Set(path, struct{}{})
-			} else {
-				u.fromHistory.Remove(path)
-			}
-
-			return true
-		})
-
-	newUpdates.remove.ForEachLeaf(
-		func(path pathtree.TreePath, _ struct{}) bool {
-			u.remove.Set(path, struct{}{})
-
-			u.update.Remove(path)
+		if newUpdates.isFromHistory(path) {
+			u.fromHistory.Set(path, struct{}{})
+		} else {
 			u.fromHistory.Remove(path)
+		}
+	}
 
-			return true
-		})
+	for path := range pathtree.Leaves(newUpdates.remove.Iter()) {
+		u.remove.Set(path, struct{}{})
+
+		u.update.Remove(path)
+		u.fromHistory.Remove(path)
+	}
 }
 
 func (u *Updates) isFromHistory(path pathtree.TreePath) bool {
@@ -215,21 +207,17 @@ func (u *Updates) apply(rs *RunSummary, withoutHistory bool) {
 		return
 	}
 
-	u.update.ForEachLeaf(
-		func(path pathtree.TreePath, value any) bool {
-			if withoutHistory && u.isFromHistory(path) {
-				rs.Remove(path)
-			} else {
-				rs.Set(path, value)
-			}
-			return true
-		})
-
-	u.remove.ForEachLeaf(
-		func(path pathtree.TreePath, _ struct{}) bool {
+	for path, value := range pathtree.Leaves(u.update.Iter()) {
+		if withoutHistory && u.isFromHistory(path) {
 			rs.Remove(path)
-			return true
-		})
+		} else {
+			rs.Set(path, value)
+		}
+	}
+
+	for path := range pathtree.Leaves(u.remove.Iter()) {
+		rs.Remove(path)
+	}
 }
 
 // toDottedPath escapes dots in the path components and concatenates them

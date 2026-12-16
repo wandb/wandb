@@ -2,9 +2,6 @@ package pathtree
 
 import (
 	"iter"
-	"slices"
-
-	"github.com/wandb/simplejsonext"
 )
 
 // TreePath is the list of node labels along the path from the root
@@ -240,46 +237,6 @@ func (pt *PathTree[T]) HasNode(path TreePath) bool {
 
 	_, exists := subtree[path.End()]
 	return exists
-}
-
-// ForEachLeaf runs a callback on each leaf value in the tree.
-//
-// The order is unspecified and non-deterministic.
-//
-// The callback returns true to continue and false to stop iteration early.
-func (pt *PathTree[T]) ForEachLeaf(fn func(path TreePath, value T) bool) {
-	for path, value := range Leaves(pt.Iter()) {
-		if !fn(path, value) {
-			return
-		}
-	}
-}
-
-// ForEachTopLevel visits top-level labels in lexical order. Leaves are
-// passed as-is. Subtrees are copied to nested maps, but the leaf values
-// inside those maps are not cloned.
-func (pt *PathTree[T]) ForEachTopLevel(fn func(key string, value any)) {
-	keys := make([]string, 0, len(pt.tree))
-	for key := range pt.tree {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	for _, key := range keys {
-		node := pt.tree[key]
-		var value any = node.Leaf()
-		if !node.IsLeaf() {
-			value = ToNestedMaps(node.Subtree())
-		}
-		fn(key, value)
-	}
-}
-
-// ToExtendedJSON encodes the tree as an extension of JSON that supports NaN
-// and +-Infinity.
-//
-// Values must be JSON-encodable.
-func (pt *PathTree[T]) ToExtendedJSON() ([]byte, error) {
-	return simplejsonext.Marshal(ToNestedMaps(pt.Iter()))
 }
 
 // getSubtree returns the subtree at the path or nil if the path doesn't lead

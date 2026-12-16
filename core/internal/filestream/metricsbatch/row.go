@@ -8,6 +8,8 @@ package metricsbatch
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/wandb/simplejsonext"
@@ -45,20 +47,28 @@ type cell struct {
 func Prepare(rh *runhistory.RunHistory) (*Row, error) {
 	row := &Row{}
 	var errs []error
-	rh.ForEachTopLevel(func(key string, value any) {
+
+	historyMap := rh.ToNestedMaps()
+
+	for _, key := range slices.Sorted(maps.Keys(historyMap)) {
+		value := historyMap[key]
+
 		if key == seqKey {
 			if row.step, row.hasStep = value.(int64); !row.hasStep {
 				errs = append(errs, errors.New("metricsbatch: sequence must be int64"))
 			}
-			return
+			continue
 		}
+
 		c, err := encodeCell(key, value)
 		if err != nil {
 			errs = append(errs, err)
-			return
+			continue
 		}
+
 		row.cells = append(row.cells, c)
-	})
+	}
+
 	return row, errors.Join(errs...)
 }
 
