@@ -32,13 +32,6 @@ type mapNode[T, S any] struct {
 	fnOk     bool
 }
 
-func (t mapTree[T, S]) Child(key string) IterNode[S] {
-	return &mapNode[T, S]{
-		inner: t.inner.Child(key),
-		fn:    t.fn,
-	}
-}
-
 func (t mapTree[T, S]) Children() iter.Seq2[string, IterNode[S]] {
 	return func(yield func(string, IterNode[S]) bool) {
 		for key, node := range t.inner.Children() {
@@ -74,6 +67,12 @@ func (n *mapNode[T, S]) leaf() (S, bool) {
 }
 
 func (n *mapNode[T, S]) Subtree() Iter[S] {
+	if n.fn == nil {
+		// In this case, this node is a rejected leaf. It should act like
+		// an inner node with no children.
+		return treeData[S](nil)
+	}
+
 	return mapTree[T, S]{
 		inner: n.inner.Subtree(),
 		fn:    n.fn,

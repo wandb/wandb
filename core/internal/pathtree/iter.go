@@ -6,7 +6,7 @@ import (
 
 // Iter is an iterator over a PathTree.
 type Iter[T any] interface {
-	Child(key string) IterNode[T]
+	// Children iterates over all children of the tree.
 	Children() iter.Seq2[string, IterNode[T]]
 }
 
