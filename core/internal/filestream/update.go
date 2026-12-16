@@ -18,6 +18,9 @@ type UpdateContext struct {
 
 	Settings *settings.Settings
 
+	// UseProto reports whether the server accepts typed system metrics.
+	UseProto func() bool
+
 	Logger  *observability.CoreLogger
 	Printer *observability.Printer
 

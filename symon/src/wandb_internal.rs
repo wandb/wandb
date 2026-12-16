@@ -609,7 +609,7 @@ pub struct Deprecated {
 ///
 /// wandb-symon fills a sample for each subscriber. wandb-core adds the writer
 /// and stores the sample in the transaction log as StatsRecord.sample, next
-/// to or in place of the legacy items. The sender uploads the sample to
+/// to the legacy items. The sender uploads the sample to
 /// servers with ServerFeature.TYPED_SYSTEM_METRICS and sends the legacy items
 /// to other servers.
 ///

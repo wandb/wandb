@@ -104,7 +104,7 @@ func TestRunEvents_MergeAndSplit(t *testing.T) {
 	second := `{"event_id":"second"}`
 	request := &FileStreamRequest{
 		HistoryLines: []string{"history"},
-		EventsLines:  []string{"system"},
+		Events:       []Event{{Line: "system"}},
 		RunEvents:    []string{first},
 	}
 	request.Merge(&FileStreamRequest{RunEvents: []string{second}, Complete: true})
