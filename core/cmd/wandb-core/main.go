@@ -694,7 +694,8 @@ func bindLeetSummaryFlags(fs *flag.FlagSet, opts *leetOptions) {
 func bindLeetConsoleFlags(fs *flag.FlagSet, opts *leetOptions) {
 	bindLeetQueryFlags(fs, opts)
 	q := &opts.console
-	fs.IntVar(&q.Last, "last", 0, "Return only the last N matching lines (default 50).")
+	fs.IntVar(&q.Last, "last", 0, "Return only the last N matching lines (default 50)."+
+		" For a W&B URL, --grep and --since filter only the last N lines the server returns.")
 	fs.StringVar(&q.Grep, "grep", "",
 		"Return only the lines matching this regular expression.")
 	fs.StringVar(&q.Since, "since", "",
@@ -926,7 +927,7 @@ func runLeetHistory(opts *leetOptions, _ *observability.CoreLogger) int {
 
 func runLeetSummary(opts *leetOptions, _ *observability.CoreLogger) int {
 	if opts.remoteRun != nil {
-		return queryExit(leet.ErrRemoteNotAvailable)
+		return queryExit(leet.QueryRemoteSummary(opts.remoteRun, opts.summaryQuery, os.Stdout))
 	}
 	return queryExit(
 		leet.QuerySummary(opts.wandbDir, opts.runFile, opts.run, opts.summaryQuery, os.Stdout))
@@ -934,7 +935,7 @@ func runLeetSummary(opts *leetOptions, _ *observability.CoreLogger) int {
 
 func runLeetConsole(opts *leetOptions, _ *observability.CoreLogger) int {
 	if opts.remoteRun != nil {
-		return queryExit(leet.ErrRemoteNotAvailable)
+		return queryExit(leet.QueryRemoteConsole(opts.remoteRun, opts.console, os.Stdout))
 	}
 	return queryExit(
 		leet.QueryConsole(opts.wandbDir, opts.runFile, opts.run, opts.console, os.Stdout))
