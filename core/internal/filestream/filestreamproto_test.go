@@ -31,7 +31,9 @@ func TestProtobufBody(t *testing.T) {
 		Update: []*spb.SummaryItem{{Key: "loss", ValueJson: "2"}},
 	})
 	require.NoError(t, err)
+	events := []string{`{"event_id":"first"}`, `{"event_id":"second"}`}
 	request := &FileStreamRequest{
+		RunEvents:      events,
 		HistoryLines:   []string{`{"loss":1}`, `{"loss":2}`},
 		ConsoleLines:   console,
 		SummaryUpdates: summary,
@@ -76,6 +78,31 @@ func TestProtobufBody(t *testing.T) {
 	assert.True(t, upload.GetComplete())
 	assert.Equal(t, int32(3), upload.GetExitCode())
 	assert.Len(t, upload.GetSystemMetrics().GetRecords(), 1)
+	assert.Equal(t, events, upload.GetRunEvents())
+}
+
+func TestRunEventSizeWithTypedMetrics(t *testing.T) {
+	sample := &spb.SystemMetricsSample{Sequence: 1}
+	event := `{"event_id":"first"}`
+	eventSize := proto.Size(&filestreamv1.FileStreamUpload{RunEvents: []string{event}})
+	size := proto.Size(sample) + eventSize
+	for _, limit := range []int{size - 1, size, size + 1} {
+		request := &FileStreamRequest{
+			Events:    []Event{{sample: sample, sampleBytes: proto.Size(sample)}},
+			RunEvents: []string{event},
+		}
+		state := FileStreamState{MaxRequestSizeBytes: limit}
+		assert.Equal(t, limit <= size, state.IsAtSizeLimit(request))
+		data, more := state.Pop(request, observability.NewNoOpLogger(), observability.NewPrinter(0))
+		require.NotNil(t, data.SystemMetrics)
+		assert.Equal(t, limit < size, more)
+		if more {
+			assert.Empty(t, data.RunEvents)
+			assert.Equal(t, []string{event}, request.RunEvents)
+		} else {
+			assert.Equal(t, []string{event}, data.RunEvents)
+		}
+	}
 }
 
 func TestOversizedTypedSampleIsSkipped(t *testing.T) {

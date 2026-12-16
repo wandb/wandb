@@ -14,10 +14,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/featurechecker"
+	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/gqlmock"
 	"github.com/wandb/wandb/core/internal/observability"
@@ -165,7 +167,7 @@ func TestPrepareRequest_RunEvents(t *testing.T) {
 				}),
 			}
 			complete, preempting, exitCode := true, true, int32(42)
-			for range 3 {
+			for _, useProto := range []bool{false, true} {
 				data := &FileStreamRequestJSON{
 					RunEvents: []string{`{"event_id":"first"}`},
 					Files: map[string]OffsetAndContent{
@@ -174,12 +176,32 @@ func TestPrepareRequest_RunEvents(t *testing.T) {
 					Uploaded: []string{"model.pt"}, Preempting: &preempting,
 					SummaryDelta: true, Complete: &complete, ExitCode: &exitCode,
 				}
+				if useProto {
+					data.SystemMetrics = &filestreamv1.SystemMetricsChunk{
+						Records: []*spb.SystemMetricsSample{{Sequence: 1}},
+					}
+				}
 				var report filestreamstats.RequestReport
 				req, err := fs.prepareRequest(t.Context(), data, &report)
 				require.NoError(t, err)
-				var body map[string]json.RawMessage
 				raw, err := req.BodyBytes()
 				require.NoError(t, err)
+				if useProto {
+					assert.Equal(t, protoContentType, req.Header.Get("Content-Type"))
+					assert.Equal(t, filestreamstats.WireEncodingProtoV1, report.WireEncoding)
+					var upload filestreamv1.FileStreamUpload
+					require.NoError(t, proto.Unmarshal(raw, &upload))
+					require.Len(t, upload.GetSystemMetrics().GetRecords(), 1)
+					if tc.enabled {
+						assert.Equal(t, []string{`{"event_id":"first"}`}, upload.GetRunEvents())
+					} else {
+						assert.Empty(t, upload.GetRunEvents())
+					}
+					continue
+				}
+				assert.Equal(t, "application/json", req.Header.Get("Content-Type"))
+				assert.Equal(t, filestreamstats.WireEncodingJSONL, report.WireEncoding)
+				var body map[string]json.RawMessage
 				require.NoError(t, json.Unmarshal(raw, &body))
 				if tc.enabled {
 					assert.JSONEq(t, `["{\"event_id\":\"first\"}"]`, string(body["run_events"]))

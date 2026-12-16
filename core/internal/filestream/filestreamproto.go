@@ -33,6 +33,7 @@ func marshalRequest(data *FileStreamRequestJSON) ([]byte, string, error) {
 // toProto builds the wire body without modifying records from the transaction log.
 func (r *FileStreamRequestJSON) toProto() *filestreamv1.FileStreamUpload {
 	upload := &filestreamv1.FileStreamUpload{
+		RunEvents:  r.RunEvents,
 		Uploaded:   r.Uploaded,
 		Preempting: r.Preempting,
 		Complete:   r.Complete,
