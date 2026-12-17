@@ -528,6 +528,11 @@ func (s *Settings) IsDisableGitForkPoint() bool {
 	return s.Proto.DisableGitForkPoint.GetValue()
 }
 
+// Whether to delete SDK media marked for cleanup after a successful file transfer.
+func (s *Settings) IsDeleteMediaAfterUpload() bool {
+	return s.Proto.DeleteMediaAfterUpload.GetValue()
+}
+
 // Whether to disable machine info collection, such as hostname and hardware
 // spec.
 func (s *Settings) IsDisableMachineInfo() bool {

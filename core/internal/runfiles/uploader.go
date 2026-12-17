@@ -140,7 +140,9 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 			strings.HasPrefix(file.GetPath(), "media") {
 			category = filetransfer.RunFileKindMedia
 		}
-		u.knownFile(runPath).SetCategory(category)
+		savedFile := u.knownFile(runPath)
+		savedFile.SetCategory(category)
+		savedFile.SetDeleteAfterUpload(u.shouldDeleteAfterUpload(file, runPath))
 
 		switch file.GetPolicy() {
 		case spb.FilesItem_NOW:
@@ -170,6 +172,19 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 	}
 
 	u.uploadBatcher.Add(nowFiles)
+}
+
+// shouldDeleteAfterUpload reports whether a publication requests deleting
+// the file after upload.
+//
+// Only media files can be deleted.
+func (u *uploader) shouldDeleteAfterUpload(
+	file *spb.FilesItem,
+	runPath paths.RelativePath,
+) bool {
+	return file.GetDeleteAfterUpload() &&
+		u.settings.IsDeleteMediaAfterUpload() &&
+		strings.HasPrefix(filepath.ToSlash(string(runPath)), "media/")
 }
 
 // toRealPath takes a path relative to the run's files directory and returns
