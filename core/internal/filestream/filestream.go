@@ -140,7 +140,10 @@ type fileStream struct {
 	// incremental summaries.
 	graphqlClient graphql.Client
 
-	typedHistoryEnabled bool
+	typedHistoryEnabled atomic.Bool
+
+	// maxRequestSizeBytes is the approximate maximum request size in bytes.
+	maxRequestSizeBytes int
 	// The client for making API requests.
 	apiClient api.RetryableClient
 	baseURL   *url.URL
@@ -244,6 +247,11 @@ func (f *FileStreamFactory) New(
 		panic("filestream: nil printer")
 	}
 
+	maxRequestBytes := defaultMaxRequestSizeBytes
+	if f.Settings != nil {
+		maxRequestBytes = max(int(f.Settings.GetFileStreamMaxBytes()), defaultMaxRequestSizeBytes)
+	}
+
 	fs := &fileStream{
 		beforeRunEndCtx: beforeRunEndCtx,
 		settings:        f.Settings,
@@ -253,17 +261,18 @@ func (f *FileStreamFactory) New(
 			defer cancel()
 			return f.FeatureProvider.Enabled(ctx, spb.ServerFeature_TYPED_SYSTEM_METRICS)
 		}),
-		graphqlClient: f.GraphqlClient,
-		logger:        f.Logger,
-		operations:    f.Operations,
-		printer:       f.Printer,
-		apiClient:     apiClient,
-		baseURL:       f.BaseURL,
-		processChan:   make(chan Update, BufferSize),
-		feedbackWait:  &sync.WaitGroup{},
-		deadChanOnce:  &sync.Once{},
-		deadChan:      make(chan struct{}),
-		stats:         f.Stats,
+		graphqlClient:       f.GraphqlClient,
+		logger:              f.Logger,
+		operations:          f.Operations,
+		printer:             f.Printer,
+		apiClient:           apiClient,
+		baseURL:             f.BaseURL,
+		processChan:         make(chan Update, BufferSize),
+		feedbackWait:        &sync.WaitGroup{},
+		deadChanOnce:        &sync.Once{},
+		deadChan:            make(chan struct{}),
+		stats:               f.Stats,
+		maxRequestSizeBytes: maxRequestBytes,
 
 		unmarked404RetryDeadline: DefaultUnmarked404RetryDeadline,
 		featurePrefetchTimeout:   defaultFeaturePrefetchTimeout,
@@ -302,7 +311,7 @@ func (fs *fileStream) Start(
 	)
 
 	state := fs.fetchInitialState(entity, project, offsetMap)
-	if fs.typedHistoryEnabled {
+	if fs.typedHistoryEnabled.Load() {
 		fs.stats.SetWireEncoding(filestreamstats.WireEncodingProtoV1)
 	}
 	transmitChan := fs.startProcessingUpdates(fs.processChan)
