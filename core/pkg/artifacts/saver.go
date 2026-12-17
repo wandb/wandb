@@ -661,6 +661,7 @@ func newUploadTask(
 // new upload URL for one part of a multipart upload, or nil if the server
 // cannot sign new part URLs for the file.
 func (as *ArtifactSaver) partURLRefresher(
+	ctx context.Context,
 	fileInfo serverFileResponse,
 	part gql.UploadPartsInput,
 ) func() (string, error) {
@@ -670,7 +671,7 @@ func (as *ArtifactSaver) partURLRefresher(
 
 	return func() (string, error) {
 		response, err := gql.RefreshArtifactMultipartUploadURLs(
-			as.ctx, as.graphqlClient,
+			ctx, as.graphqlClient,
 			fileInfo.artifactID, *fileInfo.storagePath, fileInfo.uploadID,
 			[]gql.UploadPartsInput{part},
 		)
@@ -710,6 +711,11 @@ func (as *ArtifactSaver) uploadMultipart(
 
 	contentType := getContentType(fileInfo.uploadHeaders)
 
+	// Parts that are still uploading when this function returns must not
+	// ask for new URLs.
+	refreshCtx, cancelRefresh := context.WithCancel(as.ctx)
+	defer cancelRefresh()
+
 	// Record start time for network upload phase
 	uploadStartTime := time.Now()
 
@@ -724,7 +730,7 @@ func (as *ArtifactSaver) uploadMultipart(
 		task := newUploadTask(fileInfo, path, nil)
 		task.Context = suboperation.Context(as.ctx)
 		task.Url = part.UploadUrl
-		task.RefreshURL = as.partURLRefresher(fileInfo, partData[i])
+		task.RefreshURL = as.partURLRefresher(refreshCtx, fileInfo, partData[i])
 		task.Offset = int64(i) * chunkSize
 		remainingSize := statInfo.Size() - task.Offset
 		task.Size = min(remainingSize, chunkSize)
