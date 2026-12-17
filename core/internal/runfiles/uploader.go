@@ -322,10 +322,8 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 	runPaths = u.filterIgnored(runPaths)
 	u.uploadWG.Add(len(runPaths))
 
-	pending := make(map[paths.RelativePath]bool, len(runPaths))
 	runSlashPaths := make([]string, len(runPaths))
 	for i, path := range runPaths {
-		pending[path] = true
 		runSlashPaths[i] = filepath.ToSlash(string(path))
 	}
 
@@ -383,12 +381,6 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 				continue
 			}
 			runPath := *maybeRunPath
-			if !pending[runPath] {
-				u.logger.Warn("runfiles: CreateRunFiles returned unrequested file", "path", f.Name)
-				u.uploadWG.Done()
-				continue
-			}
-			delete(pending, runPath)
 
 			u.scheduleUploadTask(
 				runPath,
@@ -446,14 +438,19 @@ func (u *uploader) scheduleUploadTask(
 	uploadURL string,
 	headers []string,
 ) {
+	defer u.uploadWG.Done()
+
 	u.stateMu.Lock()
 	file := u.knownFiles[runPath]
 	u.stateMu.Unlock()
+	if file == nil {
+		u.logger.Warn("runfiles: CreateRunFiles returned unknown file", "path", runPath)
+		return
+	}
 
 	parsedHeaders, err := filetransfer.ParseHeaders(headers)
 	if err != nil {
 		u.logger.Warn("runfiles: upload: error parsing headers", "error", err)
 	}
 	file.Upload(uploadURL, parsedHeaders)
-	u.uploadWG.Done()
 }
