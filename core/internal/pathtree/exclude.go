@@ -2,8 +2,8 @@ package pathtree
 
 import "iter"
 
-// Exclude returns a subtree of `source` consisting of paths that are not
-// leaf paths in `exclude`.
+// Exclude iterates over `source`, pruning nodes (leaves and subtrees)
+// that correspond leaf nodes of `exclude`.
 func Exclude[T any](
 	source Iter[T],
 	exclude KeyIter,
