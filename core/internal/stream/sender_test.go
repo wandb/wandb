@@ -346,17 +346,10 @@ func TestSendHistoryUploadsProtobuf(t *testing.T) {
 
 	var history *filestreamv1.MetricsBatchChunk
 	for _, request := range server.Requests() {
-		contentType := request.Header.Get("Content-Type")
-		if contentType == "application/json" {
-			var upload filestream.FileStreamRequestJSON
-			require.NoError(t, json.Unmarshal(request.Body, &upload))
-			assert.NotContains(t, upload.Files, filestream.HistoryFileName)
-			continue
-		}
 		assert.Equal(
 			t,
 			"application/vnd.wandb.filestream.proto+v1",
-			contentType,
+			request.Header.Get("Content-Type"),
 		)
 		upload := &filestreamv1.FileStreamUpload{}
 		require.NoError(t, proto.Unmarshal(request.Body, upload))

@@ -15,8 +15,8 @@ import (
 
 const protoContentType = "application/vnd.wandb.filestream.proto+v1"
 
-func marshalRequest(data *FileStreamRequestJSON) ([]byte, string, error) {
-	if data.TypedHistory != nil || data.SystemMetrics != nil {
+func marshalRequest(data *FileStreamRequestJSON, preferProto bool) ([]byte, string, error) {
+	if preferProto || data.TypedHistory != nil || data.SystemMetrics != nil {
 		body, err := proto.Marshal(data.toProto())
 		if err != nil {
 			return nil, "", fmt.Errorf("filestream: protobuf marshal error in send(): %v", err)
