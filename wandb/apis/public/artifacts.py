@@ -93,10 +93,11 @@ def _artifact_type_not_found(entity: str, project: str, type_: str) -> ValueErro
 
 
 def _artifact_collection_not_found(
-    entity: str, project: str, type_: str, name: str
+    entity: str, project: str, name: str, *, type_: str | None = None
 ) -> ValueError:
+    type_clause = f" of type {type_!r}" if type_ is not None else ""
     return ValueError(
-        f"artifact collection {name!r} of type {type_!r} "
+        f"artifact collection {name!r}{type_clause} "
         f"not found in {f'{entity}/{project}'!r}"
     )
 
@@ -722,7 +723,7 @@ class ArtifactCollection:
         if not (artifact_type := proj.artifact_type):
             raise _artifact_type_not_found(entity, project, type_)
         if not (collection := artifact_type.artifact_collection):
-            raise _artifact_collection_not_found(entity, project, type_, name)
+            raise _artifact_collection_not_found(entity, project, name, type_=type_)
         return collection
 
     @normalize_exceptions
@@ -1048,7 +1049,7 @@ class Artifacts(SizedRelayPaginator["ArtifactFragment", "Artifact"]):
             raise _artifact_type_not_found(self.entity, self.project, self.type)
         if not (collection := type_.artifact_collection):
             raise _artifact_collection_not_found(
-                self.entity, self.project, self.type, self.collection_name
+                self.entity, self.project, self.collection_name, type_=self.type
             )
 
         # Extract the inner `*Connection` result for faster/easier access.
@@ -1237,9 +1238,7 @@ class ArtifactFiles(SizedRelayPaginator["FileFragment", "File"]):
         if not (proj := result.project):
             raise _project_not_found(entity, project)
         if not (collection := proj.artifact_collection):
-            raise ValueError(
-                f"artifact collection {name!r} not found in {f'{entity}/{project}'!r}"
-            )
+            raise _artifact_collection_not_found(entity, project, name)
         if not (membership := collection.artifact_membership):
             version = f"{name}:{self.variables['alias']}"
             raise ValueError(

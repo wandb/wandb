@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import platform
 import random
+import re
 import string
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -536,6 +537,21 @@ def test_artifact_lookups_say_what_was_not_found(api: Api):
         api.artifact_collection("dataset", "no-such-collection")
     with raises(CommError, match="artifact type 'no-such-type' not found"):
         api.artifact_type("no-such-type")
+
+    art = api.artifact("mnist:v0", type="dataset")
+    art.delete(delete_aliases=True)
+    with raises(ValueError, match="artifact 'mnist:v0' not found"):
+        list(art.files())
+
+    collection = api.artifact_collection("dataset", "mnist")
+    collection.delete()
+    with raises(
+        ValueError,
+        match=re.escape(f"artifact collection with ID {collection.id!r} not found"),
+    ):
+        _ = collection.aliases
+    with raises(ValueError, match="artifact collection 'mnist' not found"):
+        list(art.files())
 
 
 @mark.usefixtures("sample_data")
