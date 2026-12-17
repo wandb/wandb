@@ -3,6 +3,8 @@ package runsummary
 import (
 	"errors"
 
+	"github.com/wandb/simplejsonext"
+
 	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/runhistory"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
@@ -112,36 +114,29 @@ func (rs *RunSummary) ToRecords() ([]*spb.SummaryItem, error) {
 	return records, errors.Join(errs...)
 }
 
-func (rs *RunSummary) toSummaryTree() *pathtree.PathTree[any] {
-	jsonTree := pathtree.New[any]()
-
-	rs.summaries.ForEachLeaf(
-		func(path pathtree.TreePath, summary *metricSummary) bool {
-			if jsonSummary := summary.ToMarshallableValue(); jsonSummary != nil {
-				jsonTree.Set(path, jsonSummary)
-			}
-
-			return true
+func (rs *RunSummary) marshaledTree() pathtree.Iter[any] {
+	return pathtree.FilterMap(rs.summaries.Iter(),
+		func(summary *metricSummary) (any, bool) {
+			jsonSummary := summary.ToMarshallableValue()
+			return jsonSummary, jsonSummary != nil
 		})
-
-	return jsonTree
 }
 
 // ToNestedMaps returns a nested-map representation of the summary.
 //
 // All values are JSON-marshallable types.
 func (rs *RunSummary) ToNestedMaps() map[string]any {
-	return rs.toSummaryTree().CloneTree()
+	return pathtree.ToNestedMaps(rs.marshaledTree())
 }
 
 // IsEmpty returns whether no metric has a summary.
 func (rs *RunSummary) IsEmpty() bool {
-	return rs.toSummaryTree().IsEmpty()
+	return pathtree.IsEmpty(rs.marshaledTree())
 }
 
 // Serializes the object to send to the backend.
 func (rs *RunSummary) Serialize() ([]byte, error) {
-	return rs.toSummaryTree().ToExtendedJSON()
+	return simplejsonext.Marshal(rs.ToNestedMaps())
 }
 
 func (rs *RunSummary) getOrMakeSummary(path pathtree.TreePath) *metricSummary {
