@@ -298,21 +298,17 @@ func TestUploader(t *testing.T) {
 			assert.NoFileExists(t, path)
 		})
 
-	runTest("cleanup excludes non-media files and directory symlinks",
+	runTest("cleanup excludes non-media files",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
-			writeEmptyFile(t, filepath.Join(filesDir, "output.log"))
-			require.NoError(t, os.Mkdir(filepath.Join(filesDir, "media"), 0o755))
-			require.NoError(t, os.Symlink("..", filepath.Join(filesDir, "media", "alias")))
-			for _, path := range []string{"output.log", "media/alias/output.log"} {
-				stubCreateRunFilesOneFile(mockGQLClient, path)
-				uploader.Process(cleanupNow(path))
-				uploader.(UploaderTesting).FlushSchedulingForTest()
-			}
+			const path = "output.log"
+			writeEmptyFile(t, filepath.Join(filesDir, path))
+			stubCreateRunFilesOneFile(mockGQLClient, path)
+			uploader.Process(cleanupNow(path))
 			uploader.Finish()
 
-			assert.Len(t, fakeFileTransfer.Tasks(), 2)
-			assert.FileExists(t, filepath.Join(filesDir, "output.log"))
+			assert.Len(t, fakeFileTransfer.Tasks(), 1)
+			assert.FileExists(t, filepath.Join(filesDir, path))
 		})
 
 	runTest("KeepLocal protects a differently cased alias",

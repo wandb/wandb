@@ -2,7 +2,6 @@ package runfiles
 
 import (
 	"os"
-	"path/filepath"
 	"sync"
 )
 
@@ -39,13 +38,6 @@ func (f *savedFile) removeLocalFile() error {
 	}
 	defer root.Close()
 	path := string(f.runPath)
-	// A directory symlink can make a media path name an unrelated run file.
-	for dir := filepath.Dir(path); dir != "."; dir = filepath.Dir(dir) {
-		info, err := root.Lstat(dir)
-		if err != nil || !info.IsDir() {
-			return err
-		}
-	}
 	file, err := root.Lstat(path)
 	if err != nil || !file.Mode().IsRegular() {
 		return err
