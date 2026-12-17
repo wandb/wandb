@@ -1089,11 +1089,19 @@ fn distribution_percentiles(d: &proto::Distribution) -> Vec<(&'static str, f64)>
     if counts.is_empty() {
         return vec![];
     }
-    let total: i64 = counts.iter().sum();
-    if total == 0 {
+    let Some(total) = counts
+        .iter()
+        .try_fold(0i64, |sum, &count| sum.checked_add(count))
+    else {
+        return vec![];
+    };
+    if total == 0 || counts.iter().any(|&count| count < 0) {
         return vec![];
     }
     let bounds = distribution_boundaries(d);
+    if bounds.is_empty() {
+        return vec![];
+    }
     [("p50", 0.50), ("p90", 0.90), ("p95", 0.95), ("p999", 0.999)]
         .iter()
         .map(|(name, q)| (*name, interpolate_percentile(counts, &bounds, total, *q)))
@@ -1105,15 +1113,18 @@ fn distribution_boundaries(d: &proto::Distribution) -> Vec<f64> {
         Some(o) => o,
         None => return vec![],
     };
+    // A bucket count from the runtime must never drive an allocation by
+    // itself. Interpolation only looks up boundaries for the counts we have.
+    let buckets = |n: i32| (0..n).take(d.bucket_counts.len());
     match &opts.options {
         Some(proto::distribution::bucket_options::Options::ExponentialBuckets(e)) => {
-            (0..e.num_finite_buckets as usize)
-                .map(|i| e.scale * e.growth_factor.powi(i as i32 + 1))
+            buckets(e.num_finite_buckets)
+                .map(|i| e.scale * e.growth_factor.powi(i + 1))
                 .collect()
         }
         Some(proto::distribution::bucket_options::Options::LinearBuckets(l)) => {
-            (0..l.num_finite_buckets as usize)
-                .map(|i| l.offset + l.width * (i as f64 + 1.0))
+            buckets(l.num_finite_buckets)
+                .map(|i| l.offset + l.width * f64::from(i + 1))
                 .collect()
         }
         Some(proto::distribution::bucket_options::Options::ExplicitBuckets(e)) => e.bounds.clone(),
@@ -1767,6 +1778,29 @@ mod tests {
             "p50={}",
             pct_map["p50"]
         );
+    }
+
+    #[test]
+    fn distribution_bounds_follow_the_received_counts() {
+        use proto::distribution::{
+            BucketOptions,
+            bucket_options::{Linear, Options},
+        };
+
+        let mut dist = proto::Distribution {
+            bucket_options: Some(BucketOptions {
+                options: Some(Options::LinearBuckets(Linear {
+                    num_finite_buckets: 1_000,
+                    width: 1.0,
+                    offset: 0.0,
+                })),
+            }),
+            bucket_counts: vec![1, 1],
+            ..Default::default()
+        };
+        assert_eq!(distribution_boundaries(&dist), [1.0, 2.0]);
+        dist.bucket_counts = vec![i64::MAX, 1];
+        assert!(distribution_percentiles(&dist).is_empty());
     }
 
     #[test]
