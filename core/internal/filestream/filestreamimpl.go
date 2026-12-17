@@ -514,7 +514,7 @@ func (fs *fileStream) marshalTimed(
 ) ([]byte, string, error) {
 	marshalStart := time.Now()
 
-	encoded, contentType, err := marshalRequest(data, fs.typedHistoryEnabled)
+	encoded, contentType, err := marshalRequest(data, fs.typedHistoryEnabled.Load())
 	if err != nil {
 		return nil, "", err
 	}
