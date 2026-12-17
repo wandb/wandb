@@ -867,9 +867,9 @@ func (d *deleteMediaTest) writeFile(runPath, content string) string {
 	return path
 }
 
-func (d *deleteMediaTest) process(runPath string, policy spb.FilesItem_PolicyType) {
+func (d *deleteMediaTest) publishForCleanup(runPath string) {
 	d.t.Helper()
-	d.publish(&spb.FilesItem{Path: runPath, Policy: policy, DeleteAfterUpload: true})
+	d.publish(&spb.FilesItem{Path: runPath, Policy: spb.FilesItem_NOW, DeleteAfterUpload: true})
 }
 
 func (d *deleteMediaTest) publish(file *spb.FilesItem) {
@@ -908,8 +908,8 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		require.NoError(t, os.Symlink(target, link))
 		require.NoError(t, os.Symlink(targetDir, filepath.Join(mediaDir, "external")))
 
-		d.process("media/video.mp4", spb.FilesItem_NOW)
-		d.process("media/external/video.mp4", spb.FilesItem_NOW)
+		d.publishForCleanup("media/video.mp4")
+		d.publishForCleanup("media/external/video.mp4")
 		d.uploader.Finish()
 
 		assert.Len(t, d.fileTransfer.Tasks(), 2)
@@ -933,7 +933,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 
 			writer.UpdateLine(0, runconsolelogs.RunLogsLineForTest("first"))
 			synctest.Wait()
-			d.process("output.log", spb.FilesItem_NOW)
+			d.publishForCleanup("output.log")
 			stubCreateRunFilesOneFile(d.gqlClient, "output.log") // Writer finish.
 			require.Len(t, d.fileTransfer.Tasks(), 1)
 			writer.UpdateLine(1, runconsolelogs.RunLogsLineForTest("second"))
@@ -958,7 +958,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		t.Run("kept when "+tc.name, func(t *testing.T) {
 			d := newDeleteMediaTest(t, tc.opts)
 			path := d.writeFile(mediaPath, "video")
-			d.process(mediaPath, spb.FilesItem_NOW)
+			d.publishForCleanup(mediaPath)
 			if tc.opts.offline {
 				require.Empty(t, d.fileTransfer.Tasks())
 			} else {
@@ -977,7 +977,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 				d.fileTransfer.ShouldCompleteImmediately = true
 				path := d.writeFile(mediaPath, "video")
 				d.publish(&spb.FilesItem{Path: mediaPath, Type: fileType})
-				d.process(mediaPath, spb.FilesItem_NOW)
+				d.publishForCleanup(mediaPath)
 				d.uploader.Finish()
 				assert.FileExists(t, path)
 			},
@@ -987,7 +987,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 	t.Run("unmarked republication cancels cleanup of an in-flight upload", func(t *testing.T) {
 		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
 		path := d.writeFile(mediaPath, "video")
-		d.process(mediaPath, spb.FilesItem_NOW)
+		d.publishForCleanup(mediaPath)
 		d.writeFile(mediaPath, "replacement")
 		d.publish(&spb.FilesItem{Path: mediaPath})
 		d.completeTask(0, nil)
@@ -1004,7 +1004,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		stubCreateRunFilesOneFile(d.gqlClient, "output.log")
 
 		d.uploader.UploadNow(rel(t, "output.log"), filetransfer.RunFileKindWandb)
-		d.process("output.log", spb.FilesItem_NOW)
+		d.publishForCleanup("output.log")
 		d.uploader.Finish()
 
 		assert.FileExists(t, path)
@@ -1014,8 +1014,12 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		name     string
 		register func(*deleteMediaTest)
 	}{
-		{"LIVE", func(d *deleteMediaTest) { d.process(mediaPath, spb.FilesItem_LIVE) }},
-		{"END", func(d *deleteMediaTest) { d.process(mediaPath, spb.FilesItem_END) }},
+		{"LIVE", func(d *deleteMediaTest) {
+			d.publish(&spb.FilesItem{Path: mediaPath, Policy: spb.FilesItem_LIVE})
+		}},
+		{"END", func(d *deleteMediaTest) {
+			d.publish(&spb.FilesItem{Path: mediaPath, Policy: spb.FilesItem_END})
+		}},
 		{"UploadAtEnd", func(d *deleteMediaTest) {
 			d.uploader.UploadAtEnd(rel(d.t, mediaPath), filetransfer.RunFileKindMedia)
 		}},
@@ -1032,7 +1036,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 			require.FileExists(t, path)
 
 			d.writeFile(mediaPath, "updated video")
-			d.process(mediaPath, spb.FilesItem_NOW)
+			d.publishForCleanup(mediaPath)
 			d.uploader.Finish()
 			assert.FileExists(t, path)
 		})
@@ -1040,7 +1044,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		t.Run("kept when "+retention.name+" arrives during NOW", func(t *testing.T) {
 			d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
 			path := d.writeFile(mediaPath, "video")
-			d.process(mediaPath, spb.FilesItem_NOW)
+			d.publishForCleanup(mediaPath)
 			retention.register(d)
 			d.completeTask(0, nil)
 			if retention.name == "LIVE" {
@@ -1054,7 +1058,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 	t.Run("kept until the transfer succeeds", func(t *testing.T) {
 		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
 		path := d.writeFile(mediaPath, "video")
-		d.process(mediaPath, spb.FilesItem_NOW)
+		d.publishForCleanup(mediaPath)
 		require.FileExists(t, path)
 		d.completeTask(0, nil)
 		assert.NoFileExists(t, path)
