@@ -180,6 +180,19 @@ def test_bind_image(
     assert wb_image.is_bound()
 
 
+def test_image_cleanup_requires_digest_id(mock_run, image, parse_records, record_q):
+    run = mock_run(settings={"delete_media_after_upload": True})
+    explicit = wandb.Image(image)
+    generated = wandb.Image(image)
+    explicit.bind_to_run(run, "frame", 0, id_=0)
+    generated.bind_to_run(run, "frame", 0)
+
+    records = parse_records(record_q).files
+    cleanup = {Path(f.path): f.delete_after_upload for r in records for f in r.files}
+    assert not cleanup[Path(explicit.to_json(run)["path"])]
+    assert cleanup[Path(generated.to_json(run)["path"])]
+
+
 def test_image_accepts_other_images():
     image_a = wandb.Image(np.random.random((300, 300, 3)))
     image_b = wandb.Image(image_a)

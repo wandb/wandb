@@ -147,6 +147,8 @@ class Media(WBValue):
         else:
             extension = self._extension
 
+        # An explicit ID can name different content on a later publication.
+        delete_after_upload = self._delete_after_upload and id_ is None
         if id_ is None:
             id_ = self._sha256[:20]
 
@@ -175,7 +177,7 @@ class Media(WBValue):
         self._path = os.path.abspath(self._path) if keep_source else new_path
         self._run = run
         self._run_path = media_path
-        run._publish_file(media_path, delete_after_upload=self._delete_after_upload)
+        run._publish_file(media_path, delete_after_upload=delete_after_upload)
 
     def to_json(self, run: wandb.Run | Artifact) -> dict:
         """Serialize the object into a JSON blob.
