@@ -300,6 +300,22 @@ func TestUploader(t *testing.T) {
 			assert.NoFileExists(t, path)
 		})
 
+	runTest("cleanup cannot follow a media subdirectory back into the run root",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			const name = "media/alias/output.log"
+			path := filepath.Join(filesDir, "output.log")
+			writeEmptyFile(t, path)
+			require.NoError(t, os.Mkdir(filepath.Join(filesDir, "media"), 0o755))
+			require.NoError(t, os.Symlink("..", filepath.Join(filesDir, "media", "alias")))
+			stubCreateRunFilesOneFile(mockGQLClient, name)
+			uploader.Process(cleanupNow(name))
+			uploader.Finish()
+
+			assert.Len(t, fakeFileTransfer.Tasks(), 1)
+			assert.FileExists(t, path)
+		})
+
 	runTest("cleanup excludes non-media files",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
