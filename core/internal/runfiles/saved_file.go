@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 
@@ -39,6 +40,18 @@ type savedFile struct {
 
 	// Whether Finish() has been called.
 	isFinished bool
+
+	// Whether to delete the local file once the server has its content.
+	//
+	// Only requested for files whose content never changes, so that
+	// a later copy at the same path is safe to delete too.
+	deleteAfterUpload bool
+
+	// Whether any publication of the file did not request deletion.
+	keepLocal bool
+
+	// Whether an upload of the file has succeeded.
+	uploaded bool
 
 	// Whether an upload of the file is currently in-flight.
 	isUploading bool
@@ -85,6 +98,17 @@ func (f *savedFile) SetCategory(category filetransfer.RunFileKind) {
 	f.category = category
 }
 
+// SetDeleteAfterUpload records whether a publication of the file requested
+// its deletion after upload.
+//
+// The file is kept if any publication does not request deletion.
+func (f *savedFile) SetDeleteAfterUpload(requested bool) {
+	f.Lock()
+	defer f.Unlock()
+	f.keepLocal = f.keepLocal || !requested
+	f.deleteAfterUpload = requested && !f.keepLocal
+}
+
 // Upload schedules an upload of savedFile.
 //
 // If there is an ongoing upload operation for the file, the new upload
@@ -117,6 +141,14 @@ func (f *savedFile) Upload(
 func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 	// Mark as uploading first so concurrent f.Upload calls defer and queue.
 	f.isUploading = true
+
+	// The content of a file to delete never changes, so a republication
+	// after a successful upload has nothing new to send.
+	if f.deleteAfterUpload && f.uploaded {
+		f.deleteIfRequested()
+		f.maybeReupload()
+		return
+	}
 
 	// Check if the file bytes differ from the last successful upload.
 	currentB64MD5, isUnchanged := f.checkContentB64MD5()
@@ -191,10 +223,32 @@ func (f *savedFile) onFinishUpload(
 	}
 
 	f.Lock()
+	if task.Err == nil {
+		f.uploaded = true
+		f.deleteIfRequested()
+	}
 	f.maybeReupload()
 	f.Unlock()
 
 	f.wg.Done()
+}
+
+// deleteIfRequested deletes the local file if its deletion was requested.
+//
+// It must be called while holding the lock.
+func (f *savedFile) deleteIfRequested() {
+	if !f.deleteAfterUpload {
+		return
+	}
+
+	// For a symlink, this removes the link and not the file it points to.
+	if err := os.Remove(f.realPath); err != nil && !os.IsNotExist(err) {
+		f.logger.Warn(
+			"runfiles: failed to delete file after upload",
+			"path", f.realPath,
+			"error", err,
+		)
+	}
 }
 
 // Finish waits for all scheduled uploads of the file to complete.
