@@ -137,6 +137,9 @@ func (mh *MetricHandler) UpdateMetrics(
 func (mh *MetricHandler) InsertStepMetrics(
 	history *runhistory.RunHistory,
 ) {
+	var insertPaths []pathtree.TreePath
+	var insertValues []float64
+
 	for path := range history.Keys() {
 		key := strings.Join(path.Labels(), ".")
 		metricDef, ok := mh.definedMetrics[key]
@@ -165,7 +168,12 @@ func (mh *MetricHandler) InsertStepMetrics(
 			continue
 		}
 
-		history.SetFloat(stepMetricPath, latest)
+		insertPaths = append(insertPaths, stepMetricPath)
+		insertValues = append(insertValues, latest)
+	}
+
+	for i, path := range insertPaths {
+		history.SetFloat(path, insertValues[i])
 	}
 }
 

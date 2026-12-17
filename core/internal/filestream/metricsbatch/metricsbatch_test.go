@@ -182,6 +182,17 @@ func joinedErrors(err error) []error {
 	return []error{err}
 }
 
+func joinedErrorMessages(err error) []string {
+	errs := joinedErrors(err)
+
+	messages := make([]string, len(errs))
+	for i, err := range errs {
+		messages[i] = err.Error()
+	}
+
+	return messages
+}
+
 // TestFixtures runs each T16 fixture through SetFromRecord, Prepare,
 // Append, Finish and checkAndDecode.
 func TestFixtures(t *testing.T) {
@@ -447,10 +458,10 @@ func TestMalformedCells(t *testing.T) {
 
 	row, err := Prepare(rh)
 
-	errs := joinedErrors(err)
-	require.Len(t, errs, 2)
-	assert.Equal(t, "metricsbatch: empty key", errs[0].Error())
-	assert.Equal(t, "metricsbatch: sequence must be int64", errs[1].Error())
+	assert.ElementsMatch(t, []string{
+		"metricsbatch: empty key",
+		"metricsbatch: sequence must be int64",
+	}, joinedErrorMessages(err))
 	assert.NotContains(t, err.Error(), "1234567")
 	assert.NotContains(t, err.Error(), "private-value")
 	assert.Equal(t, []map[string]typedValue{{
