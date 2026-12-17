@@ -48,6 +48,7 @@ use log::{LevelFilter, debug};
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Arc;
+use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 use tokio::sync::OnceCell;
 use tokio::task::JoinHandle;
@@ -99,6 +100,32 @@ struct Args {
     /// On Windows, this is always true regardless of the flag.
     #[arg(long, default_value_t = false)]
     listen_on_localhost: bool,
+
+    /// Read a bearer token from stdin and require it on every RPC.
+    #[arg(long)]
+    auth_token_stdin: bool,
+}
+
+/// Only the launching wandb-core should be able to use its sidecar, even
+/// when the listener falls back to a TCP port shared by all local users.
+#[derive(Clone)]
+struct Auth(Option<String>);
+
+impl tonic::service::Interceptor for Auth {
+    fn call(&mut self, mut request: Request<()>) -> Result<Request<()>, Status> {
+        if let Some(expected) = &self.0 {
+            let valid = request
+                .metadata_mut()
+                .remove("authorization")
+                .is_some_and(|value| {
+                    bool::from(value.as_encoded_bytes().ct_eq(expected.as_bytes()))
+                });
+            if !valid {
+                return Err(Status::unauthenticated("invalid sidecar token"));
+            }
+        }
+        Ok(request)
+    }
 }
 
 /// System monitor service implementation.
@@ -165,9 +192,9 @@ impl SystemMonitorService for SystemMonitorServiceImpl {
     /// Tear down the system monitor service.
     async fn tear_down(
         &self,
-        request: Request<TearDownRequest>,
+        _request: Request<TearDownRequest>,
     ) -> Result<Response<TearDownResponse>, Status> {
-        debug!("Received a request to ShutdownShutdown: {:?}", request);
+        debug!("Received a TearDown request");
 
         self.collectors.shutdown();
 
@@ -418,6 +445,15 @@ fn init_file_logger(level: LevelFilter) -> Option<std::fs::File> {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Parse command-line arguments.
     let args = Args::parse();
+    let auth = if args.auth_token_stdin {
+        let token = std::io::read_to_string(std::io::stdin())?;
+        if token.is_empty() {
+            return Err("missing sidecar token".into());
+        }
+        Auth(Some(format!("Bearer {token}")))
+    } else {
+        Auth(None)
+    };
 
     // Publish the address on stdout before anything that may be slow, such as
     // opening the debug log on a network home directory or initializing drivers.
@@ -456,8 +492,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         shutdown_sender.clone(),
     );
 
-    let server_builder =
-        Server::builder().add_service(SystemMonitorServiceServer::new(system_monitor_service));
+    let service = SystemMonitorServiceServer::with_interceptor(system_monitor_service, auth);
+    let server_builder = Server::builder().add_service(service);
 
     let shutdown_signal = async {
         shutdown_receiver.await.ok();
@@ -479,4 +515,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+#[test]
+fn requires_the_launch_token_and_strips_it_before_dispatch() {
+    use tonic::service::Interceptor;
+
+    let request = |header: &str| {
+        let mut request = Request::new(());
+        request
+            .metadata_mut()
+            .insert("authorization", header.parse().unwrap());
+        request
+    };
+    let mut auth = Auth(Some("Bearer secret".into()));
+    for invalid in [Request::new(()), request("Bearer wrong")] {
+        assert_eq!(
+            auth.call(invalid).unwrap_err().code(),
+            tonic::Code::Unauthenticated
+        );
+    }
+    let accepted = auth.call(request("Bearer secret")).unwrap();
+    assert!(!accepted.metadata().contains_key("authorization"));
+    assert!(Auth(None).call(Request::new(())).is_ok());
 }
