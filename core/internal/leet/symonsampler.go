@@ -22,10 +22,11 @@ type SymonProbeMsg struct {
 	Env *spb.EnvironmentRecord
 }
 
-// SymonSampleMsg is one sampling pass: the system metrics and the processes.
+// SymonSampleMsg is one sampling pass of system metrics, processes and live runs.
 type SymonSampleMsg struct {
 	StatsMsg
 	Processes []*spb.ProcessStats
+	Runs      []SymonRun
 }
 
 // DefaultSymonSamplingInterval is the sampling cadence used by SYMON when the
@@ -100,12 +101,15 @@ func (s *SymonSampler) Interval() time.Duration {
 //
 // The first call starts the sidecar, whose samples arrive from the next
 // call on.
-func (s *SymonSampler) Sample() SymonSampleMsg {
+func (s *SymonSampler) Sample(showRuns bool) SymonSampleMsg {
 	s.symon.Subscribe(s.subscription, s.store)
 
 	msg := SymonSampleMsg{StatsMsg: StatsMsg{Metrics: map[string]float64{}}}
 	if latest := s.latest.Load(); latest != nil {
 		msg = *latest
+	}
+	if showRuns {
+		msg.Runs = sampleLiveRuns(msg.Processes)
 	}
 	msg.Timestamp = time.Now().Unix()
 	return msg
