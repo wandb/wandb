@@ -90,6 +90,7 @@ func (fs *fileStream) fetchInitialState(
 			ctx,
 			spb.ServerFeature_TYPED_SYSTEM_METRICS,
 		)
+		fs.runEventsEnabled = fs.featureProvider.Enabled(ctx, spb.ServerFeature_RUN_EVENTS)
 		state.IncrementalSummaries = fs.acceptsSummaryDelta(ctx, entity, project)
 	}
 
@@ -465,8 +466,7 @@ func (fs *fileStream) prepareRequest(
 	data *FileStreamRequestJSON,
 	report *filestreamstats.RequestReport,
 ) (*retryablehttp.Request, error) {
-	if len(data.RunEvents) > 0 &&
-		!fs.featureProvider.Enabled(ctx, spb.ServerFeature_RUN_EVENTS) {
+	if len(data.RunEvents) > 0 && !fs.runEventsEnabled {
 		data.RunEvents = nil
 		fs.warnRunEvents.Do(func() {
 			warning := "Run events will not be uploaded to this W&B server"

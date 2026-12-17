@@ -845,11 +845,9 @@ func TestPrepareRequest_RunEvents(t *testing.T) {
 						XSkipTransactionLog: wrapperspb.Bool(tc.skipLog),
 					},
 				),
-				logger:  observabilitytest.NewTestLogger(t),
-				printer: printer,
-				featureProvider: featurechecker.NewPreloaded(map[spb.ServerFeature]bool{
-					spb.ServerFeature_RUN_EVENTS: tc.enabled,
-				}),
+				logger:           observabilitytest.NewTestLogger(t),
+				printer:          printer,
+				runEventsEnabled: tc.enabled,
 			}
 			prepare := func(
 				metrics *filestreamv1.SystemMetricsChunk,
@@ -949,6 +947,7 @@ func TestSend_RunEventsOmittedOnFeatureLookupFailure(t *testing.T) {
 		apiClient:       api.NewClient(api.ClientOptions{NonRetryTimeout: time.Second}),
 		operations:      wboperation.NewOperations(),
 	}
+	fs.fetchInitialState("entity", "project", nil)
 	data := &FileStreamRequestJSON{
 		RunEvents: []string{`{"event_id":"omitted"}`},
 		Files: map[string]OffsetAndContent{
@@ -970,18 +969,14 @@ func TestSend_RunEventsOmittedOnFeatureLookupFailure(t *testing.T) {
 	assert.True(t, client.AllStubsUsed())
 }
 
-func TestPrepareRequest_WithoutEventsDoesNotCheckFeature(t *testing.T) {
-	client := gqlmock.NewMockClient()
-	logger := observabilitytest.NewTestLogger(t)
+func TestPrepareRequest_WithoutEventsDoesNotWarn(t *testing.T) {
 	fs := &fileStream{
-		beforeRunEndCtx: t.Context(),
-		baseURL:         &url.URL{Scheme: "https", Host: "example.com"},
-		settings:        settings.From(&spb.Settings{XFileStreamNoGzip: wrapperspb.Bool(true)}),
-		logger:          logger,
-		featureProvider: featurechecker.New(client, logger),
+		baseURL:  &url.URL{Scheme: "https", Host: "example.com"},
+		settings: settings.From(&spb.Settings{XFileStreamNoGzip: wrapperspb.Bool(true)}),
+		printer:  observability.NewPrinter(10),
 	}
 	var report filestreamstats.RequestReport
 	_, err := fs.prepareRequest(t.Context(), &FileStreamRequestJSON{}, &report)
 	require.NoError(t, err)
-	assert.Empty(t, client.AllRequests())
+	assert.Empty(t, fs.printer.Read())
 }

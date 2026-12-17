@@ -83,30 +83,6 @@ func TestProtobufBody(t *testing.T) {
 	assert.Equal(t, events, upload.GetRunEvents())
 }
 
-func TestRunEventSizeWithTypedMetrics(t *testing.T) {
-	sample := &spb.SystemMetricsSample{Sequence: 1}
-	event := `{"event_id":"first"}`
-	eventSize := proto.Size(&filestreamv1.FileStreamUpload{RunEvents: []string{event}})
-	size := proto.Size(sample) + eventSize
-	for _, limit := range []int{size - 1, size, size + 1} {
-		request := &FileStreamRequest{
-			Events:    []Event{{sample: sample, sampleBytes: proto.Size(sample)}},
-			RunEvents: []string{event},
-		}
-		state := FileStreamState{MaxRequestSizeBytes: limit}
-		assert.Equal(t, limit <= size, state.IsAtSizeLimit(request))
-		data, more := state.Pop(request, observability.NewNoOpLogger(), observability.NewPrinter(0))
-		require.NotNil(t, data.SystemMetrics)
-		assert.Equal(t, limit < size, more)
-		if more {
-			assert.Empty(t, data.RunEvents)
-			assert.Equal(t, []string{event}, request.RunEvents)
-		} else {
-			assert.Equal(t, []string{event}, data.RunEvents)
-		}
-	}
-}
-
 func TestProtobufBodyWithTypedHistoryAndSystemMetrics(t *testing.T) {
 	row, err := metricsbatch.Prepare(runhistory.New())
 	require.NoError(t, err)

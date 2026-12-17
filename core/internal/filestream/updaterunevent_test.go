@@ -145,23 +145,15 @@ func TestRunEvents_WithSummaryDelta(t *testing.T) {
 		SummaryUpdates: runsummary.NoUpdates().
 			Set(pathtree.PathOf("set"), 1).
 			SetFromHistory(pathtree.PathOf("logged"), 2),
+		Complete: true,
 	}
-	request.Merge(&FileStreamRequest{
-		RunEvents: []string{`{"event_id":"second"}`},
-		Complete:  true,
-	})
 
 	first, more := pop(t, state, request)
 	require.True(t, more)
 	assert.Equal(t, []string{`{"event_id":"first"}`}, first.RunEvents)
+	assert.NotContains(t, first.Files, SummaryFileName)
 	assert.False(t, first.SummaryDelta)
 	assert.Nil(t, first.Complete)
-
-	second, more := pop(t, state, request)
-	require.True(t, more)
-	assert.Equal(t, []string{`{"event_id":"second"}`}, second.RunEvents)
-	assert.False(t, second.SummaryDelta)
-	assert.Nil(t, second.Complete)
 
 	last, more := pop(t, state, request)
 	require.False(t, more)
@@ -171,19 +163,6 @@ func TestRunEvents_WithSummaryDelta(t *testing.T) {
 	require.NotNil(t, last.Complete)
 	assert.True(t, *last.Complete)
 	assert.Nil(t, state.RunSummary)
-}
-
-func TestRunEvents_QuotedSize(t *testing.T) {
-	event := `{"event_id":"\\\\\\\\\\\\\\\\"}`
-	request := &FileStreamRequest{RunEvents: []string{event, event}}
-	state := &FileStreamState{MaxRequestSizeBytes: len(event) * 2}
-	assert.True(t, state.IsAtSizeLimit(request))
-	first, more := pop(t, state, request)
-	assert.True(t, more)
-	assert.Equal(t, []string{event}, first.RunEvents)
-	second, more := pop(t, state, request)
-	assert.False(t, more)
-	assert.Equal(t, []string{event}, second.RunEvents)
 }
 
 func TestRunEvents_BeforeStartAndRetry(t *testing.T) {

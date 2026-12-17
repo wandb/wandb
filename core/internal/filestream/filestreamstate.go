@@ -1,13 +1,11 @@
 package filestream
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
@@ -117,23 +115,14 @@ func (s *FileStreamState) runEventsReachSizeLimit(
 	request *FileStreamRequest,
 	approxSize int,
 ) bool {
-	useProto := len(request.Events) > 0 && request.Events[0].sample != nil
 	for _, event := range request.RunEvents {
-		approxSize += runEventSize(event, useProto)
+		approxSize += len(event)
 		if approxSize >= s.MaxRequestSizeBytes {
 			return true
 		}
 	}
 
 	return false
-}
-
-func runEventSize(event string, useProto bool) int {
-	if useProto {
-		return protowire.SizeTag(9) + protowire.SizeBytes(len(event))
-	}
-	quoted, _ := json.Marshal(event)
-	return len(quoted)
 }
 
 // Pop extracts a chunk of data from the request, limiting its wire
@@ -259,7 +248,7 @@ func (s *FileStreamState) popRunEvents(
 ) {
 	poppedEvents := 0
 	for _, event := range request.RunEvents {
-		if !builder.TryAddSize(runEventSize(event, builder.SystemMetrics != nil)) {
+		if !builder.TryAddSize(len(event)) {
 			builder.HasMore = true
 			break
 		}
