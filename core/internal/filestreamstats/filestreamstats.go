@@ -6,8 +6,11 @@
 package filestreamstats
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"net/http"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -91,6 +94,7 @@ const (
 	MetricEncodeDuration    = "wandb.filestream.encode.duration"
 	MetricEncodeDurationSum = "wandb.filestream.encode.duration.sum"
 	MetricRunCount          = "wandb.filestream.run.count"
+	MetricDowngradeCount    = "wandb.filestream.downgrade.count"
 	MetricRequestSize       = "wandb.filestream.request.size"
 	MetricRequestCount      = "wandb.filestream.request.count"
 	MetricCellCount         = "wandb.filestream.cell.count"
@@ -206,6 +210,10 @@ type Stats struct {
 	// a server rejects the typed format, so reads must be atomic.
 	wireEncoding atomic.Pointer[string]
 
+	// wireEncodingRequested is set at filestream startup and read after finish.
+	wireEncodingRequested string
+	downgraded            atomic.Bool
+
 	// encodeNanos holds one accumulator per segment and stream. The map is
 	// built once and never written to again, so concurrent reads are safe.
 	encodeNanos map[segmentKey]*atomic.Int64
@@ -257,13 +265,35 @@ func (s *Stats) WireEncoding() string {
 	return *s.wireEncoding.Load()
 }
 
-// SetWireEncoding records that the run switched payload format, which happens
-// when a server rejects the typed format and the run downgrades to JSONL.
+// SetWireEncoding records the run's negotiated or downgraded payload format.
 func (s *Stats) SetWireEncoding(wireEncoding string) {
 	if s == nil {
 		return
 	}
 	s.wireEncoding.Store(&wireEncoding)
+}
+
+// SetWireEncodingRequested records the normalized setting at filestream startup.
+func (s *Stats) SetWireEncodingRequested(wireEncoding string) {
+	if s != nil {
+		s.wireEncodingRequested = wireEncoding
+	}
+}
+
+// RecordDowngrade reports the HTTP rejection that switched the run to JSONL.
+func (s *Stats) RecordDowngrade(ctx context.Context, status int) {
+	if s == nil {
+		return
+	}
+	s.downgraded.Store(true)
+	rejectionStatus := "other"
+	switch status {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType:
+		rejectionStatus = strconv.Itoa(status)
+	}
+	s.recorder.IncrementCounter(ctx, MetricDowngradeCount, &analytics.LowCardinalityAttributes{
+		RejectionStatus: rejectionStatus,
+	})
 }
 
 // RecordSegment reports one execution of an encode segment and adds it to the
@@ -301,6 +331,9 @@ func (s *Stats) SetTxLogBytes(offset int64) {
 
 // RequestReport is one filestream request's measurements.
 type RequestReport struct {
+	// WireEncoding overrides the run's wire encoding for this request.
+	WireEncoding string
+
 	// UncompressedBytes and CompressedBytes are the body size before and
 	// after compression. They are equal when the body was not compressed.
 	UncompressedBytes int
@@ -324,7 +357,7 @@ func (s *Stats) RecordRequest(ctx context.Context, report RequestReport) {
 
 	s.requests.Add(1)
 
-	wireEncoding := s.WireEncoding()
+	wireEncoding := cmp.Or(report.WireEncoding, s.WireEncoding())
 	s.recorder.IncrementCounter(
 		ctx,
 		MetricRequestCount,
@@ -430,10 +463,20 @@ func (s *Stats) RecordRun(ctx context.Context) {
 	}
 
 	wireEncoding := s.WireEncoding()
-	encodingAttrs := analytics.LowCardinalityAttributes{
-		ValueEncoding: s.valueEncoding,
-		WireEncoding:  wireEncoding,
+	outcome := s.wireEncodingRequested
+	switch {
+	case s.downgraded.Load():
+		outcome = "downgraded"
+	case outcome == WireEncodingProtoV1 && wireEncoding == WireEncodingJSONL:
+		outcome = "not_advertised"
 	}
+	encodingAttrs := analytics.LowCardinalityAttributes{
+		ValueEncoding:       s.valueEncoding,
+		WireEncoding:        wireEncoding,
+		WireEncodingOutcome: outcome,
+	}
+	runAttrs := encodingAttrs
+	runAttrs.WireEncodingRequested = s.wireEncodingRequested
 
 	var totalNanos int64
 	for key, accumulated := range s.encodeNanos {
@@ -454,7 +497,11 @@ func (s *Stats) RecordRun(ctx context.Context) {
 	}
 
 	cells := s.cells.Load()
-	if cells == 0 && s.requests.Load() == 0 && totalNanos == 0 {
+	hasMeasurements := cells != 0 || s.requests.Load() != 0 || totalNanos != 0
+	if hasMeasurements || s.wireEncodingRequested != "" {
+		s.recorder.IncrementCounter(ctx, MetricRunCount, &runAttrs)
+	}
+	if !hasMeasurements {
 		return
 	}
 
@@ -482,7 +529,4 @@ func (s *Stats) RecordRun(ctx context.Context) {
 			},
 		)
 	}
-
-	// The run counter is the denominator for every per-run rate.
-	s.recorder.IncrementCounter(ctx, MetricRunCount, &encodingAttrs)
 }
