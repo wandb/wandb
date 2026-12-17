@@ -1,0 +1,1919 @@
+{
+"fragments":[
+"fragment TagFragment on Tag {\n  __typename\n  id\n  name\n}\n",
+"fragment ArtifactAliasFragment on ArtifactAlias {\n  __typename\n  id\n  alias\n}\n\n",
+"fragment ArtifactFragment on Artifact {\n  __typename\n  id\n  artifactSequence {\n    ...SourceCollectionInfoFragment\n  }\n  versionIndex\n  artifactType {\n    name\n  }\n  description\n  metadata\n  ttlDurationSeconds\n  ttlIsInherited\n  tags {\n    ...TagFragment\n  }\n  historyStep\n  state\n  size\n  digest\n  digestAlgorithm @include(if: true)\n  commitHash\n  fileCount\n  createdAt\n  updatedAt\n  aliases @include(if: $includeAliases) {\n    artifactCollection {\n      ...CollectionInfoFragment\n    }\n    ...ArtifactAliasFragment\n  }\n}\n\n",
+"fragment CollectionInfoFragment on ArtifactCollection {\n  __typename\n  name\n  project {\n    ...ProjectInfoFragment\n  }\n}\n\n",
+"fragment ProjectInfoFragment on Project {\n  id\n  internalId\n  name\n  entity {\n    name\n  }\n}\n\n",
+"fragment SourceCollectionInfoFragment on ArtifactSequence {\n  __typename\n  name\n  project {\n    ...ProjectInfoFragment\n  }\n}\n\n",
+"fragment PageInfoFragment on PageInfo {\n  __typename\n  endCursor\n  hasNextPage\n}\n",
+"fragment RunInfoFragment on Run {\n  __typename\n  id\n  name\n  project {\n    ...ProjectInfoFragment\n  }\n}\n",
+"fragment ArtifactMembershipFragment on ArtifactCollectionMembership {\n  __typename\n  id\n  versionIndex\n  createdAt\n  aliases @include(if: true) {\n    ...ArtifactAliasFragment\n  }\n  artifactCollection {\n    ...CollectionInfoFragment\n  }\n  artifact {\n    ...ArtifactFragment\n  }\n}\n\n",
+"fragment FileFragment on File {\n  __typename\n  id\n  name: displayName\n  url\n  sizeBytes\n  storagePath\n  mimetype\n  updatedAt\n  digest\n  md5\n  directUrl\n}\n\n",
+"fragment ArtifactCollectionFragment on ArtifactCollection {\n  __typename\n  id\n  name\n  description\n  createdAt\n  updatedAt\n  project {\n    ...ProjectInfoFragment\n  }\n  type: defaultArtifactType {\n    name\n  }\n  tags {\n    edges {\n      node {\n        ...TagFragment\n      }\n    }\n  }\n}\n\n",
+"fragment PageInfoFragment on PageInfo {\n  __typename\n  endCursor\n  hasNextPage\n}\n\n",
+"fragment CreatedArtifact on CreateArtifactPayload {\n\tartifact {\n\t\tid\n\t\tstate\n\t\tartifactSequence {\n\t\t\tlatestArtifact {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n}\n",
+"fragment AriaActionFields on ARIATriggeredAction {\n  __typename\n  prompt\n}\n\n",
+"fragment ArtifactPortfolioScopeFields on ArtifactPortfolio {\n  __typename\n  id\n  name\n}\n\n",
+"fragment ArtifactSequenceScopeFields on ArtifactSequence {\n  __typename\n  id\n  name\n}\n\n",
+"fragment EntityScopeFields on Entity {\n  __typename\n  id\n  name\n  entityType\n}\n\n",
+"fragment FilterEventFields on FilterEventTriggeringCondition {\n  __typename\n  eventType\n  filter\n}\n\n",
+"fragment GenericWebhookActionFields on GenericWebhookTriggeredAction {\n  __typename\n  integration {\n    ...WebhookIntegrationFields\n  }\n  requestPayload\n}\n\n",
+"fragment NoOpActionFields on NoOpTriggeredAction {\n  __typename\n  noOp\n}\n\n",
+"fragment NotificationActionFields on NotificationTriggeredAction {\n  __typename\n  integration {\n    ...SlackIntegrationFields\n  }\n  title\n  message\n  severity\n}\n\n",
+"fragment ProjectScopeFields on Project {\n  __typename\n  id\n  name\n}\n\n",
+"fragment PushNotificationActionFields on PushNotificationTriggeredAction {\n  __typename\n  title\n  body\n}\n\n",
+"fragment QueueJobActionFields on QueueJobTriggeredAction {\n  __typename\n  queue {\n    id\n    name\n  }\n  template\n}\n\n",
+"fragment SlackIntegrationFields on SlackIntegration {\n  __typename\n  id\n  teamName\n  channelName\n}\n\n",
+"fragment TriggerFields on Trigger {\n  __typename\n  id\n  createdAt\n  updatedAt\n  name\n  description\n  enabled\n  scope {\n    ...ProjectScopeFields\n    ...ArtifactPortfolioScopeFields\n    ...ArtifactSequenceScopeFields\n    ...EntityScopeFields\n  }\n  event: triggeringCondition {\n    ...FilterEventFields\n  }\n  action: triggeredAction {\n    ...QueueJobActionFields\n    ...NotificationActionFields\n    ...GenericWebhookActionFields\n    ...NoOpActionFields\n    ...AriaActionFields\n    ...PushNotificationActionFields\n  }\n}\n\n",
+"fragment WebhookIntegrationFields on GenericWebhookIntegration {\n  __typename\n  id\n  name\n  urlEndpoint\n}\n",
+"fragment CreatedProjectFragment on Project {\n  id\n  name\n  entityName\n  description\n  access\n  views\n}\n",
+"fragment UserInfoFragment on User {\n  id\n  name\n  username\n  email\n  admin\n}\n",
+"fragment DeferredManifestFragment on ArtifactManifest {\n  file {\n    directUrl\n  }\n}\n",
+"fragment ProjectInfoFragment on Project {\n  id\n  internalId\n  name\n  entity {\n    name\n  }\n}\n",
+"fragment OrgInfoFragment on Organization {\n  name\n  orgEntity {\n    name\n  }\n}\n",
+"fragment RegistryFragment on Project {\n  __typename\n  id\n  internalId\n  name\n  entity {\n    name\n    organization {\n      name\n    }\n  }\n  description\n  createdAt\n  updatedAt\n  access\n  allowAllArtifactTypes: allowAllArtifactTypesInRegistry\n  artifactTypes(includeAll: true) {\n    edges {\n      node {\n        name\n      }\n    }\n  }\n}\n",
+"fragment ApiKeyFragment on ApiKey {\n  id\n  name\n  description\n}\n",
+"fragment LightweightRunFragment on Run {\n  id\n  tags\n  name\n  displayName\n  sweepName\n  state\n  group\n  jobType\n  commit\n  readOnly\n  createdAt\n  heartbeatAt\n  description\n  notes\n  historyLineCount\n  user {\n    name\n    username\n  }\n}\n\n",
+"fragment FileWithUrlFragment on File {\n  __typename\n  name\n  directUrl\n}\n\n",
+"fragment PageInfoFields on PageInfo {\n  endCursor\n  hasNextPage\n}\n\n",
+"fragment ProjectTriggersFields on Project {\n  __typename\n  triggers {\n    ...TriggerFields\n  }\n}\n\n",
+"fragment ApiKeyFragment on ApiKey {\n  id\n  name\n  description\n}\n\n",
+"fragment ProjectFragment on Project {\n  __typename\n  id\n  name\n  entityName\n  createdAt\n  isBenchmark\n  user {\n    ...UserFragment\n  }\n}\n\n",
+"fragment UserFragment on User {\n  id\n  name\n  username\n  email\n  admin\n  flags\n  entity\n  deletedAt\n  apiKeys {\n    edges {\n      node {\n        ...ApiKeyFragment\n      }\n    }\n  }\n  teams {\n    edges {\n      node {\n        name\n      }\n    }\n  }\n}\n",
+"fragment SweepFragment on Sweep {\n  __typename\n  id\n  name\n  displayName\n  method\n  state\n  description\n  bestLoss\n  config\n  createdAt\n  updatedAt\n  runCount\n  runCountExpected\n}\n",
+"fragment AgentFragment on Agent {\n  id\n  name\n  host\n  state\n  totalRuns\n  createdAt\n  heartbeatAt\n}\n",
+"fragment LegacySweepFragment on Sweep {\n  __typename\n  id\n  name\n  state\n  bestLoss\n  config\n}\n",
+"fragment ArtifactTypeFragment on ArtifactType {\n  __typename\n  id\n  name\n  description\n  createdAt\n}\n",
+"fragment ArtifactTypeFragment on ArtifactType {\n  __typename\n  id\n  name\n  description\n  createdAt\n}\n\n",
+"fragment LeetRun on Run {\n\tname\n\tdisplayName\n\tstate\n\tnotes\n\ttags\n\tconfig\n}\n",
+"fragment RegistryCollectionFragment on ArtifactCollection {\n  __typename\n  id\n  name\n  description\n  createdAt\n  updatedAt\n  project {\n    ...ProjectInfoFragment\n  }\n  type: defaultArtifactType {\n    name\n  }\n  tags {\n    edges {\n      node {\n        ...TagFragment\n      }\n    }\n  }\n}\n\n",
+"fragment RegistryRoleFragment on Role {\n  name\n}\n\n",
+"fragment TeamFragment on Entity {\n  __typename\n  id\n  name\n  available\n  photoUrl\n  readOnly\n  readOnlyAdmin\n  isTeam\n  entityType\n  privateOnly\n  storageBytes\n  codeSavingEnabled\n  defaultAccess\n  isPaid\n  members {\n    ...TeamMemberFragment\n  }\n}\n\n",
+"fragment TeamMemberFragment on Member {\n  __typename\n  id\n  role\n  pending\n  email\n  username\n  name\n  photoUrl\n  accountType\n  apiKey\n}\n\n",
+"fragment TeamRegistryMemberFragment on ProjectTeamMember {\n  team {\n    ...TeamFragment\n  }\n  role {\n    ...RegistryRoleFragment\n  }\n}\n",
+"fragment UserRegistryMemberFragment on ProjectMember {\n  id\n  name\n  username\n  email\n  role {\n    ...RegistryRoleFragment\n  }\n}\n",
+"fragment LightweightRunFragment on Run {\n    id\n    tags\n    name\n    displayName\n    sweepName\n    state\n    group\n    jobType\n    commit\n    readOnly\n    createdAt\n    heartbeatAt\n    description\n    notes\n    historyLineCount\n    user {\n        name\n        username\n    }\n}\n        ",
+"fragment RunFragment on Run {\n    id\n    tags\n    name\n    displayName\n    sweepName\n    state\n    config\n    group\n    jobType\n    commit\n    readOnly\n    createdAt\n    heartbeatAt\n    description\n    notes\n    systemMetrics\n    summaryMetrics\n    historyLineCount\n    user {\n        name\n        username\n    }\n    historyKeys\n}\n        ",
+"fragment RunFilesFragment on Run {\n    files(names: $fileNames, after: $fileCursor, first: $fileLimit, pattern: $pattern) {\n        edges {\n            node {\n                id\n                name\n                url(upload: $upload)\n                directUrl\n                sizeBytes\n                mimetype\n                updatedAt\n                md5\n            }\n            cursor\n        }\n        pageInfo {\n            endCursor\n            hasNextPage\n        }\n    }\n}\n            ",
+"fragment SweepPollRuns on RunConnection {\n\tpageInfo {\n\t\thasNextPage\n\t\tendCursor\n\t}\n\tedges {\n\t\tnode {\n\t\t\tid\n\t\t\tname\n\t\t\tstate\n\t\t\tconfig\n\t\t\tsummaryMetrics\n\t\t\tsampledHistory(specs: $historySpecs)\n\t\t}\n\t}\n}\n"
+],
+"operations":{
+"AddAliases":[
+{
+"input":"AddAliasesInput!"
+},
+"\nmutation AddAliases($input: AddAliasesInput!) {\n  result: addAliases(input: $input) {\n    success\n  }\n}\n"
+],
+"AddArtifactCollectionTags":[
+{
+"input":"CreateArtifactCollectionTagAssignmentsInput!"
+},
+"\nmutation AddArtifactCollectionTags($input: CreateArtifactCollectionTagAssignmentsInput!) {\n  result: createArtifactCollectionTagAssignments(input: $input) {\n    tags {\n      ...TagFragment\n    }\n  }\n}\n\n",
+0
+],
+"ArtifactByID":[
+{
+"id":"ID!",
+"includeAliases":"Boolean=true"
+},
+"\nquery ArtifactByID($id: ID!, $includeAliases: Boolean = true) {\n  artifact(id: $id) {\n    ...ArtifactFragment\n  }\n}\n\n",
+1,
+2,
+3,
+4,
+5,
+0
+],
+"ArtifactCollectionAliases":[
+{
+"id":"ID!",
+"cursor":"String",
+"perPage":"Int=1000"
+},
+"\nquery ArtifactCollectionAliases($id: ID!, $cursor: String, $perPage: Int = 1000) {\n  artifactCollection(id: $id) {\n    __typename\n    aliases(after: $cursor, first: $perPage) {\n      pageInfo {\n        ...PageInfoFragment\n      }\n      edges {\n        node {\n          ...ArtifactAliasFragment\n        }\n      }\n    }\n  }\n}\n\n",
+1,
+6
+],
+"ArtifactCreatedBy":[
+{
+"id":"ID!"
+},
+"\nquery ArtifactCreatedBy($id: ID!) {\n  artifact(id: $id) {\n    createdBy {\n      __typename\n      ... on Run {\n        ...RunInfoFragment\n      }\n    }\n  }\n}\n\n",
+4,
+7
+],
+"ArtifactFileURLs":[
+{
+"id":"ID!",
+"cursor":"String",
+"perPage":"Int"
+},
+"\nquery ArtifactFileURLs ($id: ID!, $cursor: String, $perPage: Int) {\n\tartifact(id: $id) {\n\t\tfiles(after: $cursor, first: $perPage) {\n\t\t\tpageInfo {\n\t\t\t\thasNextPage\n\t\t\t\tendCursor\n\t\t\t}\n\t\t\tedges {\n\t\t\t\tnode {\n\t\t\t\t\tname\n\t\t\t\t\tdirectUrl\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"ArtifactFileURLsByManifestEntries":[
+{
+"id":"ID!",
+"entries":"[ArtifactManifestEntryInput!]",
+"storageLayout":"String!",
+"manifestVersion":"String!",
+"storageRegion":"String"
+},
+"\nquery ArtifactFileURLsByManifestEntries ($id: ID!, $entries: [ArtifactManifestEntryInput!], $storageLayout: String!, $manifestVersion: String!, $storageRegion: String) {\n\tartifact(id: $id) {\n\t\tfilesByManifestEntries(storageLayout: $storageLayout, manifestVersion: $manifestVersion, entries: $entries, storageRegion: $storageRegion) {\n\t\t\tpageInfo {\n\t\t\t\thasNextPage\n\t\t\t\tendCursor\n\t\t\t}\n\t\t\tedges {\n\t\t\t\tnode {\n\t\t\t\t\tname\n\t\t\t\t\tdirectUrl\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"ArtifactManifest":[
+{
+"artifact_id":"ID!"
+},
+"\nquery ArtifactManifest ($artifact_id: ID!) {\n\tartifact(id: $artifact_id) {\n\t\tcurrentManifest {\n\t\t\tfile {\n\t\t\t\tdirectUrl\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"ArtifactMembershipAliases":[
+{
+"entity":"String!",
+"project":"String!",
+"name":"String!",
+"cursor":"String",
+"perPage":"Int!"
+},
+"\nquery ArtifactMembershipAliases($entity: String!, $project: String!, $name: String!, $cursor: String, $perPage: Int!) {\n  project(name: $project, entityName: $entity) {\n    artifactCollectionMembership(name: $name) {\n      aliasesConnection(after: $cursor, first: $perPage) {\n        pageInfo {\n          ...PageInfoFragment\n        }\n        edges {\n          node {\n            ...ArtifactAliasFragment\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+1,
+6
+],
+"ArtifactMembershipByName":[
+{
+"entity":"String!",
+"project":"String!",
+"name":"String!",
+"includeAliases":"Boolean=false"
+},
+"\nquery ArtifactMembershipByName($entity: String!, $project: String!, $name: String!, $includeAliases: Boolean = false) {\n  project(name: $project, entityName: $entity) {\n    artifactCollectionMembership(name: $name) {\n      ...ArtifactMembershipFragment\n    }\n  }\n}\n\n",
+1,
+2,
+8,
+3,
+4,
+5,
+0
+],
+"ArtifactMembershipFiles":[
+{
+"entity":"String!",
+"project":"String!",
+"collection":"String!",
+"alias":"String!",
+"fileNames":"[String!]",
+"cursor":"String",
+"perPage":"Int=50"
+},
+"\nquery ArtifactMembershipFiles($entity: String!, $project: String!, $collection: String!, $alias: String!, $fileNames: [String!], $cursor: String, $perPage: Int = 50) {\n  project(name: $project, entityName: $entity) {\n    artifactCollection(name: $collection) {\n      __typename\n      artifactMembership(aliasName: $alias) {\n        files(names: $fileNames, after: $cursor, first: $perPage) {\n          totalCount @include(if: true)\n          pageInfo {\n            ...PageInfoFragment\n          }\n          edges {\n            node {\n              ...FileFragment\n            }\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+9,
+6
+],
+"ArtifactOfType":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"artifactTypeName":"String!"
+},
+"\n        query ArtifactOfType(\n            $entityName: String!,\n            $projectName: String!,\n            $artifactTypeName: String!,\n        ) {\n            project(name: $projectName, entityName: $entityName) {\n                artifactType(name: $artifactTypeName) {\n                    artifactCollections {\n                        edges {\n                            node {\n                                artifacts {\n                                    edges {\n                                        node {\n                                            id\n                                            state\n                                            aliases {\n                                                alias\n                                            }\n                                            artifactSequence {\n                                                name\n                                            }\n                                        }\n                                    }\n                                }\n                            }\n                        }\n                    }\n                }\n            }\n        }\n        "
+],
+"ArtifactType":[
+{
+"entity":"String",
+"project":"String",
+"name":"String!"
+},
+"\nquery ArtifactType($entity: String, $project: String, $name: String!) {\n  project(name: $project, entityName: $entity) {\n    artifact(name: $name) {\n      artifactType {\n        name\n      }\n    }\n  }\n}\n"
+],
+"ArtifactTypeArtifactCollections":[
+{
+"entity":"String!",
+"project":"String!",
+"type":"String!",
+"cursor":"String",
+"perPage":"Int",
+"filters":"JSONString",
+"order":"String"
+},
+"\nquery ArtifactTypeArtifactCollections($entity: String!, $project: String!, $type: String!, $cursor: String, $perPage: Int, $filters: JSONString, $order: String) {\n  project(entityName: $entity, name: $project) {\n    artifactType(name: $type) {\n      artifactCollections(\n        after: $cursor\n        first: $perPage\n        filters: $filters\n        order: $order\n      ) {\n        totalCount\n        pageInfo {\n          ...PageInfoFragment\n        }\n        edges {\n          node {\n            __typename\n            ...ArtifactCollectionFragment\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+10,
+11,
+4,
+0
+],
+"ArtifactUsedBy":[
+{
+"id":"ID!"
+},
+"\nquery ArtifactUsedBy($id: ID!) {\n  artifact(id: $id) {\n    usedBy {\n      edges {\n        node {\n          ...RunInfoFragment\n        }\n      }\n    }\n  }\n}\n\n",
+4,
+7
+],
+"ClientIDMapping":[
+{
+"clientID":"ID!"
+},
+"\nquery ClientIDMapping ($clientID: ID!) {\n\tclientIDMapping(clientID: $clientID) {\n\t\tserverID\n\t}\n}\n"
+],
+"CommitArtifact":[
+{
+"artifactID":"ID!"
+},
+"\nmutation CommitArtifact ($artifactID: ID!) {\n\tcommitArtifact(input: {artifactID:$artifactID}) {\n\t\tartifact {\n\t\t\tid\n\t\t\tdigest\n\t\t}\n\t}\n}\n"
+],
+"CompleteMultipartUploadArtifact":[
+{
+"completeMultipartAction":"CompleteMultipartAction!",
+"completedParts":"[UploadPartsInput!]!",
+"artifactID":"ID!",
+"storagePath":"String!",
+"uploadID":"String!"
+},
+"\nmutation CompleteMultipartUploadArtifact ($completeMultipartAction: CompleteMultipartAction!, $completedParts: [UploadPartsInput!]!, $artifactID: ID!, $storagePath: String!, $uploadID: String!) {\n\tcompleteMultipartUploadArtifact(input: {completeMultipartAction:$completeMultipartAction,completedParts:$completedParts,artifactID:$artifactID,storagePath:$storagePath,uploadID:$uploadID}) {\n\t\tdigest\n\t}\n}\n"
+],
+"CreateAgent":[
+{
+"host":"String!",
+"projectName":"String",
+"entityName":"String",
+"sweep":"String!"
+},
+"\n    mutation CreateAgent(\n        $host: String!\n        $projectName: String,\n        $entityName: String,\n        $sweep: String!\n    ) {\n        createAgent(input: {\n            host: $host,\n            projectName: $projectName,\n            entityName: $entityName,\n            sweep: $sweep,\n        }) {\n            agent {\n                id\n            }\n        }\n    }\n    "
+],
+"CreateArtifact@py":[
+{
+"artifactTypeName":"String!",
+"artifactCollectionNames":"[String!]",
+"entityName":"String!",
+"projectName":"String!",
+"runName":"String",
+"description":"String",
+"digest":"String!",
+"digestAlgorithm":"ArtifactDigestAlgorithm!",
+"aliases":"[ArtifactAliasInput!]",
+"metadata":"JSONString",
+"clientID":"ID",
+"sequenceClientID":"ID",
+"tags":"[TagInput!]"
+},
+"\n        mutation CreateArtifact(\n            $artifactTypeName: String!,\n            $artifactCollectionNames: [String!],\n            $entityName: String!,\n            $projectName: String!,\n            $runName: String,\n            $description: String,\n            $digest: String!,\n            $digestAlgorithm: ArtifactDigestAlgorithm!,\n            $aliases: [ArtifactAliasInput!],\n            $metadata: JSONString,\n            $clientID: ID,\n            $sequenceClientID: ID,\n            $tags: [TagInput!],\n        ) {\n            createArtifact(input: {\n                artifactTypeName: $artifactTypeName,\n                artifactCollectionNames: $artifactCollectionNames,\n                entityName: $entityName,\n                projectName: $projectName,\n                runName: $runName,\n                description: $description,\n                digest: $digest,\n                digestAlgorithm: $digestAlgorithm,\n                aliases: $aliases,\n                metadata: $metadata,\n                clientID: $clientID,\n                sequenceClientID: $sequenceClientID,\n                enableDigestDeduplication: true,\n                tags: $tags,\n            }) {\n                artifact {\n                    id\n                    state\n                    artifactSequence {\n                        id\n                        latestArtifact {\n                            id\n                            versionIndex\n                        }\n                    }\n                }\n            }\n        }\n        "
+],
+"CreateArtifact@go":[
+{
+"input":"CreateArtifactInput!"
+},
+"\nmutation CreateArtifact ($input: CreateArtifactInput!) {\n\tcreateArtifact(input: $input) {\n\t\t... CreatedArtifact\n\t}\n}\n",
+12
+],
+"CreateArtifactFiles":[
+{
+"input":"CreateArtifactFilesInput!"
+},
+"\nmutation CreateArtifactFiles ($input: CreateArtifactFilesInput!) {\n\tcreateArtifactFiles(input: $input) {\n\t\tfiles {\n\t\t\tedges {\n\t\t\t\tnode {\n\t\t\t\t\tstoragePath\n\t\t\t\t\tuploadUrl\n\t\t\t\t\tuploadHeaders\n\t\t\t\t\tuploadMultipartUrls {\n\t\t\t\t\t\tuploadID\n\t\t\t\t\t\tuploadUrlParts {\n\t\t\t\t\t\t\tpartNumber\n\t\t\t\t\t\t\tuploadUrl\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t\tartifact {\n\t\t\t\t\t\tid\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"CreateArtifactManifest":[
+{
+"artifactID":"ID!",
+"baseArtifactID":"ID",
+"name":"String!",
+"digest":"String!",
+"entityName":"String!",
+"projectName":"String!",
+"runName":"String!",
+"manifestType":"ArtifactManifestType!",
+"includeUpload":"Boolean!"
+},
+"\nmutation CreateArtifactManifest ($artifactID: ID!, $baseArtifactID: ID, $name: String!, $digest: String!, $entityName: String!, $projectName: String!, $runName: String!, $manifestType: ArtifactManifestType!, $includeUpload: Boolean!) {\n\tcreateArtifactManifest(input: {artifactID:$artifactID,baseArtifactID:$baseArtifactID,name:$name,digest:$digest,entityName:$entityName,projectName:$projectName,runName:$runName,type:$manifestType}) {\n\t\tartifactManifest {\n\t\t\tid\n\t\t\tfile {\n\t\t\t\tid\n\t\t\t\tuploadUrl @include(if: $includeUpload)\n\t\t\t\tuploadHeaders @include(if: $includeUpload)\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"CreateAutomation":[
+{
+"input":"CreateFilterTriggerInput!"
+},
+"\nmutation CreateAutomation($input: CreateFilterTriggerInput!) {\n  result: createFilterTrigger(input: $input) {\n    trigger {\n      ...TriggerFields\n    }\n  }\n}\n\n",
+13,
+14,
+15,
+16,
+17,
+18,
+19,
+20,
+21,
+22,
+23,
+24,
+25,
+26
+],
+"CreateCustomChart":[
+{
+"entity":"String!",
+"chartName":"String!",
+"displayName":"String!",
+"chartType":"String!",
+"access":"String!",
+"spec":"JSONString!"
+},
+"\nmutation CreateCustomChart ($entity: String!, $chartName: String!, $displayName: String!, $chartType: String!, $access: String!, $spec: JSONString!) {\n\tcreateCustomChart(input: {entity:$entity,name:$chartName,displayName:$displayName,type:$chartType,access:$access,spec:$spec}) {\n\t\tchart {\n\t\t\tid\n\t\t}\n\t}\n}\n"
+],
+"CreateDefaultResourceConfig":[
+{
+"entityName":"String!",
+"resource":"String!",
+"config":"JSONString!",
+"templateVariables":"JSONString"
+},
+"\nmutation CreateDefaultResourceConfig ($entityName: String!, $resource: String!, $config: JSONString!, $templateVariables: JSONString) {\n\tcreateDefaultResourceConfig(input: {entityName:$entityName,resource:$resource,config:$config,templateVariables:$templateVariables}) {\n\t\tdefaultResourceConfigID\n\t\tsuccess\n\t}\n}\n"
+],
+"CreateGenericWebhookIntegration":[
+{
+"input":"CreateGenericWebhookIntegrationInput!"
+},
+"\nmutation CreateGenericWebhookIntegration($input: CreateGenericWebhookIntegrationInput!) {\n  result: createGenericWebhookIntegration(input: $input) {\n    integration {\n      __typename\n      ...WebhookIntegrationFields\n    }\n  }\n}\n\n",
+26
+],
+"CreateInvite":[
+{
+"entity":"String!",
+"email":"String",
+"username":"String",
+"admin":"Boolean"
+},
+"\nmutation CreateInvite($entity: String!, $email: String, $username: String, $admin: Boolean) {\n  result: createInvite(\n    input: {entityName: $entity, email: $email, username: $username, admin: $admin}\n  ) {\n    invite {\n      id\n      name\n      email\n      createdAt\n      toUser {\n        name\n      }\n    }\n  }\n}\n"
+],
+"CreateProject":[
+{
+"input":"UpsertModelInput!"
+},
+"\nmutation CreateProject($input: UpsertModelInput!) {\n  result: upsertModel(input: $input) {\n    project {\n      ...CreatedProjectFragment\n    }\n    model {\n      ...CreatedProjectFragment\n    }\n    inserted\n  }\n}\n\n",
+27
+],
+"CreateRegistryMembers":[
+{
+"input":"CreateProjectMembersInput!"
+},
+"\nmutation CreateRegistryMembers($input: CreateProjectMembersInput!) {\n  result: createProjectMembers(input: $input) {\n    success\n  }\n}\n"
+],
+"CreateRunFiles@py":[
+{
+"entity":"String!",
+"project":"String!",
+"run":"String!",
+"files":"[String!]!"
+},
+"\n        mutation CreateRunFiles($entity: String!, $project: String!, $run: String!, $files: [String!]!) {\n            createRunFiles(input: {entityName: $entity, projectName: $project, runName: $run, files: $files}) {\n                runID\n                uploadHeaders\n                files {\n                    name\n                    uploadUrl\n                }\n            }\n        }\n        "
+],
+"CreateRunFiles@go":[
+{
+"entity":"String!",
+"project":"String!",
+"run":"String!",
+"files":"[String!]!"
+},
+"\nmutation CreateRunFiles ($entity: String!, $project: String!, $run: String!, $files: [String!]!) {\n\tcreateRunFiles(input: {entityName:$entity,projectName:$project,runName:$run,files:$files}) {\n\t\trunID\n\t\tuploadHeaders\n\t\tfiles {\n\t\t\tname\n\t\t\tuploadUrl\n\t\t}\n\t}\n}\n"
+],
+"CreateRunQueue":[
+{
+"entity":"String!",
+"project":"String!",
+"queueName":"String!",
+"access":"RunQueueAccessType!",
+"prioritizationMode":"RunQueuePrioritizationMode",
+"defaultResourceConfigID":"ID"
+},
+"\nmutation CreateRunQueue ($entity: String!, $project: String!, $queueName: String!, $access: RunQueueAccessType!, $prioritizationMode: RunQueuePrioritizationMode, $defaultResourceConfigID: ID) {\n\tcreateRunQueue(input: {entityName:$entity,projectName:$project,queueName:$queueName,access:$access,prioritizationMode:$prioritizationMode,defaultResourceConfigID:$defaultResourceConfigID}) {\n\t\tsuccess\n\t\tqueueID\n\t}\n}\n"
+],
+"CreateServiceAccount":[
+{
+"entity":"String!",
+"description":"String!"
+},
+"\nmutation CreateServiceAccount($entity: String!, $description: String!) {\n  result: createServiceAccount(\n    input: {description: $description, entityName: $entity}\n  ) {\n    user {\n      id\n    }\n  }\n}\n"
+],
+"CreateTeam":[
+{
+"teamName":"String!",
+"teamAdminUserName":"String"
+},
+"\nmutation CreateTeam($teamName: String!, $teamAdminUserName: String) {\n  result: createTeam(\n    input: {teamName: $teamName, teamAdminUserName: $teamAdminUserName}\n  ) {\n    entity {\n      id\n      name\n      available\n      photoUrl\n      limits\n    }\n  }\n}\n"
+],
+"CreateUserFromAdmin":[
+{
+"email":"String!",
+"admin":"Boolean"
+},
+"\nmutation CreateUserFromAdmin($email: String!, $admin: Boolean) {\n  result: createUser(input: {email: $email, admin: $admin}) {\n    user {\n      ...UserInfoFragment\n    }\n  }\n}\n\n",
+28
+],
+"DeleteAliases":[
+{
+"input":"DeleteAliasesInput!"
+},
+"\nmutation DeleteAliases($input: DeleteAliasesInput!) {\n  result: deleteAliases(input: $input) {\n    success\n  }\n}\n"
+],
+"DeleteApiKey":[
+{
+"id":"String!"
+},
+"\nmutation DeleteApiKey($id: String!) {\n  result: deleteApiKey(input: {id: $id}) {\n    success\n  }\n}\n"
+],
+"DeleteArtifact":[
+{
+"input":"DeleteArtifactInput!"
+},
+"\nmutation DeleteArtifact($input: DeleteArtifactInput!) {\n  result: deleteArtifact(input: $input) {\n    artifact {\n      id\n    }\n  }\n}\n"
+],
+"DeleteArtifactCollectionTags":[
+{
+"input":"DeleteArtifactCollectionTagAssignmentsInput!"
+},
+"\nmutation DeleteArtifactCollectionTags($input: DeleteArtifactCollectionTagAssignmentsInput!) {\n  result: deleteArtifactCollectionTagAssignments(input: $input) {\n    success\n  }\n}\n"
+],
+"DeleteArtifactPortfolio":[
+{
+"id":"ID!"
+},
+"\nmutation DeleteArtifactPortfolio($id: ID!) {\n  result: deleteArtifactPortfolio(input: {artifactPortfolioID: $id}) {\n    artifactCollection {\n      __typename\n      state\n    }\n  }\n}\n"
+],
+"DeleteArtifactSequence":[
+{
+"id":"ID!"
+},
+"\nmutation DeleteArtifactSequence($id: ID!) {\n  result: deleteArtifactSequence(input: {artifactSequenceID: $id}) {\n    artifactCollection {\n      __typename\n      state\n    }\n  }\n}\n"
+],
+"DeleteAutomation":[
+{
+"id":"ID!"
+},
+"\nmutation DeleteAutomation($id: ID!) {\n  result: deleteTrigger(input: {triggerID: $id}) {\n    success\n  }\n}\n"
+],
+"DeleteFromRunQueue":[
+{
+"queueID":"ID!",
+"runQueueItemId":"ID!"
+},
+"\n            mutation DeleteFromRunQueue(\n                $queueID: ID!,\n                $runQueueItemId: ID!\n            ) {\n                deleteFromRunQueue(input: {\n                    queueID: $queueID\n                    runQueueItemId: $runQueueItemId\n                }) {\n                    success\n                    clientMutationId\n                }\n            }\n            "
+],
+"DeleteInvite":[
+{
+"id":"String",
+"entity":"String"
+},
+"\nmutation DeleteInvite($id: String, $entity: String) {\n  result: deleteInvite(input: {id: $id, entityName: $entity}) {\n    success\n  }\n}\n"
+],
+"DeleteRegistry":[
+{
+"id":"String!"
+},
+"\nmutation DeleteRegistry($id: String!) {\n  deleteModel(input: {id: $id}) {\n    success\n  }\n}\n"
+],
+"DeleteRegistryMembers":[
+{
+"input":"DeleteProjectMembersInput!"
+},
+"\nmutation DeleteRegistryMembers($input: DeleteProjectMembersInput!) {\n  result: deleteProjectMembers(input: $input) {\n    success\n  }\n}\n"
+],
+"DeleteRun@py-8f020bdb":[
+{
+"id":"ID!"
+},
+"\n            mutation DeleteRun(\n                $id: ID!,\n                \n            ) {\n                deleteRun(input: {\n                    id: $id,\n                    \n                }) {\n                    clientMutationId\n                }\n            }\n        "
+],
+"DeleteRun@py-6ace290d":[
+{
+"id":"ID!",
+"deleteArtifacts":"Boolean"
+},
+"\n            mutation DeleteRun(\n                $id: ID!,\n                $deleteArtifacts: Boolean\n            ) {\n                deleteRun(input: {\n                    id: $id,\n                    deleteArtifacts: $deleteArtifacts\n                }) {\n                    clientMutationId\n                }\n            }\n        "
+],
+"DeleteRunQueue":[
+{
+"id":"ID!"
+},
+"\n            mutation DeleteRunQueue($id: ID!) {\n                deleteRunQueues(input: {queueIDs: [$id]}) {\n                    success\n                    clientMutationId\n                }\n            }\n            "
+],
+"EnqueueSweepRun@py":[
+{
+"id":"ID!",
+"config":"JSONString!",
+"displayName":"String"
+},
+"\n        mutation EnqueueSweepRun(\n            $id: ID!,\n            $config: JSONString!,\n            $displayName: String,\n        ) {\n            enqueueSweepRun(input: {\n                id: $id,\n                config: $config,\n                displayName: $displayName,\n            }) {\n                id\n                runQueueItemId\n            }\n        }\n        "
+],
+"EnqueueSweepRun@go":[
+{
+"id":"ID!",
+"config":"JSONString!",
+"displayName":"String"
+},
+"\nmutation EnqueueSweepRun ($id: ID!, $config: JSONString!, $displayName: String) {\n\tenqueueSweepRun(input: {id:$id,config:$config,displayName:$displayName}) {\n\t\tid\n\t\trunQueueItemId\n\t}\n}\n"
+],
+"EntityIsTeam":[
+{
+"entity":"String!"
+},
+"\n            query EntityIsTeam($entity: String!) {\n                entity(name: $entity) {\n                    id\n                    isTeam\n                }\n            }\n            "
+],
+"EvalTableProjectScope":[
+{
+"entity":"String!",
+"project":"String!"
+},
+"\nquery EvalTableProjectScope($entity: String!, $project: String!) {\n  project(entityName: $entity, name: $project) {\n    internalId\n  }\n}\n"
+],
+"FetchAdvancedRegistryFeatures":[
+{
+"organization":"String!"
+},
+"\nquery FetchAdvancedRegistryFeatures($organization: String!) {\n  organization(name: $organization) {\n    advancedRegistryFeatures {\n      advancedSearch\n    }\n  }\n}\n"
+],
+"FetchArtifactDigestAlgorithm":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"artifactTypeName":"String!",
+"artifactCollectionName":"String!"
+},
+"\nquery FetchArtifactDigestAlgorithm ($entityName: String!, $projectName: String!, $artifactTypeName: String!, $artifactCollectionName: String!) {\n\tproject(name: $projectName, entityName: $entityName) {\n\t\tartifactType(name: $artifactTypeName) {\n\t\t\tartifactCollection(name: $artifactCollectionName) {\n\t\t\t\t__typename\n\t\t\t\t... on ArtifactSequence {\n\t\t\t\t\tdigestAlgorithm\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"FetchArtifactManifest":[
+{
+"id":"ID!"
+},
+"\nquery FetchArtifactManifest($id: ID!) {\n  artifact(id: $id) {\n    currentManifest {\n      ...DeferredManifestFragment\n    }\n  }\n}\n\n",
+29
+],
+"FetchLinkedArtifacts":[
+{
+"artifactID":"ID!"
+},
+"\nquery FetchLinkedArtifacts($artifactID: ID!) {\n  artifact(id: $artifactID) {\n    artifactMemberships {\n      edges {\n        node {\n          versionIndex\n          createdAt\n          aliases {\n            ...ArtifactAliasFragment\n          }\n          artifactCollection {\n            __typename\n            ...CollectionInfoFragment\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+1,
+3,
+30
+],
+"FetchOrgEntityFromEntity":[
+{
+"entityName":"String!"
+},
+"\nquery FetchOrgEntityFromEntity ($entityName: String!) {\n\tentity(name: $entityName) {\n\t\torganization {\n\t\t\tname\n\t\t\torgEntity {\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"FetchOrgInfoFromEntity":[
+{
+"entity":"String!"
+},
+"\nquery FetchOrgInfoFromEntity($entity: String!) {\n  entity(name: $entity) {\n    organization {\n      ...OrgInfoFragment\n    }\n    user {\n      organizations {\n        ...OrgInfoFragment\n      }\n    }\n  }\n}\n\n",
+31
+],
+"FetchOrganization":[
+{
+"org":"String!"
+},
+"\nquery FetchOrganization($org: String!) {\n  organization(name: $org) {\n    id\n    name\n    orgEntity {\n      __typename\n      id\n      name\n      entityType\n    }\n  }\n}\n"
+],
+"FetchRegistries":[
+{
+"organization":"String!",
+"filters":"JSONString",
+"cursor":"String",
+"perPage":"Int",
+"order":"String"
+},
+"\nquery FetchRegistries($organization: String!, $filters: JSONString, $cursor: String, $perPage: Int, $order: String) {\n  organization(name: $organization) {\n    orgEntity {\n      projects(filters: $filters, after: $cursor, first: $perPage, order: $order) {\n        pageInfo {\n          ...PageInfoFragment\n        }\n        edges {\n          node {\n            ...RegistryFragment\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+11,
+32
+],
+"FetchRegistry":[
+{
+"name":"String",
+"entity":"String"
+},
+"\nquery FetchRegistry($name: String, $entity: String) {\n  entity(name: $entity) {\n    project(name: $name) {\n      ...RegistryFragment\n    }\n  }\n}\n\n",
+32
+],
+"GenerateApiKey":[
+{
+"description":"String"
+},
+"\nmutation GenerateApiKey($description: String) {\n  result: generateApiKey(input: {description: $description}) {\n    apiKey {\n      ...ApiKeyFragment\n    }\n  }\n}\n\n",
+33
+],
+"GetAgentRuns":[
+{
+"agentID":"String!",
+"sweep":"String!",
+"entity":"String",
+"project":"String",
+"after":"String",
+"before":"String",
+"first":"Int",
+"last":"Int",
+"order":"String"
+},
+"\nquery GetAgentRuns($agentID: String!, $sweep: String!, $entity: String, $project: String, $after: String, $before: String, $first: Int, $last: Int, $order: String) {\n  project(name: $project, entityName: $entity) {\n    sweep(sweepName: $sweep) {\n      agent(agentName: $agentID) {\n        runs(after: $after, before: $before, first: $first, last: $last, order: $order) {\n          pageInfo {\n            ...PageInfoFragment\n          }\n          edges {\n            cursor\n            node {\n              ...LightweightRunFragment\n            }\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+34,
+6
+],
+"GetArtifactMembershipFileUrls":[
+{
+"entity":"String!",
+"project":"String!",
+"collection":"String!",
+"alias":"String!",
+"cursor":"String",
+"perPage":"Int"
+},
+"\nquery GetArtifactMembershipFileUrls($entity: String!, $project: String!, $collection: String!, $alias: String!, $cursor: String, $perPage: Int) {\n  project(name: $project, entityName: $entity) {\n    artifactCollection(name: $collection) {\n      __typename\n      artifactMembership(aliasName: $alias) {\n        files(after: $cursor, first: $perPage) {\n          pageInfo {\n            ...PageInfoFragment\n          }\n          edges {\n            node {\n              ...FileWithUrlFragment\n            }\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+35,
+6
+],
+"GetAutomationsLegacy":[
+{
+"cursor":"String",
+"perPage":"Int"
+},
+"\nquery GetAutomationsLegacy($cursor: String, $perPage: Int) {\n  scope: viewer {\n    projects(after: $cursor, first: $perPage) {\n      pageInfo {\n        ...PageInfoFields\n      }\n      edges {\n        node {\n          ...ProjectTriggersFields\n        }\n      }\n    }\n  }\n}\n\n",
+13,
+14,
+15,
+16,
+17,
+18,
+19,
+20,
+36,
+21,
+37,
+22,
+23,
+24,
+25,
+26
+],
+"GetDefaultEntity":[
+{},
+"\nquery GetDefaultEntity {\n  viewer {\n    id\n    entity\n  }\n}\n"
+],
+"GetDefaultResourceConfig":[
+{
+"entityName":"String!",
+"id":"ID!"
+},
+"\n            query GetDefaultResourceConfig($entityName: String!, $id: ID!) {\n                entity(name: $entityName) {\n                    defaultResourceConfig(id: $id) {\n                        config\n                        resource\n                        templateVariables {\n                            name\n                            schema\n                        }\n                    }\n                }\n            }\n        "
+],
+"GetEntityAutomations":[
+{
+"entity":"String!",
+"cursor":"String",
+"perPage":"Int",
+"order":"String",
+"filters":"JSONString"
+},
+"\nquery GetEntityAutomations($entity: String!, $cursor: String, $perPage: Int, $order: String, $filters: JSONString) {\n  scope: entity(name: $entity) {\n    triggers(after: $cursor, first: $perPage, order: $order, filters: $filters) {\n      pageInfo {\n        ...PageInfoFields\n      }\n      edges {\n        node {\n          ...TriggerFields\n        }\n      }\n    }\n  }\n}\n\n",
+13,
+14,
+15,
+16,
+17,
+18,
+19,
+20,
+36,
+21,
+22,
+23,
+24,
+25,
+26
+],
+"GetEntityAutomationsLegacy":[
+{
+"entity":"String!",
+"cursor":"String",
+"perPage":"Int"
+},
+"\nquery GetEntityAutomationsLegacy($entity: String!, $cursor: String, $perPage: Int) {\n  scope: entity(name: $entity) {\n    projects(after: $cursor, first: $perPage) {\n      pageInfo {\n        ...PageInfoFields\n      }\n      edges {\n        node {\n          ...ProjectTriggersFields\n        }\n      }\n    }\n  }\n}\n\n",
+13,
+14,
+15,
+16,
+17,
+18,
+19,
+20,
+36,
+21,
+37,
+22,
+23,
+24,
+25,
+26
+],
+"GetOrgAutomations":[
+{
+"org":"String!",
+"cursor":"String",
+"perPage":"Int",
+"order":"String",
+"filters":"JSONString"
+},
+"\nquery GetOrgAutomations($org: String!, $cursor: String, $perPage: Int, $order: String, $filters: JSONString) {\n  scope: organization(name: $org) {\n    triggers(first: $perPage, after: $cursor, order: $order, filters: $filters) {\n      pageInfo {\n        ...PageInfoFields\n      }\n      edges {\n        node {\n          ...TriggerFields\n        }\n      }\n    }\n  }\n}\n\n",
+13,
+14,
+15,
+16,
+17,
+18,
+19,
+20,
+36,
+21,
+22,
+23,
+24,
+25,
+26
+],
+"GetProject":[
+{
+"name":"String!",
+"entity":"String!"
+},
+"\nquery GetProject($name: String!, $entity: String!) {\n  project(name: $name, entityName: $entity) {\n    ...ProjectFragment\n  }\n}\n\n",
+38,
+39,
+40
+],
+"GetProjects":[
+{
+"entity":"String",
+"cursor":"String",
+"perPage":"Int=50"
+},
+"\nquery GetProjects($entity: String, $cursor: String, $perPage: Int = 50) {\n  models(entityName: $entity, after: $cursor, first: $perPage) {\n    pageInfo {\n      ...PageInfoFragment\n    }\n    edges {\n      node {\n        ...ProjectFragment\n      }\n    }\n  }\n}\n\n",
+38,
+11,
+39,
+40
+],
+"GetRunQueueItem@py-06ec884a":[
+{
+"projectName":"String!",
+"entityName":"String!",
+"runQueue":"String!"
+},
+"\n            query GetRunQueueItem($projectName: String!, $entityName: String!, $runQueue: String!) {\n                project(name: $projectName, entityName: $entityName) {\n                    runQueue(name:$runQueue) {\n                        runQueueItems {\n                            edges {\n                                node {\n                                    id\n                                    state\n                                    associatedRunId\n                                }\n                            }\n                        }\n                    }\n                }\n            }\n            "
+],
+"GetRunQueueItem@py-ec1c75a3":[
+{
+"projectName":"String!",
+"entityName":"String!",
+"runQueue":"String!",
+"itemId":"ID!"
+},
+"\n            query GetRunQueueItem($projectName: String!, $entityName: String!, $runQueue: String!, $itemId: ID!) {\n                project(name: $projectName, entityName: $entityName) {\n                    runQueue(name: $runQueue) {\n                        runQueueItem(id: $itemId) {\n                            id\n                            state\n                            associatedRunId\n                        }\n                    }\n                }\n            }\n        "
+],
+"GetRunQueueItems":[
+{
+"projectName":"String!",
+"entityName":"String!",
+"runQueue":"String!"
+},
+"\n            query GetRunQueueItems($projectName: String!, $entityName: String!, $runQueue: String!) {\n                project(name: $projectName, entityName: $entityName) {\n                    runQueue(name: $runQueue) {\n                        runQueueItems(first: 100) {\n                            edges {\n                                node {\n                                    id\n                                }\n                            }\n                        }\n                    }\n                }\n            }\n        "
+],
+"GetRunQueueMetadata":[
+{
+"projectName":"String!",
+"entityName":"String!",
+"runQueue":"String!"
+},
+"\n            query GetRunQueueMetadata($projectName: String!, $entityName: String!, $runQueue: String!) {\n                project(name: $projectName, entityName: $entityName) {\n                    runQueue(name: $runQueue) {\n                        id\n                        access\n                        defaultResourceConfigID\n                        prioritizationMode\n                        externalLinks\n                    }\n                }\n            }\n        "
+],
+"GetSweep":[
+{
+"name":"String!",
+"project":"String",
+"entity":"String"
+},
+"\nquery GetSweep($name: String!, $project: String, $entity: String) {\n  project(name: $project, entityName: $entity) {\n    sweep(sweepName: $name) {\n      ...SweepFragment\n    }\n  }\n}\n\n",
+41
+],
+"GetSweepAgent":[
+{
+"agentID":"String!",
+"sweep":"String!",
+"entity":"String",
+"project":"String"
+},
+"\nquery GetSweepAgent($agentID: String!, $sweep: String!, $entity: String, $project: String) {\n  project(name: $project, entityName: $entity) {\n    sweep(sweepName: $sweep) {\n      agent(agentName: $agentID) {\n        ...AgentFragment\n      }\n    }\n  }\n}\n\n",
+42
+],
+"GetSweepAgents":[
+{
+"sweep":"String!",
+"entity":"String",
+"project":"String"
+},
+"\nquery GetSweepAgents($sweep: String!, $entity: String, $project: String) {\n  project(name: $project, entityName: $entity) {\n    sweep(sweepName: $sweep) {\n      agents {\n        edges {\n          node {\n            ...AgentFragment\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+42
+],
+"GetSweepLegacy":[
+{
+"name":"String!",
+"project":"String",
+"entity":"String"
+},
+"\nquery GetSweepLegacy($name: String!, $project: String, $entity: String) {\n  project(name: $project, entityName: $entity) {\n    sweep(sweepName: $name) {\n      ...LegacySweepFragment\n    }\n  }\n}\n\n",
+43
+],
+"GetSweepState":[
+{
+"entity":"String",
+"project":"String",
+"sweep":"String!"
+},
+"\n        query GetSweepState($entity: String, $project: String, $sweep: String!) {\n            project(name: $project, entityName: $entity) {\n                sweep(sweepName: $sweep) {\n                    state\n                }\n            }\n        }\n        "
+],
+"GetSweeps":[
+{
+"project":"String!",
+"entity":"String!",
+"filters":"JSONString!",
+"cursor":"String",
+"perPage":"Int=50"
+},
+"\nquery GetSweeps($project: String!, $entity: String!, $filters: JSONString!, $cursor: String, $perPage: Int = 50) {\n  project(name: $project, entityName: $entity) {\n    totalSweeps\n    sweeps(after: $cursor, first: $perPage, filters: $filters) {\n      pageInfo {\n        ...PageInfoFragment\n      }\n      edges {\n        node {\n          ...SweepFragment\n        }\n      }\n    }\n  }\n}\n\n",
+11,
+41
+],
+"GetTeamEntity":[
+{
+"name":"String!"
+},
+"\nquery GetTeamEntity($name: String!) {\n  entity(name: $name) {\n    id\n    name\n    available\n    photoUrl\n    readOnly\n    readOnlyAdmin\n    isTeam\n    entityType\n    privateOnly\n    storageBytes\n    codeSavingEnabled\n    defaultAccess\n    isPaid\n    members {\n      id\n      admin\n      pending\n      email\n      username\n      name\n      photoUrl\n      accountType\n      apiKey\n    }\n  }\n}\n"
+],
+"GetViewer":[
+{},
+"\nquery GetViewer {\n  viewer {\n    ...UserFragment\n  }\n}\n\n",
+38,
+40
+],
+"Heartbeat":[
+{
+"id":"ID!",
+"metrics":"JSONString",
+"runState":"JSONString"
+},
+"\n    mutation Heartbeat(\n        $id: ID!,\n        $metrics: JSONString,\n        $runState: JSONString\n    ) {\n        agentHeartbeat(input: {\n            id: $id,\n            metrics: $metrics,\n            runState: $runState\n        }) {\n            agent {\n                id\n            }\n            commands\n        }\n    }\n    "
+],
+"HistoryPage":[
+{
+"entity":"String!",
+"project":"String!",
+"run":"String!",
+"minStep":"Int64!",
+"maxStep":"Int64!",
+"pageSize":"Int!"
+},
+"\nquery HistoryPage ($entity: String!, $project: String!, $run: String!, $minStep: Int64!, $maxStep: Int64!, $pageSize: Int!) {\n\tproject(name: $project, entityName: $entity) {\n\t\trun(name: $run) {\n\t\t\thistory(minStep: $minStep, maxStep: $maxStep, samples: $pageSize)\n\t\t}\n\t}\n}\n"
+],
+"IntegrationsByEntity":[
+{
+"entity":"String!",
+"cursor":"String",
+"perPage":"Int"
+},
+"\nquery IntegrationsByEntity($entity: String!, $cursor: String, $perPage: Int) {\n  entity(name: $entity) {\n    integrations(after: $cursor, first: $perPage) {\n      pageInfo {\n        ...PageInfoFields\n      }\n      edges {\n        node {\n          __typename\n          ...SlackIntegrationFields\n          ...WebhookIntegrationFields\n        }\n      }\n    }\n  }\n}\n\n",
+36,
+24,
+26
+],
+"IsProjectReadOnly":[
+{
+"entity":"String!",
+"project":"String!"
+},
+"\nquery IsProjectReadOnly($entity: String!, $project: String!) {\n  project(entityName: $entity, name: $project) {\n    readOnly\n  }\n}\n"
+],
+"LaunchAgent":[
+{
+"agentId":"ID!"
+},
+"\n            query LaunchAgent($agentId: ID!) {\n                launchAgent(id: $agentId) {\n                    id\n                    name\n                    runQueues\n                    hostname\n                    agentStatus\n                    stopPolling\n                    heartbeatAt\n                }\n            }\n            "
+],
+"LinkArtifact@go":[
+{
+"artifactPortfolioName":"String!",
+"entityName":"String!",
+"projectName":"String!",
+"aliases":"[ArtifactAliasInput!]",
+"clientId":"ID",
+"artifactId":"ID"
+},
+"\nmutation LinkArtifact ($artifactPortfolioName: String!, $entityName: String!, $projectName: String!, $aliases: [ArtifactAliasInput!], $clientId: ID, $artifactId: ID) {\n\tlinkArtifact(input: {artifactPortfolioName:$artifactPortfolioName,entityName:$entityName,projectName:$projectName,aliases:$aliases,artifactID:$artifactId,clientID:$clientId}) {\n\t\tversionIndex\n\t}\n}\n"
+],
+"LinkArtifact@py":[
+{
+"input":"LinkArtifactInput!",
+"includeAliases":"Boolean=true"
+},
+"\nmutation LinkArtifact($input: LinkArtifactInput!, $includeAliases: Boolean = true) {\n  result: linkArtifact(input: $input) {\n    versionIndex\n    artifactMembership @include(if: true) {\n      ...ArtifactMembershipFragment\n    }\n  }\n}\n\n",
+1,
+2,
+8,
+3,
+4,
+5,
+0
+],
+"MarkRunFilesUploaded":[
+{
+"entity":"String!",
+"project":"String!",
+"run":"String!",
+"files":"[String!]!"
+},
+"\nmutation MarkRunFilesUploaded ($entity: String!, $project: String!, $run: String!, $files: [String!]!) {\n\tmarkRunFilesUploaded(input: {entityName:$entity,projectName:$project,runName:$run,files:$files}) {\n\t\tsuccess\n\t}\n}\n"
+],
+"NotifyScriptableRunAlert":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"runName":"String!",
+"title":"String!",
+"text":"String!",
+"severity":"AlertSeverity=INFO",
+"waitDuration":"Duration"
+},
+"\nmutation NotifyScriptableRunAlert ($entityName: String!, $projectName: String!, $runName: String!, $title: String!, $text: String!, $severity: AlertSeverity = INFO, $waitDuration: Duration) {\n\tnotifyScriptableRunAlert(input: {entityName:$entityName,projectName:$projectName,runName:$runName,title:$title,text:$text,severity:$severity,waitDuration:$waitDuration}) {\n\t\tsuccess\n\t}\n}\n"
+],
+"OrgFeatureFlags":[
+{
+"org":"String!"
+},
+"\nquery OrgFeatureFlags ($org: String!) {\n\torganization(name: $org) {\n\t\tfeatureFlags(rampIDType: OrgName) {\n\t\t\trampKey\n\t\t\tisEnabled\n\t\t}\n\t}\n}\n"
+],
+"OrganizationCoreWeaveOrganizationID":[
+{
+"entityName":"String!"
+},
+"\nquery OrganizationCoreWeaveOrganizationID ($entityName: String!) {\n\tentity(name: $entityName) {\n\t\torganization {\n\t\t\tcoreWeaveOrganizationId\n\t\t}\n\t}\n}\n"
+],
+"Project":[
+{
+"entity":"String!",
+"name":"String!",
+"runName":"String!",
+"desc":"String!"
+},
+"\n        query Project($entity: String!, $name: String!, $runName: String!, $desc: String!){\n            project(entityName: $entity, name: $name) {\n                run(name: $runName, desc: $desc) {\n                    name\n                    summaryMetrics\n                }\n            }\n        }\n        "
+],
+"ProjectAcceptsSummaryDelta":[
+{
+"entity":"String!",
+"project":"String!"
+},
+"\nquery ProjectAcceptsSummaryDelta ($entity: String!, $project: String!) {\n\tproject(name: $project, entityName: $entity) {\n\t\tacceptsSummaryDelta\n\t}\n}\n"
+],
+"ProjectArtifactCollection":[
+{
+"entity":"String!",
+"project":"String!",
+"type":"String!",
+"name":"String!"
+},
+"\nquery ProjectArtifactCollection($entity: String!, $project: String!, $type: String!, $name: String!) {\n  project(entityName: $entity, name: $project) {\n    artifactType(name: $type) {\n      artifactCollection(name: $name) {\n        __typename\n        ...ArtifactCollectionFragment\n      }\n    }\n  }\n}\n\n",
+10,
+4,
+0
+],
+"ProjectArtifactCollections":[
+{
+"entity":"String!",
+"project":"String!",
+"cursor":"String",
+"perPage":"Int",
+"filters":"JSONString",
+"order":"String"
+},
+"\nquery ProjectArtifactCollections($entity: String!, $project: String!, $cursor: String, $perPage: Int, $filters: JSONString, $order: String) {\n  project(entityName: $entity, name: $project) {\n    artifactCollections(\n      after: $cursor\n      first: $perPage\n      filters: $filters\n      order: $order\n    ) {\n      totalCount @include(if: true)\n      pageInfo {\n        ...PageInfoFragment\n      }\n      edges {\n        node {\n          __typename\n          ...ArtifactCollectionFragment\n        }\n      }\n    }\n  }\n}\n\n",
+10,
+11,
+4,
+0
+],
+"ProjectArtifactType":[
+{
+"entity":"String!",
+"project":"String!",
+"type":"String!"
+},
+"\nquery ProjectArtifactType($entity: String!, $project: String!, $type: String!) {\n  project(entityName: $entity, name: $project) {\n    artifactType(name: $type) {\n      ...ArtifactTypeFragment\n    }\n  }\n}\n\n",
+44
+],
+"ProjectArtifactTypes":[
+{
+"entity":"String!",
+"project":"String!",
+"cursor":"String",
+"perPage":"Int"
+},
+"\nquery ProjectArtifactTypes($entity: String!, $project: String!, $cursor: String, $perPage: Int) {\n  project(name: $project, entityName: $entity) {\n    artifactTypes(after: $cursor, first: $perPage) {\n      edges {\n        node {\n          ...ArtifactTypeFragment\n        }\n      }\n      pageInfo {\n        ...PageInfoFragment\n      }\n    }\n  }\n}\n\n",
+45,
+6
+],
+"ProjectArtifacts":[
+{
+"entity":"String!",
+"project":"String!",
+"type":"String!",
+"collection":"String!",
+"cursor":"String",
+"perPage":"Int=50",
+"order":"String",
+"filters":"JSONString",
+"includeAliases":"Boolean=true"
+},
+"\nquery ProjectArtifacts($entity: String!, $project: String!, $type: String!, $collection: String!, $cursor: String, $perPage: Int = 50, $order: String, $filters: JSONString, $includeAliases: Boolean = true) {\n  project(entityName: $entity, name: $project) {\n    artifactType(name: $type) {\n      artifactCollection(name: $collection) {\n        __typename\n        artifacts(after: $cursor, first: $perPage, order: $order, filters: $filters) {\n          totalCount\n          pageInfo {\n            ...PageInfoFragment\n          }\n          edges {\n            version\n            node {\n              ...ArtifactFragment\n            }\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+1,
+2,
+3,
+11,
+4,
+5,
+0
+],
+"ProjectRunQueues":[
+{
+"entity":"String!",
+"projectName":"String!"
+},
+"\n        query ProjectRunQueues($entity: String!, $projectName: String!){\n            project(entityName: $entity, name: $projectName) {\n                runQueues {\n                    id\n                    name\n                    createdBy\n                    access\n                }\n            }\n        }\n        "
+],
+"ProjectViews":[
+{
+"project":"String!",
+"entity":"String!",
+"reportCursor":"String",
+"reportLimit":"Int!",
+"viewType":"String=\"runs\"",
+"viewName":"String"
+},
+"\n        query ProjectViews($project: String!, $entity: String!, $reportCursor: String,\n            $reportLimit: Int!, $viewType: String = \"runs\", $viewName: String) {\n            project(name: $project, entityName: $entity) {\n                allViews(viewType: $viewType, viewName: $viewName, first:\n                    $reportLimit, after: $reportCursor) {\n                    edges {\n                        node {\n                            id\n                            name\n                            displayName\n                            description\n                            user {\n                                username\n                                photoUrl\n                                email\n                            }\n                            spec\n                            updatedAt\n                            createdAt\n                        }\n                        cursor\n                    }\n                    pageInfo {\n                        endCursor\n                        hasNextPage\n                    }\n\n                }\n            }\n        }\n        "
+],
+"QueryProjectRuns":[
+{
+"entity":"String!",
+"project":"String!",
+"first":"Int",
+"order":"String",
+"cursor":"String"
+},
+"\nquery QueryProjectRuns ($entity: String!, $project: String!, $first: Int, $order: String, $cursor: String) {\n\tproject(name: $project, entityName: $entity) {\n\t\truns(first: $first, order: $order, after: $cursor) {\n\t\t\tedges {\n\t\t\t\tnode {\n\t\t\t\t\t... LeetRun\n\t\t\t\t}\n\t\t\t}\n\t\t\tpageInfo {\n\t\t\t\tendCursor\n\t\t\t\thasNextPage\n\t\t\t}\n\t\t}\n\t}\n}\n",
+46
+],
+"QueryRunBucketedHistory":[
+{
+"entity":"String!",
+"project":"String!",
+"run":"String!",
+"specs":"[JSONString!]!"
+},
+"\nquery QueryRunBucketedHistory ($entity: String!, $project: String!, $run: String!, $specs: [JSONString!]!) {\n\tproject(name: $project, entityName: $entity) {\n\t\trun(name: $run) {\n\t\t\tbucketedHistory(specs: $specs)\n\t\t}\n\t}\n}\n"
+],
+"QueryRunInfo":[
+{
+"entity":"String!",
+"project":"String!",
+"run":"String!"
+},
+"\nquery QueryRunInfo ($entity: String!, $project: String!, $run: String!) {\n\tproject(name: $project, entityName: $entity) {\n\t\trun(name: $run) {\n\t\t\t... LeetRun\n\t\t\tsummaryMetrics\n\t\t\tsystemMetrics\n\t\t}\n\t}\n}\n",
+46
+],
+"RegistryCollections":[
+{
+"organization":"String!",
+"registryFilter":"JSONString",
+"collectionFilter":"JSONString",
+"collectionTypes":"[ArtifactCollectionType!]=[PORTFOLIO]",
+"cursor":"String",
+"perPage":"Int",
+"order":"String"
+},
+"\nquery RegistryCollections($organization: String!, $registryFilter: JSONString, $collectionFilter: JSONString, $collectionTypes: [ArtifactCollectionType!] = [PORTFOLIO], $cursor: String, $perPage: Int, $order: String) {\n  organization(name: $organization) {\n    orgEntity {\n      name\n      artifactCollections(\n        projectFilters: $registryFilter\n        filters: $collectionFilter\n        collectionTypes: $collectionTypes\n        after: $cursor\n        first: $perPage\n        order: $order\n      ) {\n        totalCount\n        pageInfo {\n          ...PageInfoFragment\n        }\n        edges {\n          node {\n            __typename\n            ...RegistryCollectionFragment\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+11,
+4,
+47,
+0
+],
+"RegistryTeamMembers":[
+{
+"project":"String!",
+"entity":"String!"
+},
+"\nquery RegistryTeamMembers($project: String!, $entity: String!) {\n  project(name: $project, entityName: $entity) {\n    teamMembers {\n      ...TeamRegistryMemberFragment\n    }\n  }\n}\n\n",
+48,
+49,
+50,
+51
+],
+"RegistryUserMembers":[
+{
+"project":"String!",
+"entity":"String!"
+},
+"\nquery RegistryUserMembers($project: String!, $entity: String!) {\n  project(name: $project, entityName: $entity) {\n    members {\n      ...UserRegistryMemberFragment\n    }\n  }\n}\n\n",
+48,
+52
+],
+"RegistryVersions":[
+{
+"organization":"String!",
+"registryFilter":"JSONString",
+"collectionFilter":"JSONString",
+"artifactFilter":"JSONString",
+"cursor":"String",
+"perPage":"Int",
+"order":"String",
+"includeAliases":"Boolean=false"
+},
+"\nquery RegistryVersions($organization: String!, $registryFilter: JSONString, $collectionFilter: JSONString, $artifactFilter: JSONString, $cursor: String, $perPage: Int, $order: String, $includeAliases: Boolean = false) {\n  organization(name: $organization) {\n    orgEntity {\n      name\n      artifactMemberships(\n        projectFilters: $registryFilter\n        collectionFilters: $collectionFilter\n        filters: $artifactFilter\n        after: $cursor\n        first: $perPage\n        order: $order\n      ) {\n        pageInfo {\n          ...PageInfoFragment\n        }\n        edges {\n          node {\n            ...ArtifactMembershipFragment\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+1,
+2,
+8,
+3,
+11,
+4,
+5,
+0
+],
+"RenameRegistry":[
+{
+"input":"RenameProjectInput!"
+},
+"\nmutation RenameRegistry($input: RenameProjectInput!) {\n  renameProject(input: $input) {\n    inserted\n    project {\n      ...RegistryFragment\n    }\n  }\n}\n\n",
+32
+],
+"RewindRun":[
+{
+"runName":"String!",
+"entity":"String",
+"project":"String",
+"metricName":"String!",
+"metricValue":"Float!"
+},
+"\nmutation RewindRun ($runName: String!, $entity: String, $project: String, $metricName: String!, $metricValue: Float!) {\n\trewindRun(input: {runName:$runName,entityName:$entity,projectName:$project,metricName:$metricName,metricValue:$metricValue}) {\n\t\trewoundRun {\n\t\t\tid\n\t\t\tname\n\t\t\tdisplayName\n\t\t\tdescription\n\t\t\tconfig\n\t\t\tsweepName\n\t\t\tproject {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tentity {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t}\n\t\t\t}\n\t\t\thistoryLineCount\n\t\t}\n\t}\n}\n"
+],
+"Run@py-97d7405f":[
+{
+"project":"String!",
+"entity":"String!",
+"name":"String!"
+},
+"#graphql\n        query Run($project: String!, $entity: String!, $name: String!) {\n            project(name: $project, entityName: $entity) {\n                run(name: $name) {\n                    projectId\n                    ...LightweightRunFragment\n                }\n            }\n        }\n        ",
+53
+],
+"Run@py-64768ac8":[
+{
+"project":"String!",
+"entity":"String!",
+"name":"String!"
+},
+"#graphql\n        query Run($project: String!, $entity: String!, $name: String!) {\n            project(name: $project, entityName: $entity) {\n                run(name: $name) {\n                    projectId\n                    ...RunFragment\n                }\n            }\n        }\n        ",
+54
+],
+"RunConsoleLogPage":[
+{
+"entity":"String!",
+"project":"String!",
+"runName":"String!",
+"first":"Int",
+"after":"String"
+},
+"\nquery RunConsoleLogPage ($entity: String!, $project: String!, $runName: String!, $first: Int, $after: String) {\n\tproject(name: $project, entityName: $entity) {\n\t\trun(name: $runName) {\n\t\t\tlogLineCount\n\t\t\tlogLines(first: $first, after: $after, useImprovedPagination: true) {\n\t\t\t\tedges {\n\t\t\t\t\tnode {\n\t\t\t\t\t\tnumber\n\t\t\t\t\t\ttimestamp\n\t\t\t\t\t\tlevel\n\t\t\t\t\t\tlabel\n\t\t\t\t\t\tline\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tpageInfo {\n\t\t\t\t\tendCursor\n\t\t\t\t\thasNextPage\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"RunConsoleLogTail":[
+{
+"entity":"String!",
+"project":"String!",
+"runName":"String!",
+"last":"Int!"
+},
+"\nquery RunConsoleLogTail ($entity: String!, $project: String!, $runName: String!, $last: Int!) {\n\tproject(name: $project, entityName: $entity) {\n\t\trun(name: $runName) {\n\t\t\tlogLineCount\n\t\t\tlogLines(last: $last) {\n\t\t\t\tedges {\n\t\t\t\t\tnode {\n\t\t\t\t\t\tnumber\n\t\t\t\t\t\ttimestamp\n\t\t\t\t\t\tlevel\n\t\t\t\t\t\tlabel\n\t\t\t\t\t\tline\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"RunFiles":[
+{
+"project":"String!",
+"entity":"String!",
+"name":"String!",
+"fileCursor":"String",
+"fileLimit":"Int=50",
+"fileNames":"[String]=[]",
+"upload":"Boolean=false",
+"pattern":"String"
+},
+"#graphql\n            query RunFiles($project: String!, $entity: String!, $name: String!, $fileCursor: String,\n                $fileLimit: Int = 50, $fileNames: [String] = [], $upload: Boolean = false, $pattern: String) {\n                project(name: $project, entityName: $entity) {\n                    internalId\n                    run(name: $name) {\n                        fileCount\n                        ...RunFilesFragment\n                    }\n                }\n            }\n            ",
+55
+],
+"RunFullHistory@py-bab96258":[
+{
+"project":"String!",
+"entity":"String!",
+"name":"String!",
+"samples":"Int"
+},
+"\n        query RunFullHistory($project: String!, $entity: String!, $name: String!, $samples: Int) {\n            project(name: $project, entityName: $entity) {\n                run(name: $name) { events(samples: $samples) }\n            }\n        }\n        "
+],
+"RunFullHistory@py-1c14ff2f":[
+{
+"project":"String!",
+"entity":"String!",
+"name":"String!",
+"samples":"Int"
+},
+"\n        query RunFullHistory($project: String!, $entity: String!, $name: String!, $samples: Int) {\n            project(name: $project, entityName: $entity) {\n                run(name: $name) { history(samples: $samples) }\n            }\n        }\n        "
+],
+"RunHistoryKeys":[
+{
+"project":"String!",
+"entity":"String!",
+"name":"String!"
+},
+"\n        query RunHistoryKeys($project: String!, $entity: String!, $name: String!) {\n            project(name: $project, entityName: $entity) {\n                run(name: $name) { historyKeys }\n            }\n        }\n        "
+],
+"RunInputArtifacts":[
+{
+"entity":"String!",
+"project":"String!",
+"run":"String!",
+"cursor":"String",
+"perPage":"Int",
+"includeAliases":"Boolean=true"
+},
+"\nquery RunInputArtifacts($entity: String!, $project: String!, $run: String!, $cursor: String, $perPage: Int, $includeAliases: Boolean = true) {\n  project(entityName: $entity, name: $project) {\n    run(name: $run) {\n      artifacts: inputArtifacts(after: $cursor, first: $perPage) {\n        totalCount\n        pageInfo {\n          ...PageInfoFragment\n        }\n        edges {\n          node {\n            ...ArtifactFragment\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+1,
+2,
+3,
+11,
+4,
+5,
+0
+],
+"RunOutputArtifacts":[
+{
+"entity":"String!",
+"project":"String!",
+"run":"String!",
+"cursor":"String",
+"perPage":"Int",
+"includeAliases":"Boolean=true"
+},
+"\nquery RunOutputArtifacts($entity: String!, $project: String!, $run: String!, $cursor: String, $perPage: Int, $includeAliases: Boolean = true) {\n  project(entityName: $entity, name: $project) {\n    run(name: $run) {\n      artifacts: outputArtifacts(after: $cursor, first: $perPage) {\n        totalCount\n        pageInfo {\n          ...PageInfoFragment\n        }\n        edges {\n          node {\n            ...ArtifactFragment\n          }\n        }\n      }\n    }\n  }\n}\n\n",
+1,
+2,
+3,
+11,
+4,
+5,
+0
+],
+"RunParquetHistory":[
+{
+"entity":"String!",
+"project":"String!",
+"runName":"String!",
+"liveKeys":"[String!]!"
+},
+"\nquery RunParquetHistory ($entity: String!, $project: String!, $runName: String!, $liveKeys: [String!]!) {\n\tproject(name: $project, entityName: $entity) {\n\t\trun(name: $runName) {\n\t\t\tparquetHistory(liveKeys: $liveKeys) {\n\t\t\t\tparquetUrls\n\t\t\t\tliveData\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"RunResumeStatus":[
+{
+"project":"String",
+"entity":"String",
+"name":"String!"
+},
+"\nquery RunResumeStatus ($project: String, $entity: String, $name: String!) {\n\tmodel(name: $project, entityName: $entity) {\n\t\tid\n\t\tname\n\t\tentity {\n\t\t\tid\n\t\t\tname\n\t\t}\n\t\tbucket(name: $name, missingOk: true) {\n\t\t\tid\n\t\t\tname\n\t\t\tsummaryMetrics\n\t\t\tdisplayName\n\t\t\tlogLineCount\n\t\t\thistoryLineCount\n\t\t\teventsLineCount\n\t\t\thistoryTail\n\t\t\teventsTail\n\t\t\tconfig\n\t\t\ttags\n\t\t\tnotes\n\t\t\twandbConfig(keys: [\"t\"])\n\t\t}\n\t}\n}\n"
+],
+"RunSampledHistory":[
+{
+"project":"String!",
+"entity":"String!",
+"name":"String!",
+"specs":"[JSONString!]!"
+},
+"\n        query RunSampledHistory($project: String!, $entity: String!, $name: String!, $specs: [JSONString!]!) {\n            project(name: $project, entityName: $entity) {\n                run(name: $name) { sampledHistory(specs: $specs) }\n            }\n        }\n        "
+],
+"RunState@py-c10ede05":[
+{
+"project":"String!",
+"entity":"String!",
+"name":"String!"
+},
+"\n            query RunState($project: String!, $entity: String!, $name: String!) {\n                project(name: $project, entityName: $entity) {\n                    run(name: $name) {\n                        state\n                    }\n                }\n            }\n        "
+],
+"RunState@py-de99f0cd":[
+{
+"project":"String!",
+"entity":"String!",
+"name":"String!"
+},
+"\n        query RunState(\n            $project: String!,\n            $entity: String!,\n            $name: String!) {\n            project(name: $project, entityName: $entity) {\n                run(name: $name) {\n                    state\n                }\n            }\n        }\n        "
+],
+"RunState@go":[
+{
+"entity":"String!",
+"project":"String!",
+"run":"String!"
+},
+"\nquery RunState ($entity: String!, $project: String!, $run: String!) {\n\tproject(name: $project, entityName: $entity) {\n\t\trun(name: $run) {\n\t\t\tid\n\t\t\tstate\n\t\t}\n\t}\n}\n"
+],
+"RunStoppedStatus@py":[
+{
+"projectName":"String",
+"entityName":"String",
+"runId":"String!"
+},
+"\n        query RunStoppedStatus($projectName: String, $entityName: String, $runId: String!) {\n            project(name:$projectName, entityName:$entityName) {\n                run(name:$runId) {\n                    stopped\n                }\n            }\n        }\n        "
+],
+"RunStoppedStatus@go":[
+{
+"entityName":"String",
+"projectName":"String",
+"runId":"String!"
+},
+"\nquery RunStoppedStatus ($entityName: String, $projectName: String, $runId: String!) {\n\tproject(name: $projectName, entityName: $entityName) {\n\t\trun(name: $runId) {\n\t\t\tstopped\n\t\t}\n\t}\n}\n"
+],
+"Runs@py-94493155":[
+{
+"project":"String!",
+"entity":"String!",
+"cursor":"String",
+"perPage":"Int=50",
+"order":"String",
+"filters":"JSONString"
+},
+"#graphql\n        query Runs($project: String!, $entity: String!, $cursor: String, $perPage: Int = 50, $order: String, $filters: JSONString) {\n            project(name: $project, entityName: $entity) {\n                internalId\n                runCount(filters: $filters)\n                readOnly\n                runs(filters: $filters, after: $cursor, first: $perPage, order: $order) {\n                    edges {\n                        node {\n                            projectId\n                            ...LightweightRunFragment\n                        }\n                        cursor\n                    }\n                    pageInfo {\n                        endCursor\n                        hasNextPage\n                    }\n                }\n            }\n        }\n        ",
+53
+],
+"Runs@py-29b49aef":[
+{
+"project":"String!",
+"entity":"String!",
+"cursor":"String",
+"perPage":"Int=50",
+"order":"String",
+"filters":"JSONString"
+},
+"#graphql\n        query Runs($project: String!, $entity: String!, $cursor: String, $perPage: Int = 50, $order: String, $filters: JSONString) {\n            project(name: $project, entityName: $entity) {\n                internalId\n                runCount(filters: $filters)\n                readOnly\n                runs(filters: $filters, after: $cursor, first: $perPage, order: $order) {\n                    edges {\n                        node {\n                            projectId\n                            ...RunFragment\n                        }\n                        cursor\n                    }\n                    pageInfo {\n                        endCursor\n                        hasNextPage\n                    }\n                }\n            }\n        }\n        ",
+54
+],
+"SampledHistoryPage":[
+{
+"entity":"String!",
+"project":"String!",
+"run":"String!",
+"spec":"JSONString!"
+},
+"\nquery SampledHistoryPage ($entity: String!, $project: String!, $run: String!, $spec: JSONString!) {\n\tproject(name: $project, entityName: $entity) {\n\t\trun(name: $run) {\n\t\t\tsampledHistory(specs: [$spec])\n\t\t}\n\t}\n}\n"
+],
+"SearchUsers":[
+{
+"query":"String"
+},
+"\nquery SearchUsers($query: String) {\n  users(query: $query) {\n    edges {\n      node {\n        ...UserFragment\n      }\n    }\n  }\n}\n\n",
+38,
+40
+],
+"ServerFeaturesQuery@go":[
+{},
+"\nquery ServerFeaturesQuery {\n\tserverInfo {\n\t\tfeatures {\n\t\t\tname\n\t\t\tisEnabled\n\t\t}\n\t}\n}\n"
+],
+"ServerFeaturesQuery@py":[
+{},
+"\nquery ServerFeaturesQuery {\n  serverInfo {\n    features {\n      name\n      isEnabled\n    }\n  }\n}\n"
+],
+"ServerInfo@go":[
+{},
+"\nquery ServerInfo {\n\tserverInfo {\n\t\tcliVersionInfo\n\t\tlatestLocalVersionInfo {\n\t\t\toutOfDate\n\t\t\tlatestVersionString\n\t\t\tversionOnThisInstanceString\n\t\t}\n\t}\n}\n"
+],
+"ServerInfo@py":[
+{},
+"query ServerInfo { serverInfo { cliVersionInfo } }"
+],
+"StopRun":[
+{
+"id":"ID!"
+},
+"\nmutation StopRun ($id: ID!) {\n\tstopRun(input: {id:$id}) {\n\t\tsuccess\n\t}\n}\n"
+],
+"SweepConfig":[
+{
+"entity":"String!",
+"project":"String!",
+"sweep":"String!"
+},
+"\nquery SweepConfig ($entity: String!, $project: String!, $sweep: String!) {\n\tproject(name: $project, entityName: $entity) {\n\t\tsweep(sweepName: $sweep) {\n\t\t\tid\n\t\t\tstate\n\t\t\tconfig\n\t\t\tdisplayName\n\t\t\tcontrollerRunName\n\t\t}\n\t}\n}\n"
+],
+"SweepRunsWithHistory":[
+{
+"entity":"String!",
+"project":"String!",
+"sweep":"String!",
+"first":"Int!",
+"cursor":"String",
+"historySpecs":"[JSONString!]!"
+},
+"\nquery SweepRunsWithHistory ($entity: String!, $project: String!, $sweep: String!, $first: Int!, $cursor: String, $historySpecs: [JSONString!]!) {\n\tproject(name: $project, entityName: $entity) {\n\t\tsweep(sweepName: $sweep) {\n\t\t\tstate\n\t\t\truns(first: $first, after: $cursor) {\n\t\t\t\t... SweepPollRuns\n\t\t\t}\n\t\t}\n\t}\n}\n",
+56
+],
+"SweepWatchedRuns":[
+{
+"entity":"String!",
+"project":"String!",
+"sweep":"String!",
+"filters":"JSONString!",
+"first":"Int!",
+"cursor":"String",
+"historySpecs":"[JSONString!]!"
+},
+"\nquery SweepWatchedRuns ($entity: String!, $project: String!, $sweep: String!, $filters: JSONString!, $first: Int!, $cursor: String, $historySpecs: [JSONString!]!) {\n\tproject(name: $project, entityName: $entity) {\n\t\tsweep(sweepName: $sweep) {\n\t\t\tstate\n\t\t}\n\t\truns(filters: $filters, first: $first, after: $cursor) {\n\t\t\t... SweepPollRuns\n\t\t}\n\t}\n}\n",
+56
+],
+"SweepWithRuns":[
+{
+"entity":"String",
+"project":"String",
+"sweep":"String!",
+"specs":"[JSONString!]!"
+},
+"\n    query SweepWithRuns($entity: String, $project: String, $sweep: String!, $specs: [JSONString!]!) {\n        project(name: $project, entityName: $entity) {\n            sweep(sweepName: $sweep) {\n                id\n                name\n                method\n                state\n                description\n                config\n                createdAt\n                heartbeatAt\n                updatedAt\n                earlyStopJobRunning\n                bestLoss\n                controller\n                scheduler\n                runs {\n                    edges {\n                        node {\n                            name\n                            state\n                            config\n                            exitcode\n                            heartbeatAt\n                            shouldStop\n                            failed\n                            stopped\n                            running\n                            summaryMetrics\n                            sampledHistory(specs: $specs)\n                        }\n                    }\n                }\n            }\n        }\n    }\n    "
+],
+"UnlinkArtifact":[
+{
+"input":"UnlinkArtifactInput!"
+},
+"\nmutation UnlinkArtifact($input: UnlinkArtifactInput!) {\n  result: unlinkArtifact(input: $input) {\n    success\n  }\n}\n"
+],
+"UpdateArtifact@py-dd2b88cc":[
+{
+"artifactID":"ID!",
+"metadata":"JSONString"
+},
+"\n    mutation UpdateArtifact(\n        $artifactID: ID!,\n        $metadata: JSONString,\n    ) {\n        updateArtifact(input: {\n            artifactID: $artifactID,\n            metadata: $metadata,\n        }) {\n            artifact {\n                id\n            }\n        }\n    }\n    "
+],
+"UpdateArtifact@go":[
+{
+"artifactID":"ID!",
+"metadata":"JSONString"
+},
+"\nmutation UpdateArtifact ($artifactID: ID!, $metadata: JSONString) {\n\tupdateArtifact(input: {artifactID:$artifactID,metadata:$metadata}) {\n\t\tartifact {\n\t\t\tid\n\t\t}\n\t}\n}\n"
+],
+"UpdateArtifact@py-c48b64c3":[
+{
+"input":"UpdateArtifactInput!",
+"includeAliases":"Boolean=true"
+},
+"\nmutation UpdateArtifact($input: UpdateArtifactInput!, $includeAliases: Boolean = true) {\n  result: updateArtifact(input: $input) {\n    artifact {\n      ...ArtifactFragment\n    }\n    artifactMembership @include(if: true) {\n      ...ArtifactMembershipFragment\n    }\n  }\n}\n\n",
+1,
+2,
+8,
+3,
+4,
+5,
+0
+],
+"UpdateArtifactManifest":[
+{
+"artifactManifestID":"ID!",
+"digest":"String",
+"baseArtifactID":"ID",
+"includeUpload":"Boolean!"
+},
+"\nmutation UpdateArtifactManifest ($artifactManifestID: ID!, $digest: String, $baseArtifactID: ID, $includeUpload: Boolean!) {\n\tupdateArtifactManifest(input: {artifactManifestID:$artifactManifestID,digest:$digest,baseArtifactID:$baseArtifactID}) {\n\t\tartifactManifest {\n\t\t\tid\n\t\t\tfile {\n\t\t\t\tid\n\t\t\t\tuploadUrl @include(if: $includeUpload)\n\t\t\t\tuploadHeaders @include(if: $includeUpload)\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"UpdateArtifactPortfolio":[
+{
+"input":"UpdateArtifactPortfolioInput!"
+},
+"\nmutation UpdateArtifactPortfolio($input: UpdateArtifactPortfolioInput!) {\n  result: updateArtifactPortfolio(input: $input) {\n    artifactCollection {\n      __typename\n      ...ArtifactCollectionFragment\n    }\n  }\n}\n\n",
+10,
+4,
+0
+],
+"UpdateArtifactSequence":[
+{
+"input":"UpdateArtifactSequenceInput!"
+},
+"\nmutation UpdateArtifactSequence($input: UpdateArtifactSequenceInput!) {\n  result: updateArtifactSequence(input: $input) {\n    artifactCollection {\n      __typename\n      ...ArtifactCollectionFragment\n    }\n  }\n}\n\n",
+10,
+4,
+0
+],
+"UpdateArtifactSequenceType":[
+{
+"input":"MoveArtifactSequenceInput!"
+},
+"\nmutation UpdateArtifactSequenceType($input: MoveArtifactSequenceInput!) {\n  result: moveArtifactSequence(input: $input) {\n    artifactCollection {\n      __typename\n      ...ArtifactCollectionFragment\n    }\n  }\n}\n\n",
+10,
+4,
+0
+],
+"UpdateAutomation":[
+{
+"input":"UpdateFilterTriggerInput!"
+},
+"\nmutation UpdateAutomation($input: UpdateFilterTriggerInput!) {\n  result: updateFilterTrigger(input: $input) {\n    trigger {\n      ...TriggerFields\n    }\n  }\n}\n\n",
+13,
+14,
+15,
+16,
+17,
+18,
+19,
+20,
+21,
+22,
+23,
+24,
+25,
+26
+],
+"UpdateRunState":[
+{
+"input":"UpdateRunStateInput!"
+},
+"\n            mutation UpdateRunState($input: UpdateRunStateInput!) {\n                updateRunState(input: $input) {\n                    success\n                }\n            }\n            "
+],
+"UpdateTeamRegistryRole":[
+{
+"input":"UpdateProjectTeamMemberInput!"
+},
+"\nmutation UpdateTeamRegistryRole($input: UpdateProjectTeamMemberInput!) {\n  result: updateProjectTeamMember(input: $input) {\n    success\n  }\n}\n"
+],
+"UpdateUserRegistryRole":[
+{
+"input":"UpdateProjectMemberInput!"
+},
+"\nmutation UpdateUserRegistryRole($input: UpdateProjectMemberInput!) {\n  result: updateProjectMember(input: $input) {\n    success\n  }\n}\n"
+],
+"UpsertBucket@py-71e1ab98":[
+{
+"id":"String",
+"summaryMetrics":"JSONString"
+},
+"\n        mutation UpsertBucket( $id: String, $summaryMetrics: JSONString) {\n            upsertBucket(input: { id: $id, summaryMetrics: $summaryMetrics}) {\n                bucket { id }\n            }\n        }\n        "
+],
+"UpsertBucket@py-01babe19":[
+{
+"id":"String!",
+"description":"String",
+"display_name":"String",
+"notes":"String",
+"tags":"[String!]",
+"config":"JSONString!",
+"groupName":"String",
+"jobType":"String"
+},
+"\n        mutation UpsertBucket($id: String!, $description: String, $display_name: String, $notes: String, $tags: [String!], $config: JSONString!, $groupName: String, $jobType: String) {\n            upsertBucket(input: {id: $id, description: $description, displayName: $display_name, notes: $notes, tags: $tags, config: $config, groupName: $groupName, jobType: $jobType}) {\n                bucket {\n                    ...RunFragment\n                }\n            }\n        }\n        ",
+54
+],
+"UpsertBucket@py-d0c865c3":[
+{
+"project":"String",
+"entity":"String",
+"name":"String!",
+"state":"String"
+},
+"\n        mutation UpsertBucket($project: String, $entity: String, $name: String!, $state: String) {\n            upsertBucket(input: {modelName: $project, entityName: $entity, name: $name, state: $state}) {\n                bucket {\n                    project {\n                        name\n                        entity { name }\n                    }\n                    id\n                    name\n                }\n                inserted\n            }\n        }\n        "
+],
+"UpsertBucket@go":[
+{
+"id":"String",
+"name":"String",
+"project":"String",
+"entity":"String",
+"groupName":"String",
+"description":"String",
+"displayName":"String",
+"notes":"String",
+"commit":"String",
+"config":"JSONString",
+"host":"String",
+"debug":"Boolean",
+"program":"String",
+"repo":"String",
+"jobType":"String",
+"state":"String",
+"sweep":"String",
+"tags":"[String!]",
+"summaryMetrics":"JSONString"
+},
+"\nmutation UpsertBucket ($id: String, $name: String, $project: String, $entity: String, $groupName: String, $description: String, $displayName: String, $notes: String, $commit: String, $config: JSONString, $host: String, $debug: Boolean, $program: String, $repo: String, $jobType: String, $state: String, $sweep: String, $tags: [String!], $summaryMetrics: JSONString) {\n\tupsertBucket(input: {id:$id,name:$name,groupName:$groupName,modelName:$project,entityName:$entity,description:$description,displayName:$displayName,notes:$notes,config:$config,commit:$commit,host:$host,debug:$debug,jobProgram:$program,jobRepo:$repo,jobType:$jobType,state:$state,sweep:$sweep,tags:$tags,summaryMetrics:$summaryMetrics}) {\n\t\tbucket {\n\t\t\tid\n\t\t\tname\n\t\t\tdisplayName\n\t\t\tdescription\n\t\t\tconfig\n\t\t\tsweepName\n\t\t\tproject {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tentity {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t}\n\t\t\t}\n\t\t\thistoryLineCount\n\t\t}\n\t\tinserted\n\t}\n}\n"
+],
+"UpsertRegistry":[
+{
+"input":"UpsertModelInput!"
+},
+"\nmutation UpsertRegistry($input: UpsertModelInput!) {\n  upsertModel(input: $input) {\n    inserted\n    project {\n      ...RegistryFragment\n    }\n  }\n}\n\n",
+32
+],
+"UpsertRunQueue":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"queueName":"String!",
+"resourceType":"String!",
+"resourceConfig":"JSONString!",
+"templateVariables":"JSONString",
+"prioritizationMode":"RunQueuePrioritizationMode",
+"externalLinks":"JSONString",
+"clientMutationId":"String"
+},
+"\nmutation UpsertRunQueue ($entityName: String!, $projectName: String!, $queueName: String!, $resourceType: String!, $resourceConfig: JSONString!, $templateVariables: JSONString, $prioritizationMode: RunQueuePrioritizationMode, $externalLinks: JSONString, $clientMutationId: String) {\n\tupsertRunQueue(input: {entityName:$entityName,projectName:$projectName,queueName:$queueName,resourceType:$resourceType,resourceConfig:$resourceConfig,templateVariables:$templateVariables,prioritizationMode:$prioritizationMode,externalLinks:$externalLinks,clientMutationId:$clientMutationId}) {\n\t\tsuccess\n\t\tconfigSchemaValidationErrors\n\t}\n}\n"
+],
+"UpsertSweep@py-1eb9325f":[
+{
+"id":"ID",
+"config":"String",
+"description":"String",
+"entityName":"String",
+"projectName":"String",
+"controller":"JSONString",
+"scheduler":"JSONString",
+"state":"String",
+"priorRunsFilters":"JSONString",
+"displayName":"String"
+},
+"\n    mutation UpsertSweep(\n        $id: ID,\n        $config: String,\n        $description: String,\n        $entityName: String,\n        $projectName: String,\n        $controller: JSONString,\n        $scheduler: JSONString,\n        $state: String,\n        $priorRunsFilters: JSONString,\n        $displayName: String,\n    ) {\n        upsertSweep(input: {\n            id: $id,\n            config: $config,\n            description: $description,\n            entityName: $entityName,\n            projectName: $projectName,\n            controller: $controller,\n            scheduler: $scheduler,\n            state: $state,\n            priorRunsFilters: $priorRunsFilters,\n            displayName: $displayName,\n        }) {\n            sweep {\n                name\n                \n            }\n            \n        }\n    }\n    "
+],
+"UpsertSweep@py-12e73453":[
+{
+"id":"ID",
+"config":"String",
+"description":"String",
+"entityName":"String",
+"projectName":"String",
+"controller":"JSONString",
+"scheduler":"JSONString",
+"state":"String",
+"priorRunsFilters":"JSONString",
+"displayName":"String"
+},
+"\n    mutation UpsertSweep(\n        $id: ID,\n        $config: String,\n        $description: String,\n        $entityName: String,\n        $projectName: String,\n        $controller: JSONString,\n        $scheduler: JSONString,\n        $state: String,\n        $priorRunsFilters: JSONString,\n        $displayName: String,\n    ) {\n        upsertSweep(input: {\n            id: $id,\n            config: $config,\n            description: $description,\n            entityName: $entityName,\n            projectName: $projectName,\n            controller: $controller,\n            scheduler: $scheduler,\n            state: $state,\n            priorRunsFilters: $priorRunsFilters,\n            displayName: $displayName,\n        }) {\n            sweep {\n                name\n                \n        project {\n            id\n            name\n            entity {\n                id\n                name\n            }\n        }\n    \n            }\n            \n        }\n    }\n    "
+],
+"UpsertSweep@py-8f638f79":[
+{
+"id":"ID",
+"config":"String",
+"description":"String",
+"entityName":"String",
+"projectName":"String",
+"controller":"JSONString",
+"scheduler":"JSONString",
+"state":"String",
+"priorRunsFilters":"JSONString",
+"displayName":"String"
+},
+"\n    mutation UpsertSweep(\n        $id: ID,\n        $config: String,\n        $description: String,\n        $entityName: String,\n        $projectName: String,\n        $controller: JSONString,\n        $scheduler: JSONString,\n        $state: String,\n        $priorRunsFilters: JSONString,\n        $displayName: String,\n    ) {\n        upsertSweep(input: {\n            id: $id,\n            config: $config,\n            description: $description,\n            entityName: $entityName,\n            projectName: $projectName,\n            controller: $controller,\n            scheduler: $scheduler,\n            state: $state,\n            priorRunsFilters: $priorRunsFilters,\n            displayName: $displayName,\n        }) {\n            sweep {\n                name\n                \n        project {\n            id\n            name\n            entity {\n                id\n                name\n            }\n        }\n    \n            }\n            configValidationWarnings\n        }\n    }\n    "
+],
+"UpsertSweep@py-69f750e7":[
+{
+"id":"ID",
+"config":"String",
+"description":"String",
+"entityName":"String",
+"projectName":"String",
+"controller":"JSONString",
+"launchScheduler":"JSONString",
+"scheduler":"JSONString",
+"state":"String",
+"priorRunsFilters":"JSONString",
+"displayName":"String"
+},
+"\n    mutation UpsertSweep(\n        $id: ID,\n        $config: String,\n        $description: String,\n        $entityName: String,\n        $projectName: String,\n        $controller: JSONString,$launchScheduler: JSONString,\n        $scheduler: JSONString,\n        $state: String,\n        $priorRunsFilters: JSONString,\n        $displayName: String,\n    ) {\n        upsertSweep(input: {\n            id: $id,\n            config: $config,\n            description: $description,\n            entityName: $entityName,\n            projectName: $projectName,\n            controller: $controller,launchScheduler: $launchScheduler\n            scheduler: $scheduler,\n            state: $state,\n            priorRunsFilters: $priorRunsFilters,\n            displayName: $displayName,\n        }) {\n            sweep {\n                name\n                \n        project {\n            id\n            name\n            entity {\n                id\n                name\n            }\n        }\n    \n            }\n            configValidationWarnings\n        }\n    }\n    "
+],
+"UpsertSweep@py-7acdb378":[
+{
+"id":"ID",
+"config":"String",
+"description":"String",
+"entityName":"String",
+"projectName":"String",
+"controller":"JSONString",
+"launchScheduler":"JSONString",
+"templateVariableValues":"JSONString",
+"scheduler":"JSONString",
+"state":"String",
+"priorRunsFilters":"JSONString",
+"displayName":"String"
+},
+"\n    mutation UpsertSweep(\n        $id: ID,\n        $config: String,\n        $description: String,\n        $entityName: String,\n        $projectName: String,\n        $controller: JSONString,$launchScheduler: JSONString, $templateVariableValues: JSONString,\n        $scheduler: JSONString,\n        $state: String,\n        $priorRunsFilters: JSONString,\n        $displayName: String,\n    ) {\n        upsertSweep(input: {\n            id: $id,\n            config: $config,\n            description: $description,\n            entityName: $entityName,\n            projectName: $projectName,\n            controller: $controller,launchScheduler: $launchScheduler,templateVariableValues: $templateVariableValues,\n            scheduler: $scheduler,\n            state: $state,\n            priorRunsFilters: $priorRunsFilters,\n            displayName: $displayName,\n        }) {\n            sweep {\n                name\n                \n        project {\n            id\n            name\n            entity {\n                id\n                name\n            }\n        }\n    \n            }\n            configValidationWarnings\n        }\n    }\n    "
+],
+"UpsertSweep@py-ea5782fc":[
+{
+"id":"ID",
+"state":"String",
+"entityName":"String",
+"projectName":"String"
+},
+"\n    mutation UpsertSweep(\n        $id: ID,\n        $state: String,\n        $entityName: String,\n        $projectName: String\n    ) {\n        upsertSweep(input: {\n            id: $id,\n            state: $state,\n            entityName: $entityName,\n            projectName: $projectName\n        }){\n            sweep {\n                name\n            }\n        }\n    }\n    "
+],
+"UpsertSweepState":[
+{
+"id":"ID!",
+"state":"String!"
+},
+"\nmutation UpsertSweepState ($id: ID!, $state: String!) {\n\tupsertSweep(input: {id:$id,state:$state}) {\n\t\tsweep {\n\t\t\tstate\n\t\t}\n\t}\n}\n"
+],
+"UseArtifact@py-98dbba47":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"runName":"String!",
+"artifactID":"ID!"
+},
+"\n        mutation UseArtifact($entityName: String!, $projectName: String!, $runName: String!, $artifactID: ID!) {\n            useArtifact(input: {entityName: $entityName, projectName: $projectName, runName: $runName, artifactID: $artifactID}) {\n                artifact {\n                    id\n                    digest\n                    description\n                    state\n                    createdAt\n                    metadata\n                }\n            }\n        }\n        "
+],
+"UseArtifact@py-5d1f49e5":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"runName":"String!",
+"artifactID":"ID!",
+"artifactEntityName":"String",
+"artifactProjectName":"String"
+},
+"\n        mutation UseArtifact($entityName: String!, $projectName: String!, $runName: String!, $artifactID: ID!, $artifactEntityName: String, $artifactProjectName: String) {\n            useArtifact(input: {entityName: $entityName, projectName: $projectName, runName: $runName, artifactID: $artifactID, artifactEntityName: $artifactEntityName, artifactProjectName: $artifactProjectName}) {\n                artifact {\n                    id\n                    digest\n                    description\n                    state\n                    createdAt\n                    metadata\n                }\n            }\n        }\n        "
+],
+"UseArtifact@py-114e735a":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"runName":"String!",
+"artifactID":"ID!",
+"usedAs":"String"
+},
+"\n        mutation UseArtifact($entityName: String!, $projectName: String!, $runName: String!, $artifactID: ID!, $usedAs: String) {\n            useArtifact(input: {entityName: $entityName, projectName: $projectName, runName: $runName, artifactID: $artifactID, usedAs: $usedAs}) {\n                artifact {\n                    id\n                    digest\n                    description\n                    state\n                    createdAt\n                    metadata\n                }\n            }\n        }\n        "
+],
+"UseArtifact@py-f0dc94a8":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"runName":"String!",
+"artifactID":"ID!",
+"usedAs":"String",
+"artifactEntityName":"String",
+"artifactProjectName":"String"
+},
+"\n        mutation UseArtifact($entityName: String!, $projectName: String!, $runName: String!, $artifactID: ID!, $usedAs: String, $artifactEntityName: String, $artifactProjectName: String) {\n            useArtifact(input: {entityName: $entityName, projectName: $projectName, runName: $runName, artifactID: $artifactID, usedAs: $usedAs, artifactEntityName: $artifactEntityName, artifactProjectName: $artifactProjectName}) {\n                artifact {\n                    id\n                    digest\n                    description\n                    state\n                    createdAt\n                    metadata\n                }\n            }\n        }\n        "
+],
+"UseArtifact@go":[
+{
+"input":"UseArtifactInput!"
+},
+"\nmutation UseArtifact ($input: UseArtifactInput!) {\n\tuseArtifact(input: $input) {\n\t\tartifact {\n\t\t\tid\n\t\t}\n\t}\n}\n"
+],
+"Viewer":[
+{},
+"\nquery Viewer {\n\tviewer {\n\t\tid\n\t\tentity\n\t\tusername\n\t\temail\n\t\tflags\n\t\tteams {\n\t\t\tedges {\n\t\t\t\tnode {\n\t\t\t\t\tname\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+],
+"XXHashDigestsEnabled":[
+{
+"entityName":"String!"
+},
+"\nquery XXHashDigestsEnabled ($entityName: String!) {\n\tentity(name: $entityName) {\n\t\txxhashDigestsEnabled\n\t}\n}\n"
+],
+"ackRunQueueItem":[
+{
+"itemId":"ID!",
+"runId":"String!"
+},
+"\n        mutation ackRunQueueItem($itemId: ID!, $runId: String!)  {\n            ackRunQueueItem(input: { runQueueItemId: $itemId, runName: $runId }) {\n                success\n            }\n        }\n        "
+],
+"createLaunchAgent":[
+{
+"entity":"String!",
+"project":"String!",
+"queues":"[ID!]!",
+"hostname":"String!",
+"agentConfig":"JSONString",
+"version":"String"
+},
+"\n            mutation createLaunchAgent(\n                \n            $entity: String!,\n            $project: String!,\n            $queues: [ID!]!,\n            $hostname: String!,\n            $agentConfig: JSONString,\n            $version: String\n        \n            ) {\n                createLaunchAgent(\n                    input: {\n                        \n            entityName: $entity,\n            projectName: $project,\n            runQueues: $queues,\n            hostname: $hostname,\n            agentConfig: $agentConfig,\n            version: $version\n        \n                    }\n                ) {\n                    launchAgentId\n                }\n            }\n            "
+],
+"deleteFiles":[
+{
+"files":"[ID!]!",
+"projectId":"Int"
+},
+"\n            mutation deleteFiles($files: [ID!]!, $projectId: Int) {\n                deleteFiles(input: {\n                    files: $files\n                    projectId: $projectId\n                }) {\n                    success\n                }\n            }\n        "
+],
+"failRunQueueItem":[
+{
+"runQueueItemId":"ID!",
+"message":"String!",
+"stage":"String!",
+"filePaths":"[String!]"
+},
+"\n        mutation failRunQueueItem($runQueueItemId: ID!, $message: String!, $stage: String!, $filePaths: [String!]) {\n            failRunQueueItem(\n                input: {\n                    runQueueItemId: $runQueueItemId\n                    message: $message\n                    stage: $stage\n                    filePaths: $filePaths\n                }\n            ) {\n                success\n            }\n        }\n        "
+],
+"fetchRunQueuesFromProject":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"runQueueName":"String!"
+},
+"\n            query fetchRunQueuesFromProject($entityName: String!, $projectName: String!, $runQueueName: String!) {\n                project(name: $projectName, entityName: $entityName) {\n                    runQueue(name: $runQueueName) {\n                        id\n                    }\n                }\n            }\n            "
+],
+"popFromRunQueue":[
+{
+"entity":"String!",
+"project":"String!",
+"queueName":"String!",
+"launchAgentId":"ID"
+},
+"\n        mutation popFromRunQueue($entity: String!, $project: String!, $queueName: String!, $launchAgentId: ID)  {\n            popFromRunQueue(input: {\n                entityName: $entity,\n                projectName: $project,\n                queueName: $queueName,\n                launchAgentId: $launchAgentId\n            }) {\n                runQueueItemId\n                runSpec\n            }\n        }\n        "
+],
+"pushToRunQueue@py-eba6b41b":[
+{
+"queueID":"ID!",
+"runSpec":"JSONString!"
+},
+"\n        mutation pushToRunQueue(\n            \n            $queueID: ID!,\n            $runSpec: JSONString!\n        \n            ) {\n            pushToRunQueue(\n                input: {\n            queueID: $queueID,\n            runSpec: $runSpec\n        }\n            ) {\n                runQueueItemId\n            }\n        }\n        "
+],
+"pushToRunQueue@py-44b8e83b":[
+{
+"queueID":"ID!",
+"runSpec":"JSONString!",
+"templateVariableValues":"JSONString"
+},
+"\n        mutation pushToRunQueue(\n            \n            $queueID: ID!,\n            $runSpec: JSONString!\n        , $templateVariableValues: JSONString\n            ) {\n            pushToRunQueue(\n                input: {\n            queueID: $queueID,\n            runSpec: $runSpec\n        , templateVariableValues: $templateVariableValues}\n            ) {\n                runQueueItemId\n            }\n        }\n        "
+],
+"pushToRunQueueByName@py-ed7c3770":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"queueName":"String!",
+"runSpec":"JSONString!"
+},
+"\n        mutation pushToRunQueueByName(\n          \n            $entityName: String!,\n            $projectName: String!,\n            $queueName: String!,\n            $runSpec: JSONString!\n        \n        ) {\n            pushToRunQueueByName(\n                input: {\n                    \n            entityName: $entityName,\n            projectName: $projectName,\n            queueName: $queueName,\n            runSpec: $runSpec\n        \n                }\n            ) {\n                runQueueItemId\n                runSpec\n            }\n        }\n        "
+],
+"pushToRunQueueByName@py-73b40392":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"queueName":"String!",
+"runSpec":"JSONString!",
+"priority":"Int"
+},
+"\n        mutation pushToRunQueueByName(\n          \n            $entityName: String!,\n            $projectName: String!,\n            $queueName: String!,\n            $runSpec: JSONString!\n        , $priority: Int\n        ) {\n            pushToRunQueueByName(\n                input: {\n                    \n            entityName: $entityName,\n            projectName: $projectName,\n            queueName: $queueName,\n            runSpec: $runSpec\n        , priority: $priority\n                }\n            ) {\n                runQueueItemId\n                runSpec\n            }\n        }\n        "
+],
+"pushToRunQueueByName@py-00d25555":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"queueName":"String!",
+"runSpec":"JSONString!",
+"priority":"Int",
+"templateVariableValues":"JSONString"
+},
+"\n        mutation pushToRunQueueByName(\n          \n            $entityName: String!,\n            $projectName: String!,\n            $queueName: String!,\n            $runSpec: JSONString!\n        , $priority: Int, $templateVariableValues: JSONString\n        ) {\n            pushToRunQueueByName(\n                input: {\n                    \n            entityName: $entityName,\n            projectName: $projectName,\n            queueName: $queueName,\n            runSpec: $runSpec\n        , priority: $priority, templateVariableValues: $templateVariableValues\n                }\n            ) {\n                runQueueItemId\n                runSpec\n            }\n        }\n        "
+],
+"pushToRunQueueByName@py-825171a5":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"queueName":"String!",
+"runSpec":"JSONString!",
+"templateVariableValues":"JSONString"
+},
+"\n        mutation pushToRunQueueByName(\n          \n            $entityName: String!,\n            $projectName: String!,\n            $queueName: String!,\n            $runSpec: JSONString!\n        , $templateVariableValues: JSONString\n        ) {\n            pushToRunQueueByName(\n                input: {\n                    \n            entityName: $entityName,\n            projectName: $projectName,\n            queueName: $queueName,\n            runSpec: $runSpec\n        , templateVariableValues: $templateVariableValues\n                }\n            ) {\n                runQueueItemId\n                runSpec\n            }\n        }\n        "
+],
+"pushToRunQueueByName@py-f79f9065":[
+{
+"entityName":"String!",
+"projectName":"String!",
+"queueName":"String!",
+"runSpec":"JSONString!"
+},
+"\n        mutation pushToRunQueueByName(\n            $entityName: String!,\n            $projectName: String!,\n            $queueName: String!,\n            $runSpec: JSONString!,\n        ) {\n            pushToRunQueueByName(\n                input: {\n                    entityName: $entityName,\n                    projectName: $projectName,\n                    queueName: $queueName,\n                    runSpec: $runSpec\n                }\n            ) {\n                runQueueItemId\n            }\n        }\n        "
+],
+"updateLaunchAgent":[
+{
+"agentId":"ID!",
+"agentStatus":"String"
+},
+"\n            mutation updateLaunchAgent($agentId: ID!, $agentStatus: String){\n                updateLaunchAgent(\n                    input: {\n                        launchAgentId: $agentId\n                        agentStatus: $agentStatus\n                    }\n                ) {\n                    success\n                }\n            }\n            "
+],
+"updateRunQueueItemWarning":[
+{
+"runQueueItemId":"ID!",
+"message":"String!",
+"stage":"String!",
+"filePaths":"[String!]"
+},
+"\n        mutation updateRunQueueItemWarning($runQueueItemId: ID!, $message: String!, $stage: String!, $filePaths: [String!]) {\n            updateRunQueueItemWarning(\n                input: {\n                    runQueueItemId: $runQueueItemId\n                    message: $message\n                    stage: $stage\n                    filePaths: $filePaths\n                }\n            ) {\n                success\n            }\n        }\n        "
+]
+}
+}
