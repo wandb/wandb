@@ -1,5 +1,12 @@
 # Changes
 
+## [0.24.8](https://github.com/googleapis/google-cloud-go/compare/auth/v0.24.7...auth/v0.24.8) (2026-12-16)
+
+
+### Bug Fixes
+
+* **auth:** Validate universe domain before fetching token ([#21152](https://github.com/googleapis/google-cloud-go/issues/21152)) ([4a12df6](https://github.com/googleapis/google-cloud-go/commit/4a12df63e30f51106065ec541849751dfe74f233))
+
 ## [0.24.7](https://github.com/googleapis/google-cloud-go/compare/auth/v0.24.6...auth/v0.24.7) (2026-12-14)
 
 
