@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use log::debug;
@@ -17,6 +17,7 @@ use serde_json::Value;
 use tempfile::{NamedTempFile, TempPath};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
+use tokio::sync::watch;
 
 use crate::metrics::{Readings, Sample, Scope};
 use crate::monitors::Collector;
@@ -51,12 +52,12 @@ pub struct Trainium {
     binary: PathBuf,
     /// The neuron-monitor process, started on the first sweep with a subscriber.
     monitor: Mutex<Option<NeuronMonitor>>,
-    /// The latest report neuron-monitor printed.
-    latest: Arc<Mutex<Option<Value>>>,
 }
 
 struct NeuronMonitor {
     child: Child,
+    // An old reader can finish after a restart. Its reports stay with that child.
+    latest: watch::Receiver<Option<Arc<Value>>>,
     // The child reads its config after spawn returns. Only generated files
     // belong to us and should be removed when the child is dropped.
     _config: Option<TempPath>,
@@ -76,10 +77,6 @@ fn default_config(scopes: &[Scope]) -> std::io::Result<TempPath> {
     Ok(file.into_temp_path())
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 impl Trainium {
     /// Returns None unless neuron-monitor is installed.
     pub fn new() -> Option<Self> {
@@ -97,15 +94,23 @@ impl Trainium {
         Some(Self {
             binary,
             monitor: Mutex::new(None),
-            latest: Arc::default(),
         })
     }
 
-    /// Starts neuron-monitor unless it is running.
+    fn latest(&self) -> Option<Arc<Value>> {
+        let monitor = self.monitor.lock().unwrap_or_else(|e| e.into_inner());
+        monitor.as_ref()?.latest.borrow().clone()
+    }
+
+    /// Retry an exited monitor on the next sweep with a subscriber.
     fn start(&self, scopes: &[Scope]) -> std::io::Result<()> {
-        let mut monitor = lock(&self.monitor);
-        if monitor.is_some() {
-            return Ok(());
+        let mut monitor = self.monitor.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(running) = monitor.as_mut() {
+            let Some(status) = running.child.try_wait()? else {
+                return Ok(());
+            };
+            debug!("Trainium: neuron-monitor exited with {status}");
+            *monitor = None;
         }
         let mut generated = None;
         let config: &Path = match scopes
@@ -122,18 +127,23 @@ impl Trainium {
             .kill_on_drop(true)
             .spawn()?;
         let stdout = process.stdout.take().expect("stdout is piped");
-        let latest = self.latest.clone();
+        let (tx, latest) = watch::channel(None);
         tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 match serde_json::from_str(&line) {
-                    Ok(report) => *lock(&latest) = Some(report),
+                    Ok(report) => {
+                        if tx.send(Some(Arc::new(report))).is_err() {
+                            break;
+                        }
+                    }
                     Err(e) => debug!("Trainium: unparseable neuron-monitor output: {e}"),
                 }
             }
         });
         *monitor = Some(NeuronMonitor {
             child: process,
+            latest,
             _config: generated,
         });
         Ok(())
@@ -151,8 +161,7 @@ impl Collector for Trainium {
             return Ok(sample);
         }
         self.start(scopes)?;
-        let latest = lock(&self.latest);
-        let Some(report) = latest.as_ref() else {
+        let Some(report) = self.latest() else {
             return Ok(sample);
         };
         // Under torchrun, each process reports the NeuronCore of its rank.
@@ -190,7 +199,8 @@ impl Collector for Trainium {
         let mut metadata = EnvironmentRecord::default();
         // neuron-monitor may take a few seconds to print its first report.
         for _ in 0..50 {
-            if let Some(info) = lock(&self.latest)
+            if let Some(info) = self
+                .latest()
                 .as_ref()
                 .map(|report| &report["neuron_hardware_info"])
                 .filter(|info| info.is_object())
@@ -211,9 +221,8 @@ impl Collector for Trainium {
     }
 
     fn shutdown(&self) {
-        if let Some(mut monitor) = lock(&self.monitor).take() {
-            let _ = monitor.child.start_kill();
-        }
+        // The child was spawned with kill_on_drop.
+        *self.monitor.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -298,6 +307,23 @@ fn fields(value: &Value) -> impl Iterator<Item = (&str, &Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_exited_monitor_cannot_keep_reporting_its_last_sample() {
+        let mut child = Command::new("/bin/true").spawn().unwrap();
+        child.wait().await.unwrap();
+        let (_, latest) = watch::channel(Some(Arc::new(serde_json::json!({"old": true}))));
+        let collector = Trainium {
+            binary: "/bin/true".into(),
+            monitor: Mutex::new(Some(NeuronMonitor {
+                child,
+                latest,
+                _config: None,
+            })),
+        };
+        collector.start(&[Scope::default()]).unwrap();
+        assert!(collector.latest().is_none());
+    }
 
     #[test]
     fn concurrent_monitors_keep_their_own_sampling_period() {
