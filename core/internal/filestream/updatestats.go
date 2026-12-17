@@ -51,6 +51,11 @@ func (u *StatsUpdate) Apply(ctx UpdateContext) error {
 		return nil
 	}
 
+	// A typed-only record has nothing to send to the legacy events file.
+	if u.Record.GetSample() != nil && len(u.Record.GetItem()) == 0 {
+		return nil
+	}
+
 	line, err := statsLine(u.Record.GetTimestamp(), u.StartTime, u.Record.Item, "", ctx.Logger)
 
 	switch {

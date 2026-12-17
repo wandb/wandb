@@ -353,7 +353,7 @@ func (x *RunMoment) GetMetric() string {
 //
 // Some fields such as `run_id` only make sense at the run level.
 //
-// Next ID: 218
+// Next ID: 220
 type Settings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The W&B API key.
@@ -621,6 +621,11 @@ type Settings struct {
 	// Whether to store the typed form of each system metrics sample in the
 	// transaction log, next to the legacy items.
 	XStatsTyped *wrapperspb.BoolValue `protobuf:"bytes,214,opt,name=x_stats_typed,json=xStatsTyped,proto3" json:"x_stats_typed,omitempty"`
+	// System metric selectors to record. Absent selects everything ("*"),
+	// while an explicitly empty list selects nothing.
+	XStatsKeep *ListStringValue `protobuf:"bytes,218,opt,name=x_stats_keep,json=xStatsKeep,proto3" json:"x_stats_keep,omitempty"`
+	// System metric selectors to remove after applying x_stats_keep.
+	XStatsDrop *ListStringValue `protobuf:"bytes,219,opt,name=x_stats_drop,json=xStatsDrop,proto3" json:"x_stats_drop,omitempty"`
 	// Label to assign to system metrics and console logs collected for the run
 	// to group by on the frontend. Can be used to distinguish data from different
 	// processes in a distributed training job.
@@ -1439,6 +1444,20 @@ func (x *Settings) GetXStatsTyped() *wrapperspb.BoolValue {
 	return nil
 }
 
+func (x *Settings) GetXStatsKeep() *ListStringValue {
+	if x != nil {
+		return x.XStatsKeep
+	}
+	return nil
+}
+
+func (x *Settings) GetXStatsDrop() *ListStringValue {
+	if x != nil {
+		return x.XStatsDrop
+	}
+	return nil
+}
+
 func (x *Settings) GetXLabel() *wrapperspb.StringValue {
 	if x != nil {
 		return x.XLabel
@@ -2167,7 +2186,7 @@ const file_wandb_proto_wandb_settings_proto_rawDesc = "" +
 	"\tRunMoment\x12\x10\n" +
 	"\x03run\x18\x01 \x01(\tR\x03run\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x01R\x05value\x12\x16\n" +
-	"\x06metric\x18\x03 \x01(\tR\x06metric\"\x9ej\n" +
+	"\x06metric\x18\x03 \x01(\tR\x06metric\"\xa6k\n" +
 	"\bSettings\x125\n" +
 	"\aapi_key\x187 \x01(\v2\x1c.google.protobuf.StringValueR\x06apiKey\x12M\n" +
 	"\x13identity_token_file\x18\xaa\x01 \x01(\v2\x1c.google.protobuf.StringValueR\x11identityTokenFile\x12H\n" +
@@ -2264,7 +2283,11 @@ const file_wandb_proto_wandb_settings_proto_rawDesc = "" +
 	"\x1ax_stats_track_process_tree\x18\xc6\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\x16xStatsTrackProcessTree\x12F\n" +
 	"\x11x_stats_no_cgroup\x18\xcf\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\x0exStatsNoCgroup\x12H\n" +
 	"\x12x_stats_self_usage\x18\xd2\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\x0fxStatsSelfUsage\x12?\n" +
-	"\rx_stats_typed\x18\xd6\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\vxStatsTyped\x126\n" +
+	"\rx_stats_typed\x18\xd6\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\vxStatsTyped\x12B\n" +
+	"\fx_stats_keep\x18\xda\x01 \x01(\v2\x1f.wandb_internal.ListStringValueR\n" +
+	"xStatsKeep\x12B\n" +
+	"\fx_stats_drop\x18\xdb\x01 \x01(\v2\x1f.wandb_internal.ListStringValueR\n" +
+	"xStatsDrop\x126\n" +
 	"\ax_label\x18\xb5\x01 \x01(\v2\x1c.google.protobuf.StringValueR\x06xLabel\x128\n" +
 	"\tx_primary\x18\xb6\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\bxPrimary\x12N\n" +
 	"\x15x_update_finish_state\x18\xb7\x01 \x01(\v2\x1a.google.protobuf.BoolValueR\x12xUpdateFinishState\x12S\n" +
@@ -2501,112 +2524,114 @@ var file_wandb_proto_wandb_settings_proto_depIdxs = []int32{
 	10,  // 91: wandb_internal.Settings.x_stats_no_cgroup:type_name -> google.protobuf.BoolValue
 	10,  // 92: wandb_internal.Settings.x_stats_self_usage:type_name -> google.protobuf.BoolValue
 	10,  // 93: wandb_internal.Settings.x_stats_typed:type_name -> google.protobuf.BoolValue
-	9,   // 94: wandb_internal.Settings.x_label:type_name -> google.protobuf.StringValue
-	10,  // 95: wandb_internal.Settings.x_primary:type_name -> google.protobuf.BoolValue
-	10,  // 96: wandb_internal.Settings.x_update_finish_state:type_name -> google.protobuf.BoolValue
-	10,  // 97: wandb_internal.Settings.allow_offline_artifacts:type_name -> google.protobuf.BoolValue
-	9,   // 98: wandb_internal.Settings.console:type_name -> google.protobuf.StringValue
-	10,  // 99: wandb_internal.Settings.console_multipart:type_name -> google.protobuf.BoolValue
-	12,  // 100: wandb_internal.Settings.console_chunk_max_bytes:type_name -> google.protobuf.Int32Value
-	12,  // 101: wandb_internal.Settings.console_chunk_max_seconds:type_name -> google.protobuf.Int32Value
-	10,  // 102: wandb_internal.Settings.sync_tensorboard:type_name -> google.protobuf.BoolValue
-	10,  // 103: wandb_internal.Settings.x_skip_transaction_log:type_name -> google.protobuf.BoolValue
-	11,  // 104: wandb_internal.Settings.x_transaction_log_flush_interval:type_name -> google.protobuf.DoubleValue
-	9,   // 105: wandb_internal.Settings.x_stats_coreweave_metadata_base_url:type_name -> google.protobuf.StringValue
-	9,   // 106: wandb_internal.Settings.x_stats_coreweave_metadata_endpoint:type_name -> google.protobuf.StringValue
-	10,  // 107: wandb_internal.Settings._aws_lambda:type_name -> google.protobuf.BoolValue
-	10,  // 108: wandb_internal.Settings.x_cli_only_mode:type_name -> google.protobuf.BoolValue
-	10,  // 109: wandb_internal.Settings._colab:type_name -> google.protobuf.BoolValue
-	10,  // 110: wandb_internal.Settings.x_disable_viewer:type_name -> google.protobuf.BoolValue
-	10,  // 111: wandb_internal.Settings.x_flow_control_custom:type_name -> google.protobuf.BoolValue
-	10,  // 112: wandb_internal.Settings.x_flow_control_disabled:type_name -> google.protobuf.BoolValue
-	11,  // 113: wandb_internal.Settings.x_internal_check_process:type_name -> google.protobuf.DoubleValue
-	10,  // 114: wandb_internal.Settings._ipython:type_name -> google.protobuf.BoolValue
-	10,  // 115: wandb_internal.Settings._jupyter:type_name -> google.protobuf.BoolValue
-	9,   // 116: wandb_internal.Settings.x_jupyter_root:type_name -> google.protobuf.StringValue
-	10,  // 117: wandb_internal.Settings._kaggle:type_name -> google.protobuf.BoolValue
-	12,  // 118: wandb_internal.Settings.x_live_policy_rate_limit:type_name -> google.protobuf.Int32Value
-	12,  // 119: wandb_internal.Settings.x_live_policy_wait_time:type_name -> google.protobuf.Int32Value
-	12,  // 120: wandb_internal.Settings.x_log_level:type_name -> google.protobuf.Int32Value
-	12,  // 121: wandb_internal.Settings.x_network_buffer:type_name -> google.protobuf.Int32Value
-	10,  // 122: wandb_internal.Settings._noop:type_name -> google.protobuf.BoolValue
-	10,  // 123: wandb_internal.Settings._notebook:type_name -> google.protobuf.BoolValue
-	9,   // 124: wandb_internal.Settings._platform:type_name -> google.protobuf.StringValue
-	9,   // 125: wandb_internal.Settings.x_runqueue_item_id:type_name -> google.protobuf.StringValue
-	10,  // 126: wandb_internal.Settings.x_save_requirements:type_name -> google.protobuf.BoolValue
-	9,   // 127: wandb_internal.Settings.x_service_transport:type_name -> google.protobuf.StringValue
-	11,  // 128: wandb_internal.Settings.x_service_wait:type_name -> google.protobuf.DoubleValue
-	9,   // 129: wandb_internal.Settings._start_datetime:type_name -> google.protobuf.StringValue
-	9,   // 130: wandb_internal.Settings._tmp_code_dir:type_name -> google.protobuf.StringValue
-	10,  // 131: wandb_internal.Settings._windows:type_name -> google.protobuf.BoolValue
-	10,  // 132: wandb_internal.Settings.allow_media_symlink:type_name -> google.protobuf.BoolValue
-	10,  // 133: wandb_internal.Settings.allow_val_change:type_name -> google.protobuf.BoolValue
-	2,   // 134: wandb_internal.Settings.azure_account_url_to_access_key:type_name -> wandb_internal.MapStringKeyStringValue
-	9,   // 135: wandb_internal.Settings.code_dir:type_name -> google.protobuf.StringValue
-	0,   // 136: wandb_internal.Settings.config_paths:type_name -> wandb_internal.ListStringValue
-	9,   // 137: wandb_internal.Settings.deployment:type_name -> google.protobuf.StringValue
-	10,  // 138: wandb_internal.Settings.disable_code:type_name -> google.protobuf.BoolValue
-	10,  // 139: wandb_internal.Settings.disable_hints:type_name -> google.protobuf.BoolValue
-	10,  // 140: wandb_internal.Settings.disabled:type_name -> google.protobuf.BoolValue
-	10,  // 141: wandb_internal.Settings.force:type_name -> google.protobuf.BoolValue
-	9,   // 142: wandb_internal.Settings.git_commit:type_name -> google.protobuf.StringValue
-	9,   // 143: wandb_internal.Settings.git_remote:type_name -> google.protobuf.StringValue
-	9,   // 144: wandb_internal.Settings.git_remote_url:type_name -> google.protobuf.StringValue
-	9,   // 145: wandb_internal.Settings.git_root:type_name -> google.protobuf.StringValue
-	12,  // 146: wandb_internal.Settings.heartbeat_seconds:type_name -> google.protobuf.Int32Value
-	11,  // 147: wandb_internal.Settings.init_timeout:type_name -> google.protobuf.DoubleValue
-	10,  // 148: wandb_internal.Settings.is_local:type_name -> google.protobuf.BoolValue
-	9,   // 149: wandb_internal.Settings.job_source:type_name -> google.protobuf.StringValue
-	10,  // 150: wandb_internal.Settings.label_disable:type_name -> google.protobuf.BoolValue
-	10,  // 151: wandb_internal.Settings.launch:type_name -> google.protobuf.BoolValue
-	9,   // 152: wandb_internal.Settings.launch_config_path:type_name -> google.protobuf.StringValue
-	9,   // 153: wandb_internal.Settings.log_symlink_internal:type_name -> google.protobuf.StringValue
-	9,   // 154: wandb_internal.Settings.log_symlink_user:type_name -> google.protobuf.StringValue
-	9,   // 155: wandb_internal.Settings.log_user:type_name -> google.protobuf.StringValue
-	11,  // 156: wandb_internal.Settings.login_timeout:type_name -> google.protobuf.DoubleValue
-	9,   // 157: wandb_internal.Settings.mode:type_name -> google.protobuf.StringValue
-	9,   // 158: wandb_internal.Settings.notebook_name:type_name -> google.protobuf.StringValue
-	9,   // 159: wandb_internal.Settings.project_url:type_name -> google.protobuf.StringValue
-	10,  // 160: wandb_internal.Settings.quiet:type_name -> google.protobuf.BoolValue
-	10,  // 161: wandb_internal.Settings.relogin:type_name -> google.protobuf.BoolValue
-	9,   // 162: wandb_internal.Settings.resume_fname:type_name -> google.protobuf.StringValue
-	10,  // 163: wandb_internal.Settings.resumed:type_name -> google.protobuf.BoolValue
-	9,   // 164: wandb_internal.Settings.run_group:type_name -> google.protobuf.StringValue
-	9,   // 165: wandb_internal.Settings.run_job_type:type_name -> google.protobuf.StringValue
-	9,   // 166: wandb_internal.Settings.run_mode:type_name -> google.protobuf.StringValue
-	9,   // 167: wandb_internal.Settings.run_name:type_name -> google.protobuf.StringValue
-	9,   // 168: wandb_internal.Settings.run_notes:type_name -> google.protobuf.StringValue
-	0,   // 169: wandb_internal.Settings.run_tags:type_name -> wandb_internal.ListStringValue
-	10,  // 170: wandb_internal.Settings.sagemaker_disable:type_name -> google.protobuf.BoolValue
-	9,   // 171: wandb_internal.Settings.settings_system:type_name -> google.protobuf.StringValue
-	9,   // 172: wandb_internal.Settings.settings_workspace:type_name -> google.protobuf.StringValue
-	10,  // 173: wandb_internal.Settings.show_colors:type_name -> google.protobuf.BoolValue
-	10,  // 174: wandb_internal.Settings.show_emoji:type_name -> google.protobuf.BoolValue
-	10,  // 175: wandb_internal.Settings.show_errors:type_name -> google.protobuf.BoolValue
-	10,  // 176: wandb_internal.Settings.show_info:type_name -> google.protobuf.BoolValue
-	10,  // 177: wandb_internal.Settings.show_warnings:type_name -> google.protobuf.BoolValue
-	10,  // 178: wandb_internal.Settings.silent:type_name -> google.protobuf.BoolValue
-	10,  // 179: wandb_internal.Settings.strict:type_name -> google.protobuf.BoolValue
-	12,  // 180: wandb_internal.Settings.summary_errors:type_name -> google.protobuf.Int32Value
-	12,  // 181: wandb_internal.Settings.summary_timeout:type_name -> google.protobuf.Int32Value
-	12,  // 182: wandb_internal.Settings.summary_warnings:type_name -> google.protobuf.Int32Value
-	9,   // 183: wandb_internal.Settings.sweep_id:type_name -> google.protobuf.StringValue
-	9,   // 184: wandb_internal.Settings.sweep_param_path:type_name -> google.protobuf.StringValue
-	10,  // 185: wandb_internal.Settings.symlink:type_name -> google.protobuf.BoolValue
-	9,   // 186: wandb_internal.Settings.sync_dir:type_name -> google.protobuf.StringValue
-	9,   // 187: wandb_internal.Settings.sync_symlink_latest:type_name -> google.protobuf.StringValue
-	10,  // 188: wandb_internal.Settings.table_raise_on_max_row_limit_exceeded:type_name -> google.protobuf.BoolValue
-	9,   // 189: wandb_internal.Settings.timespec:type_name -> google.protobuf.StringValue
-	9,   // 190: wandb_internal.Settings.tmp_dir:type_name -> google.protobuf.StringValue
-	9,   // 191: wandb_internal.Settings.x_jupyter_name:type_name -> google.protobuf.StringValue
-	9,   // 192: wandb_internal.Settings.x_jupyter_path:type_name -> google.protobuf.StringValue
-	9,   // 193: wandb_internal.Settings.job_name:type_name -> google.protobuf.StringValue
-	2,   // 194: wandb_internal.MapStringKeyMapStringKeyStringValue.ValueEntry.value:type_name -> wandb_internal.MapStringKeyStringValue
-	195, // [195:195] is the sub-list for method output_type
-	195, // [195:195] is the sub-list for method input_type
-	195, // [195:195] is the sub-list for extension type_name
-	195, // [195:195] is the sub-list for extension extendee
-	0,   // [0:195] is the sub-list for field type_name
+	0,   // 94: wandb_internal.Settings.x_stats_keep:type_name -> wandb_internal.ListStringValue
+	0,   // 95: wandb_internal.Settings.x_stats_drop:type_name -> wandb_internal.ListStringValue
+	9,   // 96: wandb_internal.Settings.x_label:type_name -> google.protobuf.StringValue
+	10,  // 97: wandb_internal.Settings.x_primary:type_name -> google.protobuf.BoolValue
+	10,  // 98: wandb_internal.Settings.x_update_finish_state:type_name -> google.protobuf.BoolValue
+	10,  // 99: wandb_internal.Settings.allow_offline_artifacts:type_name -> google.protobuf.BoolValue
+	9,   // 100: wandb_internal.Settings.console:type_name -> google.protobuf.StringValue
+	10,  // 101: wandb_internal.Settings.console_multipart:type_name -> google.protobuf.BoolValue
+	12,  // 102: wandb_internal.Settings.console_chunk_max_bytes:type_name -> google.protobuf.Int32Value
+	12,  // 103: wandb_internal.Settings.console_chunk_max_seconds:type_name -> google.protobuf.Int32Value
+	10,  // 104: wandb_internal.Settings.sync_tensorboard:type_name -> google.protobuf.BoolValue
+	10,  // 105: wandb_internal.Settings.x_skip_transaction_log:type_name -> google.protobuf.BoolValue
+	11,  // 106: wandb_internal.Settings.x_transaction_log_flush_interval:type_name -> google.protobuf.DoubleValue
+	9,   // 107: wandb_internal.Settings.x_stats_coreweave_metadata_base_url:type_name -> google.protobuf.StringValue
+	9,   // 108: wandb_internal.Settings.x_stats_coreweave_metadata_endpoint:type_name -> google.protobuf.StringValue
+	10,  // 109: wandb_internal.Settings._aws_lambda:type_name -> google.protobuf.BoolValue
+	10,  // 110: wandb_internal.Settings.x_cli_only_mode:type_name -> google.protobuf.BoolValue
+	10,  // 111: wandb_internal.Settings._colab:type_name -> google.protobuf.BoolValue
+	10,  // 112: wandb_internal.Settings.x_disable_viewer:type_name -> google.protobuf.BoolValue
+	10,  // 113: wandb_internal.Settings.x_flow_control_custom:type_name -> google.protobuf.BoolValue
+	10,  // 114: wandb_internal.Settings.x_flow_control_disabled:type_name -> google.protobuf.BoolValue
+	11,  // 115: wandb_internal.Settings.x_internal_check_process:type_name -> google.protobuf.DoubleValue
+	10,  // 116: wandb_internal.Settings._ipython:type_name -> google.protobuf.BoolValue
+	10,  // 117: wandb_internal.Settings._jupyter:type_name -> google.protobuf.BoolValue
+	9,   // 118: wandb_internal.Settings.x_jupyter_root:type_name -> google.protobuf.StringValue
+	10,  // 119: wandb_internal.Settings._kaggle:type_name -> google.protobuf.BoolValue
+	12,  // 120: wandb_internal.Settings.x_live_policy_rate_limit:type_name -> google.protobuf.Int32Value
+	12,  // 121: wandb_internal.Settings.x_live_policy_wait_time:type_name -> google.protobuf.Int32Value
+	12,  // 122: wandb_internal.Settings.x_log_level:type_name -> google.protobuf.Int32Value
+	12,  // 123: wandb_internal.Settings.x_network_buffer:type_name -> google.protobuf.Int32Value
+	10,  // 124: wandb_internal.Settings._noop:type_name -> google.protobuf.BoolValue
+	10,  // 125: wandb_internal.Settings._notebook:type_name -> google.protobuf.BoolValue
+	9,   // 126: wandb_internal.Settings._platform:type_name -> google.protobuf.StringValue
+	9,   // 127: wandb_internal.Settings.x_runqueue_item_id:type_name -> google.protobuf.StringValue
+	10,  // 128: wandb_internal.Settings.x_save_requirements:type_name -> google.protobuf.BoolValue
+	9,   // 129: wandb_internal.Settings.x_service_transport:type_name -> google.protobuf.StringValue
+	11,  // 130: wandb_internal.Settings.x_service_wait:type_name -> google.protobuf.DoubleValue
+	9,   // 131: wandb_internal.Settings._start_datetime:type_name -> google.protobuf.StringValue
+	9,   // 132: wandb_internal.Settings._tmp_code_dir:type_name -> google.protobuf.StringValue
+	10,  // 133: wandb_internal.Settings._windows:type_name -> google.protobuf.BoolValue
+	10,  // 134: wandb_internal.Settings.allow_media_symlink:type_name -> google.protobuf.BoolValue
+	10,  // 135: wandb_internal.Settings.allow_val_change:type_name -> google.protobuf.BoolValue
+	2,   // 136: wandb_internal.Settings.azure_account_url_to_access_key:type_name -> wandb_internal.MapStringKeyStringValue
+	9,   // 137: wandb_internal.Settings.code_dir:type_name -> google.protobuf.StringValue
+	0,   // 138: wandb_internal.Settings.config_paths:type_name -> wandb_internal.ListStringValue
+	9,   // 139: wandb_internal.Settings.deployment:type_name -> google.protobuf.StringValue
+	10,  // 140: wandb_internal.Settings.disable_code:type_name -> google.protobuf.BoolValue
+	10,  // 141: wandb_internal.Settings.disable_hints:type_name -> google.protobuf.BoolValue
+	10,  // 142: wandb_internal.Settings.disabled:type_name -> google.protobuf.BoolValue
+	10,  // 143: wandb_internal.Settings.force:type_name -> google.protobuf.BoolValue
+	9,   // 144: wandb_internal.Settings.git_commit:type_name -> google.protobuf.StringValue
+	9,   // 145: wandb_internal.Settings.git_remote:type_name -> google.protobuf.StringValue
+	9,   // 146: wandb_internal.Settings.git_remote_url:type_name -> google.protobuf.StringValue
+	9,   // 147: wandb_internal.Settings.git_root:type_name -> google.protobuf.StringValue
+	12,  // 148: wandb_internal.Settings.heartbeat_seconds:type_name -> google.protobuf.Int32Value
+	11,  // 149: wandb_internal.Settings.init_timeout:type_name -> google.protobuf.DoubleValue
+	10,  // 150: wandb_internal.Settings.is_local:type_name -> google.protobuf.BoolValue
+	9,   // 151: wandb_internal.Settings.job_source:type_name -> google.protobuf.StringValue
+	10,  // 152: wandb_internal.Settings.label_disable:type_name -> google.protobuf.BoolValue
+	10,  // 153: wandb_internal.Settings.launch:type_name -> google.protobuf.BoolValue
+	9,   // 154: wandb_internal.Settings.launch_config_path:type_name -> google.protobuf.StringValue
+	9,   // 155: wandb_internal.Settings.log_symlink_internal:type_name -> google.protobuf.StringValue
+	9,   // 156: wandb_internal.Settings.log_symlink_user:type_name -> google.protobuf.StringValue
+	9,   // 157: wandb_internal.Settings.log_user:type_name -> google.protobuf.StringValue
+	11,  // 158: wandb_internal.Settings.login_timeout:type_name -> google.protobuf.DoubleValue
+	9,   // 159: wandb_internal.Settings.mode:type_name -> google.protobuf.StringValue
+	9,   // 160: wandb_internal.Settings.notebook_name:type_name -> google.protobuf.StringValue
+	9,   // 161: wandb_internal.Settings.project_url:type_name -> google.protobuf.StringValue
+	10,  // 162: wandb_internal.Settings.quiet:type_name -> google.protobuf.BoolValue
+	10,  // 163: wandb_internal.Settings.relogin:type_name -> google.protobuf.BoolValue
+	9,   // 164: wandb_internal.Settings.resume_fname:type_name -> google.protobuf.StringValue
+	10,  // 165: wandb_internal.Settings.resumed:type_name -> google.protobuf.BoolValue
+	9,   // 166: wandb_internal.Settings.run_group:type_name -> google.protobuf.StringValue
+	9,   // 167: wandb_internal.Settings.run_job_type:type_name -> google.protobuf.StringValue
+	9,   // 168: wandb_internal.Settings.run_mode:type_name -> google.protobuf.StringValue
+	9,   // 169: wandb_internal.Settings.run_name:type_name -> google.protobuf.StringValue
+	9,   // 170: wandb_internal.Settings.run_notes:type_name -> google.protobuf.StringValue
+	0,   // 171: wandb_internal.Settings.run_tags:type_name -> wandb_internal.ListStringValue
+	10,  // 172: wandb_internal.Settings.sagemaker_disable:type_name -> google.protobuf.BoolValue
+	9,   // 173: wandb_internal.Settings.settings_system:type_name -> google.protobuf.StringValue
+	9,   // 174: wandb_internal.Settings.settings_workspace:type_name -> google.protobuf.StringValue
+	10,  // 175: wandb_internal.Settings.show_colors:type_name -> google.protobuf.BoolValue
+	10,  // 176: wandb_internal.Settings.show_emoji:type_name -> google.protobuf.BoolValue
+	10,  // 177: wandb_internal.Settings.show_errors:type_name -> google.protobuf.BoolValue
+	10,  // 178: wandb_internal.Settings.show_info:type_name -> google.protobuf.BoolValue
+	10,  // 179: wandb_internal.Settings.show_warnings:type_name -> google.protobuf.BoolValue
+	10,  // 180: wandb_internal.Settings.silent:type_name -> google.protobuf.BoolValue
+	10,  // 181: wandb_internal.Settings.strict:type_name -> google.protobuf.BoolValue
+	12,  // 182: wandb_internal.Settings.summary_errors:type_name -> google.protobuf.Int32Value
+	12,  // 183: wandb_internal.Settings.summary_timeout:type_name -> google.protobuf.Int32Value
+	12,  // 184: wandb_internal.Settings.summary_warnings:type_name -> google.protobuf.Int32Value
+	9,   // 185: wandb_internal.Settings.sweep_id:type_name -> google.protobuf.StringValue
+	9,   // 186: wandb_internal.Settings.sweep_param_path:type_name -> google.protobuf.StringValue
+	10,  // 187: wandb_internal.Settings.symlink:type_name -> google.protobuf.BoolValue
+	9,   // 188: wandb_internal.Settings.sync_dir:type_name -> google.protobuf.StringValue
+	9,   // 189: wandb_internal.Settings.sync_symlink_latest:type_name -> google.protobuf.StringValue
+	10,  // 190: wandb_internal.Settings.table_raise_on_max_row_limit_exceeded:type_name -> google.protobuf.BoolValue
+	9,   // 191: wandb_internal.Settings.timespec:type_name -> google.protobuf.StringValue
+	9,   // 192: wandb_internal.Settings.tmp_dir:type_name -> google.protobuf.StringValue
+	9,   // 193: wandb_internal.Settings.x_jupyter_name:type_name -> google.protobuf.StringValue
+	9,   // 194: wandb_internal.Settings.x_jupyter_path:type_name -> google.protobuf.StringValue
+	9,   // 195: wandb_internal.Settings.job_name:type_name -> google.protobuf.StringValue
+	2,   // 196: wandb_internal.MapStringKeyMapStringKeyStringValue.ValueEntry.value:type_name -> wandb_internal.MapStringKeyStringValue
+	197, // [197:197] is the sub-list for method output_type
+	197, // [197:197] is the sub-list for method input_type
+	197, // [197:197] is the sub-list for extension type_name
+	197, // [197:197] is the sub-list for extension extendee
+	0,   // [0:197] is the sub-list for field type_name
 }
 
 func init() { file_wandb_proto_wandb_settings_proto_init() }
