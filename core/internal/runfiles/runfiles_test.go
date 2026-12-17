@@ -156,6 +156,25 @@ func TestUploader(t *testing.T) {
 		return release
 	}
 
+	runTest("a missing file still gets its first upload attempt",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, name)
+			writeEmptyFile(t, path)
+			fakeFileTransfer.ShouldCompleteImmediately = false
+			release := publishUntilURLRequested()
+			require.NoError(t, os.Remove(path))
+			close(release)
+			uploader.(UploaderTesting).FlushSchedulingForTest()
+
+			require.Len(t, fakeFileTransfer.Tasks(), 1)
+			task := fakeFileTransfer.Tasks()[0].(*filetransfer.DefaultUploadTask)
+			task.SetError(os.ErrNotExist)
+			task.Complete(nil)
+			uploader.Finish()
+			assert.Empty(t, fakeFileStream.GetUpdates())
+		})
+
 	runTest("a late URL cannot trigger a second transfer of uploaded media",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {

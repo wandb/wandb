@@ -135,9 +135,10 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 	f.isUploading = true
 
 	// Check if the file bytes differ from the last successful upload.
-	currentB64MD5, isUnchanged, err := f.checkContentB64MD5()
-	if isUnchanged || (f.deleteAfterUpload && os.IsNotExist(err)) {
-		f.maybeReupload(isUnchanged)
+	currentB64MD5, isUnchanged := f.checkContentB64MD5()
+	if isUnchanged {
+		// Only a verified copy can be removed; a missing file may reappear.
+		f.maybeReupload(currentB64MD5 != "")
 		return
 	}
 
@@ -168,13 +169,15 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 // with the hash at the last successful upload.
 //
 // It must be called while holding the lock, which it temporarily releases.
-func (f *savedFile) checkContentB64MD5() (string, bool, error) {
+func (f *savedFile) checkContentB64MD5() (string, bool) {
 	f.Unlock()
 	currentB64MD5, err := hashencode.ComputeFileB64MD5(f.realPath)
 	f.Lock()
-	isUnchanged := err == nil && f.lastUploadedB64MD5 == currentB64MD5
 
-	return currentB64MD5, isUnchanged, err
+	// A late URL can arrive after a successful upload removed the file.
+	isUnchanged := f.lastUploadedB64MD5 != "" &&
+		(currentB64MD5 == f.lastUploadedB64MD5 || (f.deleteAfterUpload && os.IsNotExist(err)))
+	return currentB64MD5, isUnchanged
 }
 
 // maybeReupload lets a queued publication check its bytes before cleanup.
