@@ -112,6 +112,8 @@ message ProcessStats {
   // CPU use since the previous sample in percent of one core.
   double cpu_percent = 3;
   uint64 rss_bytes = 4;
+  // Parent process ID, or zero when unavailable.
+  int32 parent_pid = 5;
 }
 
 message GetMetadataRequest {
