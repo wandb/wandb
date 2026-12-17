@@ -137,8 +137,7 @@ func (mh *MetricHandler) UpdateMetrics(
 func (mh *MetricHandler) InsertStepMetrics(
 	history *runhistory.RunHistory,
 ) {
-	var insertPaths []pathtree.TreePath
-	var insertValues []float64
+	stepMetrics := make(map[string]struct{})
 
 	for path := range history.Keys() {
 		key := strings.Join(path.Labels(), ".")
@@ -152,7 +151,11 @@ func (mh *MetricHandler) InsertStepMetrics(
 			continue
 		}
 
-		stepMetricLabels := strings.Split(metricDef.Step, ".")
+		stepMetrics[metricDef.Step] = struct{}{}
+	}
+
+	for name := range stepMetrics {
+		stepMetricLabels := strings.Split(name, ".")
 		stepMetricPath := pathtree.PathOf(
 			stepMetricLabels[0],
 			stepMetricLabels[1:]...,
@@ -162,18 +165,11 @@ func (mh *MetricHandler) InsertStepMetrics(
 		if history.Contains(stepMetricPath) {
 			continue
 		}
-		latest, ok := mh.latestStep[metricDef.Step]
-		// This should never happen, but we'll skip the metric if it does.
-		if !ok {
-			continue
+
+		if latest, ok := mh.latestStep[name]; ok {
+			// It should always be in the map, but check just in case.
+			history.SetFloat(stepMetricPath, latest)
 		}
-
-		insertPaths = append(insertPaths, stepMetricPath)
-		insertValues = append(insertValues, latest)
-	}
-
-	for i, path := range insertPaths {
-		history.SetFloat(path, insertValues[i])
 	}
 }
 
