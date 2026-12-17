@@ -49,5 +49,5 @@ def test_client_rust(wandb_backend_spy, tmp_path):
         summary = snapshot.summary(run_id=run_id)
         assert summary["best_recall"] == 0.875
         assert summary["loss"] == 0.25
-        assert set(snapshot.tags(run_id=run_id)) == {"r", "ust"}
+        assert set(snapshot.tags(run_id=run_id)) == {"rust", "example"}
         assert snapshot.exit_code(run_id=run_id) == 0

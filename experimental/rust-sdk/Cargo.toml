@@ -14,6 +14,8 @@ categories = ["development-tools", "science"]
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
+fs2 = "0.4"
 http = "1"
 percent-encoding = "2.3"
 prost = "0.14"

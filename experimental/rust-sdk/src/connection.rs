@@ -175,24 +175,12 @@ fn read_responses(reader: &mut impl Read, pending: &Pending) -> io::Result<()> {
     while let Some(body) = read_frame(reader)? {
         let response = pb::ServerResponse::decode(body.as_slice())
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        if let Some(sender) = pending.remove(response_key(&response)) {
+        if let Some(sender) = pending.remove(&response.request_id) {
             // The caller may already have timed out.
             let _ = sender.send(response);
         }
     }
     Ok(())
-}
-
-fn response_key(response: &pb::ServerResponse) -> &str {
-    // Authentication responses echo _info instead of request_id.
-    if response.request_id.is_empty()
-        && let Some(pb::server_response::ServerResponseType::AuthenticateResponse(auth)) =
-            &response.server_response_type
-        && let Some(info) = &auth.info
-    {
-        return &info.stream_id;
-    }
-    &response.request_id
 }
 
 fn checked_body_len(len: usize) -> Result<u32> {
@@ -306,7 +294,6 @@ mod tests {
 
     use super::*;
     use pb::server_request::ServerRequestType;
-    use pb::server_response::ServerResponseType;
 
     const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -350,43 +337,6 @@ mod tests {
             }
             assert_eq!(first.join().unwrap().unwrap().request_id, "first");
             assert_eq!(second.join().unwrap().unwrap().request_id, "second");
-        });
-    }
-
-    #[test]
-    fn authentication_matches_echoed_stream_id() {
-        let (conn, mut peer) = connected_pair();
-        let request = pb::ServerRequest {
-            request_id: "auth".into(),
-            server_request_type: Some(ServerRequestType::Authenticate(
-                pb::ServerAuthenticateRequest {
-                    info: Some(pb::RecordInfo {
-                        stream_id: "auth".into(),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
-            )),
-        };
-        thread::scope(|scope| {
-            let waiter = scope.spawn(|| conn.request(&request, TIMEOUT));
-            let Some(ServerRequestType::Authenticate(auth)) =
-                read_request(&mut peer).server_request_type
-            else {
-                panic!("expected authenticate request")
-            };
-            let response = pb::ServerResponse {
-                server_response_type: Some(ServerResponseType::AuthenticateResponse(
-                    pb::ServerAuthenticateResponse {
-                        default_entity: "team".into(),
-                        info: auth.info,
-                        ..Default::default()
-                    },
-                )),
-                ..Default::default()
-            };
-            peer.write_all(&encode_frame(&response).unwrap()).unwrap();
-            assert_eq!(waiter.join().unwrap().unwrap(), response);
         });
     }
 
