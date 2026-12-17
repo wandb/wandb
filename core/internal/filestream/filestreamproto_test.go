@@ -11,8 +11,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/observability"
+	"github.com/wandb/wandb/core/internal/runhistory"
 	"github.com/wandb/wandb/core/internal/runsummary"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/sparselist"
@@ -43,7 +45,7 @@ func TestProtobufBody(t *testing.T) {
 	record := systemmetrics.StatsRecord(sample)
 	record.Sample = sample
 	require.NoError(t, (&StatsUpdate{Record: record}).Apply(UpdateContext{
-		UseProto:    func() bool { return true },
+		UseProto:    true,
 		MakeRequest: request.Merge,
 		Settings:    settings.New(),
 	}))
@@ -54,7 +56,7 @@ func TestProtobufBody(t *testing.T) {
 	}
 	data, more := state.Pop(request, observability.NewNoOpLogger(), observability.NewPrinter(0))
 	require.False(t, more)
-	body, contentType, err := marshalRequest(data)
+	body, contentType, err := marshalRequest(data, false)
 	require.NoError(t, err)
 	require.Equal(t, "application/vnd.wandb.filestream.proto+v1", contentType)
 	var upload filestreamv1.FileStreamUpload
@@ -78,12 +80,32 @@ func TestProtobufBody(t *testing.T) {
 	assert.Len(t, upload.GetSystemMetrics().GetRecords(), 1)
 }
 
+func TestProtobufBodyWithTypedHistoryAndSystemMetrics(t *testing.T) {
+	row, err := metricsbatch.Prepare(runhistory.New())
+	require.NoError(t, err)
+	data := &FileStreamRequestJSON{
+		TypedHistory:  &TypedHistoryChunk{Offset: 3, Rows: []*metricsbatch.Row{row}},
+		SystemMetrics: &filestreamv1.SystemMetricsChunk{Offset: 5},
+	}
+
+	body, contentType, err := marshalRequest(data, true)
+	require.NoError(t, err)
+	require.Equal(t, protoContentType, contentType)
+	var upload filestreamv1.FileStreamUpload
+	require.NoError(t, proto.Unmarshal(body, &upload))
+	require.NotNil(t, upload.History)
+	assert.Equal(t, int64(3), upload.History.Offset)
+	assert.Equal(t, int64(1), upload.History.RowCount)
+	require.NotNil(t, upload.SystemMetrics)
+	assert.EqualValues(t, 5, upload.SystemMetrics.Offset)
+}
+
 func TestOversizedTypedSampleIsSkipped(t *testing.T) {
 	request := &FileStreamRequest{}
 	sample := &spb.SystemMetricsSample{Host: &spb.HostMetrics{UptimeS: proto.Float64(1)}}
 
 	require.NoError(t, (&StatsUpdate{Record: &spb.StatsRecord{Sample: sample}}).Apply(UpdateContext{
-		UseProto:    func() bool { return true },
+		UseProto:    true,
 		MakeRequest: request.Merge,
 		Settings: settings.From(&spb.Settings{
 			XFileStreamMaxLineBytes: wrapperspb.Int32(1),
@@ -104,10 +126,7 @@ func TestLegacyStatsUseJSON(t *testing.T) {
 			Item:      []*spb.StatsItem{{Key: "cpu", ValueJson: "25"}},
 		},
 	}).Apply(UpdateContext{
-		UseProto: func() bool {
-			t.Error("UseProto called for a record without a sample")
-			return true
-		},
+		UseProto:    true,
 		MakeRequest: request.Merge,
 		Settings:    settings.New(),
 		Logger:      logger,
@@ -118,7 +137,7 @@ func TestLegacyStatsUseJSON(t *testing.T) {
 	}
 	data, more := state.Pop(request, logger, observability.NewPrinter(0))
 	require.False(t, more)
-	body, contentType, err := marshalRequest(data)
+	body, contentType, err := marshalRequest(data, false)
 	require.NoError(t, err)
 	require.Equal(t, "application/json", contentType)
 	var upload FileStreamRequestJSON
@@ -146,7 +165,7 @@ func TestProtobufWriterOverride(t *testing.T) {
 func TestMixedStatsKeepLogOrder(t *testing.T) {
 	request := &FileStreamRequest{}
 	ctx := UpdateContext{
-		UseProto:    func() bool { return true },
+		UseProto:    true,
 		MakeRequest: request.Merge,
 		Settings:    settings.New(),
 		Logger:      observability.NewNoOpLogger(),

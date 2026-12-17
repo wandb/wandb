@@ -6,7 +6,9 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	. "github.com/wandb/wandb/core/internal/filestream"
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	"github.com/wandb/wandb/core/internal/pathtree"
+	"github.com/wandb/wandb/core/internal/runhistory"
 	"github.com/wandb/wandb/core/internal/runsummary"
 	"github.com/wandb/wandb/core/internal/sparselist"
 )
@@ -18,6 +20,25 @@ func TestHistory_MergeAppends(t *testing.T) {
 	req1.Merge(req2)
 
 	assert.Equal(t, []string{"original", "new"}, req1.HistoryLines)
+}
+
+func TestTypedHistory_MergeAppends(t *testing.T) {
+	makeBuilder := func(step int64) *metricsbatch.Builder {
+		rh := runhistory.New()
+		rh.SetInt(pathtree.PathOf("_step"), step)
+		row, err := metricsbatch.Prepare(rh)
+		assert.NoError(t, err)
+		b := &metricsbatch.Builder{}
+		b.Append(row)
+		return b
+	}
+
+	req1 := &FileStreamRequest{}
+	req1.Merge(&FileStreamRequest{TypedHistory: makeBuilder(1)})
+	req1.Merge(&FileStreamRequest{TypedHistory: makeBuilder(2)})
+
+	rows, _ := req1.TypedHistory.Pop(1024)
+	assert.Equal(t, []int64{1, 2}, metricsbatch.Build(rows).Seqs)
 }
 
 func TestEvents_MergeAppends(t *testing.T) {

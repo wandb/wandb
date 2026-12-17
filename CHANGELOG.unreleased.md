@@ -25,7 +25,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `wandb leet summary` prints a run's state, latest metrics, config, the keys it logged with their last values and its last 50 console lines as one JSON object (@dmitryduev in https://github.com/wandb/wandb/pull/13236)
 - `wandb leet console` prints the console output of a run from its local `.wandb` file as one JSON object, with ANSI escapes stripped: `--grep` and `--since` select lines, `--last` keeps the last N of them, `--after` pages through them and `--follow` keeps printing new lines as a running run writes them (@dmitryduev in https://github.com/wandb/wandb/pull/13571)
 - `wandb leet system` prints the system metrics of a run (CPU, memory, GPU, disk, network) from its local `.wandb` file as one JSON object: the samples over time, or with `--bins N` their min, max, average and last value per bin with each metric's title and unit. `--keys 'system.gpu.*'`, `--since 10m` and `--last N` select samples (@dmitryduev in https://github.com/wandb/wandb/pull/13237)
-- `wandb leet symon` lists your live runs on Linux and macOS with CPU and memory usage per process tree. Press `1` to hide the pane or drag its border to resize it (@dmitryduev in https://github.com/wandb/wandb/pull/13023)
+- `wandb leet symon` lists your live runs on Linux and macOS with each run’s step, step rate and latest loss or another metric, plus CPU and memory usage per process tree. Press `1` to hide the pane or drag its border to resize it (@dmitryduev in https://github.com/wandb/wandb/pull/13023 and https://github.com/wandb/wandb/pull/13024)
 
 ### Changed
 
@@ -47,6 +47,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 - System metrics timestamps no longer shift by the time it took to collect the sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
 - Referencing `run.settings` no longer raises an error if `stop_fn` or similar settings are set to non-pickleable values (@timoffex in https://github.com/wandb/wandb/pull/13520)
 - `wandb.Settings` now preserves its previous values when an assignment conflicts with an existing `resume`, `resume_from`, or `fork_from` setting (@dmitryduev in https://github.com/wandb/wandb/pull/13611)
+- `wandb.sklearn.plot_silhouette` now plots every cluster, including noise (`-1`) and labels that do not start at 0 (@David-Wu1119 in https://github.com/wandb/wandb/pull/13116)
 - Fixed `run.log()` modifying dicts nested in the logged dict: nested media and DataFrames were replaced with their serialized form, and nested custom charts were removed (@dmitryduev in https://github.com/wandb/wandb/pull/13517)
 - `key in run.summary` and `for key in run.summary` no longer raise `KeyError` (@dmitryduev in https://github.com/wandb/wandb/pull/13547)
 - `Registry.save()` no longer saves other staged changes when a rename is rejected, such as when the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
@@ -64,4 +65,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 - Setting the server address to `http://api.forge.coreweave.com` now raises an error that asks for HTTPS, as `http://api.wandb.ai` already did (@dmitryduev in https://github.com/wandb/wandb/pull/13660)
 - Runs that are interrupted during `run.finish()` are no longer treated as broken and don't print an error when synced (@timoffex in https://github.com/wandb/wandb/pull/13694)
 - In the experimental C# client, `Session.Authenticate()` now accepts valid API keys for accounts without a default entity and returns an empty string for those accounts (@dmitryduev in https://github.com/wandb/wandb/pull/13689)
-- `wandb.sklearn.plot_silhouette` now plots every cluster, including noise (`-1`) and labels that do not start at 0 (@David-Wu1119 in https://github.com/wandb/wandb/pull/13116)
+- Importing `wandb` and exporting telemetry no longer trigger deprecation warnings from OpenTelemetry 1.46 (@dmitryduev in https://github.com/wandb/wandb/pull/13719)
