@@ -14,6 +14,7 @@ import wandb
 from pytest import MonkeyPatch, fixture, mark, raises, skip
 from wandb import Api
 from wandb._strutils import b64encode_ascii, nameof
+from wandb.apis.public.artifacts import _ArtifactCollectionAliases
 from wandb.errors import CommError, UnsupportedError
 from wandb.proto import wandb_api_pb2
 from wandb.proto import wandb_internal_pb2 as pb
@@ -545,13 +546,16 @@ def test_artifact_lookups_say_what_was_not_found(api: Api):
 
     collection = api.artifact_collection("dataset", "mnist")
     collection.delete()
-    with raises(
-        ValueError,
-        match=re.escape(f"artifact collection with ID {collection.id!r} not found"),
-    ):
-        _ = collection.aliases
     with raises(ValueError, match="artifact collection 'mnist' not found"):
         list(art.files())
+
+    # Soft-deleted collections are still returned by ID; use a nonexistent ID.
+    missing_id = b64encode_ascii("ArtifactCollection:999999999")
+    with raises(
+        ValueError,
+        match=re.escape(f"artifact collection with ID {missing_id!r} not found"),
+    ):
+        list(_ArtifactCollectionAliases(api._service_api, collection_id=missing_id))
 
 
 @mark.usefixtures("sample_data")
