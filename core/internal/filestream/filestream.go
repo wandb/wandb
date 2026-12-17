@@ -287,6 +287,7 @@ func (f *FileStreamFactory) New(
 		deadChan:            make(chan struct{}),
 		stats:               f.Stats,
 		maxRequestSizeBytes: maxRequestBytes,
+		transmitRateLimit:   transmitRateLimit,
 
 		unmarked404RetryDeadline: DefaultUnmarked404RetryDeadline,
 		featurePrefetchTimeout:   defaultFeaturePrefetchTimeout,
@@ -297,11 +298,6 @@ func (f *FileStreamFactory) New(
 	fs.heartbeatPeriod = heartbeatPeriod
 	if fs.heartbeatPeriod < time.Second { // Prevent spammy mistakes.
 		fs.heartbeatPeriod = defaultHeartbeatInterval
-	}
-
-	fs.transmitRateLimit = transmitRateLimit
-	if fs.transmitRateLimit == nil {
-		fs.transmitRateLimit = rate.NewLimiter(rate.Every(defaultTransmitInterval), 1)
 	}
 
 	return fs

@@ -2,14 +2,57 @@ package filestream_test
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"golang.org/x/time/rate"
 
 	. "github.com/wandb/wandb/core/internal/filestream"
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	"github.com/wandb/wandb/core/internal/observability"
 )
+
+func TestCollectLoop_FirstTwoHistoryRows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		loop := CollectLoop{
+			Logger:  observability.NewNoOpLogger(),
+			Printer: observability.NewPrinter(0),
+		}
+		defer loop.Printer.Close()
+		requests := make(chan *FileStreamRequest)
+		defer close(requests)
+		out := loop.Start(&FileStreamState{MaxRequestSizeBytes: 99999}, requests)
+		start := time.Now()
+
+		// Background traffic used the first transmission and queued another.
+		requests <- &FileStreamRequest{Events: []Event{{Line: "{}"}}}
+		out.NextRequest(nil)
+		requests <- &FileStreamRequest{Events: []Event{{Line: "{}"}}}
+		time.Sleep(3 * time.Second)
+
+		var history metricsbatch.Builder
+		history.Append(&metricsbatch.Row{})
+		requests <- &FileStreamRequest{TypedHistory: &history}
+		time.Sleep(time.Second)
+		requests <- &FileStreamRequest{Events: []Event{{Line: "{}"}}}
+		first, _ := out.NextRequest(nil)
+		assert.NotNil(t, first.TypedHistory)
+		assert.Equal(t, 5*time.Second, time.Since(start))
+
+		time.Sleep(time.Second)
+		requests <- &FileStreamRequest{HistoryLines: []string{"{}"}}
+		second, _ := out.NextRequest(nil)
+		assert.Equal(t, 1, second.Files[HistoryFileName].Offset)
+		assert.Equal(t, 8*time.Second, time.Since(start))
+
+		// The next row waits for the original 15-second deadline.
+		time.Sleep(time.Second)
+		requests <- &FileStreamRequest{HistoryLines: []string{"{}"}}
+		out.NextRequest(nil)
+		assert.WithinDuration(t, start.Add(15*time.Second), time.Now(), time.Millisecond)
+	})
+}
 
 func TestCollectLoop_BatchesWhileWaiting(t *testing.T) {
 	requests := make(chan *FileStreamRequest)
