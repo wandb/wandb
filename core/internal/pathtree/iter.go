@@ -13,6 +13,11 @@ import (
 type Iter[T any] interface {
 	// Children iterates over all children of the tree.
 	Children() iter.Seq2[string, IterNode[T]]
+
+	// Child returns the node with the given key.
+	//
+	// Returns nil if there's no node for the key.
+	Child(key string) IterNode[T]
 }
 
 // IterNode is a node in a PathTree iterator.

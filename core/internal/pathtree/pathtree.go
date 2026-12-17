@@ -110,6 +110,14 @@ func (t treeData[T]) Children() iter.Seq2[string, IterNode[T]] {
 	}
 }
 
+func (t treeData[T]) Child(key string) IterNode[T] {
+	if node, ok := t[key]; ok {
+		return node
+	} else {
+		return nil
+	}
+}
+
 // IsLeaf reports whether the node is a leaf.
 func (n treeNode[T]) IsLeaf() bool {
 	return n.Children == nil

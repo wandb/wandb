@@ -42,6 +42,14 @@ func (t mapTree[T, S]) Children() iter.Seq2[string, IterNode[S]] {
 	}
 }
 
+func (t mapTree[T, S]) Child(key string) IterNode[S] {
+	if child := t.inner.Child(key); child != nil {
+		return &mapNode[T, S]{inner: child, fn: t.fn}
+	} else {
+		return nil
+	}
+}
+
 func (n *mapNode[T, S]) IsLeaf() bool {
 	if !n.inner.IsLeaf() {
 		return false
