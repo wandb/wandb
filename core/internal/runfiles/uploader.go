@@ -42,9 +42,6 @@ type uploader struct {
 	// Files in the run's files directory that we know.
 	knownFiles map[paths.RelativePath]*savedFile
 
-	// Shared by all files so retention can protect other paths to the same file.
-	retention *localRetention
-
 	// Files explicitly requested to be uploaded at the end of the run.
 	uploadAtEnd map[paths.RelativePath]struct{}
 
@@ -101,10 +98,6 @@ func newUploader(
 		stateMu:  &sync.Mutex{},
 
 		watcher: f.FileWatcher,
-	}
-
-	if f.Settings.IsDeleteMediaAfterUpload() {
-		uploader.retention = &localRetention{keptPaths: make(map[string]struct{})}
 	}
 
 	uploader.uploadBatcher = newUploadBatcher(
@@ -290,14 +283,10 @@ func (u *uploader) registerFile(
 	defer f.Unlock()
 	f.category = category
 
-	if u.retention == nil || (known && f.retention == nil) {
-		return
-	}
-	if deleteAfterUpload {
-		f.retention = u.retention
-	} else {
-		u.retention.keep(f.realPath)
-		f.retention = nil
+	if !known {
+		f.deleteAfterUpload = deleteAfterUpload && u.settings.IsDeleteMediaAfterUpload()
+	} else if !deleteAfterUpload {
+		f.deleteAfterUpload = false
 	}
 }
 

@@ -43,8 +43,8 @@ type savedFile struct {
 	// Whether Finish() has been called.
 	isFinished bool
 
-	// Non-nil only while every publication permits deletion.
-	retention *localRetention
+	// True only if cleanup is enabled and every publication of this path permits it.
+	deleteAfterUpload bool
 
 	// An immutable media path needs only one successful transfer.
 	uploaded bool
@@ -104,7 +104,7 @@ func (f *savedFile) Upload(
 	if f.isFinished {
 		return
 	}
-	if f.retention != nil && f.uploaded {
+	if f.deleteAfterUpload && f.uploaded {
 		// The SDK may have staged another copy since the first upload.
 		f.removeUploadedMedia()
 		return
@@ -128,7 +128,7 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 	f.isUploading = true
 
 	var currentB64MD5 string
-	if f.retention == nil {
+	if !f.deleteAfterUpload {
 		var isUnchanged bool
 		currentB64MD5, isUnchanged = f.checkContentB64MD5()
 		if isUnchanged {
@@ -203,7 +203,7 @@ func (f *savedFile) onFinishUpload(
 	f.Lock()
 	if task.Err == nil {
 		f.lastUploadedB64MD5 = uploadedB64MD5
-		if f.retention != nil {
+		if f.deleteAfterUpload {
 			f.uploaded = true
 			f.reuploadScheduled = false
 			f.removeUploadedMedia()

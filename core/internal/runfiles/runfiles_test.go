@@ -313,28 +313,6 @@ func TestUploader(t *testing.T) {
 			assert.FileExists(t, filepath.Join(filesDir, path))
 		})
 
-	runTest("an END publication protects a differently cased alias",
-		func() { deleteAfterUpload = true },
-		func(t *testing.T) {
-			path := filepath.Join(filesDir, name)
-			writeEmptyFile(t, path)
-			const alias = "media/IMAGE.PNG"
-			_, err := os.Stat(filepath.Join(filesDir, alias))
-			if os.IsNotExist(err) {
-				t.Skip("case-sensitive filesystem")
-			}
-			require.NoError(t, err)
-			uploader.Process(&spb.FilesRecord{Files: []*spb.FilesItem{{
-				Path: alias, Policy: spb.FilesItem_END,
-			}}})
-			stubCreateRunFilesOneFile(mockGQLClient, name)
-			uploader.Process(cleanupNow(name))
-			uploader.Finish()
-
-			assert.Len(t, fakeFileTransfer.Tasks(), 1)
-			assert.FileExists(t, path)
-		})
-
 	policiesUploadImmediately := []spb.FilesItem_PolicyType{
 		spb.FilesItem_NOW,
 		spb.FilesItem_LIVE,
