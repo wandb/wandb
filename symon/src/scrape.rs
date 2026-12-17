@@ -23,6 +23,10 @@ use crate::wandb_internal::{
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
+// Allow room for text and filtered-out metrics before the Go client's
+// 4 MiB gRPC receive limit. A DCGM endpoint shares this across its queries.
+const MAX_SCRAPE_BYTES: usize = 16 * 1024 * 1024;
+
 type Headers = BTreeMap<String, String>;
 type LabelSet = BTreeMap<String, String>;
 
@@ -45,6 +49,8 @@ struct EndpointState {
     /// as in wandb-core, so a typo does not let every metric through.
     filters: Vec<Option<CompiledFilter>>,
     indexes: HashMap<String, HashMap<LabelSet, usize>>,
+    /// Budget for new series identities. Never recycle an existing index.
+    series_bytes_left: usize,
 }
 
 impl EndpointState {
@@ -69,6 +75,7 @@ impl EndpointState {
         Self {
             filters,
             indexes: HashMap::new(),
+            series_bytes_left: MAX_SCRAPE_BYTES,
         }
     }
 
@@ -90,6 +97,34 @@ impl EndpointState {
             })
     }
 
+    /// Keep existing series available even when an exporter continually
+    /// introduces new labels. Charge for the strings and their descriptors,
+    /// without trying to measure the allocator or map overhead.
+    fn series(&mut self, metric: &str, labels: &LabelSet) -> Option<usize> {
+        if let Some(&index) = self.indexes.get(metric).and_then(|m| m.get(labels)) {
+            return Some(index);
+        }
+        if self.series_bytes_left == 0 {
+            return None;
+        }
+        let bytes = size_of::<LabelSet>()
+            + metric.len()
+            + labels
+                .iter()
+                .map(|(k, v)| size_of::<(String, String)>() + k.len() + v.len())
+                .sum::<usize>();
+        if bytes > self.series_bytes_left {
+            warn!("OpenMetrics series limit reached, ignoring new series");
+            self.series_bytes_left = 0;
+            return None;
+        }
+        self.series_bytes_left -= bytes;
+        let indexes = self.indexes.entry(metric.to_owned()).or_default();
+        let index = indexes.len();
+        indexes.insert(labels.clone(), index);
+        Some(index)
+    }
+
     /// The gauges and counters in one scrape of endpoint `name`. Each label
     /// set of a metric is numbered in the order it was first seen.
     fn metrics(&mut self, name: &str, text: &str) -> Vec<GenericMetric> {
@@ -99,9 +134,9 @@ impl EndpointState {
                 continue;
             }
             let labels: LabelSet = labels.into_iter().collect();
-            let indexes = self.indexes.entry(metric.clone()).or_default();
-            let next = indexes.len();
-            let series = *indexes.entry(labels.clone()).or_insert(next);
+            let Some(series) = self.series(&metric, &labels) else {
+                continue;
+            };
             metrics.push(GenericMetric {
                 source: name.to_string(),
                 name: metric,
@@ -360,16 +395,27 @@ async fn request(
     client: &Client,
     url: impl IntoUrl,
     headers: &Headers,
-) -> Result<reqwest::Response, String> {
+    limit: usize,
+) -> Result<Vec<u8>, String> {
     let mut request = client.get(url);
     for (name, value) in headers {
         request = request.header(name.as_str(), value.as_str());
     }
-    request
+    let redact_error = |e: reqwest::Error| e.without_url().to_string();
+    let mut response = request
         .send()
         .await
-        .and_then(|response| response.error_for_status())
-        .map_err(|e| e.without_url().to_string())
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(redact_error)?;
+    // Count the bytes actually received, including for chunked responses.
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(redact_error)? {
+        if chunk.len() > limit - body.len() {
+            return Err("scrape exceeded the response size limit".into());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 /// The GPU samples of every query of a DCGM exporter URL.
@@ -380,14 +426,19 @@ async fn query_dcgm(
 ) -> Result<Vec<GpuSample>, String> {
     let (base, queries) = parse_promql_url(exporter)?;
     let mut samples = Vec::new();
+    let mut remaining = MAX_SCRAPE_BYTES;
     for query in queries {
         let url = Url::parse_with_params(&format!("{base}/api/v1/query"), [("query", &query)])
             .map_err(|e| e.to_string())?;
-        let response: PromResponse = request(client, url, headers)
-            .await?
-            .json()
-            .await
-            .map_err(|e| e.without_url().to_string())?;
+        let body = request(client, url, headers, remaining).await?;
+        remaining -= body.len();
+        let response: PromResponse = serde_json::from_slice(&body).map_err(|e| {
+            format!(
+                "invalid Prometheus response at line {}, column {}",
+                e.line(),
+                e.column()
+            )
+        })?;
         if response.status != "success" {
             return Err(format!("{}: {}", response.error_type, response.error));
         }
@@ -535,13 +586,9 @@ impl Collector for Scraper {
                 let client = self.client_for(&endpoint.headers).clone();
                 let url = endpoint.url.clone();
                 let headers = endpoint.headers.clone();
-                tokio::spawn(async move {
-                    request(&client, &url, &headers)
-                        .await?
-                        .text()
-                        .await
-                        .map_err(|e| e.without_url().to_string())
-                })
+                tokio::spawn(
+                    async move { request(&client, &url, &headers, MAX_SCRAPE_BYTES).await },
+                )
             })
             .collect();
         let queries: Vec<_> = exporters
@@ -583,7 +630,7 @@ impl Collector for Scraper {
             let state = states
                 .entry(endpoint.clone())
                 .or_insert_with(|| EndpointState::new(&endpoint.filters));
-            let generic = state.metrics(&endpoint.name, &text);
+            let generic = state.metrics(&endpoint.name, &String::from_utf8_lossy(&text));
             for scope in scopes {
                 let record = &mut sample.scoped.get_mut(scope).unwrap().record;
                 record.generic.extend(generic.iter().cloned());
@@ -740,6 +787,20 @@ untyped_metric 3
                 "openmetrics.n.m.0=4"
             ]
         );
+    }
+
+    #[test]
+    fn a_full_index_preserves_existing_series_and_ignores_new_names() {
+        let mut state = EndpointState::new(&[]);
+        state.metrics("n", "# TYPE m gauge\nm{a=\"1\"} 1\nm{a=\"2\"} 2\n");
+        state.series_bytes_left = 1;
+        let readings = state.metrics(
+            "n",
+            "# TYPE other gauge\nother 1\n# TYPE m gauge\nm{a=\"3\"} 3\nm{a=\"2\"} 4\n",
+        );
+        assert_eq!(readings.len(), 1);
+        assert_eq!(key(&readings[0]), "openmetrics.n.m.1");
+        assert_eq!(state.indexes.len(), 1);
     }
 
     #[test]

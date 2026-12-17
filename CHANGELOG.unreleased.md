@@ -29,6 +29,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Changed
 
+- W&B skips OpenMetrics and DCGM responses larger than 16 MiB per endpoint per sample, counting DCGM queries together. Once an OpenMetrics endpoint reaches an estimated 16 MiB of series keys, W&B continues reporting existing series and ignores new ones (@dmitryduev in https://github.com/wandb/wandb/pull/13717)
 - `Artifact.link()` now defers fetching the linked artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13250)
 - `Artifact.save()` now defers fetching the updated artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13258)
 
@@ -64,3 +65,10 @@ Section headings should be at level 3 (e.g. `### Added`).
 - Setting the server address to `http://api.forge.coreweave.com` now raises an error that asks for HTTPS, as `http://api.wandb.ai` already did (@dmitryduev in https://github.com/wandb/wandb/pull/13660)
 - Runs that are interrupted during `run.finish()` are no longer treated as broken and don't print an error when synced (@timoffex in https://github.com/wandb/wandb/pull/13694)
 - In the experimental C# client, `Session.Authenticate()` now accepts valid API keys for accounts without a default entity and returns an empty string for those accounts (@dmitryduev in https://github.com/wandb/wandb/pull/13689)
+- W&B counts each GPU once when multiple DCGM exporter queries return the same device (@dmitryduev in https://github.com/wandb/wandb/pull/13713)
+- Queries to the same DCGM exporter now share a five-second timeout per sample so slow queries delay other system metrics less (@dmitryduev in https://github.com/wandb/wandb/pull/13715)
+
+### Security
+
+- OpenMetrics and DCGM requests with custom headers follow redirects only to the same scheme, host and port (@dmitryduev in https://github.com/wandb/wandb/pull/13714)
+- The SDK authenticates requests to the local system metrics service with a new token each time it starts the service (@dmitryduev in https://github.com/wandb/wandb/pull/13716)
