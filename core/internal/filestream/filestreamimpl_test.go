@@ -770,6 +770,36 @@ func TestDowngradeSplitResend(t *testing.T) {
 	}
 }
 
+func TestDowngradeTailCountsRunEvents(t *testing.T) {
+	const budget = 400
+	fs, _, _, _ := newDowngradeTestStream(t, rejectProto(http.StatusUnsupportedMediaType), budget)
+
+	request := typedHistoryUpdate()
+	for i := range 3 {
+		request.TypedHistory.Append(historyRow(t, int64(i), strings.Repeat("m", 64), "x"))
+	}
+	state := FileStreamState{MaxRequestSizeBytes: budget, MaxFileLineSize: budget}
+	data, more := popTypedHistoryForTest(&state, request)
+	require.False(t, more)
+	event := `{"id":"e1","name":"` + strings.Repeat("e", 200) + `"}`
+	data.RunEvents = []string{event}
+
+	var emitted []*FileStreamRequestJSON
+	require.NoError(t, fs.forEachDowngradedJSONL(data, func(r *FileStreamRequestJSON) error {
+		emitted = append(emitted, r)
+		return nil
+	}))
+
+	require.Len(t, emitted, 2)
+	assert.Empty(t, emitted[0].RunEvents)
+	last := emitted[len(emitted)-1]
+	assert.Equal(t, []string{event}, last.RunEvents)
+	assert.NotContains(t, last.Files, HistoryFileName)
+	body, err := json.Marshal(last)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(body), budget)
+}
+
 func TestDowngradeSecondFailureStopsStream(t *testing.T) {
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Content-Type") == protoContentType {

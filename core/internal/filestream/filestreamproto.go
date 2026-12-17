@@ -83,7 +83,11 @@ func (fs *fileStream) forEachDowngradedJSONL(
 	if err := fs.renderTypedLines(data, add); err != nil {
 		return err
 	}
-	if err := flushBefore(totalFileBytes(data.Files)); err != nil {
+	tailBytes := totalFileBytes(data.Files)
+	for _, event := range data.RunEvents {
+		tailBytes += len(event)
+	}
+	if err := flushBefore(tailBytes); err != nil {
 		return err
 	}
 	tail := *data
