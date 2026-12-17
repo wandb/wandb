@@ -92,7 +92,7 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 	// Use the last summary size to approximate the next.
 	// It is too expensive to serialize the summary every time and too complex
 	// to track its size incrementally.
-	if !request.SummaryUpdates.IsEmpty() || s.UnsentSummary != "" {
+	if request.Summary != nil || s.UnsentSummary != "" {
 		approxSize += s.LastRunSummarySize
 		if approxSize >= s.MaxRequestSizeBytes {
 			return true
@@ -236,17 +236,10 @@ func (s *FileStreamState) popSummary(
 		return
 	}
 
-	// An oversized checkpoint must not displace a smaller pending delta.
-	full := request.finalSummary
-	if s.IncrementalSummaries && len(full) > 0 && len(full) <= s.MaxFileLineSize {
-		s.UnsentSummary = string(full)
-		s.LastRunSummarySize = len(full)
-		s.RunSummary = nil
-	} else if !request.SummaryUpdates.IsEmpty() {
-		s.applySummaryUpdates(request.SummaryUpdates, logger)
+	if request.Summary != nil {
+		s.applySummaryUpdate(request.Summary, logger)
+		request.Summary = nil
 	}
-	request.finalSummary = nil
-	request.SummaryUpdates = nil
 
 	if s.UnsentSummary == "" {
 		return
@@ -291,19 +284,27 @@ func (s *FileStreamState) popSummary(
 	}
 }
 
-// applySummaryUpdates updates RunSummary and serializes it into UnsentSummary.
-func (s *FileStreamState) applySummaryUpdates(
-	updates *runsummary.Updates,
+func (s *FileStreamState) applySummaryUpdate(
+	summary *SummaryUpdate,
 	logger *observability.CoreLogger,
 ) {
+	// If the snapshot is too large, keep the ordinary delta.
+	snapshot := summary.Snapshot
+	if s.IncrementalSummaries && len(snapshot) > 0 && len(snapshot) <= s.MaxFileLineSize {
+		s.UnsentSummary = string(snapshot)
+		s.LastRunSummarySize = len(snapshot)
+		s.RunSummary = nil
+		return
+	}
+
 	if s.RunSummary == nil {
 		s.RunSummary = runsummary.New()
 	}
 
 	if s.IncrementalSummaries {
-		updates.ApplyWithoutHistory(s.RunSummary)
+		summary.Updates.ApplyWithoutHistory(s.RunSummary)
 	} else {
-		updates.Apply(s.RunSummary)
+		summary.Updates.Apply(s.RunSummary)
 	}
 
 	if s.IncrementalSummaries && s.RunSummary.IsEmpty() {

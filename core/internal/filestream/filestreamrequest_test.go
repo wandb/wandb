@@ -50,47 +50,23 @@ func TestEvents_MergeAppends(t *testing.T) {
 	assert.Equal(t, []Event{{Line: "original"}, {Line: "new"}}, req1.Events)
 }
 
-func TestSummary_MergeNil_NoChange(t *testing.T) {
-	req1 := &FileStreamRequest{
-		SummaryUpdates: runsummary.NoUpdates().
-			Set(pathtree.PathOf("xyz"), 1),
-	}
-	req2 := &FileStreamRequest{}
-
-	req1.Merge(req2)
-
-	assert.NotNil(t, req1.SummaryUpdates)
-}
-
-func TestSummary_MergeNilAndNonNil_UsesLatest(t *testing.T) {
-	req1 := &FileStreamRequest{}
-	req2 := &FileStreamRequest{
-		SummaryUpdates: runsummary.NoUpdates().
-			Set(pathtree.PathOf("xyz"), 3),
-	}
-
-	req1.Merge(req2)
-
-	assert.Equal(t, req2.SummaryUpdates, req1.SummaryUpdates)
-}
-
 func TestSummary_Merge_CombinesUpdates(t *testing.T) {
-	req1 := &FileStreamRequest{
-		SummaryUpdates: runsummary.NoUpdates().
-			Set(pathtree.PathOf("abc"), 1),
-	}
-	req2 := &FileStreamRequest{
-		SummaryUpdates: runsummary.NoUpdates().
-			Set(pathtree.PathOf("xyz"), 2),
-	}
+	req := &FileStreamRequest{}
+	req.Merge(&FileStreamRequest{Summary: &SummaryUpdate{
+		Updates:  runsummary.NoUpdates().Set(pathtree.PathOf("abc"), 1),
+		Snapshot: []byte(`{"abc":1}`),
+	}})
+	req.Merge(&FileStreamRequest{HistoryLines: []string{"row"}})
+	assert.JSONEq(t, `{"abc":1}`, string(req.Summary.Snapshot))
 
-	req1.Merge(req2)
+	req.Merge(summaryRequest(runsummary.NoUpdates().Set(pathtree.PathOf("xyz"), 2)))
 
+	assert.Nil(t, req.Summary.Snapshot)
 	assert.Equal(t,
 		runsummary.NoUpdates().
 			Set(pathtree.PathOf("abc"), 1).
 			Set(pathtree.PathOf("xyz"), 2),
-		req1.SummaryUpdates)
+		req.Summary.Updates)
 }
 
 func TestConsole_MergeUpdatesPreferringLast(t *testing.T) {

@@ -994,7 +994,7 @@ func (s *Sender) finishSummary(runtime time.Duration) {
 		update := &fs.SummaryUpdate{Updates: updates}
 		// A shared writer's snapshot can overwrite another writer's newer values.
 		if !s.settings.IsSharedMode() {
-			update.FinalSummary = summary
+			update.Snapshot = summary
 		}
 		s.fileStream.StreamUpdate(update)
 	}

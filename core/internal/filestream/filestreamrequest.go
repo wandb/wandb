@@ -6,7 +6,6 @@ import (
 
 	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
-	"github.com/wandb/wandb/core/internal/runsummary"
 	"github.com/wandb/wandb/core/internal/sparselist"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -41,11 +40,8 @@ type FileStreamRequest struct {
 	// Events share one offset. A synced log can switch formats between records.
 	Events []Event
 
-	// SummaryUpdates contains changes to the run's summary.
-	SummaryUpdates *runsummary.Updates
-
-	// finalSummary is valid until another summary update is merged.
-	finalSummary []byte
+	// Summary contains pending changes to the run's summary.
+	Summary *SummaryUpdate
 
 	// ConsoleLines is updates to make to the run's output logs.
 	//
@@ -91,14 +87,7 @@ func (r *FileStreamRequest) Merge(next *FileStreamRequest) {
 		r.TypedHistory.Merge(next.TypedHistory)
 	}
 
-	if next.SummaryUpdates != nil {
-		r.finalSummary = next.finalSummary
-		if r.SummaryUpdates == nil {
-			r.SummaryUpdates = next.SummaryUpdates
-		} else {
-			r.SummaryUpdates.Merge(next.SummaryUpdates)
-		}
-	}
+	r.Summary = r.Summary.merge(next.Summary)
 
 	if r.ConsoleLines == nil {
 		r.ConsoleLines = next.ConsoleLines

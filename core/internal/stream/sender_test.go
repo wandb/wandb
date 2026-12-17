@@ -257,7 +257,7 @@ func TestSendSummaryIgnoresInboundStep(t *testing.T) {
 	request := fileStream.GetRequest(x.Settings)
 
 	summary := runsummary.New()
-	request.SummaryUpdates.Apply(summary)
+	request.Summary.Updates.Apply(summary)
 	summaryMap := summary.ToNestedMaps()
 	assert.Equal(t, map[string]any{"loss": 1.23, "_step": int64(0)}, summaryMap)
 }
@@ -280,7 +280,7 @@ func TestSendHistoryAppliesSteps(t *testing.T) {
 
 	// _step is in the history row, so an incremental summary leaves it out.
 	withoutHistory := runsummary.New()
-	request.SummaryUpdates.ApplyWithoutHistory(withoutHistory)
+	request.Summary.Updates.ApplyWithoutHistory(withoutHistory)
 	assert.True(t, withoutHistory.IsEmpty())
 }
 
