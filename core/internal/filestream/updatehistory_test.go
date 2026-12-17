@@ -1,7 +1,7 @@
 package filestream
 
 import (
-	"math"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch/testfixtures"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/pathtree"
@@ -69,69 +70,18 @@ func TestHistoryUpdateRowFormatParity(t *testing.T) {
 		}
 	}
 
-	require.Equal(t, int64(1<<53+1), jsonl[0]["_step"])
-	assert.Equal(t, jsonl, decodeBatchRows(t, metricsbatch.Build(typed)))
-}
-
-// decodeBatchRows decodes a MetricsBatch into one map per row, spelled as
-// JSONL decodes: an integral float becomes an integer.
-func decodeBatchRows(t *testing.T, batch *filestreamv1.MetricsBatch) []map[string]any {
-	t.Helper()
-	wire, err := proto.Marshal(batch)
+	wire, err := proto.Marshal(metricsbatch.Build(typed))
 	require.NoError(t, err)
-	batch = &filestreamv1.MetricsBatch{}
+	batch := &filestreamv1.MetricsBatch{}
 	require.NoError(t, proto.Unmarshal(wire, batch))
 
-	var next [filestreamv1.MetricsBatch_KIND_JSON + 1]int
-	rows := make([]map[string]any, len(batch.RowEnds))
-	cell := 0
-	for i, end := range batch.RowEnds {
-		set := func(key string, value any) {
-			if rows[i] == nil {
-				rows[i] = map[string]any{}
-			}
-			rows[i][key] = value
-		}
-		if batch.HasSeq[i] {
-			set(batch.SeqKey, batch.Seqs[i])
-		}
-		for ; cell < int(end); cell++ {
-			kind := batch.CellKinds[cell]
-			set(batch.Keys[batch.CellKeys[cell]], decodeBatchCell(t, batch, kind, next[kind]))
-			next[kind]++
-		}
-	}
-	return rows
-}
-
-func decodeBatchCell(
-	t *testing.T,
-	batch *filestreamv1.MetricsBatch,
-	kind filestreamv1.MetricsBatch_Kind,
-	n int,
-) any {
-	t.Helper()
-	switch kind {
-	case filestreamv1.MetricsBatch_KIND_FLOAT:
-		if f := batch.Floats[n]; f == math.Trunc(f) && math.Abs(f) < 1<<63 {
-			return int64(f)
-		}
-		return batch.Floats[n]
-	case filestreamv1.MetricsBatch_KIND_INT:
-		return batch.Ints[n]
-	case filestreamv1.MetricsBatch_KIND_BOOL:
-		return batch.Bools[n]
-	case filestreamv1.MetricsBatch_KIND_STRING:
-		return batch.Strings[n]
-	case filestreamv1.MetricsBatch_KIND_JSON:
-		value, err := simplejsonext.UnmarshalString(batch.Jsons[n])
-		require.NoError(t, err)
-		return value
-	case filestreamv1.MetricsBatch_KIND_NULL:
-		return nil
-	default:
-		require.Fail(t, "unexpected cell kind", kind.String())
-		return nil
+	decoded := testfixtures.DecodeBatch(t, batch)
+	require.Len(t, decoded, len(jsonl))
+	require.Equal(t, int64(1<<53+1), jsonl[0]["_step"])
+	for i, row := range rows {
+		assert.True(t, maps.EqualFunc(jsonl[i], decoded[i], func(j any, c testfixtures.Cell) bool {
+			return testfixtures.SameHistoryValue(j, c.Value)
+		}), row.name)
 	}
 }
 
