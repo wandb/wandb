@@ -136,24 +136,31 @@ func TestState_Pop_FullHistory(t *testing.T) {
 }
 
 func TestState_Pop_PartialHistory(t *testing.T) {
-	// Full summaries can still use space beside a partial history.
+	// The full summary fits beside either row, but must wait for the last one.
 	state := &FileStreamState{
 		HistoryLineNum:      7,
 		MaxRequestSizeBytes: len("one") + len("{}"),
 		MaxFileLineSize:     99,
 		UnsentSummary:       "{}",
 	}
-	request := &FileStreamRequest{HistoryLines: []string{"one", "two", "three"}}
+	request := &FileStreamRequest{HistoryLines: []string{"one", "two"}}
 
 	json, hasMore := pop(t, state, request)
 
 	assert.True(t, hasMore)
 	chunk := json.Files[HistoryFileName]
 	assert.Equal(t, []string{"one"}, chunk.Content)
-	assert.Equal(t, []string{"{}"}, json.Files[SummaryFileName].Content)
+	assert.NotContains(t, json.Files, SummaryFileName)
 	assert.Equal(t, 7, chunk.Offset)
-	assert.Equal(t, []string{"two", "three"}, request.HistoryLines)
+	assert.Equal(t, []string{"two"}, request.HistoryLines)
 	assert.Equal(t, 8, state.HistoryLineNum)
+
+	json, hasMore = pop(t, state, request)
+
+	assert.False(t, hasMore)
+	assert.Equal(t, []string{"two"}, json.Files[HistoryFileName].Content)
+	assert.Equal(t, []string{"{}"}, json.Files[SummaryFileName].Content)
+	assert.False(t, json.SummaryDelta)
 }
 
 func TestState_Pop_FullEvents(t *testing.T) {
