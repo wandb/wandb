@@ -4251,8 +4251,10 @@ pub enum ServerFeature {
     /// A filestream 404 without that header then likely came from something in
     /// front of the server, like a load balancer, rather than from the server.
     ResponseOriginHeader = 44,
+    /// Indicates that the server accepts protobuf filestream requests.
+    FilestreamProtoV1 = 45,
     /// Indicates that the server accepts run events over filestream.
-    RunEvents = 45,
+    RunEvents = 46,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4333,6 +4335,7 @@ impl ServerFeature {
             Self::TypedSystemMetrics => "TYPED_SYSTEM_METRICS",
             Self::FilestreamSummaryDelta => "FILESTREAM_SUMMARY_DELTA",
             Self::ResponseOriginHeader => "RESPONSE_ORIGIN_HEADER",
+            Self::FilestreamProtoV1 => "FILESTREAM_PROTO_V1",
             Self::RunEvents => "RUN_EVENTS",
         }
     }
@@ -4419,6 +4422,7 @@ impl ServerFeature {
             "TYPED_SYSTEM_METRICS" => Some(Self::TypedSystemMetrics),
             "FILESTREAM_SUMMARY_DELTA" => Some(Self::FilestreamSummaryDelta),
             "RESPONSE_ORIGIN_HEADER" => Some(Self::ResponseOriginHeader),
+            "FILESTREAM_PROTO_V1" => Some(Self::FilestreamProtoV1),
             "RUN_EVENTS" => Some(Self::RunEvents),
             _ => None,
         }

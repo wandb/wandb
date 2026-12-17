@@ -187,8 +187,10 @@ const (
 	// A filestream 404 without that header then likely came from something in
 	// front of the server, like a load balancer, rather than from the server.
 	ServerFeature_RESPONSE_ORIGIN_HEADER ServerFeature = 44
+	// Indicates that the server accepts protobuf filestream requests.
+	ServerFeature_FILESTREAM_PROTO_V1 ServerFeature = 45
 	// Indicates that the server accepts run events over filestream.
-	ServerFeature_RUN_EVENTS ServerFeature = 45
+	ServerFeature_RUN_EVENTS ServerFeature = 46
 )
 
 // Enum value maps for ServerFeature.
@@ -238,7 +240,8 @@ var (
 		42: "TYPED_SYSTEM_METRICS",
 		43: "FILESTREAM_SUMMARY_DELTA",
 		44: "RESPONSE_ORIGIN_HEADER",
-		45: "RUN_EVENTS",
+		45: "FILESTREAM_PROTO_V1",
+		46: "RUN_EVENTS",
 	}
 	ServerFeature_value = map[string]int32{
 		"SERVER_FEATURE_UNSPECIFIED":                           0,
@@ -285,7 +288,8 @@ var (
 		"TYPED_SYSTEM_METRICS":                                 42,
 		"FILESTREAM_SUMMARY_DELTA":                             43,
 		"RESPONSE_ORIGIN_HEADER":                               44,
-		"RUN_EVENTS":                                           45,
+		"FILESTREAM_PROTO_V1":                                  45,
+		"RUN_EVENTS":                                           46,
 	}
 )
 
@@ -13411,7 +13415,7 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x10EVENT_LEVEL_INFO\x10\x02\x12\x14\n" +
 	"\x10EVENT_LEVEL_WARN\x10\x03\x12\x15\n" +
 	"\x11EVENT_LEVEL_ERROR\x10\x04\x12\x15\n" +
-	"\x11EVENT_LEVEL_FATAL\x10\x05*\xb0\f\n" +
+	"\x11EVENT_LEVEL_FATAL\x10\x05*\xc9\f\n" +
 	"\rServerFeature\x12\x1e\n" +
 	"\x1aSERVER_FEATURE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fLARGE_FILENAMES\x10\x11\x12\x11\n" +
@@ -13458,9 +13462,10 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"&ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION\x10)\x12\x18\n" +
 	"\x14TYPED_SYSTEM_METRICS\x10*\x12\x1c\n" +
 	"\x18FILESTREAM_SUMMARY_DELTA\x10+\x12\x1a\n" +
-	"\x16RESPONSE_ORIGIN_HEADER\x10,\x12\x0e\n" +
+	"\x16RESPONSE_ORIGIN_HEADER\x10,\x12\x17\n" +
+	"\x13FILESTREAM_PROTO_V1\x10-\x12\x0e\n" +
 	"\n" +
-	"RUN_EVENTS\x10-\"\x04\b\b\x10\bB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
+	"RUN_EVENTS\x10.\"\x04\b\b\x10\bB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
 
 var (
 	file_wandb_proto_wandb_internal_proto_rawDescOnce sync.Once

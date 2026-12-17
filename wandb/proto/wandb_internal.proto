@@ -1835,6 +1835,9 @@ enum ServerFeature {
   // front of the server, like a load balancer, rather than from the server.
   RESPONSE_ORIGIN_HEADER = 44;
 
+  // Indicates that the server accepts protobuf filestream requests.
+  FILESTREAM_PROTO_V1 = 45;
+
   // Indicates that the server accepts run events over filestream.
-  RUN_EVENTS = 45;
+  RUN_EVENTS = 46;
 }

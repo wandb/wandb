@@ -10,7 +10,6 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/nullify"
 	"github.com/wandb/wandb/core/internal/observability"
@@ -71,24 +70,11 @@ type FileStreamState struct {
 	ConsoleLineOffset int
 }
 
-func (s *FileStreamState) merge(request, next *FileStreamRequest) {
-	request.Merge(next)
-	if len(next.typedHistoryRows) == 0 {
-		return
-	}
-	if request.typedHistory == nil {
-		request.typedHistory = metricsbatch.NewHistoryAccumulator(s.MaxRequestSizeBytes)
-	}
-	for _, row := range next.typedHistoryRows {
-		request.typedHistory.Append(row)
-	}
-}
-
 // IsAtSizeLimit returns true if the next chunk of the request could
 // contain more than around maxBytes of data.
 func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
-	approxSize, historyReady := request.typedHistory.SizeHint()
-	if historyReady {
+	approxSize := request.TypedHistory.SizeBytes()
+	if approxSize >= s.MaxRequestSizeBytes {
 		return true
 	}
 
@@ -162,7 +148,7 @@ func (s *FileStreamState) Pop(
 	builder := &requestJSONBuilder{}
 	builder.MaxSizeBytes = s.MaxRequestSizeBytes
 
-	if request.typedHistory.HasMore() {
+	if request.TypedHistory.HasMore() {
 		s.popTypedHistory(builder, request)
 	} else {
 		s.popHistory(builder, request)
@@ -188,8 +174,8 @@ func (s *FileStreamState) popTypedHistory(
 	builder *requestJSONBuilder,
 	request *FileStreamRequest,
 ) {
-	history := request.typedHistory
-	rows, sizeBytes := history.Pop()
+	history := request.TypedHistory
+	rows, sizeBytes := history.Pop(s.MaxRequestSizeBytes)
 	builder.TypedHistory = &TypedHistoryChunk{
 		Offset: int64(s.HistoryLineNum),
 		Rows:   rows,

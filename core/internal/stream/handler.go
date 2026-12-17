@@ -244,14 +244,23 @@ func (h *Handler) fwdRecord(record *spb.Record, request *runwork.Request) {
 }
 
 //gocyclo:ignore
-func (h *Handler) handleRecord(record *spb.Record, request *runwork.Request) {
+func (h *Handler) handleRecord(
+	record *spb.Record,
+	request *runwork.Request,
+) bool {
 	switch x := record.RecordType.(type) {
+	// Deleted but kept here to avoid the panic in the default case.
+	//
+	// Can likely remove, since the Handler can no longer be used when syncing
+	// and therefore is only gets records produced by the current SDK version.
 	case *spb.Record_Final:
+		return false
 	case *spb.Record_Footer:
+		return false
 	case *spb.Record_NoopLinkArtifact:
-		// The above have been deleted but are kept here to avoid
-		// the panic in the default case.
+		return false
 
+	// No-ops in the Handler.
 	case *spb.Record_Alert:
 	case *spb.Record_Artifact:
 	case *spb.Record_Config:
@@ -265,7 +274,12 @@ func (h *Handler) handleRecord(record *spb.Record, request *runwork.Request) {
 	case *spb.Record_Telemetry:
 	case *spb.Record_UseArtifact:
 	case *spb.Record_Environment:
-	// The above are no-ops in the handler.
+
+	case *spb.Record_Request:
+		h.handleRequest(record, request)
+
+		// Requests are not forwarded, but may generate additional work.
+		return false
 
 	case *spb.Record_Event:
 		if x.Event != nil && x.Event.Anchor == nil && !h.settings.IsSharedMode() {
@@ -277,15 +291,16 @@ func (h *Handler) handleRecord(record *spb.Record, request *runwork.Request) {
 			}
 		}
 	case *spb.Record_Exit:
-		h.handleExit(record, x.Exit, request)
+		// This may reject an Exit record.
+		return h.handleExit(record, x.Exit, request)
+
 	case *spb.Record_Header:
 		h.handleHeader(record)
 	case *spb.Record_Metric:
 		h.handleMetric(x.Metric)
-	case *spb.Record_Request:
-		h.handleRequest(record, request)
 	case *spb.Record_Summary:
 		h.handleSummary(x.Summary)
+
 	case nil:
 		h.logger.CaptureFatalAndPanic(
 			"stream",
@@ -297,6 +312,9 @@ func (h *Handler) handleRecord(record *spb.Record, request *runwork.Request) {
 			fmt.Errorf("handler: handleRecord: unknown record type %T", x),
 		)
 	}
+
+	// By default, forward every record.
+	return true
 }
 
 //gocyclo:ignore
@@ -524,7 +542,6 @@ func (h *Handler) handleHeader(record *spb.Record) {
 		Producer:    versionString,
 		MinConsumer: version.MinServerVersion,
 	}
-	h.fwdRecord(record, nil)
 }
 
 func (h *Handler) handleRequestProbeSystemInfo(record *spb.Record) {
@@ -746,12 +763,12 @@ func (h *Handler) handleExit(
 	record *spb.Record,
 	exit *spb.RunExitRecord,
 	request *runwork.Request,
-) {
+) bool {
 	select {
 	case <-h.receivedExitCh:
-		h.logger.CaptureError("stream", errors.New("handler: already got exit"))
+		h.logger.Warn("handler: already got exit, ignoring subsequent exit")
 		request.WillNotRespond()
-		return
+		return false
 	default:
 	}
 
@@ -772,6 +789,8 @@ func (h *Handler) handleExit(
 	} else {
 		h.flushPartialHistory(true, h.partialHistoryStep+1)
 	}
+
+	return true
 }
 
 func (h *Handler) handleRequestGetSummary(
