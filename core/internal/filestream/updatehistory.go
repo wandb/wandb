@@ -70,8 +70,10 @@ func (u *HistoryUpdate) applyTyped(ctx UpdateContext) {
 		return
 	}
 
+	history := &metricsbatch.Builder{}
+	history.Append(row)
 	ctx.MakeRequest(&FileStreamRequest{
-		typedHistoryRows: []*metricsbatch.Row{row},
+		TypedHistory: history,
 	})
 	ctx.Stats.AddRow(u.Cells)
 }

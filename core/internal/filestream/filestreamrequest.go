@@ -35,8 +35,8 @@ type FileStreamRequest struct {
 	// Each line is a JSON object mapping metric names to values.
 	HistoryLines []string
 
-	typedHistoryRows []*metricsbatch.Row
-	typedHistory     *metricsbatch.HistoryAccumulator
+	// TypedHistory holds prepared history rows to send as a protobuf MetricsBatch.
+	TypedHistory *metricsbatch.Builder
 
 	// Events share one offset. A synced log can switch formats between records.
 	Events []Event
@@ -81,6 +81,12 @@ type FileStreamRequest struct {
 func (r *FileStreamRequest) Merge(next *FileStreamRequest) {
 	r.HistoryLines = append(r.HistoryLines, next.HistoryLines...)
 	r.Events = append(r.Events, next.Events...)
+
+	if r.TypedHistory == nil {
+		r.TypedHistory = next.TypedHistory
+	} else {
+		r.TypedHistory.Merge(next.TypedHistory)
+	}
 
 	if r.SummaryUpdates == nil {
 		r.SummaryUpdates = next.SummaryUpdates
