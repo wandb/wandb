@@ -19,6 +19,8 @@ type SymonRun struct {
 	TreePID    int32
 	CPUPercent float64
 	RSS        uint64
+	file       os.FileInfo
+	progress   *runProgress
 }
 
 // sampleLiveRuns uses the sidecar's process snapshot. Only wandb-core
@@ -30,12 +32,17 @@ func sampleLiveRuns(procs []*spb.ProcessStats) []SymonRun {
 			continue
 		}
 		for _, path := range writableRunFiles(proc.Pid) {
+			info, err := os.Lstat(path)
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
 			// A detached service may have been reparented to init.
 			root := proc.ParentPid
 			if root <= 1 {
 				root = proc.Pid
 			}
 			runs = append(runs, SymonRun{
+				file:    info,
 				Path:    path,
 				Since:   parseRunDirTimestamp(filepath.Base(filepath.Dir(path))),
 				TreePID: root,
@@ -53,11 +60,7 @@ func sampleLiveRuns(procs []*spb.ProcessStats) []SymonRun {
 }
 
 func isRunFile(path string) bool {
-	if !strings.HasSuffix(path, ".wandb") || !strings.HasPrefix(filepath.Base(path), "run-") {
-		return false
-	}
-	info, err := os.Lstat(path)
-	return err == nil && info.Mode().IsRegular()
+	return strings.HasSuffix(path, ".wandb") && strings.HasPrefix(filepath.Base(path), "run-")
 }
 
 func attributeRunCosts(runs []SymonRun, procs []*spb.ProcessStats) {

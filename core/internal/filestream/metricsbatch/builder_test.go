@@ -31,27 +31,23 @@ func TestHistoryFramingOverhead(t *testing.T) {
 	require.Equal(t, historyFramingOverhead, overhead)
 }
 
-func TestHistoryAccumulatorExactFitAndRollover(t *testing.T) {
+func TestBuilderExactFitAndRollover(t *testing.T) {
 	first := historyRow(t, 1, "overlap", "a")
 	second := historyRow(t, 2, "overlap", "b")
 	third := historyRow(t, 3, "new", "c")
 
-	oracle := newBuilder()
-	oracle.append(first)
-	oracle.append(second)
-	batchLimit := oracle.size + historyFramingOverhead
+	oracle := &Builder{}
+	oracle.Append(first, second)
+	batchLimit := oracle.SizeBytes()
 
-	a := NewHistoryAccumulator(batchLimit)
-	empty, charge := a.Pop()
+	b := &Builder{}
+	empty, charge := b.Pop(batchLimit)
 	require.Nil(t, empty)
 	require.Zero(t, charge)
-	a.Append(first)
-	a.Append(second)
-	charge, ready := a.SizeHint()
-	require.Equal(t, batchLimit, charge)
-	require.True(t, ready)
-	a.Append(third)
-	sealedRows, charge := a.Pop()
+	b.Append(first, second)
+	require.Equal(t, batchLimit, b.SizeBytes())
+	b.Append(third)
+	sealedRows, charge := b.Pop(batchLimit)
 	require.NotNil(t, sealedRows)
 	require.Equal(t, batchLimit, charge)
 	sealed := Build(sealedRows)
@@ -60,41 +56,41 @@ func TestHistoryAccumulatorExactFitAndRollover(t *testing.T) {
 	require.Equal(t, []string{"overlap"}, sealed.Keys)
 	require.Equal(t, []string{"a", "b"}, sealed.Strings)
 
-	a.Append(historyRow(t, 4, "new", "d"))
-	remaining := popHistoryBatchForTest(t, a)
+	other := &Builder{}
+	other.Append(historyRow(t, 4, "new", "d"))
+	b.Merge(other)
+	remaining := popHistoryBatchForTest(t, b, batchLimit)
 	require.Equal(t, []int64{3, 4}, remaining.Seqs)
 	require.Equal(t, []string{"new"}, remaining.Keys)
 	require.Equal(t, []uint32{0, 0}, remaining.CellKeys)
-	empty, charge = a.Pop()
+	empty, charge = b.Pop(batchLimit)
 	require.Nil(t, empty)
 	require.Zero(t, charge)
 	require.Equal(t, []int64{1, 2}, sealed.Seqs)
 	require.Equal(t, []string{"a", "b"}, sealed.Strings)
 
-	a = NewHistoryAccumulator(batchLimit - 1)
-	a.Append(first)
-	a.Append(second)
-	require.Equal(t, []int64{1}, popHistoryBatchForTest(t, a).Seqs)
-	require.Equal(t, []int64{2}, popHistoryBatchForTest(t, a).Seqs)
+	b = &Builder{}
+	b.Append(first, second)
+	require.Equal(t, []int64{1}, popHistoryBatchForTest(t, b, batchLimit-1).Seqs)
+	require.Equal(t, []int64{2}, popHistoryBatchForTest(t, b, batchLimit-1).Seqs)
 }
 
-func TestHistoryAccumulatorOversizedSingleton(t *testing.T) {
+func TestBuilderOversizedSingleton(t *testing.T) {
 	const batchLimit = 1024
-	a := NewHistoryAccumulator(batchLimit)
-	a.Append(&Row{})
-	a.Append(historyRow(t, 1, "wide", strings.Repeat("x", batchLimit)))
-	head := popHistoryBatchForTest(t, a)
+	b := &Builder{}
+	b.Append(&Row{}, historyRow(t, 1, "wide", strings.Repeat("x", batchLimit)))
+	head := popHistoryBatchForTest(t, b, batchLimit)
 	require.Equal(t, []uint32{0}, head.RowEnds)
 	require.Equal(t, []bool{false}, head.HasSeq)
-	oversized := popHistoryBatchForTest(t, a)
+	oversized := popHistoryBatchForTest(t, b, batchLimit)
 	require.Greater(t, proto.Size(oversized), batchLimit)
 	require.Equal(t, []int64{1}, oversized.Seqs)
 	require.Len(t, oversized.Strings[0], batchLimit)
-	a.Append(historyRow(t, 2, "small", "tail"))
-	tail := popHistoryBatchForTest(t, a)
+	b.Append(historyRow(t, 2, "small", "tail"))
+	tail := popHistoryBatchForTest(t, b, batchLimit)
 	require.Equal(t, []int64{2}, tail.Seqs)
 	require.Equal(t, []string{"tail"}, tail.Strings)
-	empty, charge := a.Pop()
+	empty, charge := b.Pop(batchLimit)
 	require.Nil(t, empty)
 	require.Zero(t, charge)
 }
@@ -109,9 +105,13 @@ func historyRow(t *testing.T, step int64, key, value string) *Row {
 	return row
 }
 
-func popHistoryBatchForTest(t *testing.T, a *HistoryAccumulator) *filestreamv1.MetricsBatch {
+func popHistoryBatchForTest(
+	t *testing.T,
+	b *Builder,
+	maxBytes int,
+) *filestreamv1.MetricsBatch {
 	t.Helper()
-	rows, charge := a.Pop()
+	rows, charge := b.Pop(maxBytes)
 	require.NotNil(t, rows)
 	batch := Build(rows)
 	checkHistoryBatchForTest(t, batch, charge)

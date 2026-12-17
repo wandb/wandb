@@ -712,9 +712,6 @@ func (s *Sender) finishRunSync(
 		s.fileTransferManager.Close()
 	}
 
-	// Report the run's telemetry metrics.
-	s.stats.RecordRun(context.Background())
-
 	// Mark the run finished, after the FileStream has started.
 	s.fileStreamStart.Wait()
 	if s.fileStream != nil {
@@ -725,6 +722,7 @@ func (s *Sender) finishRunSync(
 		}
 	}
 	s.stats.RecordFinish(context.Background())
+	s.stats.RecordRun(context.Background())
 
 	// Indicate that `run.finish()` is done.
 	//

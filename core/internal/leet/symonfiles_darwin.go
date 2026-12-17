@@ -72,3 +72,5 @@ func writableRunFiles(pid int32) []string {
 	}
 	return paths
 }
+
+const runReadFlags = unix.O_NONBLOCK | unix.O_NOFOLLOW

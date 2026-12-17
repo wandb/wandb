@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -34,21 +35,17 @@ func (fs *fileStream) startProcessingUpdates(
 
 		fs.logger.Debug("filestream: open", "path", fs.path)
 
+		ctx := UpdateContext{
+			MakeRequest: func(req *FileStreamRequest) { requests <- req },
+			Settings:    fs.settings,
+			Logger:      fs.logger,
+			Printer:     fs.printer,
+			Stats:       fs.stats,
+		}
 		for update := range updates {
-			err := update.Apply(UpdateContext{
-				MakeRequest: func(req *FileStreamRequest) {
-					requests <- req
-				},
-
-				Settings: fs.settings,
-				UseProto: fs.useProto,
-
-				Logger:  fs.logger,
-				Printer: fs.printer,
-				Stats:   fs.stats,
-			})
-
-			if err != nil {
+			ctx.typedHistory = fs.typedHistoryEnabled()
+			ctx.UseProto = fs.typedSystemMetricsEnabled()
+			if err := update.Apply(ctx); err != nil {
 				fs.logFatalAndStopWorking(err)
 				break
 			}
@@ -62,24 +59,21 @@ func (fs *fileStream) startProcessingUpdates(
 	return requests
 }
 
-// fetchInitialState returns the state for starting to transmit.
-//
-// It asks the backend whether to send incremental summaries.
+// fetchInitialState negotiates filestream features and returns the initial transmit state.
 func (fs *fileStream) fetchInitialState(
 	entity string,
 	project string,
 	initialOffsets FileStreamOffsetMap,
 ) *FileStreamState {
+	ctx, cancel := context.WithTimeout(fs.beforeRunEndCtx, startupQueryTimeout)
+	defer cancel()
+
 	state := &FileStreamState{
-		MaxRequestSizeBytes: max(
-			int(fs.settings.GetFileStreamMaxBytes()),
-			defaultMaxRequestSizeBytes,
-		),
+		MaxRequestSizeBytes: fs.requestSizeLimit(),
 		MaxFileLineSize: max(
 			int(fs.settings.GetFileStreamMaxLineBytes()),
 			defaultMaxFileLineBytes,
 		),
-		IncrementalSummaries: fs.acceptsSummaryDelta(entity, project),
 	}
 
 	if initialOffsets != nil {
@@ -89,6 +83,16 @@ func (fs *fileStream) fetchInitialState(
 		state.ConsoleLineOffset = initialOffsets[OutputChunk]
 	}
 
+	if fs.featureProvider.Load(ctx) {
+		fs.typedHistoryNegotiated = fs.settings.IsFileStreamHistoryProtoV1() &&
+			fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_PROTO_V1)
+		fs.typedSystemMetricsNegotiated = fs.featureProvider.Enabled(
+			ctx,
+			spb.ServerFeature_TYPED_SYSTEM_METRICS,
+		)
+		state.IncrementalSummaries = fs.acceptsSummaryDelta(ctx, entity, project)
+	}
+
 	return state
 }
 
@@ -96,14 +100,7 @@ func (fs *fileStream) fetchInitialState(
 // summaries for the project.
 //
 // Returns false if this cannot be determined.
-func (fs *fileStream) acceptsSummaryDelta(entity, project string) bool {
-	// Uploads wait for the answer, so don't let retries hold them up.
-	ctx, cancel := context.WithTimeout(
-		fs.beforeRunEndCtx,
-		summaryDeltaQueryTimeout,
-	)
-	defer cancel()
-
+func (fs *fileStream) acceptsSummaryDelta(ctx context.Context, entity, project string) bool {
 	if !fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_SUMMARY_DELTA) {
 		return false
 	}
@@ -176,6 +173,13 @@ func (fs *fileStream) startProcessingFeedback(
 	}()
 }
 
+func (fs *fileStream) requestSizeLimit() int {
+	if fs.maxRequestSizeBytes > 0 {
+		return fs.maxRequestSizeBytes
+	}
+	return defaultMaxRequestSizeBytes
+}
+
 func (fs *fileStream) send(
 	data *FileStreamRequestJSON,
 	feedbackChan chan<- map[string]any,
@@ -185,6 +189,53 @@ func (fs *fileStream) send(
 		return fmt.Errorf("filestream: can't send because I am dead")
 	}
 
+	// The update goroutine may have prepared typed rows before the rejection.
+	if fs.protoRejected.Load() && data.hasTypedData() {
+		return fs.sendDowngraded(data, feedbackChan)
+	}
+
+	downgraded, err := fs.sendOnce(data, feedbackChan)
+	if downgraded {
+		return fs.sendDowngraded(data, feedbackChan)
+	}
+	return err
+}
+
+func (fs *fileStream) sendDowngraded(
+	data *FileStreamRequestJSON,
+	feedbackChan chan<- map[string]any,
+) error {
+	return fs.forEachDowngradedJSONL(
+		data,
+		func(req *FileStreamRequestJSON) error {
+			if fs.isDead() {
+				return fmt.Errorf("filestream: can't send because I am dead")
+			}
+			_, err := fs.sendOnce(req, feedbackChan)
+			return err
+		},
+	)
+}
+
+func (fs *fileStream) downgradeToJSONL(ctx context.Context, statusCode int) {
+	fs.protoRejected.Store(true)
+	fs.stats.SetWireEncoding(filestreamstats.WireEncodingJSONL)
+	fs.stats.RecordDowngrade(ctx, statusCode)
+	fs.logger.Warn(
+		"filestream: server rejected protobuf request, downgrading to JSONL",
+		"status", statusCode,
+	)
+}
+
+// sendOnce sends data once using the current wire encoding.
+//
+// It returns true (with a nil error) when a protobuf upload was rejected with
+// HTTP 400, 415, or 413 (with typed data) and the stream was downgraded to
+// JSONL, signaling the caller to resend data as JSONL.
+func (fs *fileStream) sendOnce(
+	data *FileStreamRequestJSON,
+	feedbackChan chan<- map[string]any,
+) (bool, error) {
 	op := fs.trackUploadOperation(data)
 	defer op.Finish()
 	ctx := fs.requestContext(op)
@@ -192,7 +243,7 @@ func (fs *fileStream) send(
 	var report filestreamstats.RequestReport
 	req, err := fs.prepareRequest(ctx, data, &report)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	isHeartbeat := data.IsHeartbeat()
@@ -207,21 +258,22 @@ func (fs *fileStream) send(
 
 	resp, err := fs.apiClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("filestream: failed to send: %v", err)
+		return false, fmt.Errorf("filestream: failed to send: %v", err)
 	}
-	defer resp.Body.Close()
+
+	if req.Header.Get("Content-Type") == protoContentType &&
+		(resp.StatusCode == http.StatusBadRequest ||
+			resp.StatusCode == http.StatusUnsupportedMediaType ||
+			(resp.StatusCode == http.StatusRequestEntityTooLarge && data.hasTypedData())) {
+		_ = resp.Body.Close()
+		fs.downgradeToJSONL(ctx, resp.StatusCode)
+		return true, nil
+	}
 
 	if resp.StatusCode < 200 || resp.StatusCode > 300 {
 		// If we reach here, that means all retries were exhausted. This could
 		// mean, for instance, that the user's internet connection broke.
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-
-		return fmt.Errorf(
-			"filestream: failed to upload: %v url=%v: %s",
-			resp.Status,
-			req.URL,
-			string(body),
-		)
+		return false, uploadResponseError(resp, req.URL)
 	}
 	report.Result = filestreamstats.RequestResultOK
 
@@ -233,19 +285,37 @@ func (fs *fileStream) send(
 
 	fs.recordSuccessOrigin(resp)
 
+	fs.receiveFeedback(resp.Body, feedbackChan)
+	return false, nil
+}
+
+func uploadResponseError(resp *http.Response, requestURL *url.URL) error {
+	defer resp.Body.Close()
+	details, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+	return fmt.Errorf(
+		"filestream: failed to upload: %v url=%v: %s",
+		resp.Status,
+		requestURL,
+		details,
+	)
+}
+
+func (fs *fileStream) receiveFeedback(
+	body io.ReadCloser,
+	feedbackChan chan<- map[string]any,
+) {
+	defer body.Close()
 	var res map[string]any
-	err = json.NewDecoder(resp.Body).Decode(&res)
-	if err != nil {
+	if err := json.NewDecoder(body).Decode(&res); err != nil {
 		// We don't fail (and stop uploading) if we can't parse the response,
 		// as the responses are mostly informational.
 		fs.logger.CaptureError("filestream",
 			fmt.Errorf("filestream: json decode error: %v", err))
-	} else {
-		fs.logger.Debug("filestream: post response", "response", res)
-		feedbackChan <- res
+		return
 	}
 
-	return nil
+	fs.logger.Debug("filestream: post response", "response", res)
+	feedbackChan <- res
 }
 
 // requestContext returns the context for a filestream request tracked by op.
@@ -297,8 +367,8 @@ func (fs *fileStream) shouldRetryUnmarked404s(ctx context.Context) bool {
 	)
 }
 
-// defaultFeatureLookupTimeout bounds feature queries for typed system metrics
-// and unmarked 404 retries.
+// defaultFeatureLookupTimeout bounds the server feature lookup for unmarked
+// 404 retries.
 //
 // Without it, a GraphQL failure that the GraphQL client retries, like a 503,
 // could hold the request through the whole GraphQL retry sequence: about 16
@@ -399,13 +469,6 @@ func (fs *fileStream) prepareRequest(
 	if err != nil {
 		return nil, err
 	}
-	if contentType == protoContentType {
-		report.WireEncoding = filestreamstats.WireEncodingProtoV1
-	} else {
-		report.WireEncoding = filestreamstats.WireEncodingJSONL
-		fs.logger.Debug("filestream: post request", "request", string(body))
-	}
-
 	useGzip := fs.settings.IsFileStreamGzipEnabled() &&
 		fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_GZIP)
 
@@ -439,16 +502,20 @@ func (fs *fileStream) prepareRequest(
 	report.UncompressedBytes = len(body)
 	report.CompressedBytes = len(requestBody)
 	report.Compressed = useGzip
+	report.WireEncoding = filestreamstats.WireEncodingJSONL
+	if contentType == protoContentType {
+		report.WireEncoding = filestreamstats.WireEncodingProtoV1
+	}
 	return req, nil
 }
 
-// marshalTimed encodes the request body and tracks how long it takes.
+// marshalTimed encodes a request and tracks how long it takes.
 func (fs *fileStream) marshalTimed(
 	data *FileStreamRequestJSON,
-) (body []byte, contentType string, err error) {
+) ([]byte, string, error) {
 	marshalStart := time.Now()
 
-	body, contentType, err = marshalRequest(data)
+	encoded, contentType, err := marshalRequest(data, fs.typedHistoryEnabled())
 	if err != nil {
 		return nil, "", err
 	}
@@ -460,7 +527,7 @@ func (fs *fileStream) marshalTimed(
 		time.Since(marshalStart),
 	)
 
-	return body, contentType, nil
+	return encoded, contentType, nil
 }
 
 // gzipTimed compresses the data and tracks how long it takes.
@@ -496,7 +563,11 @@ func (fs *fileStream) trackUploadOperation(
 ) *wboperation.WandbOperation {
 	parts := make([]string, 0, 3)
 
-	if history, ok := data.Files[HistoryFileName]; ok && len(history.Content) > 0 {
+	if history := data.TypedHistory; history != nil && len(history.Rows) > 0 {
+		parts = append(parts,
+			fmt.Sprintf("history steps %d-%d",
+				history.Offset, history.Offset+int64(len(history.Rows))-1))
+	} else if history, ok := data.Files[HistoryFileName]; ok && len(history.Content) > 0 {
 		parts = append(parts,
 			fmt.Sprintf("history steps %d-%d",
 				history.Offset,
@@ -532,7 +603,11 @@ func (fs *fileStream) logRequestSummary(data *FileStreamRequestJSON) {
 
 	attrs = append(attrs, "total_files", len(data.Files))
 
-	if history, ok := data.Files[HistoryFileName]; ok {
+	if history := data.TypedHistory; history != nil {
+		attrs = append(attrs,
+			"history_offset", history.Offset,
+			"history_lines", len(history.Rows))
+	} else if history, ok := data.Files[HistoryFileName]; ok {
 		attrs = append(attrs,
 			"history_offset", history.Offset,
 			"history_lines", len(history.Content))
