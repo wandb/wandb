@@ -431,173 +431,153 @@ func historyUpdate(step int64, key, value string) *HistoryUpdate {
 	return &HistoryUpdate{Row: rh, Cells: 2}
 }
 
-func TestDowngradeToJSONL(t *testing.T) {
-	cases := []struct {
-		name           string
-		rejectStatus   int
-		firstKind      string // "history", "heartbeat", "events", "queued"
-		wantEvents     bool
-		wantTotalSteps int
-	}{
-		{
-			name:           "415 with history",
-			rejectStatus:   http.StatusUnsupportedMediaType,
-			firstKind:      "history",
-			wantTotalSteps: 3,
-		},
-		{
-			name:           "400 with history",
-			rejectStatus:   http.StatusBadRequest,
-			firstKind:      "history",
-			wantTotalSteps: 3,
-		},
-		{
-			name:           "413 with history",
-			rejectStatus:   http.StatusRequestEntityTooLarge,
-			firstKind:      "history",
-			wantTotalSteps: 3,
-		},
-		{
-			name:           "415 heartbeat before history",
-			rejectStatus:   http.StatusUnsupportedMediaType,
-			firstKind:      "heartbeat",
-			wantTotalSteps: 2,
-		},
-		{
-			name:           "415 events-only before history",
-			rejectStatus:   http.StatusUnsupportedMediaType,
-			firstKind:      "events",
-			wantEvents:     true,
-			wantTotalSteps: 2,
-		},
-		{
-			name:           "queued sealed, open, and channel rows",
-			rejectStatus:   http.StatusUnsupportedMediaType,
-			firstKind:      "queued",
-			wantTotalSteps: 8,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			firstProtoSeen := make(chan struct{})
-			releaseFirstProto := make(chan struct{})
-			var firstOnce sync.Once
-
-			handler := func(w http.ResponseWriter, r *http.Request) {
-				if r.Header.Get("Content-Type") != protoContentType {
-					_, _ = io.WriteString(w, `{}`)
-					return
-				}
-				firstOnce.Do(func() {
-					close(firstProtoSeen)
-					if tc.firstKind == "queued" {
-						<-releaseFirstProto
-					}
-				})
-				w.WriteHeader(tc.rejectStatus)
-				_, _ = io.WriteString(w, "secret-server-response-body")
-			}
-
-			maxBytes := 0
-			if tc.firstKind == "queued" {
-				maxBytes = 160
-			}
-			fs, server, logs, stats := newDowngradeTestStream(t, handler, maxBytes)
+func TestDowngradeToJSONL_StatusCodes(t *testing.T) {
+	for _, status := range []int{
+		http.StatusUnsupportedMediaType,
+		http.StatusBadRequest,
+		http.StatusRequestEntityTooLarge,
+	} {
+		t.Run(fmt.Sprintf("%d", status), func(t *testing.T) {
+			fs, server, logs, stats := newDowngradeTestStream(t, rejectProto(status), 0)
 			const startOffset = 10
 			fs.Start("entity", "project", "run", "", FileStreamOffsetMap{
 				HistoryChunk: startOffset,
 			})
 
-			runDowngradeScenario(
-				t, fs, tc.firstKind, tc.wantTotalSteps,
-				firstProtoSeen, releaseFirstProto,
-			)
+			streamHistorySteps(fs, 0, 3)
 			fs.FinishWithExit(0)
 
-			assertDowngradedRequests(
-				t, server.Requests(), startOffset,
-				tc.wantTotalSteps, tc.wantEvents,
-			)
-			assert.Equal(t, filestreamstats.WireEncodingJSONL, stats.WireEncoding())
-
-			logOutput := logs.String()
-			assert.Equal(t, 1, strings.Count(logOutput, "downgrading to JSONL"))
-			assert.Contains(t, logOutput, fmt.Sprintf(`"status":%d`, tc.rejectStatus))
-			assert.NotContains(t, logOutput, "secret-server-response-body")
-			assert.NotContains(t, logOutput, "private-metric-key")
+			assertDowngraded(t, server.Requests(), logs, stats, startOffset, status, 3)
 		})
 	}
 }
 
-func runDowngradeScenario(
-	t *testing.T,
-	fs *fileStream,
-	kind string,
-	totalSteps int,
-	firstProtoSeen <-chan struct{},
-	releaseFirstProto chan<- struct{},
-) {
-	t.Helper()
-	switch kind {
-	case "history":
-		streamHistoryRange(fs, 0, totalSteps, "")
-	case "heartbeat":
-		feedback := make(chan map[string]any, 2)
-		require.NoError(t, fs.send(&FileStreamRequestJSON{}, feedback))
-		streamHistoryRange(fs, 0, totalSteps, "")
-	case "events":
-		fs.StreamUpdate(&StatsUpdate{
-			StartTime: time.Unix(0, 0),
-			Record: &spb.StatsRecord{
-				Timestamp: timestamppb.New(time.Unix(1, 0)),
-				Item:      []*spb.StatsItem{{Key: "cpu", ValueJson: "42"}},
-			},
-		})
-		<-firstProtoSeen
-		streamHistoryRange(fs, 0, totalSteps, "")
-	case "queued":
-		// First batch enters send() and blocks until we queue sealed,
-		// open, and channel rows behind it.
-		fs.StreamUpdate(historyUpdate(0, "private-metric-key", strings.Repeat("a", 80)))
-		<-firstProtoSeen
-		streamHistoryRange(fs, 1, totalSteps-2, strings.Repeat("b", 80))
-		close(releaseFirstProto)
-		streamHistoryRange(fs, totalSteps-2, totalSteps, "")
-	}
+func TestDowngradeToJSONL_HeartbeatBeforeHistory(t *testing.T) {
+	fs, server, logs, stats := newDowngradeTestStream(
+		t, rejectProto(http.StatusUnsupportedMediaType), 0,
+	)
+	const startOffset = 10
+	fs.Start("entity", "project", "run", "", FileStreamOffsetMap{
+		HistoryChunk: startOffset,
+	})
+
+	feedback := make(chan map[string]any, 2)
+	require.NoError(t, fs.send(&FileStreamRequestJSON{}, feedback))
+	streamHistorySteps(fs, 0, 2)
+	fs.FinishWithExit(0)
+
+	assertDowngraded(
+		t, server.Requests(), logs, stats,
+		startOffset, http.StatusUnsupportedMediaType, 2,
+	)
 }
 
-func streamHistoryRange(fs *fileStream, from, to int, fixedVal string) {
-	for i := from; i < to; i++ {
-		val := fixedVal
-		if val == "" {
-			val = fmt.Sprintf("v%d", i)
+func TestDowngradeToJSONL_EventsBeforeHistory(t *testing.T) {
+	firstProtoSeen := make(chan struct{})
+	var once sync.Once
+	reject := rejectProto(http.StatusUnsupportedMediaType)
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") == protoContentType {
+			once.Do(func() { close(firstProtoSeen) })
 		}
-		fs.StreamUpdate(historyUpdate(int64(i), "private-metric-key", val))
+		reject(w, r)
+	}
+
+	fs, server, logs, stats := newDowngradeTestStream(t, handler, 0)
+	const startOffset = 10
+	fs.Start("entity", "project", "run", "", FileStreamOffsetMap{
+		HistoryChunk: startOffset,
+	})
+
+	fs.StreamUpdate(&StatsUpdate{
+		StartTime: time.Unix(0, 0),
+		Record: &spb.StatsRecord{
+			Timestamp: timestamppb.New(time.Unix(1, 0)),
+			Item:      []*spb.StatsItem{{Key: "cpu", ValueJson: "42"}},
+		},
+	})
+	<-firstProtoSeen
+	streamHistorySteps(fs, 0, 2)
+	fs.FinishWithExit(0)
+
+	bodies := assertDowngraded(
+		t, server.Requests(), logs, stats,
+		startOffset, http.StatusUnsupportedMediaType, 2,
+	)
+	sawEvents := false
+	for _, body := range bodies {
+		if events, ok := body.Files[EventsFileName]; ok && len(events.Content) > 0 {
+			sawEvents = true
+		}
+	}
+	assert.True(t, sawEvents)
+}
+
+func TestDowngradeToJSONL_QueuedRows(t *testing.T) {
+	firstProtoSeen := make(chan struct{})
+	releaseFirstProto := make(chan struct{})
+	var once sync.Once
+	reject := rejectProto(http.StatusUnsupportedMediaType)
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") == protoContentType {
+			once.Do(func() {
+				close(firstProtoSeen)
+				<-releaseFirstProto
+			})
+		}
+		reject(w, r)
+	}
+
+	fs, server, logs, stats := newDowngradeTestStream(t, handler, 160)
+	const startOffset = 10
+	fs.Start("entity", "project", "run", "", FileStreamOffsetMap{
+		HistoryChunk: startOffset,
+	})
+
+	// First batch enters send() and blocks until we queue sealed,
+	// open, and channel rows behind it.
+	fs.StreamUpdate(historyUpdate(0, "private-metric-key", strings.Repeat("a", 80)))
+	<-firstProtoSeen
+	for i := int64(1); i < 6; i++ {
+		fs.StreamUpdate(historyUpdate(i, "private-metric-key", strings.Repeat("b", 80)))
+	}
+	close(releaseFirstProto)
+	streamHistorySteps(fs, 6, 8)
+	fs.FinishWithExit(0)
+
+	assertDowngraded(
+		t, server.Requests(), logs, stats,
+		startOffset, http.StatusUnsupportedMediaType, 8,
+	)
+}
+
+func streamHistorySteps(fs *fileStream, from, to int) {
+	for i := from; i < to; i++ {
+		fs.StreamUpdate(historyUpdate(int64(i), "private-metric-key", fmt.Sprintf("v%d", i)))
 	}
 }
 
-func assertDowngradedRequests(
+func assertDowngraded(
 	t *testing.T,
 	reqs []apitest.RequestCopy,
+	logs *bytes.Buffer,
+	stats *filestreamstats.Stats,
 	startOffset int,
+	wantStatus int,
 	wantTotalSteps int,
-	wantEvents bool,
-) {
+) []FileStreamRequestJSON {
 	t.Helper()
 	require.NotEmpty(t, reqs)
 	assert.Equal(t, protoContentType, reqs[0].Header.Get("Content-Type"))
 
+	var bodies []FileStreamRequestJSON
 	var gotSteps []int64
 	nextOffset := startOffset
-	sawEvents := false
 	for _, req := range reqs[1:] {
 		assert.Equal(t, "application/json", req.Header.Get("Content-Type"))
 		var body FileStreamRequestJSON
 		require.NoError(t, json.Unmarshal(req.Body, &body))
-		if events, ok := body.Files[EventsFileName]; ok && len(events.Content) > 0 {
-			sawEvents = true
-		}
+		bodies = append(bodies, body)
 		if hist, ok := body.Files[HistoryFileName]; ok {
 			assert.Equal(t, nextOffset, hist.Offset)
 			nextOffset += len(hist.Content)
@@ -610,7 +590,15 @@ func assertDowngradedRequests(
 		wantSteps[i] = int64(i)
 	}
 	assert.Equal(t, wantSteps, gotSteps)
-	assert.Equal(t, wantEvents, sawEvents)
+	assert.Equal(t, filestreamstats.WireEncodingJSONL, stats.WireEncoding())
+
+	logOutput := logs.String()
+	assert.Equal(t, 1, strings.Count(logOutput, "downgrading to JSONL"))
+	assert.Contains(t, logOutput, fmt.Sprintf(`"status":%d`, wantStatus))
+	assert.NotContains(t, logOutput, "secret-server-response-body")
+	assert.NotContains(t, logOutput, "private-metric-key")
+
+	return bodies
 }
 
 func extractSteps(t *testing.T, lines []string) []int64 {
@@ -636,6 +624,7 @@ func rejectProto(status int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Content-Type") == protoContentType {
 			w.WriteHeader(status)
+			_, _ = io.WriteString(w, "secret-server-response-body")
 			return
 		}
 		_, _ = io.WriteString(w, "{}")
