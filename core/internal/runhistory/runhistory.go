@@ -25,12 +25,12 @@ func New() *RunHistory {
 // This serializes to an extension of JSON that supports +-Infinity
 // and NaN numbers.
 func (rh *RunHistory) ToExtendedJSON() ([]byte, error) {
-	return simplejsonext.Marshal(rh.ToNestedMaps())
+	return simplejsonext.Marshal(pathtree.ToNestedMaps(rh.metrics.Iter()))
 }
 
-// ToNestedMaps returns the run's metrics as a map of maps.
-func (rh *RunHistory) ToNestedMaps() map[string]any {
-	return pathtree.ToNestedMaps(rh.metrics.Iter())
+// Tree returns the run's metrics as a PathTree iterator.
+func (rh *RunHistory) Tree() pathtree.Iter[any] {
+	return rh.metrics.Iter()
 }
 
 // ToRecords returns the history as a slice of records.
