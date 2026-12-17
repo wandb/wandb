@@ -23,12 +23,12 @@ func TestPublish_AddsTypedSample(t *testing.T) {
 		sm := (&SystemMonitorFactory{
 			Logger: observabilitytest.NewTestLogger(t),
 			Settings: settings.From(&spb.Settings{
-				XDisableStats: wrapperspb.Bool(true),
-				XStatsTyped:   wrapperspb.Bool(typed),
+				XStatsTyped: wrapperspb.Bool(typed),
 			}),
 			SymonResourceManager: NewSymonResourceManager(false),
 			WriterID:             "writer-1",
 		}).New(work)
+		t.Cleanup(sm.Finish)
 
 		sm.publish(context.Background(), &spb.SubscribeResponse{
 			Sample: &spb.SystemMetricsSample{Host: &spb.HostMetrics{
@@ -46,6 +46,18 @@ func TestPublish_AddsTypedSample(t *testing.T) {
 			assert.Equal(t, "writer-1", stats.GetSample().GetWriter().GetId())
 			assert.EqualValues(t, 7,
 				stats.GetSample().GetHost().GetNetwork().GetSentBytes())
+			assert.EqualValues(t, 1, stats.GetSample().GetSequence())
+
+			// Two dropped samples leave a gap of two in the sequence.
+			sm.publish(context.Background(), &spb.SubscribeResponse{
+				Sample: &spb.SystemMetricsSample{
+					DroppedSamples: 2,
+					Host:           &spb.HostMetrics{UptimeS: proto.Float64(1)},
+				},
+			})
+			records = work.AllRecords()
+			require.Len(t, records, 2)
+			assert.EqualValues(t, 4, records[1].GetStats().GetSample().GetSequence())
 		} else {
 			assert.Nil(t, stats.GetSample())
 		}

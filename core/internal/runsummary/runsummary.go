@@ -3,6 +3,8 @@ package runsummary
 import (
 	"errors"
 
+	"github.com/wandb/simplejsonext"
+
 	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/runhistory"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
@@ -38,86 +40,33 @@ func (rs *RunSummary) Remove(path pathtree.TreePath) {
 
 // UpdateSummaries updates metric summaries based on their new values
 // and returns the updates made.
-//
-// The list of updates may be non-empty even on error. An error state
-// may leave the run summary partially updated.
 func (rs *RunSummary) UpdateSummaries(
 	history *runhistory.RunHistory,
-) ([]*spb.SummaryItem, error) {
-	var updates []*spb.SummaryItem
-	var errs []error
+) *Updates {
+	updates := NoUpdates()
 
 	history.ForEach(
 		func(path pathtree.TreePath, value float64) bool {
-			update, err := rs.updateFromHistory(path, func(ms *metricSummary) {
-				ms.UpdateFloat(value)
-			})
-
-			if err != nil {
-				errs = append(errs, err)
-			}
-			if update != nil {
-				updates = append(updates, update)
-			}
-
+			summary := rs.getOrMakeSummary(path)
+			summary.UpdateFloat(value)
+			summary.SetIn(updates, path)
 			return true
 		},
 		func(path pathtree.TreePath, value int64) bool {
-			update, err := rs.updateFromHistory(path, func(ms *metricSummary) {
-				ms.UpdateInt(value)
-			})
-
-			if err != nil {
-				errs = append(errs, err)
-			}
-			if update != nil {
-				updates = append(updates, update)
-			}
-
+			summary := rs.getOrMakeSummary(path)
+			summary.UpdateInt(value)
+			summary.SetIn(updates, path)
 			return true
 		},
 		func(path pathtree.TreePath, value any) bool {
-			update, err := rs.updateFromHistory(path, func(ms *metricSummary) {
-				ms.UpdateOther(value)
-			})
-
-			if err != nil {
-				errs = append(errs, err)
-			}
-			if update != nil {
-				updates = append(updates, update)
-			}
-
+			summary := rs.getOrMakeSummary(path)
+			summary.UpdateOther(value)
+			summary.SetIn(updates, path)
 			return true
 		},
 	)
 
-	return updates, errors.Join(errs...)
-}
-
-func (rs *RunSummary) updateFromHistory(
-	path pathtree.TreePath,
-	update func(*metricSummary),
-) (*spb.SummaryItem, error) {
-	summary := rs.getOrMakeSummary(path)
-
-	update(summary)
-	json, err := summary.ToExtendedJSON()
-
-	switch {
-	case err != nil:
-		return nil, err
-
-	case json != "":
-		return &spb.SummaryItem{
-			NestedKey:         path.Labels(),
-			ValueJson:         json,
-			LatestFromHistory: summary.track.IsEmpty(),
-		}, nil
-
-	default:
-		return nil, nil
-	}
+	return updates
 }
 
 // ConfigureMetric sets the values to track for a metric.
@@ -139,62 +88,52 @@ func (rs *RunSummary) ToRecords() ([]*spb.SummaryItem, error) {
 	var records []*spb.SummaryItem
 	var errs []error
 
-	rs.summaries.ForEachLeaf(
-		func(path pathtree.TreePath, summary *metricSummary) bool {
-			encoded, err := summary.ToExtendedJSON()
+	for path, summary := range pathtree.Leaves(rs.summaries.Iter()) {
+		encoded, err := summary.ToExtendedJSON()
 
-			if err != nil {
-				errs = append(errs, err)
-				return true
-			}
-			if encoded == "" {
-				return true
-			}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if encoded == "" {
+			continue
+		}
 
-			item := &spb.SummaryItem{ValueJson: encoded}
-			if path.Len() == 1 {
-				item.Key = path.End()
-			} else {
-				item.NestedKey = path.Labels()
-			}
-			records = append(records, item)
-
-			return true
-		})
+		item := &spb.SummaryItem{ValueJson: encoded}
+		if path.Len() == 1 {
+			item.Key = path.End()
+		} else {
+			item.NestedKey = path.Labels()
+		}
+		records = append(records, item)
+	}
 
 	return records, errors.Join(errs...)
 }
 
-func (rs *RunSummary) toSummaryTree() *pathtree.PathTree[any] {
-	jsonTree := pathtree.New[any]()
-
-	rs.summaries.ForEachLeaf(
-		func(path pathtree.TreePath, summary *metricSummary) bool {
-			if jsonSummary := summary.ToMarshallableValue(); jsonSummary != nil {
-				jsonTree.Set(path, jsonSummary)
-			}
-
-			return true
+func (rs *RunSummary) marshaledTree() pathtree.Iter[any] {
+	return pathtree.FilterMap(rs.summaries.Iter(),
+		func(summary *metricSummary) (any, bool) {
+			jsonSummary := summary.ToMarshallableValue()
+			return jsonSummary, jsonSummary != nil
 		})
-
-	return jsonTree
 }
 
 // ToNestedMaps returns a nested-map representation of the summary.
 //
 // All values are JSON-marshallable types.
 func (rs *RunSummary) ToNestedMaps() map[string]any {
-	return rs.toSummaryTree().CloneTree()
+	return pathtree.ToNestedMaps(rs.marshaledTree())
 }
 
 // IsEmpty returns whether no metric has a summary.
 func (rs *RunSummary) IsEmpty() bool {
-	return rs.toSummaryTree().IsEmpty()
+	return pathtree.IsEmpty(rs.marshaledTree())
 }
 
 // Serializes the object to send to the backend.
 func (rs *RunSummary) Serialize() ([]byte, error) {
-	return rs.toSummaryTree().ToExtendedJSON()
+	return simplejsonext.Marshal(rs.ToNestedMaps())
 }
 
 func (rs *RunSummary) getOrMakeSummary(path pathtree.TreePath) *metricSummary {

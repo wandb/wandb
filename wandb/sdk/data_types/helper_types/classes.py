@@ -145,7 +145,7 @@ class _ClassesIdType(_dtypes.Type):
             == "classes-file"
         ):
             if artifact is not None:
-                classes_obj = artifact.get(
+                classes_obj = artifact._get_non_model(
                     json_dict.get("params", {}).get("classes_obj", {}).get("path")
                 )
                 assert classes_obj is None or isinstance(classes_obj, Classes)

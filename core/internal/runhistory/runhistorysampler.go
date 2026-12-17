@@ -3,7 +3,6 @@ package runhistory
 import (
 	"math/rand/v2"
 
-	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/sampler"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -25,25 +24,21 @@ func NewRunHistorySampler() *RunHistorySampler {
 //
 // This must be called on history rows in order.
 func (s *RunHistorySampler) SampleNext(history *RunHistory) {
-	// TODO: Support sampling nested metrics.
-	history.ForEachNumber(
-		func(path pathtree.TreePath, value float64) bool {
-			if path.Len() != 1 {
-				return true
-			}
+	for path, value := range history.Numbers() {
+		// TODO: Support sampling nested metrics.
+		if path.Len() != 1 {
+			continue
+		}
 
-			key := path.Labels()[0]
+		key := path.Labels()[0]
 
-			sample, ok := s.samples[key]
-			if !ok {
-				sample = sampler.NewReservoirSampler[float32](s.rand, 48)
-				s.samples[key] = sample
-			}
-			sample.Add(float32(value))
-
-			return true
-		},
-	)
+		sample, ok := s.samples[key]
+		if !ok {
+			sample = sampler.NewReservoirSampler[float32](s.rand, 48)
+			s.samples[key] = sample
+		}
+		sample.Add(float32(value))
+	}
 }
 
 // Get returns all the samples.

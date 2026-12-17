@@ -24,14 +24,16 @@ import time
 from collections.abc import Generator, Iterable, Sequence
 from typing import TYPE_CHECKING, Literal
 
-from opentelemetry._logs import SeverityNumber
 from typing_extensions import Any, Protocol
 
 import wandb
 import wandb.env
 from wandb import env, trigger
 from wandb.analytics import TelemetryRecorder, get_telemetry_recorder
-from wandb.analytics.opentelemetry.opentelemetry_proxy import OpenTelemetryProxy
+from wandb.analytics.opentelemetry.opentelemetry_proxy import (
+    OpenTelemetryProxy,
+    SeverityNumber,
+)
 from wandb.errors import Error, UsageError
 from wandb.errors.links import url_registry
 from wandb.errors.util import ProtobufErrorHandler
@@ -1053,6 +1055,16 @@ def _attach(
             "run_id": attach_id,
             "x_start_time": attach_settings.x_start_time.value,
             "mode": attach_settings.mode.value,
+            "x_history_value_encoding_json": (
+                attach_settings.x_history_value_encoding_json.value
+                if attach_settings.HasField("x_history_value_encoding_json")
+                else True
+            ),
+            "x_history_value_encoding_typed": (
+                attach_settings.x_history_value_encoding_typed.value
+                if attach_settings.HasField("x_history_value_encoding_typed")
+                else False
+            ),
         }
     )
 

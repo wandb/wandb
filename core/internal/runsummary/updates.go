@@ -16,19 +16,23 @@ import (
 // A nil value acts like no updates but cannot be mutated with Merge/Set/Remove.
 type Updates struct {
 	// update contains values to add to or change in the summary.
-	//
-	// Leaves in the tree are JSON-encodable values (supporting +-Infinity
-	// and NaN).
-	update *pathtree.PathTree[any]
+	update *pathtree.PathTree[metricValue]
 
 	// remove contains paths to remove from the summary.
 	//
 	// None of the paths appear in 'update'.
 	remove *pathtree.PathTree[struct{}]
+}
 
-	// fromHistory contains the paths in 'update' whose value is the path's
-	// latest history value.
-	fromHistory *pathtree.PathTree[struct{}]
+type metricValue struct {
+	// Value is a value that can be marshaled with simplejsonext.
+	Value any
+
+	// FromHistory is whether Value is simply the metric's latest history value.
+	//
+	// This is false when a metric is set explicitly or when it uses a
+	// special format configured by `define_metric()`.
+	FromHistory bool
 }
 
 // IsEmpty returns whether the Updates instance contains any changes.
@@ -41,9 +45,8 @@ func (u *Updates) IsEmpty() bool {
 // NoUpdates returns a mutable Updates instance that makes no changes.
 func NoUpdates() *Updates {
 	return &Updates{
-		update:      pathtree.New[any](),
-		remove:      pathtree.New[struct{}](),
-		fromHistory: pathtree.New[struct{}](),
+		update: pathtree.New[metricValue](),
+		remove: pathtree.New[struct{}](),
 	}
 }
 
@@ -79,6 +82,39 @@ func FromProto(record *spb.SummaryRecord) (*Updates, error) {
 	return u, errors.Join(errs...)
 }
 
+// ToProto creates a SummaryRecord equivalent to this Updates instance.
+//
+// A partial success if possible if some values cannot be marshaled to JSON.
+func (u *Updates) ToProto() (*spb.SummaryRecord, error) {
+	var errs []error
+	record := &spb.SummaryRecord{}
+
+	for path, value := range pathtree.Leaves(u.update.Iter()) {
+		valueJSON, err := simplejsonext.MarshalToString(value.Value)
+
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %v", toDottedPath(path), err))
+			continue
+		}
+
+		record.Update = append(record.Update,
+			&spb.SummaryItem{
+				NestedKey:         path.Labels(),
+				ValueJson:         valueJSON,
+				LatestFromHistory: value.FromHistory,
+			})
+	}
+
+	for path := range pathtree.Leaves(u.remove.Iter()) {
+		record.Remove = append(record.Remove,
+			&spb.SummaryItem{
+				NestedKey: path.Labels(),
+			})
+	}
+
+	return record, errors.Join(errs...)
+}
+
 // Ignore makes this instance neither remove nor update a path.
 //
 // Returns self for a fluent API.
@@ -89,7 +125,6 @@ func (u *Updates) Ignore(path pathtree.TreePath) *Updates {
 
 	u.update.Remove(path)
 	u.remove.Remove(path)
-	u.fromHistory.Remove(path)
 	return u
 }
 
@@ -98,8 +133,7 @@ func (u *Updates) Ignore(path pathtree.TreePath) *Updates {
 // Returns self for a fluent API.
 func (u *Updates) Set(path pathtree.TreePath, value any) *Updates {
 	u.remove.Remove(path)
-	u.fromHistory.Remove(path)
-	u.update.Set(path, value)
+	u.update.Set(path, metricValue{Value: value, FromHistory: false})
 	return u
 }
 
@@ -108,8 +142,8 @@ func (u *Updates) Set(path pathtree.TreePath, value any) *Updates {
 //
 // Returns self for a fluent API.
 func (u *Updates) SetFromHistory(path pathtree.TreePath, value any) *Updates {
-	u.Set(path, value)
-	u.fromHistory.Set(path, struct{}{})
+	u.remove.Remove(path)
+	u.update.Set(path, metricValue{Value: value, FromHistory: true})
 	return u
 }
 
@@ -119,7 +153,6 @@ func (u *Updates) SetFromHistory(path pathtree.TreePath, value any) *Updates {
 func (u *Updates) Remove(path pathtree.TreePath) *Updates {
 	u.remove.Set(path, struct{}{})
 	u.update.Remove(path)
-	u.fromHistory.Remove(path)
 	return u
 }
 
@@ -131,34 +164,15 @@ func (u *Updates) Merge(newUpdates *Updates) {
 		return
 	}
 
-	newUpdates.update.ForEachLeaf(
-		func(path pathtree.TreePath, value any) bool {
-			u.update.Set(path, value)
-			u.remove.Remove(path)
+	for path, value := range pathtree.Leaves(newUpdates.update.Iter()) {
+		u.update.Set(path, value)
+		u.remove.Remove(path)
+	}
 
-			if newUpdates.isFromHistory(path) {
-				u.fromHistory.Set(path, struct{}{})
-			} else {
-				u.fromHistory.Remove(path)
-			}
-
-			return true
-		})
-
-	newUpdates.remove.ForEachLeaf(
-		func(path pathtree.TreePath, _ struct{}) bool {
-			u.remove.Set(path, struct{}{})
-
-			u.update.Remove(path)
-			u.fromHistory.Remove(path)
-
-			return true
-		})
-}
-
-func (u *Updates) isFromHistory(path pathtree.TreePath) bool {
-	_, ok := u.fromHistory.GetLeaf(path)
-	return ok
+	for path := range pathtree.Leaves(newUpdates.remove.Iter()) {
+		u.remove.Set(path, struct{}{})
+		u.update.Remove(path)
+	}
 }
 
 // Apply modifies the summary with these updates.
@@ -180,21 +194,17 @@ func (u *Updates) apply(rs *RunSummary, withoutHistory bool) {
 		return
 	}
 
-	u.update.ForEachLeaf(
-		func(path pathtree.TreePath, value any) bool {
-			if withoutHistory && u.isFromHistory(path) {
-				rs.Remove(path)
-			} else {
-				rs.Set(path, value)
-			}
-			return true
-		})
-
-	u.remove.ForEachLeaf(
-		func(path pathtree.TreePath, _ struct{}) bool {
+	for path, value := range pathtree.Leaves(u.update.Iter()) {
+		if withoutHistory && value.FromHistory {
 			rs.Remove(path)
-			return true
-		})
+		} else {
+			rs.Set(path, value.Value)
+		}
+	}
+
+	for path := range pathtree.Leaves(u.remove.Iter()) {
+		rs.Remove(path)
+	}
 }
 
 // toDottedPath escapes dots in the path components and concatenates them

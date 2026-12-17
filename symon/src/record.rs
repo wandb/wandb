@@ -1,14 +1,15 @@
 //! Builds the record one client receives from a [`Sample`].
 //!
 //! A sample covers every device and every process. A client sees only the
-//! GPUs it asked for, and the GPUs its process uses have the PROCESS binding.
+//! GPUs it asked for, each with its binding to the client's process: PROCESS
+//! for the GPUs the process uses, and what its job says for the others.
 
-use std::collections::HashSet;
-
+use crate::job::Job;
 use crate::metrics::{self, Field, Readings, Sample};
 use crate::wandb_internal::{AcceleratorType, Binding, SystemMetricsSample};
 
-/// The typed record for a client monitoring the processes in `pids`.
+/// The typed record for a client monitoring the processes in `pids`, which
+/// belong to `job`.
 ///
 /// `scoped` holds the readings specific to this client and `values` its
 /// averages and its counters since their baselines. An empty
@@ -18,9 +19,9 @@ pub fn typed_record(
     scoped: Option<&Readings>,
     values: &[(Field, f64)],
     pids: &[u32],
+    job: &Job,
     gpu_device_ids: &[i32],
 ) -> SystemMetricsSample {
-    let gpus_in_use = gpus_in_use(sample, pids);
     let mut record = sample.record.clone();
     for (field, value) in values {
         field.set(&mut record, *value);
@@ -32,31 +33,28 @@ pub fn typed_record(
         );
         !gpu || gpu_device_ids.is_empty() || gpu_device_ids.contains(&(device.index as i32))
     });
-    // Only NVML lists the processes on a device.
     for device in &mut record.accelerators {
-        if device.source == "nvml" && sample.gpu_pids.contains_key(&device.index) {
-            device.set_binding(if gpus_in_use.contains(&device.index) {
-                Binding::Process
-            } else {
-                Binding::Visible
-            });
+        if device.source == "dcgm" {
+            // DCGM numbers GPUs in the host engine's view.
+            continue;
         }
+        let binding = if device.source == "nvml"
+            && sample
+                .gpu_pids
+                .get(&(device.index, device.uuid.clone()))
+                .is_some_and(|users| users.iter().any(|pid| pids.contains(pid)))
+        {
+            Binding::Process
+        } else {
+            job.binding(device)
+        };
+        device.set_binding(binding);
     }
-    // After the device filter, which does not apply to scoped readings.
+    // Scoped devices bypass the device filter and keep their collector's binding.
     if let Some(readings) = scoped {
         metrics::merge(&mut record, &readings.record);
     }
     record
-}
-
-/// The GPUs any of the processes in `pids` use, by device index.
-fn gpus_in_use(sample: &Sample, pids: &[u32]) -> HashSet<u32> {
-    sample
-        .gpu_pids
-        .iter()
-        .filter(|(_, users)| users.iter().any(|pid| pids.contains(pid)))
-        .map(|(device, _)| *device)
-        .collect()
 }
 
 #[cfg(test)]
@@ -64,6 +62,56 @@ mod tests {
     use super::*;
     use crate::metrics::NvidiaRate;
     use crate::wandb_internal::AcceleratorMetrics;
+
+    #[test]
+    fn binds_gpus_and_preserves_the_nvml_compute_count() {
+        let gpu = |index, source: &str, uuid: &str, process_count| AcceleratorMetrics {
+            r#type: AcceleratorType::NvidiaGpu as i32,
+            index,
+            uuid: uuid.to_string(),
+            source: source.to_string(),
+            process_count,
+            ..Default::default()
+        };
+        let sample = Sample {
+            record: SystemMetricsSample {
+                accelerators: vec![
+                    gpu(0, "nvml", "", None),
+                    gpu(1, "nvml", "GPU-1", Some(1)),
+                    gpu(1, "dcgm", "", None),
+                    AcceleratorMetrics {
+                        r#type: AcceleratorType::AmdGpu as i32,
+                        source: "rocm-smi".to_string(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+            gpu_pids: [
+                ((0, String::new()), vec![42]),
+                ((1, "GPU-1".to_string()), vec![7, 8]),
+            ]
+            .into(),
+            ..Default::default()
+        };
+
+        let record = typed_record(&sample, None, &[], &[42], &Job::default(), &[]);
+
+        let bound: Vec<_> = record
+            .accelerators
+            .iter()
+            .map(|device| (device.uuid.as_str(), device.binding(), device.process_count))
+            .collect();
+        assert_eq!(
+            bound,
+            [
+                ("", Binding::Process, None),
+                ("GPU-1", Binding::Visible, Some(1)),
+                ("", Binding::Unspecified, None),
+                ("", Binding::Visible, None),
+            ]
+        );
+    }
 
     #[test]
     fn typed_record_sets_averages_filters_gpus_and_binds_them() {
@@ -78,7 +126,11 @@ mod tests {
                 accelerators: vec![gpu(0), gpu(1)],
                 ..Default::default()
             },
-            gpu_pids: [(0, vec![42]), (1, vec![7])].into(),
+            gpu_pids: [
+                ((0, String::new()), vec![42]),
+                ((1, String::new()), vec![7]),
+            ]
+            .into(),
             ..Default::default()
         };
         let values = [
@@ -86,13 +138,13 @@ mod tests {
             (Field::Nvidia("nvml", 1, NvidiaRate::SmActive), 0.51),
         ];
 
-        let record = typed_record(&sample, None, &values, &[42], &[0]);
+        let record = typed_record(&sample, None, &values, &[7], &Job::default(), &[0]);
 
         let [device] = record.accelerators.as_slice() else {
             panic!("expected one GPU: {:?}", record.accelerators);
         };
         assert_eq!(device.index, 0);
-        assert_eq!(device.binding(), Binding::Process);
+        assert_eq!(device.binding(), Binding::Visible);
         let Some(crate::wandb_internal::accelerator_metrics::Vendor::Nvidia(nvidia)) =
             &device.vendor
         else {
