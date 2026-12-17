@@ -136,7 +136,7 @@ func (rs *RunSummary) IsEmpty() bool {
 
 // Serializes the object to send to the backend.
 func (rs *RunSummary) Serialize() ([]byte, error) {
-	return simplejsonext.Marshal(pathtree.ToNestedMaps(rs.marshaledTree()))
+	return simplejsonext.Marshal(rs.ToNestedMaps())
 }
 
 func (rs *RunSummary) getOrMakeSummary(path pathtree.TreePath) *metricSummary {
