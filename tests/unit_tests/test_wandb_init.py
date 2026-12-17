@@ -54,6 +54,15 @@ def test_makedirs_raises_oserror__uses_temp_dir(tmp_path, monkeypatch):
     assert run.settings.root_dir == tempfile.gettempdir()
 
 
+def test_init_overrides_run_id_and_resume_from_together():
+    settings = wandb.Settings(run_id="old", resume_from="old?_step=1")
+    with wandb.init(
+        mode="disabled", settings=settings, id="new", resume_from="new?_step=2"
+    ) as run:
+        assert run.id == "new"
+    assert settings.run_id == "old"
+
+
 @pytest.mark.parametrize("resume", ["must", "never", "allow", "auto"])
 def test_offline_resume_valid(resume):
     with wandb.init(
