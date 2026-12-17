@@ -88,28 +88,25 @@ func (rs *RunSummary) ToRecords() ([]*spb.SummaryItem, error) {
 	var records []*spb.SummaryItem
 	var errs []error
 
-	rs.summaries.ForEachLeaf(
-		func(path pathtree.TreePath, summary *metricSummary) bool {
-			encoded, err := summary.ToExtendedJSON()
+	for path, summary := range pathtree.Leaves(rs.summaries.Iter()) {
+		encoded, err := summary.ToExtendedJSON()
 
-			if err != nil {
-				errs = append(errs, err)
-				return true
-			}
-			if encoded == "" {
-				return true
-			}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if encoded == "" {
+			continue
+		}
 
-			item := &spb.SummaryItem{ValueJson: encoded}
-			if path.Len() == 1 {
-				item.Key = path.End()
-			} else {
-				item.NestedKey = path.Labels()
-			}
-			records = append(records, item)
-
-			return true
-		})
+		item := &spb.SummaryItem{ValueJson: encoded}
+		if path.Len() == 1 {
+			item.Key = path.End()
+		} else {
+			item.NestedKey = path.Labels()
+		}
+		records = append(records, item)
+	}
 
 	return records, errors.Join(errs...)
 }

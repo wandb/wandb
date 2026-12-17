@@ -52,9 +52,8 @@ func NewFrom(tree map[string]any) *RunConfig {
 }
 
 func (rc *RunConfig) Serialize(format Format) ([]byte, error) {
-
 	value := make(map[string]any)
-	for treeKey, treeValue := range pathtree.ToNestedMaps(rc.pathTree.Iter()) {
+	for treeKey, treeValue := range pathtree.TopLevelKeys(rc.pathTree.Iter()) {
 		value[treeKey] = map[string]any{"value": treeValue}
 	}
 
