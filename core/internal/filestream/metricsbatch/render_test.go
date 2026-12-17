@@ -11,14 +11,15 @@ import (
 	"github.com/wandb/simplejsonext"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch/testfixtures"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
 func TestRowAppendJSONFixtures(t *testing.T) {
-	for _, f := range fixtures {
-		t.Run(f.name, func(t *testing.T) {
-			item := proto.Clone(f.item).(*spb.HistoryItem)
+	for _, f := range testfixtures.Fixtures {
+		t.Run(f.Name(), func(t *testing.T) {
+			item := proto.Clone(f.Item).(*spb.HistoryItem)
 			item.Key = "v"
 			rh := history(t, &spb.HistoryItem{Key: "_step", ValueJson: "7"}, item)
 			row, err := Prepare(rh)
@@ -32,16 +33,16 @@ func TestRowAppendJSONFixtures(t *testing.T) {
 
 			got, err := simplejsonext.UnmarshalObjectString(line)
 			require.NoError(t, err)
-			wantDecoded := checkAndDecode(t, batch)[0]
+			wantDecoded := testfixtures.DecodeBatch(t, roundTripBatch(t, batch))[0]
 			require.Len(t, got, len(wantDecoded))
 			for k, want := range wantDecoded {
 				actual, ok := got[k]
 				require.True(t, ok, "missing key %q", k)
 				assert.True(
 					t,
-					sameRenderedValue(want.value, actual),
+					sameRenderedValue(want.Value, actual),
 					"key %q: got %#v (%T), want %#v (%T)",
-					k, actual, actual, want.value, want.value,
+					k, actual, actual, want.Value, want.Value,
 				)
 			}
 		})
@@ -52,7 +53,7 @@ func TestRowAppendJSONFixtures(t *testing.T) {
 // round-tripped through simplejsonext, where integral floats like 1.0
 // render as 1 and parse back as int64.
 func sameRenderedValue(want, got any) bool {
-	if sameValue(want, got) {
+	if testfixtures.SameValue(want, got) {
 		return true
 	}
 	if wf, ok := want.(float64); ok {
@@ -143,16 +144,16 @@ func TestRowAppendJSONMatchesToExtendedJSON(t *testing.T) {
 			require.True(t, ok, "missing key %q", k)
 			assert.True(
 				t,
-				sameValue(wantVal, gotVal),
+				testfixtures.SameValue(wantVal, gotVal),
 				"key %q: got %#v (%T), want %#v (%T)",
 				k, gotVal, gotVal, wantVal, wantVal,
 			)
 		}
 	}
 
-	for _, f := range fixtures {
-		t.Run("fixture/"+f.name, func(t *testing.T) {
-			item := proto.Clone(f.item).(*spb.HistoryItem)
+	for _, f := range testfixtures.Fixtures {
+		t.Run("fixture/"+f.Name(), func(t *testing.T) {
+			item := proto.Clone(f.Item).(*spb.HistoryItem)
 			item.Key = "v"
 			assertEquivalent(t, &spb.HistoryItem{Key: "_step", ValueJson: "7"}, item)
 		})
