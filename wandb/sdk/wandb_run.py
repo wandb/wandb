@@ -150,20 +150,20 @@ logger = logging.getLogger("wandb")
 RE_LABEL = re.compile(r"[a-zA-Z0-9_-]+$")
 
 
-_EventFloat = Annotated[InstanceOf[float], Field(allow_inf_nan=False)]
+_EventAnchorFloat = Annotated[InstanceOf[float], Field(allow_inf_nan=False)]
 
 
 class _EventInput(BaseModel):
-    model_config = ConfigDict(strict=True, allow_inf_nan=False)
+    model_config = ConfigDict(strict=True)
 
     name: Annotated[str, Field(min_length=1)]
     message: str | None
     level: Literal["debug", "info", "warn", "error", "fatal"]
-    attributes: Mapping[str, str | int | _EventFloat | bool] | None
+    attributes: Mapping[str, str | int | InstanceOf[float] | bool] | None
     at: (
         datetime
         | Annotated[
-            Mapping[Annotated[str, Field(min_length=1)], int | _EventFloat],
+            Mapping[Annotated[str, Field(min_length=1)], int | _EventAnchorFloat],
             Field(min_length=1, max_length=1),
         ]
         | None
@@ -3766,8 +3766,8 @@ class Run:
             message: An optional description of the event.
             level: One of `debug`, `info`, `warn`, `error`, or `fatal`.
                 Case insensitive.
-            attributes: A mapping of string keys to string, integer, finite
-                float, or boolean values.
+            attributes: A mapping of string keys to string, integer, float,
+                or boolean values. Floats may include NaN and both infinities.
             at: When the event occurred: a datetime or a mapping containing
                 one metric name and finite numeric value. Use `{"_step": N}`
                 for a nonnegative integer W&B step outside shared mode.

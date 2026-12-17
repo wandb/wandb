@@ -176,10 +176,6 @@ def test_run_publish_history(mock_run, parse_records, record_q):
         ({"attributes": {"a": np.bool_(True)}}, "attributes"),
         ({"attributes": {1: "value"}}, "attributes"),
         ({"attributes": {"a": []}}, "attributes"),
-        ({"attributes": {"a": float("nan")}}, "attributes"),
-        ({"attributes": {"a": float("inf")}}, "attributes"),
-        ({"attributes": {"a": np.float32("nan")}}, "attributes"),
-        ({"attributes": {"a": np.float64("inf")}}, "attributes"),
         ({"at": "now"}, "at"),
         ({"at": {"a": Decimal("1.5")}}, "at"),
         ({"at": {"a": np.bool_(True)}}, "at"),
@@ -191,6 +187,7 @@ def test_run_publish_history(mock_run, parse_records, record_q):
         ({"at": {"a": "1"}}, "at"),
         ({"at": {"a": np.str_("1")}}, "at"),
         ({"at": {"a": float("inf")}}, "at"),
+        ({"at": {"a": float("-inf")}}, "at"),
         ({"at": {"a": float("nan")}}, "at"),
         ({"at": {"a": np.float32("nan")}}, "at"),
         ({"at": {"a": np.float64("inf")}}, "at"),
@@ -288,6 +285,21 @@ def test_log_event_numeric_attributes(mock_run, record_q, value, field, expected
     attribute = record_q.get_nowait().event.attributes["value"]
     assert attribute.WhichOneof("value") == field
     assert getattr(attribute, field) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [float("inf"), float("-inf"), float("nan"), np.float32("nan"), np.float64("inf")],
+)
+def test_log_event_publishes_nonfinite_attributes(mock_run, record_q, value):
+    mock_run().log_event(
+        "optimizer_step_skipped", attributes={"grad_norm": value, "batch_id": 42}
+    )
+    record = pb.Record.FromString(record_q.get_nowait().SerializeToString())
+    attributes = record.event.attributes
+    assert attributes["grad_norm"].WhichOneof("value") == "number"
+    assert attributes["grad_norm"].number == pytest.approx(value, nan_ok=True)
+    assert attributes["batch_id"].integer == 42
 
 
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="requires time.tzset")

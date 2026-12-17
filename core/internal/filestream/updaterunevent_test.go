@@ -99,6 +99,32 @@ func TestRunEventUpdate_Attributes(t *testing.T) {
 	)
 }
 
+func TestRunEventUpdate_NonFiniteAttributes(t *testing.T) {
+	for _, tc := range []struct {
+		value float64
+		want  string
+	}{
+		{math.Inf(1), "+Inf"},
+		{math.Inf(-1), "-Inf"},
+		{math.NaN(), "NaN"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			update, err := NewRunEventUpdate(&spb.EventRecord{
+				Attributes: map[string]*spb.EventAttributeValue{
+					"grad_norm": {Value: &spb.EventAttributeValue_Number{Number: tc.value}},
+				},
+			})
+			require.NoError(t, err)
+			var event struct {
+				Attributes map[string]map[string]string `json:"attributes"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(update), &event))
+			want := map[string]string{"type": "float64", "value": tc.want}
+			assert.Equal(t, want, event.Attributes["grad_norm"])
+		})
+	}
+}
+
 func TestRunEvents_MergeAndSplit(t *testing.T) {
 	first := `{"event_id":"first"}`
 	second := `{"event_id":"second"}`
