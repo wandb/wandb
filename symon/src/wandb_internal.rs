@@ -4426,6 +4426,9 @@ pub struct ProcessStats {
     pub cpu_percent: f64,
     #[prost(uint64, tag = "4")]
     pub rss_bytes: u64,
+    /// Parent process ID, or zero when unavailable.
+    #[prost(int32, tag = "5")]
+    pub parent_pid: i32,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
