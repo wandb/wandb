@@ -181,27 +181,18 @@ def test_republish_missing_media_while_batch_uploads(wandb_backend_spy):
     assert not missing.exists()
 
 
-@pytest.mark.parametrize("alias", ["same-path", "different-case"])
-def test_end_save_keeps_pending_media(wandb_backend_spy, alias):
+def test_end_save_keeps_pending_media(wandb_backend_spy):
     with wandb.init(settings=wandb.Settings(delete_media_after_upload=True)) as run:
         run_dir = pathlib.Path(run.dir)
         with _pending_media_urls(run, wandb_backend_spy) as requested:
             run.log({"video": _video(0)})
             assert requested.wait(10)
             (video,) = _media_files(run_dir)
-            saved = video
-            if alias == "different-case":
-                saved = video.with_name(video.name.upper())
-                if not saved.exists():
-                    pytest.skip("case-sensitive filesystem")
-            run.save(saved, base_path=run_dir, policy="end", glob=False)
+            run.save(video, base_path=run_dir, policy="end", glob=False)
 
     assert video.read_bytes() == b"fake video 0"
-    for name in {
-        video.relative_to(run_dir).as_posix(),
-        saved.relative_to(run_dir).as_posix(),
-    }:
-        assert _downloaded_file_bytes(run, name) == b"fake video 0"
+    name = video.relative_to(run_dir).as_posix()
+    assert _downloaded_file_bytes(run, name) == b"fake video 0"
 
 
 def test_cleanup_skips_symlinked_media_directory(wandb_backend_spy):

@@ -933,7 +933,12 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 
 			writer.UpdateLine(0, runconsolelogs.RunLogsLineForTest("first"))
 			synctest.Wait()
-			d.publishForCleanup("output.log")
+			// Exercise the console alias on case-insensitive filesystems.
+			clientPath := "output.log"
+			if _, err := os.Stat(filepath.Join(d.filesDir, "OUTPUT.LOG")); err == nil {
+				clientPath = "OUTPUT.LOG"
+			}
+			d.publishForCleanup(clientPath)
 			stubCreateRunFilesOneFile(d.gqlClient, "output.log") // Writer finish.
 			require.Len(t, d.fileTransfer.Tasks(), 1)
 			writer.UpdateLine(1, runconsolelogs.RunLogsLineForTest("second"))
