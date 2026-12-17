@@ -11,19 +11,24 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, Concatenate, NamedTuple
 
-from opentelemetry._logs import SeverityNumber
 from typing_extensions import Never, ParamSpec
 
 from wandb import env
 from wandb.sdk import wandb_setup
 from wandb.sdk.wandb_settings import Settings
 
+try:
+    from opentelemetry.logs import SeverityNumber
+except ModuleNotFoundError:  # opentelemetry-api < 1.46
+    from opentelemetry._logs import SeverityNumber
+
 if TYPE_CHECKING:
     import requests
     from opentelemetry.metrics import Counter, Histogram
-    from opentelemetry.sdk._logs import LoggerProvider
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.resources import Resource
+
+    from ._exporters import LoggerProvider
 
 # defaultExportInterval mirror: how often batched metrics/logs are flushed to
 # the backend proxy.
@@ -643,10 +648,7 @@ class OpenTelemetryProxy:
 
     def _build_logger_provider(self, *, resource: Resource) -> LoggerProvider:
         """Build a logger provider that exports logs via OTLP/HTTP."""
-        from opentelemetry.sdk._logs import LoggerProvider
-        from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
-
-        from ._exporters import OnceLogExporter
+        from ._exporters import BatchLogRecordProcessor, LoggerProvider, OnceLogExporter
 
         provider = LoggerProvider(resource=resource)
         provider.add_log_record_processor(

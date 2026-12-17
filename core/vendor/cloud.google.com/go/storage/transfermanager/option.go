@@ -77,6 +77,10 @@ func (wpt withPerOpTimeout) apply(tm *transferManagerConfig) {
 //
 // To turn off sharding, set partSize to 0.
 //
+// A single object download is capped at 1 << 20 (1,048,576) shards; if an
+// object requires more shards for the configured partSize, the download fails
+// with an error. Increase partSize or set partSize to 0 to disable sharding.
+//
 // Note that files that support decompressive transcoding will be downloaded in
 // a single piece regardless of the partSize set here.
 func WithPartSize(partSize int64) Option {

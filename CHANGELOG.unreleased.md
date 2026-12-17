@@ -64,3 +64,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 - Setting the server address to `http://api.forge.coreweave.com` now raises an error that asks for HTTPS, as `http://api.wandb.ai` already did (@dmitryduev in https://github.com/wandb/wandb/pull/13660)
 - Runs that are interrupted during `run.finish()` are no longer treated as broken and don't print an error when synced (@timoffex in https://github.com/wandb/wandb/pull/13694)
 - In the experimental C# client, `Session.Authenticate()` now accepts valid API keys for accounts without a default entity and returns an empty string for those accounts (@dmitryduev in https://github.com/wandb/wandb/pull/13689)
+- Importing `wandb` and exporting telemetry no longer trigger deprecation warnings from OpenTelemetry 1.46 (@dmitryduev in https://github.com/wandb/wandb/pull/13719)

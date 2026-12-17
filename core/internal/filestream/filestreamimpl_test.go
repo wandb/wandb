@@ -147,6 +147,7 @@ func TestFetchInitialState_SlowFeatureLookupFallsBackToFullAndJSONL(t *testing.T
 		state := fs.fetchInitialState("entity", "project", nil)
 		assert.False(t, state.IncrementalSummaries)
 		assert.False(t, fs.typedHistoryEnabled())
+		assert.False(t, fs.typedSystemMetricsEnabled())
 		assert.Equal(t, startupQueryTimeout, time.Since(start))
 		assert.Len(t, client.AllRequests(), 1)
 	})
@@ -154,31 +155,36 @@ func TestFetchInitialState_SlowFeatureLookupFallsBackToFullAndJSONL(t *testing.T
 
 func TestHistoryEncodingNegotiation(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		setting     *wrapperspb.StringValue
-		features    string
-		discoveryOK bool
-		lookups     int
-		wantProto   bool
+		name              string
+		setting           *wrapperspb.StringValue
+		features          string
+		discoveryOK       bool
+		wantProto         bool
+		wantSystemMetrics bool
 	}{
-		{name: "default", lookups: 1},
-		{name: "explicit JSONL", setting: wrapperspb.String("jsonl"), lookups: 1},
-		{name: "unknown", setting: wrapperspb.String("bad"), lookups: 1},
+		{name: "default"},
+		{name: "explicit JSONL", setting: wrapperspb.String("jsonl")},
+		{name: "unknown", setting: wrapperspb.String("bad")},
 		{
 			name: "enabled", setting: wrapperspb.String("proto+v1"),
 			features:    `{"name":"FILESTREAM_PROTO_V1","isEnabled":true}`,
-			discoveryOK: true, lookups: 1, wantProto: true,
+			discoveryOK: true, wantProto: true,
+		},
+		{
+			name:        "typed system metrics enabled",
+			features:    `{"name":"TYPED_SYSTEM_METRICS","isEnabled":true}`,
+			discoveryOK: true, wantSystemMetrics: true,
 		},
 		{
 			name: "disabled", setting: wrapperspb.String("proto+v1"),
 			features:    `{"name":"FILESTREAM_PROTO_V1","isEnabled":false}`,
-			discoveryOK: true, lookups: 1,
+			discoveryOK: true,
 		},
 		{
 			name: "absent", setting: wrapperspb.String("proto+v1"),
-			discoveryOK: true, lookups: 1,
+			discoveryOK: true,
 		},
-		{name: "lookup error", setting: wrapperspb.String("proto+v1"), lookups: 2},
+		{name: "lookup error", setting: wrapperspb.String("proto+v1")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logger := observabilitytest.NewTestLogger(t)
@@ -197,10 +203,8 @@ func TestHistoryEncodingNegotiation(t *testing.T) {
 				mockGQL.StubMatchOnce(gqlmock.WithOpName("ServerFeaturesQuery"),
 					`{"serverInfo":{"features":[`+tc.features+`]}}`)
 			} else {
-				for range tc.lookups {
-					mockGQL.StubMatchWithError(gqlmock.WithOpName("ServerFeaturesQuery"),
-						errors.New("discovery failed"))
-				}
+				mockGQL.StubMatchWithError(gqlmock.WithOpName("ServerFeaturesQuery"),
+					errors.New("discovery failed"))
 			}
 			factory := FileStreamFactory{
 				BaseURL:         baseURL,
@@ -226,7 +230,8 @@ func TestHistoryEncodingNegotiation(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, wantMediaType, mediaType)
 			}
-			assert.Len(t, mockGQL.AllRequests(), tc.lookups)
+			assert.Equal(t, tc.wantSystemMetrics, fs.typedSystemMetricsEnabled())
+			assert.Len(t, mockGQL.AllRequests(), 1)
 		})
 	}
 }
