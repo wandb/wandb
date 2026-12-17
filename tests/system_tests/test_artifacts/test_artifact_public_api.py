@@ -9,6 +9,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from itertools import islice
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import wandb
 from pytest import MonkeyPatch, fixture, mark, raises, skip
@@ -28,6 +29,9 @@ from wandb.sdk.artifacts._gqlutils import server_supports
 from wandb.sdk.artifacts.exceptions import ArtifactFinalizedError
 from wandb.sdk.lib.paths import StrPath
 from wandb.sdk.lib.service.service_connection import WandbApiFailedError
+
+if TYPE_CHECKING:
+    from tests.system_tests.backend_fixtures import BackendFixtureFactory
 
 
 @fixture
@@ -526,7 +530,10 @@ def test_artifact_manual_error(api: Api):
 
 
 @mark.usefixtures("sample_data")
-def test_artifact_lookups_say_what_was_not_found(api: Api):
+def test_artifact_lookups_say_what_was_not_found(
+    api: Api,
+    backend_fixture_factory: BackendFixtureFactory,
+):
     with raises(ValueError, match="project 'no-such-project' not found"):
         list(api.artifacts("dataset", "no-such-project/mnist"))
     with raises(ValueError, match="artifact type 'no-such-type' not found"):
@@ -545,17 +552,25 @@ def test_artifact_lookups_say_what_was_not_found(api: Api):
         list(art.files())
 
     collection = api.artifact_collection("dataset", "mnist")
+
+    # Soft-deleted collections are still returned by ID, and older servers
+    # return HTTP 500 for unknown IDs, so query as a second user without access
+    # to trigger a null artifactCollection response across server versions.
+    other_user = backend_fixture_factory.make_user()
+    other_api = Api(api_key=other_user)
+    with raises(
+        ValueError,
+        match=re.escape(f"artifact collection with ID {collection.id!r} not found"),
+    ):
+        list(
+            _ArtifactCollectionAliases(
+                other_api._service_api, collection_id=collection.id
+            )
+        )
+
     collection.delete()
     with raises(ValueError, match="artifact collection 'mnist' not found"):
         list(art.files())
-
-    # Soft-deleted collections are still returned by ID; use a nonexistent ID.
-    missing_id = b64encode_ascii("ArtifactCollection:999999999")
-    with raises(
-        ValueError,
-        match=re.escape(f"artifact collection with ID {missing_id!r} not found"),
-    ):
-        list(_ArtifactCollectionAliases(api._service_api, collection_id=missing_id))
 
 
 @mark.usefixtures("sample_data")
