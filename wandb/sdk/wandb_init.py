@@ -24,14 +24,16 @@ import time
 from collections.abc import Generator, Iterable, Sequence
 from typing import TYPE_CHECKING, Literal
 
-from opentelemetry._logs import SeverityNumber
 from typing_extensions import Any, Protocol
 
 import wandb
 import wandb.env
 from wandb import env, trigger
 from wandb.analytics import TelemetryRecorder, get_telemetry_recorder
-from wandb.analytics.opentelemetry.opentelemetry_proxy import OpenTelemetryProxy
+from wandb.analytics.opentelemetry.opentelemetry_proxy import (
+    OpenTelemetryProxy,
+    SeverityNumber,
+)
 from wandb.errors import Error, UsageError
 from wandb.errors.links import url_registry
 from wandb.errors.util import ProtobufErrorHandler
