@@ -1797,7 +1797,10 @@ enum ServerFeature {
   // front of the server, like a load balancer, rather than from the server.
   RESPONSE_ORIGIN_HEADER = 44;
 
+  // Indicates that the server accepts protobuf filestream requests.
+  FILESTREAM_PROTO_V1 = 45;
+
   // Indicates that the server supports signing new part URLs for a multipart
   // artifact file upload that is in progress.
-  ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH = 45;
+  ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH = 46;
 }

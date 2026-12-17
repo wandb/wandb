@@ -2,6 +2,7 @@
 package filestream
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -19,6 +20,7 @@ import (
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/wboperation"
+	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
 const (
@@ -30,9 +32,8 @@ const (
 	defaultHeartbeatInterval = 30 * time.Second
 	defaultTransmitInterval  = 15 * time.Second
 
-	// How long to wait for the backend to say whether it accepts
-	// incremental summaries before sending full summaries.
-	summaryDeltaQueryTimeout = 10 * time.Second
+	// How long to wait for filestream capability checks before uploading.
+	startupQueryTimeout = 10 * time.Second
 
 	// Maximum line length for filestream jsonl files, imposed by the back-end.
 	//
@@ -53,6 +54,10 @@ const (
 	// A 3-minute timeout for all filestream post requests
 	DefaultNonRetryTimeout = 180 * time.Second
 )
+
+func maxFileLineBytes(s *settings.Settings) int {
+	return cmp.Or(int(s.GetFileStreamMaxLineBytes()), defaultMaxFileLineBytes)
+}
 
 type ChunkTypeEnum int8
 type FileStreamOffsetMap map[ChunkTypeEnum]int
@@ -133,10 +138,20 @@ type fileStream struct {
 	// featureProvider indicates which features the server supports.
 	featureProvider *featurechecker.FeatureProvider
 
+	// useProto checks support for typed system metrics once per stream.
+	useProto func() bool
+
 	// graphqlClient is used to ask whether the backend accepts
 	// incremental summaries.
 	graphqlClient graphql.Client
 
+	// History and system metrics negotiate separately. A rejected protobuf
+	// upload disables both for the rest of this stream.
+	typedHistoryNegotiated bool
+	protoRejected          atomic.Bool
+
+	// maxRequestSizeBytes is the approximate maximum request size in bytes.
+	maxRequestSizeBytes int
 	// The client for making API requests.
 	apiClient api.RetryableClient
 	baseURL   *url.URL
@@ -207,6 +222,14 @@ type fileStream struct {
 	featurePrefetchCooldown time.Duration
 }
 
+func (fs *fileStream) typedHistoryEnabled() bool {
+	return fs.typedHistoryNegotiated && !fs.protoRejected.Load()
+}
+
+func (fs *fileStream) typedSystemMetricsEnabled() bool {
+	return !fs.protoRejected.Load() && fs.useProto()
+}
+
 // FileStreamProviders binds FileStreamFactory.
 var FileStreamProviders = wire.NewSet(
 	wire.Struct(new(FileStreamFactory), "*"),
@@ -221,6 +244,9 @@ type FileStreamFactory struct {
 	Printer         *observability.Printer
 	Settings        *settings.Settings
 	Stats           *filestreamstats.Stats
+
+	// MaxRequestSizeBytes, if positive, replaces the settings-derived limit and its 10 MiB minimum.
+	MaxRequestSizeBytes int `wire:"-"`
 }
 
 // New returns a new FileStream.
@@ -240,21 +266,35 @@ func (f *FileStreamFactory) New(
 		panic("filestream: nil printer")
 	}
 
+	maxRequestBytes := defaultMaxRequestSizeBytes
+	if f.Settings != nil {
+		maxRequestBytes = max(int(f.Settings.GetFileStreamMaxBytes()), defaultMaxRequestSizeBytes)
+	}
+	if f.MaxRequestSizeBytes > 0 {
+		maxRequestBytes = f.MaxRequestSizeBytes
+	}
+
 	fs := &fileStream{
 		beforeRunEndCtx: beforeRunEndCtx,
 		settings:        f.Settings,
 		featureProvider: f.FeatureProvider,
-		graphqlClient:   f.GraphqlClient,
-		logger:          f.Logger,
-		operations:      f.Operations,
-		printer:         f.Printer,
-		apiClient:       apiClient,
-		baseURL:         f.BaseURL,
-		processChan:     make(chan Update, BufferSize),
-		feedbackWait:    &sync.WaitGroup{},
-		deadChanOnce:    &sync.Once{},
-		deadChan:        make(chan struct{}),
-		stats:           f.Stats,
+		useProto: sync.OnceValue(func() bool {
+			ctx, cancel := context.WithTimeout(beforeRunEndCtx, defaultFeatureLookupTimeout)
+			defer cancel()
+			return f.FeatureProvider.Enabled(ctx, spb.ServerFeature_TYPED_SYSTEM_METRICS)
+		}),
+		graphqlClient:       f.GraphqlClient,
+		logger:              f.Logger,
+		operations:          f.Operations,
+		printer:             f.Printer,
+		apiClient:           apiClient,
+		baseURL:             f.BaseURL,
+		processChan:         make(chan Update, BufferSize),
+		feedbackWait:        &sync.WaitGroup{},
+		deadChanOnce:        &sync.Once{},
+		deadChan:            make(chan struct{}),
+		stats:               f.Stats,
+		maxRequestSizeBytes: maxRequestBytes,
 
 		unmarked404RetryDeadline: DefaultUnmarked404RetryDeadline,
 		featurePrefetchTimeout:   defaultFeaturePrefetchTimeout,
@@ -293,6 +333,14 @@ func (fs *fileStream) Start(
 	)
 
 	state := fs.fetchInitialState(entity, project, offsetMap)
+	requestedEncoding := filestreamstats.WireEncodingJSONL
+	if fs.settings.IsFileStreamHistoryProtoV1() {
+		requestedEncoding = filestreamstats.WireEncodingProtoV1
+	}
+	fs.stats.SetWireEncodingRequested(requestedEncoding)
+	if fs.typedHistoryEnabled() {
+		fs.stats.SetWireEncoding(filestreamstats.WireEncodingProtoV1)
+	}
 	transmitChan := fs.startProcessingUpdates(fs.processChan)
 	feedbackChan := fs.startTransmitting(transmitChan, state)
 	fs.startProcessingFeedback(feedbackChan, fs.feedbackWait)

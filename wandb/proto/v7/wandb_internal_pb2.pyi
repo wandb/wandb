@@ -61,6 +61,7 @@ class ServerFeature(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     TYPED_SYSTEM_METRICS: _ClassVar[ServerFeature]
     FILESTREAM_SUMMARY_DELTA: _ClassVar[ServerFeature]
     RESPONSE_ORIGIN_HEADER: _ClassVar[ServerFeature]
+    FILESTREAM_PROTO_V1: _ClassVar[ServerFeature]
     ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH: _ClassVar[ServerFeature]
 SERVER_FEATURE_UNSPECIFIED: ServerFeature
 LARGE_FILENAMES: ServerFeature
@@ -106,6 +107,7 @@ ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION: ServerFeature
 TYPED_SYSTEM_METRICS: ServerFeature
 FILESTREAM_SUMMARY_DELTA: ServerFeature
 RESPONSE_ORIGIN_HEADER: ServerFeature
+FILESTREAM_PROTO_V1: ServerFeature
 ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH: ServerFeature
 
 class Record(_message.Message):

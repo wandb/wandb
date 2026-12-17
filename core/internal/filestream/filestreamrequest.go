@@ -2,11 +2,28 @@ package filestream
 
 import (
 	"maps"
+	"time"
 
 	"github.com/wandb/wandb/core/internal/filestream/metricsbatch"
+	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/runsummary"
 	"github.com/wandb/wandb/core/internal/sparselist"
+	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
+
+// Event occupies one line in wandb-events.jsonl, either as JSON or as a
+// sample for the server to render.
+type Event struct {
+	Line string
+
+	sample      *spb.SystemMetricsSample
+	sampleBytes int
+	startTime   time.Time
+}
+
+func (e *Event) size() int {
+	return len(e.Line) + e.sampleBytes
+}
 
 // FileStreamRequest is data that can be sent via filestream.
 //
@@ -18,13 +35,11 @@ type FileStreamRequest struct {
 	// Each line is a JSON object mapping metric names to values.
 	HistoryLines []string
 
-	typedHistoryRows []*metricsbatch.Row
-	typedHistory     *metricsbatch.HistoryAccumulator
+	// TypedHistory holds prepared history rows to send as a protobuf MetricsBatch.
+	TypedHistory *metricsbatch.Builder
 
-	// EventsLines is a list of lines to append to the run's system metrics.
-	//
-	// Each line is a JSON object mapping metric names to values.
-	EventsLines []string
+	// Events share one offset. A synced log can switch formats between records.
+	Events []Event
 
 	// SummaryUpdates contains changes to the run's summary.
 	SummaryUpdates *runsummary.Updates
@@ -65,7 +80,13 @@ type FileStreamRequest struct {
 // sent first, and the next request was sent after.
 func (r *FileStreamRequest) Merge(next *FileStreamRequest) {
 	r.HistoryLines = append(r.HistoryLines, next.HistoryLines...)
-	r.EventsLines = append(r.EventsLines, next.EventsLines...)
+	r.Events = append(r.Events, next.Events...)
+
+	if r.TypedHistory == nil {
+		r.TypedHistory = next.TypedHistory
+	} else {
+		r.TypedHistory.Merge(next.TypedHistory)
+	}
 
 	if r.SummaryUpdates == nil {
 		r.SummaryUpdates = next.SummaryUpdates
@@ -95,7 +116,7 @@ func (r *FileStreamRequest) Merge(next *FileStreamRequest) {
 
 // FileStreamRequestJSON is an assembled request to the API.
 //
-// A [FileStreamRequest] sometimes requires multiple JSON requests to
+// A [FileStreamRequest] sometimes requires multiple requests to
 // represent it. This happens when non-consecutive runs of lines are
 // updated in the console logs (only one run can be updated at a time
 // due to the API's design), or to limit the request size.
@@ -110,6 +131,9 @@ type FileStreamRequestJSON struct {
 
 	Complete *bool  `json:"complete,omitempty"`
 	ExitCode *int32 `json:"exitcode,omitempty"`
+
+	// SystemMetrics is sent only in the protobuf body.
+	SystemMetrics *filestreamv1.SystemMetricsChunk `json:"-"`
 
 	TypedHistory *TypedHistoryChunk `json:"-"`
 }
@@ -127,6 +151,7 @@ func (r *FileStreamRequestJSON) IsHeartbeat() bool {
 		r.TypedHistory == nil &&
 		len(r.Files) == 0 &&
 		len(r.Uploaded) == 0 &&
+		r.SystemMetrics == nil &&
 		r.Preempting == nil &&
 		r.Complete == nil &&
 		r.ExitCode == nil
