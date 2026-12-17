@@ -259,6 +259,8 @@ func (u *uploader) FlushSchedulingForTest() {
 	u.uploadWG.Wait()
 }
 
+// knownFile returns a savedFile or creates it if necessary
+//
 // Only the first publication can grant deletion; any publication can revoke it.
 func (u *uploader) knownFile(runPath paths.RelativePath, deleteAfterUpload bool) *savedFile {
 	f, known := u.knownFiles[runPath]
@@ -318,9 +320,6 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 
 	runPaths = u.filterNonExistingAndWarn(runPaths)
 	runPaths = u.filterIgnored(runPaths)
-	if len(runPaths) == 0 {
-		return
-	}
 	u.uploadWG.Add(len(runPaths))
 
 	pending := make(map[paths.RelativePath]bool, len(runPaths))
