@@ -120,6 +120,9 @@ func graphqlErrorCode(err error) string {
 	}
 
 	for _, gqlErr := range errs {
+		if gqlErr == nil {
+			continue
+		}
 		if code, ok := gqlErr.Extensions["code"].(string); ok && code != "" {
 			return code
 		}

@@ -125,6 +125,7 @@ func TestGraphQLHandlerLeavesHttpStatusZeroForNonHTTPError(t *testing.T) {
 func TestGraphQLHandlerReturnsGraphQLErrorCodeWithoutHTTPError(t *testing.T) {
 	handler := wbapi.NewGraphQLHandler(&recordingGraphQLClient{
 		err: gqlerror.List{
+			nil,
 			{
 				Message:    "registry not found",
 				Extensions: map[string]any{"code": "REGISTRY_NOT_FOUND"},
