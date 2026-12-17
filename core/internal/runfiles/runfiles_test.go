@@ -1052,9 +1052,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 			d.publishForCleanup(mediaPath)
 			retention.register(d)
 			d.completeTask(0, nil)
-			if retention.name == "LIVE" {
-				d.completeTask(1, nil) // LIVE schedules an immediate upload too.
-			}
+			require.Len(t, d.fileTransfer.Tasks(), 1, "unchanged media should not upload twice")
 			d.uploader.Finish()
 			assert.FileExists(t, path)
 		})
