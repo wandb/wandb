@@ -57,7 +57,7 @@ func writeEmptyFile(t *testing.T, path string) {
 	)
 
 	require.NoError(t,
-		os.WriteFile(path, []byte(""), os.FileMode(0)),
+		os.WriteFile(path, nil, 0o600),
 	)
 }
 
@@ -300,6 +300,36 @@ func TestUploader(t *testing.T) {
 			assert.NoFileExists(t, path)
 		})
 
+	runTest("changed media is reuploaded before cleanup",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, name)
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+			fakeFileTransfer.ShouldCompleteImmediately = false
+			publish := func(content string) {
+				require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+				stubCreateRunFilesOneFile(mockGQLClient, name)
+				uploader.Process(cleanupNow(name))
+				uploader.(UploaderTesting).FlushSchedulingForTest()
+			}
+
+			publish("one")
+			publish("two")
+			require.Len(t, fakeFileTransfer.Tasks(), 1)
+			fakeFileTransfer.Tasks()[0].Complete(nil)
+			require.Len(t, fakeFileTransfer.Tasks(), 2)
+			require.FileExists(t, path)
+			fakeFileTransfer.Tasks()[1].Complete(nil)
+			require.NoFileExists(t, path)
+
+			publish("new")
+			require.Len(t, fakeFileTransfer.Tasks(), 3)
+			require.FileExists(t, path)
+			fakeFileTransfer.Tasks()[2].Complete(nil)
+			uploader.Finish()
+			assert.NoFileExists(t, path)
+		})
+
 	runTest("cleanup cannot follow a media subdirectory back into the run root",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
@@ -475,7 +505,8 @@ func TestUploader(t *testing.T) {
 	runTest("upload serializes uploads of the same file",
 		func() {},
 		func(t *testing.T) {
-			writeEmptyFile(t, filepath.Join(filesDir, "test.txt"))
+			path := filepath.Join(filesDir, "test.txt")
+			writeEmptyFile(t, path)
 			fakeFileTransfer.ShouldCompleteImmediately = false
 
 			// Act 1: trigger two uploads.
@@ -488,7 +519,8 @@ func TestUploader(t *testing.T) {
 			// Assert 1: only one upload task should happen at a time.
 			assert.Len(t, fakeFileTransfer.Tasks(), 1)
 
-			// Act 2: complete the first upload task.
+			// Change the bytes so the queued upload isn't deduplicated.
+			require.NoError(t, os.WriteFile(path, []byte("new"), 0o600))
 			firstUpload := fakeFileTransfer.Tasks()[0]
 			firstUpload.Complete(nil)
 			uploader.(UploaderTesting).FlushSchedulingForTest()

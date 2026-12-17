@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 
@@ -45,9 +46,6 @@ type savedFile struct {
 
 	// True only if cleanup is enabled and every publication of this path permits it.
 	deleteAfterUpload bool
-
-	// An immutable media path needs only one successful transfer.
-	uploaded bool
 
 	// Whether an upload of the file is currently in-flight.
 	isUploading bool
@@ -106,8 +104,8 @@ func (f *savedFile) keepLocal() {
 // Upload schedules an upload of savedFile.
 //
 // If there is an ongoing upload operation for the file, the new upload
-// is scheduled to happen after the previous one completes. Files kept locally
-// are only reuploaded if their bytes differ from the last upload.
+// is scheduled to happen after the previous one completes. Files are only
+// reuploaded if their bytes differ from the last successful upload.
 func (f *savedFile) Upload(
 	url string,
 	headers http.Header,
@@ -116,11 +114,6 @@ func (f *savedFile) Upload(
 	defer f.Unlock()
 
 	if f.isFinished {
-		return
-	}
-	if f.deleteAfterUpload && f.uploaded {
-		// The SDK may have staged another copy since the first upload.
-		f.removeUploadedMedia()
 		return
 	}
 
@@ -141,14 +134,11 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 	// Mark as uploading first so concurrent f.Upload calls defer and queue.
 	f.isUploading = true
 
-	var currentB64MD5 string
-	if !f.deleteAfterUpload {
-		var isUnchanged bool
-		currentB64MD5, isUnchanged = f.checkContentB64MD5()
-		if isUnchanged {
-			f.maybeReupload()
-			return
-		}
+	// Check if the file bytes differ from the last successful upload.
+	currentB64MD5, isUnchanged, err := f.checkContentB64MD5()
+	if isUnchanged || (f.deleteAfterUpload && os.IsNotExist(err)) {
+		f.maybeReupload(isUnchanged)
+		return
 	}
 
 	op := f.operations.New(fmt.Sprintf("uploading %s", string(f.runPath)))
@@ -178,26 +168,25 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 // with the hash at the last successful upload.
 //
 // It must be called while holding the lock, which it temporarily releases.
-func (f *savedFile) checkContentB64MD5() (string, bool) {
+func (f *savedFile) checkContentB64MD5() (string, bool, error) {
 	f.Unlock()
 	currentB64MD5, err := hashencode.ComputeFileB64MD5(f.realPath)
-	if err != nil {
-		currentB64MD5 = "" // treat file as "changed" below
-	}
 	f.Lock()
-	isUnchanged := currentB64MD5 != "" && f.lastUploadedB64MD5 == currentB64MD5
+	isUnchanged := err == nil && f.lastUploadedB64MD5 == currentB64MD5
 
-	return currentB64MD5, isUnchanged
+	return currentB64MD5, isUnchanged, err
 }
 
-// maybeReupload clears the in-flight state and honors any queued reupload.
+// maybeReupload lets a queued publication check its bytes before cleanup.
 //
 // It must be called while holding the lock.
-func (f *savedFile) maybeReupload() {
+func (f *savedFile) maybeReupload(upToDate bool) {
 	f.isUploading = false
 	if f.reuploadScheduled {
 		f.reuploadScheduled = false
 		f.doUpload(f.reuploadURL, f.reuploadHeaders)
+	} else if upToDate && f.deleteAfterUpload {
+		f.removeUploadedMedia()
 	}
 }
 
@@ -217,13 +206,8 @@ func (f *savedFile) onFinishUpload(
 	f.Lock()
 	if task.Err == nil {
 		f.lastUploadedB64MD5 = uploadedB64MD5
-		if f.deleteAfterUpload {
-			f.uploaded = true
-			f.reuploadScheduled = false
-			f.removeUploadedMedia()
-		}
 	}
-	f.maybeReupload()
+	f.maybeReupload(task.Err == nil)
 	f.Unlock()
 
 	f.wg.Done()
