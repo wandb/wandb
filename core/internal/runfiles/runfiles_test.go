@@ -176,7 +176,7 @@ func TestUploader(t *testing.T) {
 			assert.NoFileExists(t, path)
 		})
 
-	runTest("KeepLocal prevents media deletion while an upload URL is pending",
+	runTest("an END publication prevents media deletion while an upload URL is pending",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
 			path := filepath.Join(filesDir, name)
@@ -184,7 +184,9 @@ func TestUploader(t *testing.T) {
 			require.NoError(t, os.WriteFile(path, []byte("image"), 0o600))
 
 			release := publishUntilURLRequested()
-			uploader.KeepLocal(rel(t, name))
+			uploader.Process(&spb.FilesRecord{Files: []*spb.FilesItem{{
+				Path: name, Policy: spb.FilesItem_END,
+			}}})
 			close(release)
 			uploader.(UploaderTesting).FlushSchedulingForTest()
 			require.Len(t, fakeFileTransfer.Tasks(), 1)
@@ -311,7 +313,7 @@ func TestUploader(t *testing.T) {
 			assert.FileExists(t, filepath.Join(filesDir, path))
 		})
 
-	runTest("KeepLocal protects a differently cased alias",
+	runTest("an END publication protects a differently cased alias",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
 			path := filepath.Join(filesDir, name)
@@ -322,7 +324,9 @@ func TestUploader(t *testing.T) {
 				t.Skip("case-sensitive filesystem")
 			}
 			require.NoError(t, err)
-			uploader.KeepLocal(rel(t, alias))
+			uploader.Process(&spb.FilesRecord{Files: []*spb.FilesItem{{
+				Path: alias, Policy: spb.FilesItem_END,
+			}}})
 			stubCreateRunFilesOneFile(mockGQLClient, name)
 			uploader.Process(cleanupNow(name))
 			uploader.Finish()
@@ -395,19 +399,18 @@ func TestUploader(t *testing.T) {
 			)
 		})
 
-	runTest("UploadNow uploads given file",
-		func() {},
+	runTest("UploadNow uploads media without granting deletion",
+		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
-			stubCreateRunFilesOneFile(mockGQLClient, "subdir/test.txt")
-			writeEmptyFile(t, filepath.Join(filesDir, "subdir", "test.txt"))
+			stubCreateRunFilesOneFile(mockGQLClient, name)
+			path := filepath.Join(filesDir, name)
+			writeEmptyFile(t, path)
 
-			uploader.UploadNow(
-				rel(t, filepath.Join("subdir", "test.txt")),
-				filetransfer.RunFileKindOther,
-			)
+			uploader.UploadNow(rel(t, name), filetransfer.RunFileKindMedia)
 			uploader.Finish()
 
 			assert.Len(t, fakeFileTransfer.Tasks(), 1)
+			assert.FileExists(t, path)
 		})
 
 	runTest("UploadNow ignores non-existent file",

@@ -43,7 +43,7 @@ type savedFile struct {
 	// Whether Finish() has been called.
 	isFinished bool
 
-	// Nil when cleanup is disabled or the path was permanently retained.
+	// Non-nil only while every publication permits deletion.
 	retention *localRetention
 
 	// An immutable media path needs only one successful transfer.
@@ -74,7 +74,6 @@ func newSavedFile(
 	operations *wboperation.WandbOperations,
 	filesDir string,
 	runPath paths.RelativePath,
-	retention *localRetention,
 ) *savedFile {
 	return &savedFile{
 		beforeRunEndCtx: beforeRunEndCtx,
@@ -83,18 +82,11 @@ func newSavedFile(
 		logger:          logger,
 		operations:      operations,
 		filesDir:        filesDir,
-		retention:       retention,
 		realPath:        filepath.Join(filesDir, string(runPath)),
 		runPath:         runPath,
 
 		wg: &sync.WaitGroup{},
 	}
-}
-
-func (f *savedFile) SetCategory(category filetransfer.RunFileKind) {
-	f.Lock()
-	defer f.Unlock()
-	f.category = category
 }
 
 // Upload schedules an upload of savedFile.

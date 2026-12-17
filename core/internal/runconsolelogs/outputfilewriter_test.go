@@ -63,8 +63,6 @@ func (f *FakeUploader) UploadNow(path paths.RelativePath, category filetransfer.
 }
 func (f *FakeUploader) UploadAtEnd(path paths.RelativePath, category filetransfer.RunFileKind) {}
 
-func (f *FakeUploader) KeepLocal(path paths.RelativePath) {}
-
 func (f *FakeUploader) UploadRemaining() {}
 
 func (f *FakeUploader) Finish() {}

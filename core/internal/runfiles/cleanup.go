@@ -11,16 +11,10 @@ type localRetention struct {
 	keptPaths map[string]struct{}
 }
 
-func (f *savedFile) keepLocal() {
-	f.Lock()
-	defer f.Unlock()
-
-	if f.retention != nil {
-		f.retention.mu.Lock()
-		f.retention.keptPaths[f.realPath] = struct{}{}
-		f.retention.mu.Unlock()
-		f.retention = nil
-	}
+func (r *localRetention) keep(path string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.keptPaths[path] = struct{}{}
 }
 
 // The SDK owns this digest-named entry and can only replace it with the same

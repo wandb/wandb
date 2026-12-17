@@ -147,12 +147,7 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 			strings.HasPrefix(file.GetPath(), "media") {
 			category = filetransfer.RunFileKindMedia
 		}
-		savedFile := u.knownFile(runPath)
-		savedFile.SetCategory(category)
-
-		if u.retention != nil && !allowsMediaCleanup(file, runPath, category) {
-			savedFile.keepLocal()
-		}
+		u.registerFile(runPath, category, allowsMediaCleanup(file, runPath, category))
 
 		switch file.GetPolicy() {
 		case spb.FilesItem_NOW:
@@ -194,19 +189,6 @@ func allowsMediaCleanup(
 		strings.HasPrefix(filepath.ToSlash(string(runPath)), "media/")
 }
 
-func (u *uploader) KeepLocal(path paths.RelativePath) {
-	if !u.settings.IsDeleteMediaAfterUpload() {
-		return
-	}
-	if err := u.lockForOperation("KeepLocal"); err != nil {
-		u.logger.CaptureError("runfiles", err, "path", string(path))
-		return
-	}
-	defer u.stateMu.Unlock()
-
-	u.knownFile(path).keepLocal()
-}
-
 // toRealPath takes a path relative to the run's files directory and returns
 // either an absolute path to that file or a path that's relative to the
 // current working directory.
@@ -228,10 +210,7 @@ func (u *uploader) UploadNow(
 	}
 	defer u.stateMu.Unlock()
 
-	savedFile := u.knownFile(path)
-	savedFile.SetCategory(category)
-	savedFile.keepLocal()
-
+	u.registerFile(path, category, false)
 	u.uploadBatcher.Add([]paths.RelativePath{path})
 }
 
@@ -245,10 +224,7 @@ func (u *uploader) UploadAtEnd(
 	}
 	defer u.stateMu.Unlock()
 
-	savedFile := u.knownFile(path)
-	savedFile.SetCategory(category)
-	savedFile.keepLocal()
-
+	u.registerFile(path, category, false)
 	u.uploadAtEnd[path] = struct{}{}
 }
 
@@ -298,10 +274,15 @@ func (u *uploader) FlushSchedulingForTest() {
 	u.uploadWG.Wait()
 }
 
-// knownFile returns a savedFile or creates it if necessary.
-func (u *uploader) knownFile(runPath paths.RelativePath) *savedFile {
-	if u.knownFiles[runPath] == nil {
-		u.knownFiles[runPath] = newSavedFile(
+// Only the first publication can grant deletion; any publication can revoke it.
+func (u *uploader) registerFile(
+	runPath paths.RelativePath,
+	category filetransfer.RunFileKind,
+	deleteAfterUpload bool,
+) {
+	f, known := u.knownFiles[runPath]
+	if !known {
+		f = newSavedFile(
 			u.extraWork.BeforeEndCtx(),
 			u.fs,
 			u.ftm,
@@ -309,11 +290,23 @@ func (u *uploader) knownFile(runPath paths.RelativePath) *savedFile {
 			u.operations,
 			u.settings.GetFilesDir(),
 			runPath,
-			u.retention,
 		)
+		u.knownFiles[runPath] = f
 	}
 
-	return u.knownFiles[runPath]
+	f.Lock()
+	defer f.Unlock()
+	f.category = category
+
+	if u.retention == nil || (known && f.retention == nil) {
+		return
+	}
+	if deleteAfterUpload {
+		f.retention = u.retention
+	} else {
+		u.retention.keep(f.realPath)
+		f.retention = nil
+	}
 }
 
 // Acquires the stateMu mutex if Finish() has not been called.
