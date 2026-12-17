@@ -348,8 +348,8 @@ impl Iterator for IOReportIterator {
 
 pub fn libc_ram() -> WithError<(u64, u64)> {
     let mut total = 0u64;
-    let usage: u64;
 
+    // SAFETY: HW_MEMSIZE writes a u64 into `total`, whose size we pass.
     unsafe {
         let mut name = [libc::CTL_HW, libc::HW_MEMSIZE];
         let mut size = std::mem::size_of::<u64>();
@@ -367,36 +367,15 @@ pub fn libc_ram() -> WithError<(u64, u64)> {
         }
     }
 
-    unsafe {
-        let mut count: u32 = libc::HOST_VM_INFO64_COUNT as _;
-        let mut stats = std::mem::zeroed::<libc::vm_statistics64>();
-
-        // todo: https://github.com/JohnTitor/mach2/issues/34
-        #[allow(deprecated)]
-        let ret_code = libc::host_statistics64(
-            libc::mach_host_self(),
-            libc::HOST_VM_INFO64,
-            &mut stats as *mut _ as *mut _,
-            &mut count,
-        );
-
-        if ret_code != 0 {
-            return Err("Failed to get memory stats".into());
-        }
-
-        let page_size_kb = libc::sysconf(libc::_SC_PAGESIZE) as u64;
-
-        usage = (stats.active_count as u64
-            + stats.inactive_count as u64
-            + stats.wire_count as u64
-            + stats.speculative_count as u64
-            + stats.compressor_page_count as u64
-            - stats.purgeable_count as u64
-            - stats.external_page_count as u64)
-            * page_size_kb;
-    }
-
-    Ok((usage, total))
+    let (stats, page) = crate::host::vm_statistics().ok_or("Failed to get memory stats")?;
+    let used_pages = u64::from(stats.active_count)
+        + u64::from(stats.inactive_count)
+        + u64::from(stats.wire_count)
+        + u64::from(stats.speculative_count)
+        + u64::from(stats.compressor_page_count)
+        - u64::from(stats.purgeable_count)
+        - u64::from(stats.external_page_count);
+    Ok((used_pages * page, total))
 }
 
 pub fn libc_swap() -> WithError<(u64, u64)> {
