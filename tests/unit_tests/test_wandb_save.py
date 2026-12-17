@@ -10,21 +10,6 @@ import pytest
 # ----------------------------------
 
 
-def test_save_now_copies_media_reached_through_symlink(mock_run, tmp_path):
-    run = mock_run(settings={"delete_media_after_upload": True, "symlink": True})
-    media = pathlib.Path(run.dir) / "media" / "video.mp4"
-    media.parent.mkdir(parents=True)
-    media.write_bytes(b"video")
-    source = tmp_path / "alias.mp4"
-    source.symlink_to(media)
-
-    (saved,) = run.save(source, base_path=source.parent, policy="now")
-    saved = pathlib.Path(saved)
-    assert not media.samefile(saved)
-    media.unlink()
-    assert saved.read_bytes() == b"video"
-
-
 def test_save_glob_metacharacters_not_matched_by_default(
     monkeypatch,
     tmp_path: pathlib.Path,

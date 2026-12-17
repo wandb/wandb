@@ -50,7 +50,6 @@ from wandb.sdk.lib.filesystem import (
     GlobStr,
     LinkStats,
     PolicyName,
-    copy_media_file,
     link_or_copy_with_policy,
     unlink_path,
     validate_glob_path,
@@ -1974,8 +1973,9 @@ class Run:
         Files are automatically deduplicated: calling `save()` multiple times
         on the same file without modifications will not re-upload it.
 
-        With online media cleanup enabled, `save()` cannot replace an SDK
-        media file. Saving the existing file in place keeps it local.
+        With online media cleanup enabled, pass the original source to `save()`.
+        Links to temporary files under `run.dir/media` can break after upload.
+        `save()` cannot overwrite a reserved media path.
 
         Args:
             glob_str: A relative or absolute path or Unix glob.
@@ -2074,9 +2074,7 @@ class Run:
     ) -> list[str]:
         """Materialize matched files into the run's files/ dir for syncing.
 
-        With online media cleanup enabled, stage separate NOW and END saves
-        of run-local media as copies so uploads do not depend on the source.
-        Otherwise:
+        Strategy:
         1) If settings.symlink is True, try symlink.
         2) Else (or if symlink fails), try hardlink (same-volume files).
         3) Else copy and, if requested policy == "live", downgrade those files to "now".
@@ -2198,9 +2196,6 @@ class Run:
         cleanup = (
             self._settings.delete_media_after_upload and not self._settings._offline
         )
-        copy_saved_media = cleanup and policy in ("now", "end")
-        media_root = files_root / "media"
-        resolved_media_root = media_root.resolve() if copy_saved_media else media_root
 
         for src in src_paths:
             # Preserve directory structure under base_path.
@@ -2219,19 +2214,11 @@ class Run:
             if cleanup:
                 validate_non_media_destination(rel)
             dst.parent.mkdir(parents=True, exist_ok=True)
-            if copy_saved_media and (
-                src.is_relative_to(media_root)
-                or src.resolve().is_relative_to(resolved_media_root)
-            ):
-                # Core would keep the original path if the save shared its inode.
-                copy_media_file(str(src), str(dst))
-                stats.record("copy")
-                effective_policy = policy
-            else:
-                unlink_path(dst)
-                effective_policy = link_or_copy_with_policy(
-                    self._settings, src, dst, policy, stats
-                )
+            unlink_path(dst)
+
+            effective_policy = link_or_copy_with_policy(
+                self._settings, src, dst, policy, stats
+            )
             publish_entries.append(
                 (GlobStr(str(dst.relative_to(files_root))), effective_policy)
             )
