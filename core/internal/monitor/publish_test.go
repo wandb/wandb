@@ -7,16 +7,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 	"github.com/wandb/wandb/core/internal/runworktest"
 	"github.com/wandb/wandb/core/internal/settings"
+	"github.com/wandb/wandb/core/internal/systemmetrics"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
-// TestPublish_AddsTypedSample checks that a stats record always holds the
-// legacy items, and the typed sample too when x_stats_typed is on.
+// By default the typed sample accompanies the legacy items when x_stats_typed is on.
 func TestPublish_AddsTypedSample(t *testing.T) {
 	for _, typed := range []bool{false, true} {
 		work := runworktest.New()
@@ -62,4 +63,54 @@ func TestPublish_AddsTypedSample(t *testing.T) {
 			assert.Nil(t, stats.GetSample())
 		}
 	}
+}
+
+func TestPublish_FilteredSamples(t *testing.T) {
+	filter, err := systemmetrics.NewFilter([]string{"process.cpu_limit", "process.cpu_ratio"}, nil)
+	require.NoError(t, err)
+	work := runworktest.New()
+	sm := (&SystemMonitorFactory{
+		Logger: observabilitytest.NewTestLogger(t),
+		Settings: settings.From(&spb.Settings{
+			XStatsBufferSize: wrapperspb.Int32(1),
+			XStatsTyped:      wrapperspb.Bool(true),
+		}),
+		SymonResourceManager: NewSymonResourceManager(false),
+		Filter:               filter,
+	}).New(work)
+	t.Cleanup(sm.Finish)
+
+	// Two sidecar drops and a filtered delivery leave the next sample at 4.
+	sm.publish(t.Context(), &spb.SubscribeResponse{Sample: &spb.SystemMetricsSample{
+		DroppedSamples: 2,
+		Process:        &spb.ProcessMetrics{RssBytes: proto.Uint64(100)},
+	}})
+	require.Empty(t, work.AllRecords())
+
+	// The CPU limit has no legacy key, but it still belongs in the log.
+	ts := timestamppb.Now()
+	sm.publish(t.Context(), &spb.SubscribeResponse{Sample: &spb.SystemMetricsSample{
+		Timestamp: ts,
+		Process:   &spb.ProcessMetrics{CpuLimit: proto.Float64(2)},
+	}})
+	records := work.AllRecords()
+	require.Len(t, records, 1)
+	stats := records[0].GetStats()
+	assert.Empty(t, stats.GetItem())
+	assert.Equal(t, ts, stats.GetTimestamp())
+	assert.EqualValues(t, 4, stats.GetSample().GetSequence())
+	assert.Equal(t, 2.0, stats.GetSample().GetProcess().GetCpuLimit())
+	assert.Empty(t, sm.GetBuffer())
+
+	sm.publish(t.Context(), &spb.SubscribeResponse{Sample: &spb.SystemMetricsSample{
+		Process: &spb.ProcessMetrics{CpuRatio: proto.Float64(0), RssBytes: proto.Uint64(100)},
+	}})
+	records = work.AllRecords()
+	require.Len(t, records, 2)
+	stats = records[1].GetStats()
+	require.Len(t, stats.GetItem(), 1)
+	assert.Equal(t, "cpu", stats.Item[0].Key)
+	assert.Nil(t, stats.GetSample().GetProcess().RssBytes)
+	assert.Len(t, sm.GetBuffer(), 1)
+	assert.Contains(t, sm.GetBuffer(), "cpu")
 }
