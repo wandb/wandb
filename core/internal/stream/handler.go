@@ -754,7 +754,7 @@ func (h *Handler) handleExit(
 ) bool {
 	select {
 	case <-h.receivedExitCh:
-		h.logger.CaptureError("stream", errors.New("handler: already got exit"))
+		h.logger.Warn("handler: already got exit, ignoring subsequent exit")
 		request.WillNotRespond()
 		return false
 	default:
