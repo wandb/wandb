@@ -609,7 +609,7 @@ pub struct Deprecated {
 ///
 /// wandb-symon fills a sample for each subscriber. wandb-core adds the writer
 /// and stores the sample in the transaction log as StatsRecord.sample, next
-/// to or in place of the legacy items. The sender uploads the sample to
+/// to the legacy items. The sender uploads the sample to
 /// servers with ServerFeature.TYPED_SYSTEM_METRICS and sends the legacy items
 /// to other servers.
 ///
@@ -4426,6 +4426,9 @@ pub struct ProcessStats {
     pub cpu_percent: f64,
     #[prost(uint64, tag = "4")]
     pub rss_bytes: u64,
+    /// Parent process ID, or zero when unavailable.
+    #[prost(int32, tag = "5")]
+    pub parent_pid: i32,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

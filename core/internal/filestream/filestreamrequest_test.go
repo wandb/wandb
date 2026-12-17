@@ -21,12 +21,12 @@ func TestHistory_MergeAppends(t *testing.T) {
 }
 
 func TestEvents_MergeAppends(t *testing.T) {
-	req1 := &FileStreamRequest{EventsLines: []string{"original"}}
-	req2 := &FileStreamRequest{EventsLines: []string{"new"}}
+	req1 := &FileStreamRequest{Events: []Event{{Line: "original"}}}
+	req2 := &FileStreamRequest{Events: []Event{{Line: "new"}}}
 
 	req1.Merge(req2)
 
-	assert.Equal(t, []string{"original", "new"}, req1.EventsLines)
+	assert.Equal(t, []Event{{Line: "original"}, {Line: "new"}}, req1.Events)
 }
 
 func TestSummary_MergeNil_NoChange(t *testing.T) {
