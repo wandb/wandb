@@ -1,12 +1,14 @@
 //! Session and run settings, including credential resolution.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fmt, fs};
 
 use http::Uri;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 
+use crate::credential_file;
+use crate::netrc::parse_netrc;
 use crate::run::{FINISH_TIMEOUT, INIT_TIMEOUT};
 use crate::{Error, Result, wandb_internal as pb};
 
@@ -56,7 +58,8 @@ pub struct Settings {
     ///
     /// Falls back to `WANDB_API_KEY`, then to the entry for the W&B server
     /// host in the netrc file (`NETRC` or `~/.netrc`), where `wandb login`
-    /// stores keys.
+    /// stores keys, then to a matching key in the global W&B settings file.
+    /// Providing either credential directly overrides both environment variables.
     pub api_key: Option<String>,
 
     /// URL of the W&B server. Falls back to `WANDB_BASE_URL`, then to
@@ -67,9 +70,10 @@ pub struct Settings {
     /// to add or update keys after the run starts.
     pub config: Option<crate::Value>,
 
-    /// File that caches access tokens obtained via the identity token.
-    /// Falls back to `WANDB_CREDENTIALS_FILE`, then to
-    /// `~/.config/wandb/credentials.json`.
+    /// Token cache for identity federation and browser logins.
+    /// Falls back to `WANDB_CREDENTIALS_FILE`, then to `~/.config/wandb/credentials.json`.
+    /// A browser login is scoped to the exact server URL and used when no key
+    /// or identity token is configured.
     pub credentials_file: Option<PathBuf>,
 
     /// Entity (user or team) that owns the run. Falls back to
@@ -77,8 +81,8 @@ pub struct Settings {
     pub entity: Option<String>,
 
     /// File containing a JWT identity token for authentication via identity
-    /// federation. Falls back to `WANDB_IDENTITY_TOKEN_FILE`. Takes
-    /// precedence over the API key when set.
+    /// federation. Falls back to `WANDB_IDENTITY_TOKEN_FILE`. Configure
+    /// either a key or an identity token file at each level.
     pub identity_token_file: Option<PathBuf>,
 
     /// Whether to stream data to the server or store it locally.
@@ -144,55 +148,92 @@ impl Settings {
     /// The resolved API key, or `None` if absent or using identity federation.
     ///
     /// # Errors
-    /// Returns an error for an invalid URL, unreadable netrc file or invalid UTF-8.
+    /// Returns an error for conflicting credentials, an invalid URL or
+    /// an unreadable credential file.
     pub fn api_key(&self) -> Result<Option<String>> {
-        if self.identity_token_file().is_some() {
-            return Ok(None);
-        }
         self.api_key_for(&self.base_url()?)
     }
 
-    pub(crate) fn api_key_for(&self, base_url: &str) -> Result<Option<String>> {
-        let key = if let Some(key) = &self.api_key {
-            Some(key.clone())
-        } else if let Some(key) = env_text("WANDB_API_KEY")?.filter(|s| !s.is_empty()) {
-            Some(key)
+    fn api_key_for(&self, base_url: &str) -> Result<Option<String>> {
+        let key = if self.api_key.is_some() || self.identity_token_file.is_some() {
+            self.api_key.clone()
         } else {
-            netrc_api_key(base_url)?
+            env_text("WANDB_API_KEY")?.filter(|key| !key.is_empty())
         };
-        Ok(key.filter(|key| !key.trim().is_empty()))
+        match (key, self.identity_token_file()) {
+            (Some(_), Some(_)) => Err(Error::InvalidInput(
+                "configure either an API key or an identity token file, not both".into(),
+            )),
+            (Some(key), None) if key.trim().is_empty() || key.trim() != key => {
+                Err(Error::InvalidInput("invalid W&B API key".into()))
+            }
+            (Some(key), None) => Ok(Some(key)),
+            (None, Some(_)) => Ok(None),
+            (None, None) => stored_api_key(base_url),
+        }
     }
 
     /// The resolved identity token file, if any.
     #[must_use]
     pub fn identity_token_file(&self) -> Option<PathBuf> {
-        self.identity_token_file
-            .clone()
-            .or_else(|| env_path("WANDB_IDENTITY_TOKEN_FILE"))
+        if self.api_key.is_some() || self.identity_token_file.is_some() {
+            self.identity_token_file.clone()
+        } else {
+            env_path("WANDB_IDENTITY_TOKEN_FILE")
+        }
     }
 
-    /// The cache file for access tokens obtained through identity federation.
+    /// The shared credentials file used by the Python SDK and `wandb-core`.
     ///
     /// # Errors
     /// Returns an error if the path is invalid or no home directory or
     /// explicit cache path is available.
     pub fn credentials_file(&self) -> Result<PathBuf> {
-        let path = self
+        self.cache_path()?.ok_or_else(|| {
+            Error::InvalidInput(
+                "no home directory, set WANDB_CREDENTIALS_FILE to cache access tokens".into(),
+            )
+        })
+    }
+
+    fn cache_path(&self) -> Result<Option<PathBuf>> {
+        let Some(path) = self
             .credentials_file
             .clone()
             .or_else(|| env_path("WANDB_CREDENTIALS_FILE"))
             .or_else(|| home_dir().map(|home| home.join(".config/wandb/credentials.json")))
-            .ok_or_else(|| {
-                Error::InvalidInput(
-                    "no home directory, set WANDB_CREDENTIALS_FILE to cache access tokens".into(),
-                )
-            })?;
+        else {
+            return Ok(None);
+        };
         if path.file_name().is_none() || path.is_dir() {
             return Err(Error::InvalidInput(
                 "expected a credentials file path".into(),
             ));
         }
-        Ok(path)
+        Ok(Some(std::path::absolute(path)?))
+    }
+
+    /// Checks for configured credentials without contacting the server.
+    ///
+    /// Use [`crate::Session::authenticate`] to verify them with the server.
+    ///
+    /// # Errors
+    /// Returns an error for conflicting credentials, an invalid credential
+    /// file or an insecure server URL.
+    pub fn has_credentials(&self) -> Result<bool> {
+        Ok(Credentials::find(self, &self.base_url()?)?.is_some())
+    }
+
+    pub(crate) fn auth_proto(&self) -> Result<pb::Settings> {
+        let base_url = self.base_url()?;
+        let credentials = Credentials::resolve(self, &base_url)?;
+        let mut proto = pb::Settings {
+            base_url: Some(base_url),
+            ..Default::default()
+        };
+        credentials.apply(&mut proto)?;
+        credentials.prepare_cache()?;
+        Ok(proto)
     }
 
     /// The resolved mode.
@@ -275,11 +316,25 @@ impl Settings {
 enum Credentials {
     ApiKey(String),
     IdentityToken { token: PathBuf, cache: PathBuf },
+    BrowserLogin(PathBuf),
 }
 
 impl Credentials {
     fn resolve(settings: &Settings, base_url: &str) -> Result<Self> {
+        Self::find(settings, base_url)?.ok_or_else(|| {
+            Error::InvalidInput(
+                "no W&B credentials found, log in or set WANDB_API_KEY or WANDB_IDENTITY_TOKEN_FILE".into(),
+            )
+        })
+    }
+
+    fn find(settings: &Settings, base_url: &str) -> Result<Option<Self>> {
+        validate_token_url(base_url)?;
+        if let Some(key) = settings.api_key_for(base_url)? {
+            return Ok(Some(Self::ApiKey(key)));
+        }
         if let Some(token) = settings.identity_token_file() {
+            let token = std::path::absolute(token)?;
             // Core reads this file at startup and again when the token rotates.
             // Check access before starting the stream without retaining the JWT.
             let unreadable = |error| {
@@ -298,16 +353,97 @@ impl Credentials {
                     "identity token and credential cache must be separate files".into(),
                 ));
             }
-            return Ok(Self::IdentityToken { token, cache });
+            return Ok(Some(Self::IdentityToken { token, cache }));
         }
-        settings
-            .api_key_for(base_url)?
-            .map(Self::ApiKey)
-            .ok_or_else(|| {
-                Error::InvalidInput(
-                    "online runs require WANDB_API_KEY or WANDB_IDENTITY_TOKEN_FILE".into(),
-                )
-            })
+        if let Some(cache) = settings.cache_path()?
+            && has_browser_login(&cache, base_url)?
+        {
+            return Ok(Some(Self::BrowserLogin(cache)));
+        }
+        Ok(None)
+    }
+
+    fn prepare_cache(&self) -> std::io::Result<()> {
+        if let Self::IdentityToken { cache, .. } = self {
+            credential_file::prepare_cache(cache)?;
+        }
+        Ok(())
+    }
+
+    fn apply(&self, proto: &mut pb::Settings) -> Result<()> {
+        let path = |path: &Path| {
+            path.to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| Error::InvalidInput("credential paths must be valid UTF-8".into()))
+        };
+        match self {
+            Self::ApiKey(key) => proto.api_key = Some(key.clone()),
+            Self::IdentityToken { token, cache } => {
+                proto.identity_token_file = Some(path(token)?);
+                proto.credentials_file = Some(path(cache)?);
+            }
+            Self::BrowserLogin(cache) => proto.credentials_file = Some(path(cache)?),
+        }
+        Ok(())
+    }
+}
+
+// Only core refreshes tokens. It looks for a nonempty refresh token under
+// the exact URL, separate from identity federation's "credentials" map.
+fn has_browser_login(cache: &Path, base_url: &str) -> Result<bool> {
+    let Some(contents) = credential_file::read(cache)? else {
+        return Ok(false);
+    };
+    let invalid = || Error::InvalidInput("invalid W&B credentials file".into());
+    let contents: serde_json::Map<String, crate::Value> =
+        serde_json::from_str(&contents).map_err(|_| invalid())?;
+    let Some(logins) = contents.get("user_credentials") else {
+        return Ok(false);
+    };
+    let Some(login) = logins.as_object().ok_or_else(invalid)?.get(base_url) else {
+        return Ok(false);
+    };
+    if login["refresh_token"].as_str().is_none_or(str::is_empty) {
+        return Err(invalid());
+    }
+    Ok(true)
+}
+
+pub(crate) fn validate_token_url(base_url: &str) -> Result<()> {
+    let uri: Uri = base_url
+        .parse()
+        .map_err(|_| Error::InvalidInput("invalid W&B server URL".into()))?;
+    if uri.scheme_str() == Some("https")
+        || (uri.scheme_str() == Some("http") && matches!(uri.host(), Some("127.0.0.1" | "[::1]")))
+    {
+        Ok(())
+    } else {
+        Err(Error::InvalidInput(
+            "authentication requires HTTPS or a loopback IP address".into(),
+        ))
+    }
+}
+
+/// Map a normalized API endpoint to its UI, as in Python's `api_to_app_url`.
+pub(crate) fn app_url(base_url: &str) -> String {
+    let Some((scheme, address)) = base_url.split_once("://") else {
+        return base_url.to_owned();
+    };
+    // Only rewrite the hostname. A self-managed UI may have a port and prefix.
+    match address.split(['/', ':']).next() {
+        Some("api.forge.coreweave.com" | "api.wandb.ai") => {
+            "https://forge.coreweave.com/wandb".into()
+        }
+        Some("api.qa.forge.coreweave.com" | "api.qa.wandb.ai") => {
+            "https://qa.forge.coreweave.com/wandb".into()
+        }
+        _ => match address.strip_prefix("api.") {
+            Some(rest) if rest.starts_with("wandb.") && !rest.starts_with("wandb.test") => {
+                format!("{scheme}://{rest}")
+            }
+            Some(rest) => format!("{scheme}://app.{rest}"),
+            None => base_url.to_owned(),
+        },
     }
 }
 
@@ -383,16 +519,6 @@ impl RunSettings {
         self.sync_dir().join("logs")
     }
 
-    fn app_url(&self) -> &str {
-        match self.base_url.as_str() {
-            DEFAULT_BASE_URL | "https://api.wandb.ai" => "https://forge.coreweave.com/wandb",
-            "https://api.qa.forge.coreweave.com" | "https://api.qa.wandb.ai" => {
-                "https://qa.forge.coreweave.com/wandb"
-            }
-            other => other,
-        }
-    }
-
     pub fn run_url(&self) -> String {
         // Keep the same unescaped run ID characters as Python's Settings.run_url.
         const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
@@ -408,7 +534,7 @@ impl RunSettings {
             .remove(b'@');
         format!(
             "{}/{}/{}/runs/{}",
-            self.app_url(),
+            app_url(&self.base_url),
             utf8_percent_encode(&self.entity, SEGMENT),
             utf8_percent_encode(&self.project, SEGMENT),
             utf8_percent_encode(&self.run_id, ID)
@@ -417,16 +543,8 @@ impl RunSettings {
 
     /// Creates the local directories that wandb-core writes run data to.
     pub fn create_dirs(&self) -> std::io::Result<()> {
-        if let Some(Credentials::IdentityToken { cache, .. }) = &self.credentials
-            && let Some(parent) = cache.parent()
-        {
-            let mut dir = fs::DirBuilder::new();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                dir.mode(0o700);
-            }
-            dir.recursive(true).create(parent)?;
+        if let Some(credentials) = &self.credentials {
+            credentials.prepare_cache()?;
         }
         fs::create_dir_all(&self.wandb_dir)?;
         // Never share a transaction log with a prior or concurrent run.
@@ -453,7 +571,7 @@ impl RunSettings {
             .map_err(|_| Error::InvalidInput("run start time precedes the Unix epoch".into()))?;
         let mut proto = pb::Settings {
             base_url: Some(self.base_url.clone()),
-            app_url: Some(self.app_url().to_owned()),
+            app_url: Some(app_url(&self.base_url)),
             entity: Some(self.entity.clone()),
             mode: Some(if self.offline() { "offline" } else { "online" }.to_string()),
             offline: Some(self.offline()),
@@ -490,13 +608,8 @@ impl RunSettings {
             x_save_requirements: Some(false),
             ..Default::default()
         };
-        match &self.credentials {
-            Some(Credentials::ApiKey(key)) => proto.api_key = Some(key.clone()),
-            Some(Credentials::IdentityToken { token, cache }) => {
-                proto.identity_token_file = path(token.clone())?;
-                proto.credentials_file = path(cache.clone())?;
-            }
-            None => {}
+        if let Some(credentials) = &self.credentials {
+            credentials.apply(&mut proto)?;
         }
         Ok(proto)
     }
@@ -516,13 +629,13 @@ fn env_text(name: &str) -> Result<Option<String>> {
     }
 }
 
-fn env_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
     env::var_os(name)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
 }
 
-fn home_dir() -> Option<PathBuf> {
+pub(crate) fn home_dir() -> Option<PathBuf> {
     env_path("HOME")
         .or_else(|| env_path("USERPROFILE"))
         .filter(|home| home.is_absolute())
@@ -576,16 +689,58 @@ fn normalize_base_url(input: &str) -> Result<String> {
     }
 }
 
-/// Looks up the API key for the given base URL's host in the netrc file,
-/// where `wandb login` stores API keys.
-fn netrc_api_key(base_url: &str) -> Result<Option<String>> {
-    let Some(path) = env_path("NETRC").or_else(find_default_netrc) else {
+fn stored_api_key(base_url: &str) -> Result<Option<String>> {
+    if let Some(path) = crate::netrc::path()?
+        && let Some(content) = credential_file::read(&path)?
+        && let Some(key) = netrc_for_url(&content, base_url)
+        && !key.is_empty()
+    {
+        return Ok(Some(key));
+    }
+    // Never select a host or load credentials from the current checkout.
+    let dir =
+        env_path("WANDB_CONFIG_DIR").or_else(|| home_dir().map(|home| home.join(".config/wandb")));
+    let Some(dir) = dir.filter(|dir| dir.is_absolute()) else {
         return Ok(None);
     };
-    match fs::read_to_string(path) {
-        Ok(content) => Ok(netrc_for_url(&content, base_url)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
+    let content = credential_file::read(&dir.join("settings"))?;
+    Ok(content
+        .as_deref()
+        .and_then(|text| global_api_key(text, base_url)))
+}
+
+// Accept only unambiguous, single-line entries written by the Python CLI.
+fn global_api_key(content: &str, base_url: &str) -> Option<String> {
+    let mut in_default = false;
+    let mut host = None;
+    let mut key = None;
+    for line in content.lines() {
+        let line = line.trim_end();
+        if line.trim_start().starts_with(['#', ';']) || line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') {
+            in_default = line == "[default]";
+        } else if in_default {
+            if line.starts_with(char::is_whitespace) {
+                return None;
+            }
+            let (name, value) = line.split_once(['=', ':'])?;
+            let slot = match name.trim_end().to_ascii_lowercase().as_str() {
+                "base_url" => &mut host,
+                "api_key" => &mut key,
+                _ => continue,
+            };
+            if slot.replace(value.trim_start()).is_some() {
+                return None;
+            }
+        }
+    }
+    if normalize_base_url(host.unwrap_or(DEFAULT_BASE_URL)).ok()? == base_url {
+        key.filter(|key| !key.is_empty() && !key.contains(char::is_whitespace))
+            .map(str::to_owned)
+    } else {
+        None
     }
 }
 
@@ -601,71 +756,8 @@ fn netrc_for_url(content: &str, base_url: &str) -> Option<String> {
     })
 }
 
-fn find_default_netrc() -> Option<PathBuf> {
-    let home = home_dir()?;
-    [".netrc", "_netrc"]
-        .iter()
-        .map(|name| home.join(name))
-        .find(|p| p.exists())
-}
-
-/// Returns the password for the given machine in netrc-formatted `content`.
-///
-/// Supports entries written by `wandb login`, comments and macro bodies.
-/// Fail closed on unknown directives to avoid using another machine's key.
-fn parse_netrc(content: &str, machine: &str) -> Option<String> {
-    // Flatten to a token stream with comments and macro bodies removed.
-    let mut tokens = Vec::new();
-    let mut in_macdef = false;
-    for line in content.lines() {
-        if in_macdef {
-            in_macdef = !line.trim().is_empty();
-            continue;
-        }
-        for token in line.split_whitespace() {
-            if token.starts_with('#') {
-                break;
-            }
-            tokens.push(token);
-            if token == "macdef" {
-                in_macdef = true;
-                break;
-            }
-        }
-    }
-
-    let mut password = None;
-    let mut fallback = None;
-    let mut destination: Option<&mut Option<&str>> = None;
-    let mut tokens = tokens.into_iter();
-    while let Some(token) = tokens.next() {
-        match token {
-            "machine" => {
-                let name = tokens.next()?.trim_matches(['\'', '"']);
-                destination = (name == machine).then_some(&mut password);
-            }
-            "login" | "user" | "account" => {
-                // For example, "login default" must not change credential scope.
-                tokens.next()?;
-            }
-            "default" => destination = Some(&mut fallback),
-            "macdef" => destination = None,
-            "password" => {
-                let value = tokens.next()?.trim_matches(['\'', '"']);
-                if let Some(slot) = destination.as_deref_mut() {
-                    *slot = Some(value);
-                }
-            }
-            _ => return None,
-        }
-    }
-    password.or(fallback).map(str::to_owned)
-}
-
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
 
     #[test]
@@ -706,6 +798,89 @@ mod tests {
     }
 
     #[test]
+    fn api_and_ui_hosts_match_the_python_sdk() {
+        for (api, ui) in [
+            ("https://api.wandb.ai", "https://forge.coreweave.com/wandb"),
+            (
+                "https://api.qa.forge.coreweave.com",
+                "https://qa.forge.coreweave.com/wandb",
+            ),
+            (
+                "https://api.wandb.test:8000/a",
+                "https://app.wandb.test:8000/a",
+            ),
+            ("https://api.wandb.example/a", "https://wandb.example/a"),
+            (
+                "https://api.example.com:8443/prefix",
+                "https://app.example.com:8443/prefix",
+            ),
+            (
+                "http://127.0.0.1:1234/api.foo",
+                "http://127.0.0.1:1234/api.foo",
+            ),
+        ] {
+            assert_eq!(app_url(api), ui);
+        }
+    }
+
+    #[test]
+    fn credentials_require_https_or_a_loopback_ip() {
+        for url in [
+            "http://localhost",
+            "http://example.com",
+            "http://127.0.0.1.evil",
+        ] {
+            assert!(validate_token_url(url).is_err());
+        }
+        for url in [
+            "http://127.0.0.1:8080",
+            "http://[::1]",
+            "https://example.com",
+        ] {
+            assert!(validate_token_url(url).is_ok());
+        }
+    }
+
+    #[test]
+    fn legacy_settings_key_requires_matching_server() {
+        let text = "[default]\nbase_url = https://example.com/api/\napi_key = key\n";
+        assert_eq!(
+            global_api_key(text, "https://example.com/api").as_deref(),
+            Some("key")
+        );
+        assert_eq!(global_api_key(text, "https://example.com"), None);
+        assert_eq!(global_api_key(text, DEFAULT_BASE_URL), None);
+        assert_eq!(
+            global_api_key(
+                &format!("{text}base_url = {DEFAULT_BASE_URL}"),
+                DEFAULT_BASE_URL
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn browser_login_requires_an_exact_url_and_a_refresh_token() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let cache = dir.path().join("credentials.json");
+        assert!(!has_browser_login(&cache, DEFAULT_BASE_URL)?);
+        fs::write(
+            &cache,
+            r#"{"credentials":{"https://other":{"access_token":"jwt"}},"user_credentials":{"https://host":{"refresh_token":"secret"}}}"#,
+        )?;
+        assert!(has_browser_login(&cache, "https://host")?);
+        assert!(!has_browser_login(&cache, "https://host:1234")?);
+        assert!(!has_browser_login(&cache, "https://other")?);
+        fs::write(
+            &cache,
+            r#"{"user_credentials":{"https://host":{"access_token":"secret"}}}"#,
+        )?;
+        let error = has_browser_login(&cache, "https://host").unwrap_err();
+        assert!(!error.to_string().contains("secret"));
+        Ok(())
+    }
+
+    #[test]
     fn netrc_scopes_keys_to_the_full_authority() {
         let netrc = "machine api.wandb.ai password old\n\
                      machine local:8080 login default password service\n";
@@ -731,56 +906,6 @@ mod tests {
             netrc_for_url(&updated, DEFAULT_BASE_URL).as_deref(),
             Some("new")
         );
-    }
-
-    #[test]
-    fn parse_netrc_finds_machine() {
-        let netrc = "\
-machine example.com\n  login user\n  password secret1\n\
-machine api.wandb.ai\n  login user\n  password secret2\n";
-        assert_eq!(
-            parse_netrc(netrc, "api.wandb.ai").as_deref(),
-            Some("secret2")
-        );
-        assert_eq!(
-            parse_netrc(netrc, "example.com").as_deref(),
-            Some("secret1")
-        );
-        assert_eq!(parse_netrc(netrc, "other.com"), None);
-    }
-
-    #[test]
-    fn parse_netrc_default_entry() {
-        let netrc = "machine example.com password a\ndefault password b\n";
-        assert_eq!(parse_netrc(netrc, "missing.com").as_deref(), Some("b"));
-    }
-
-    #[test]
-    fn parse_netrc_machine_beats_default() {
-        let netrc = "default password fallback\nmachine api.wandb.ai password real\n";
-        assert_eq!(parse_netrc(netrc, "api.wandb.ai").as_deref(), Some("real"));
-    }
-
-    #[test]
-    fn parse_netrc_ignores_comments() {
-        let netrc = "\
-machine api.wandb.ai\n  login user\n  # password hint: in the vault\n  password real\n";
-        assert_eq!(parse_netrc(netrc, "api.wandb.ai").as_deref(), Some("real"));
-    }
-
-    #[test]
-    fn parse_netrc_missing_password_cannot_consume_other_entries() {
-        let netrc = "machine bad password # absent\nmachine good password secret";
-        assert_eq!(parse_netrc(netrc, "bad"), None);
-    }
-
-    #[test]
-    fn parse_netrc_skips_macdef_bodies() {
-        let netrc = "\
-macdef init\nmachine evil.com password stolen\n\n\
-machine api.wandb.ai password real\n";
-        assert_eq!(parse_netrc(netrc, "api.wandb.ai").as_deref(), Some("real"));
-        assert_eq!(parse_netrc(netrc, "evil.com"), None);
     }
 
     #[test]
@@ -856,12 +981,12 @@ machine api.wandb.ai password real\n";
     }
 
     #[test]
-    fn identity_token_takes_precedence_and_debug_omits_the_key() -> Result<()> {
+    fn conflicting_credentials_are_rejected_and_debug_omits_the_key() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let token = dir.path().join("token.jwt");
         let cache = dir.path().join(".config/wandb/credentials.json");
         fs::write(&token, "test-token\n")?;
-        let settings = Settings {
+        let mut settings = Settings {
             mode: Some(Mode::Online),
             base_url: Some(DEFAULT_BASE_URL.into()),
             api_key: Some("private-key".into()),
@@ -872,6 +997,9 @@ machine api.wandb.ai password real\n";
             ..Settings::default()
         };
         assert!(!format!("{settings:?}").contains("private-key"));
+        assert!(settings.has_credentials().is_err());
+        assert!(RunSettings::resolve(&settings).is_err());
+        settings.api_key = None;
         assert_eq!(settings.api_key()?, None);
         let run = RunSettings::resolve(&settings)?;
         let proto = run.to_proto()?;
@@ -894,7 +1022,6 @@ machine api.wandb.ai password real\n";
             let settings = Settings {
                 mode: Some(Mode::Online),
                 base_url: Some(DEFAULT_BASE_URL.into()),
-                api_key: Some("private-key".into()),
                 identity_token_file: Some(token),
                 credentials_file: Some(dir.path().join("cache.json")),
                 run_id: Some("one".into()),

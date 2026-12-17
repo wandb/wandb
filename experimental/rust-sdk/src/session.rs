@@ -50,60 +50,89 @@ impl Session {
         Run::init(Arc::clone(&self.inner), settings)
     }
 
-    /// Verifies an API key and returns the server's default entity.
+    /// Verifies the configured credentials and returns the user's default entity.
     ///
-    /// This optional check does not change the session or authenticate future
-    /// runs. Identity federation authenticates during [run creation](Self::init_run).
+    /// This optional check uses the same credentials as [run creation](Self::init_run).
+    /// Core can refresh a cached browser or identity token during verification.
+    /// Future runs still resolve their own credentials.
     ///
     /// # Errors
-    /// Returns an error in offline mode, when using identity federation,
-    /// without an API key or if the server cannot verify the key.
+    /// Returns an error in offline mode, without credentials or if the server
+    /// cannot verify the credentials.
     pub fn authenticate(&self, settings: &Settings) -> Result<String> {
+        use pb::server_request::ServerRequestType;
+        use pb::server_response::ServerResponseType;
+
         if settings.mode()? == Mode::Offline {
             return Err(Error::InvalidInput(
                 "cannot authenticate in offline mode".into(),
             ));
         }
-        if settings.identity_token_file().is_some() {
-            return Err(Error::InvalidInput(
-                "identity federation authenticates at init_run, skip the API key check".into(),
-            ));
-        }
-        let base_url = settings.base_url()?;
-        let api_key = settings.api_key_for(&base_url)?.ok_or_else(|| {
-            Error::InvalidInput("no API key configured, set WANDB_API_KEY".into())
-        })?;
-
-        // wandb-core responds to authenticate requests without a request_id,
-        // echoing `_info` instead; send the request ID as the stream ID too.
-        let request_id = crate::generate_id(12);
-        let request = pb::ServerRequest {
-            request_id: request_id.clone(),
-            server_request_type: Some(pb::server_request::ServerRequestType::Authenticate(
-                pb::ServerAuthenticateRequest {
-                    api_key,
-                    base_url,
-                    info: Some(pb::RecordInfo {
-                        stream_id: request_id,
-                        ..Default::default()
-                    }),
+        let connection = &self.inner.connection;
+        let request = |kind| {
+            connection.request(
+                &pb::ServerRequest {
+                    request_id: crate::generate_id(12),
+                    server_request_type: Some(kind),
                 },
+                AUTHENTICATE_TIMEOUT,
+            )
+        };
+        let init = request(ServerRequestType::ApiInitRequest(
+            pb::ServerApiInitRequest {
+                settings: Some(settings.auth_proto()?),
+                service_name: "wandb-rust".into(),
+            },
+        ))?;
+        let Some(ServerResponseType::ApiInitResponse(init)) = init.server_response_type else {
+            return Err(Error::UnexpectedResponse(
+                "expected API initialization response",
+            ));
+        };
+        if !init.error_message.is_empty() || init.api_id.is_empty() {
+            return Err(Error::Server("failed to initialize authentication".into()));
+        }
+
+        let auth = pb::AuthRequest {
+            request: Some(pb::auth_request::Request::AuthenticateRequest(
+                pb::AuthenticateRequest {},
             )),
         };
-        let response = self
-            .inner
-            .connection
-            .request(&request, AUTHENTICATE_TIMEOUT)?;
-
-        match response.server_response_type {
-            Some(pb::server_response::ServerResponseType::AuthenticateResponse(auth)) => {
-                if auth.error_status.is_empty() {
-                    Ok(auth.default_entity)
-                } else {
-                    Err(Error::Server(auth.error_status))
-                }
+        let result = request(ServerRequestType::ApiRequest(pb::ApiRequest {
+            api_id: init.api_id.clone(),
+            request: Some(pb::api_request::Request::AuthRequest(auth)),
+        }));
+        // Release the API instance even on timeouts or rejected credentials.
+        let cleanup = connection.notify(&pb::ServerRequest {
+            server_request_type: Some(ServerRequestType::ApiCleanupRequest(
+                pb::ServerApiCleanupRequest {
+                    api_id: init.api_id,
+                },
+            )),
+            ..Default::default()
+        });
+        let Some(ServerResponseType::ApiResponse(response)) = result?.server_response_type else {
+            return Err(Error::UnexpectedResponse("expected API response"));
+        };
+        match response.response {
+            Some(pb::api_response::Response::AuthResponse(pb::AuthResponse {
+                response: Some(pb::auth_response::Response::AuthenticateResponse(viewer)),
+            })) => {
+                cleanup?;
+                Ok(viewer.default_entity)
             }
-            _ => Err(Error::UnexpectedResponse("expected authenticate response")),
+            Some(pb::api_response::Response::ApiErrorResponse(error)) => {
+                // Server-provided error messages can include credentials.
+                let message = if error.http_status > 0 {
+                    format!("authentication failed (HTTP {})", error.http_status)
+                } else {
+                    "authentication failed".into()
+                };
+                Err(Error::Server(message))
+            }
+            _ => Err(Error::UnexpectedResponse(
+                "expected authentication response",
+            )),
         }
     }
 }
