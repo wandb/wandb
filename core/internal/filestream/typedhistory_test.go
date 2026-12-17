@@ -256,7 +256,7 @@ func TestCollectLoopSendsJSONLHistoryAfterTypedHistory(t *testing.T) {
 	defer close(requests)
 	mixed := typedHistoryUpdate(historyRow(t, 1, "small", "first"))
 	mixed.HistoryLines = []string{`{"score":1}`}
-	mixed.SummaryUpdates = runsummary.NoUpdates().Set(pathtree.PathOf("score"), 9)
+	mixed.Summary = &SummaryUpdate{Updates: runsummary.NoUpdates().Set(pathtree.PathOf("score"), 9)}
 	requests <- mixed
 	output := loop.Start(&FileStreamState{
 		MaxRequestSizeBytes:  99999,

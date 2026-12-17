@@ -34,13 +34,13 @@ func TestProtobufBody(t *testing.T) {
 	})
 	require.NoError(t, err)
 	request := &FileStreamRequest{
-		HistoryLines:   []string{`{"loss":1}`, `{"loss":2}`},
-		ConsoleLines:   console,
-		SummaryUpdates: summary,
-		UploadedFiles:  map[string]struct{}{"model.bin": {}},
-		Preempting:     true,
-		Complete:       true,
-		ExitCode:       3,
+		HistoryLines:  []string{`{"loss":1}`, `{"loss":2}`},
+		ConsoleLines:  console,
+		Summary:       &SummaryUpdate{Updates: summary},
+		UploadedFiles: map[string]struct{}{"model.bin": {}},
+		Preempting:    true,
+		Complete:      true,
+		ExitCode:      3,
 	}
 	record := systemmetrics.StatsRecord(sample)
 	record.Sample = sample
