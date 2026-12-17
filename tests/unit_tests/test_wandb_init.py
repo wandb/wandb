@@ -8,6 +8,57 @@ import pytest
 import wandb
 
 
+def test_init_overrides_run_id_and_rewind_together(monkeypatch):
+    monkeypatch.setenv("WANDB_RUN_ID", "old")
+    settings = wandb.Settings(run_id="parent", resume_from="parent?_step=10")
+    with wandb.init(mode="disabled", settings=settings) as run:
+        assert run.id == run.settings.resume_from.run == "parent"
+
+
+def test_init_checks_id_against_inherited_rewind(monkeypatch):
+    monkeypatch.setenv("WANDB_RESUME_FROM", "parent?_step=10")
+    with pytest.raises(ValueError, match="different ids"):
+        wandb.init(mode="disabled", id="other")
+
+    with wandb.init(mode="disabled") as run:
+        assert run.id == "parent"
+
+
+def test_rewind_uses_run_id_assigned_by_sweep(monkeypatch):
+    monkeypatch.setenv("WANDB_SWEEP_ID", "sweep")
+    monkeypatch.setenv("WANDB_RUN_ID", "parent")
+    with wandb.init(
+        mode="disabled", id="ignored", resume_from="parent?_step=10"
+    ) as run:
+        assert run.id == "parent"
+
+
+def test_init_keyword_overrides_conflicting_settings_dict():
+    with wandb.init(
+        mode="disabled",
+        settings={"run_id": "parent", "fork_from": "parent?_step=10"},
+        id="child",
+    ) as run:
+        assert run.id == "child"
+        assert run.settings.fork_from.run == "parent"
+
+
+@pytest.mark.parametrize("resume", [False, None])
+def test_init_preserves_inherited_resume(monkeypatch, tmp_path, resume):
+    (tmp_path / "settings").write_text("[default]\nresume = allow\n")
+    monkeypatch.setenv("WANDB_CONFIG_DIR", str(tmp_path))
+
+    with wandb.init(mode="disabled", resume=resume) as run:
+        assert run.settings.resume == "allow"
+
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        wandb.init(
+            mode="disabled",
+            settings=wandb.Settings(resume=resume),
+            fork_from="parent?_step=10",
+        )
+
+
 def test_no_root_dir_access__uses_temp_dir(tmp_path, monkeypatch):
     temp_dir = tempfile.gettempdir()
     root_dir = tmp_path / "create_dir_test"

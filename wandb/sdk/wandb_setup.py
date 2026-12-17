@@ -42,7 +42,7 @@ from .lib import config_util, identity
 if TYPE_CHECKING:
     from wandb.sdk import wandb_run
     from wandb.sdk.lib.service.service_connection import ServiceConnection
-    from wandb.sdk.wandb_settings import Settings
+    from wandb.sdk.wandb_settings import PartialSettings, Settings
 
 
 class _EarlyLogger:
@@ -107,7 +107,7 @@ class _WandbSetup:
         #            and logging is ready
         self._logger: Logger = _EarlyLogger()
 
-        self._settings: Settings | None = None
+        self._settings: PartialSettings | None = None
         self._settings_environ: dict[str, str] | None = None
 
     @property
@@ -193,8 +193,7 @@ class _WandbSetup:
         *,
         system_settings_path: str | None,
         disable_sagemaker: bool,
-        overrides: Settings | None = None,
-    ) -> None:
+    ) -> PartialSettings:
         """Load settings from environment variables, config files, etc.
 
         Args:
@@ -203,51 +202,46 @@ class _WandbSetup:
                 variable or uses the default location.
             disable_sagemaker: If true, skips modifying settings based on
                 SageMaker.
-            overrides: Additional settings to apply to the global settings.
         """
-        from wandb.sdk.wandb_settings import Settings
+        from wandb.sdk.wandb_settings import PartialSettings
 
-        self._settings = Settings()
+        settings = PartialSettings()
 
         # the pid of the process to monitor for system stats
         pid = os.getpid()
         self._logger.info(f"Current SDK version is {wandb.__version__}")
         self._logger.info(f"Configure stats pid to {pid}")
-        self._settings.x_stats_pid = pid
+        settings.x_stats_pid = pid
 
         if system_settings_path:
-            self._settings.settings_system = system_settings_path
+            settings.settings_system = system_settings_path
         elif config_dir_str := os.getenv(CONFIG_DIR, None):
             config_dir = pathlib.Path(config_dir_str).expanduser()
-            self._settings.settings_system = str(config_dir / "settings")
+            settings.settings_system = str(config_dir / "settings")
         else:
-            self._settings.settings_system = str(
+            settings.settings_system = str(
                 pathlib.Path("~", ".config", "wandb", "settings").expanduser()
             )
-        self._settings.update_from_system_settings()
+        settings.update_from_system_settings()
 
         # load settings from the environment variables
         self._logger.info("Loading settings from environment variables")
         self._settings_environ = os.environ.copy()
-        self._settings.update_from_env_vars(self._settings_environ)
+        settings.update_from_env_vars(self._settings_environ)
 
         # infer settings from the system environment
-        self._settings.update_from_system_environment()
+        settings.update_from_system_environment()
 
         # load SageMaker settings
         if (
-            not self._settings.sagemaker_disable
+            not settings.sagemaker_disable
             and not disable_sagemaker
             and sagemaker.is_using_sagemaker()
         ):
             self._logger.info("Loading SageMaker settings")
-            sagemaker.set_global_settings(self._settings)
+            sagemaker.set_global_settings(settings)
 
-        # load settings from the passed init/setup settings
-        if overrides:
-            self._settings.update_from_settings(overrides)
-
-        wandb.termsetup(self._settings, None)
+        return settings
 
     def _update(self, settings: Settings | None) -> None:
         """Update settings, initializing them if necessary.
@@ -255,18 +249,17 @@ class _WandbSetup:
         Args:
             settings: Overrides to apply, if any.
         """
-        if not self._settings:
-            system_settings_path = settings.settings_system if settings else None
-            disable_sagemaker = settings.sagemaker_disable if settings else False
-            self._load_settings(
-                system_settings_path=system_settings_path,
-                disable_sagemaker=disable_sagemaker,
-                overrides=settings,
-            )
+        from wandb.sdk.wandb_settings import PartialSettings, Settings
 
-        # This is 'elif' because load_settings already applies overrides.
-        elif settings:
-            self._settings.update_from_settings(settings)
+        overrides = settings or PartialSettings()
+        base = self._settings or self._load_settings(
+            system_settings_path=overrides.settings_system,
+            disable_sagemaker=overrides.sagemaker_disable,
+        )
+        resolved = Settings._resolve(base, overrides)
+        if not self._settings:
+            wandb.termsetup(resolved, None)
+        self._settings = resolved
 
     def update_user_settings(self) -> None:
         # Get rid of cached results to force a refresh.
@@ -284,22 +277,23 @@ class _WandbSetup:
         return self._logger
 
     @property
-    def settings(self) -> Settings:
+    def settings(self) -> PartialSettings:
         """The global wandb settings.
 
         Initializes settings if they have not yet been loaded.
         """
         if not self._settings:
-            self._load_settings(
+            # Implicit setup supplies defaults. A run may still override them.
+            self._settings = self._load_settings(
                 system_settings_path=None,
                 disable_sagemaker=False,
             )
-            assert self._settings
+            wandb.termsetup(self._settings, None)
 
         return self._settings
 
     @property
-    def settings_if_loaded(self) -> Settings | None:
+    def settings_if_loaded(self) -> PartialSettings | None:
         """The global wandb settings, or None if not yet loaded."""
         return self._settings
 
