@@ -68,6 +68,7 @@ SYMBOLS_ROOT_OTHER = {
     "Settings",
     "UsageError",
     "absolute_import",
+    "activations",
     "agents",
     "alert",
     "api",
