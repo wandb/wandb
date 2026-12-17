@@ -38,13 +38,13 @@ func (fs *fileStream) startProcessingUpdates(
 		ctx := UpdateContext{
 			MakeRequest: func(req *FileStreamRequest) { requests <- req },
 			Settings:    fs.settings,
-			UseProto:    fs.typedSystemMetricsEnabled,
 			Logger:      fs.logger,
 			Printer:     fs.printer,
 			Stats:       fs.stats,
 		}
 		for update := range updates {
 			ctx.typedHistory = fs.typedHistoryEnabled()
+			ctx.UseProto = fs.typedSystemMetricsEnabled()
 			if err := update.Apply(ctx); err != nil {
 				fs.logFatalAndStopWorking(err)
 				break
@@ -59,7 +59,7 @@ func (fs *fileStream) startProcessingUpdates(
 	return requests
 }
 
-// fetchInitialState negotiates typed history and returns the initial transmit state.
+// fetchInitialState negotiates filestream features and returns the initial transmit state.
 func (fs *fileStream) fetchInitialState(
 	entity string,
 	project string,
@@ -74,7 +74,6 @@ func (fs *fileStream) fetchInitialState(
 			int(fs.settings.GetFileStreamMaxLineBytes()),
 			defaultMaxFileLineBytes,
 		),
-		IncrementalSummaries: fs.acceptsSummaryDelta(ctx, entity, project),
 	}
 
 	if initialOffsets != nil {
@@ -84,10 +83,16 @@ func (fs *fileStream) fetchInitialState(
 		state.ConsoleLineOffset = initialOffsets[OutputChunk]
 	}
 
-	fs.typedHistoryNegotiated = fs.settings.IsFileStreamHistoryProtoV1() &&
-		ctx.Err() == nil &&
-		fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_PROTO_V1) &&
-		ctx.Err() == nil
+	if fs.featureProvider.Load(ctx) {
+		fs.typedHistoryNegotiated = fs.settings.IsFileStreamHistoryProtoV1() &&
+			fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_PROTO_V1)
+		fs.typedSystemMetricsNegotiated = fs.featureProvider.Enabled(
+			ctx,
+			spb.ServerFeature_TYPED_SYSTEM_METRICS,
+		)
+		state.IncrementalSummaries = fs.acceptsSummaryDelta(ctx, entity, project)
+	}
+
 	return state
 }
 
@@ -362,8 +367,8 @@ func (fs *fileStream) shouldRetryUnmarked404s(ctx context.Context) bool {
 	)
 }
 
-// defaultFeatureLookupTimeout bounds feature queries for typed system metrics
-// and unmarked 404 retries.
+// defaultFeatureLookupTimeout bounds the server feature lookup for unmarked
+// 404 retries.
 //
 // Without it, a GraphQL failure that the GraphQL client retries, like a 503,
 // could hold the request through the whole GraphQL retry sequence: about 16
