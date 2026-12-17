@@ -35,22 +35,17 @@ func (fs *fileStream) startProcessingUpdates(
 
 		fs.logger.Debug("filestream: open", "path", fs.path)
 
+		ctx := UpdateContext{
+			MakeRequest: func(req *FileStreamRequest) { requests <- req },
+			Settings:    fs.settings,
+			UseProto:    fs.typedSystemMetricsEnabled,
+			Logger:      fs.logger,
+			Printer:     fs.printer,
+			Stats:       fs.stats,
+		}
 		for update := range updates {
-			err := update.Apply(UpdateContext{
-				MakeRequest: func(req *FileStreamRequest) {
-					requests <- req
-				},
-
-				Settings:     fs.settings,
-				UseProto:     fs.useProto,
-				typedHistory: fs.typedHistoryEnabled.Load(),
-
-				Logger:  fs.logger,
-				Printer: fs.printer,
-				Stats:   fs.stats,
-			})
-
-			if err != nil {
+			ctx.typedHistory = fs.typedHistoryEnabled()
+			if err := update.Apply(ctx); err != nil {
 				fs.logFatalAndStopWorking(err)
 				break
 			}
@@ -89,10 +84,10 @@ func (fs *fileStream) fetchInitialState(
 		state.ConsoleLineOffset = initialOffsets[OutputChunk]
 	}
 
-	fs.typedHistoryEnabled.Store(fs.settings.IsFileStreamHistoryProtoV1() &&
+	fs.typedHistoryNegotiated = fs.settings.IsFileStreamHistoryProtoV1() &&
 		ctx.Err() == nil &&
 		fs.featureProvider.Enabled(ctx, spb.ServerFeature_FILESTREAM_PROTO_V1) &&
-		ctx.Err() == nil)
+		ctx.Err() == nil
 	return state
 }
 
@@ -189,7 +184,8 @@ func (fs *fileStream) send(
 		return fmt.Errorf("filestream: can't send because I am dead")
 	}
 
-	if !fs.typedHistoryEnabled.Load() && data.TypedHistory != nil {
+	// The update goroutine may have prepared typed rows before the rejection.
+	if fs.protoRejected.Load() && data.hasTypedData() {
 		return fs.sendDowngraded(data, feedbackChan)
 	}
 
@@ -204,9 +200,8 @@ func (fs *fileStream) sendDowngraded(
 	data *FileStreamRequestJSON,
 	feedbackChan chan<- map[string]any,
 ) error {
-	return forEachDowngradedJSONL(
+	return fs.forEachDowngradedJSONL(
 		data,
-		fs.requestSizeLimit(),
 		func(req *FileStreamRequestJSON) error {
 			if fs.isDead() {
 				return fmt.Errorf("filestream: can't send because I am dead")
@@ -218,7 +213,7 @@ func (fs *fileStream) sendDowngraded(
 }
 
 func (fs *fileStream) downgradeToJSONL(statusCode int) {
-	fs.typedHistoryEnabled.Store(false)
+	fs.protoRejected.Store(true)
 	fs.stats.SetWireEncoding(filestreamstats.WireEncodingJSONL)
 	fs.logger.Warn(
 		"filestream: server rejected protobuf request, downgrading to JSONL",
@@ -229,7 +224,7 @@ func (fs *fileStream) downgradeToJSONL(statusCode int) {
 // sendOnce sends data once using the current wire encoding.
 //
 // It returns true (with a nil error) when a protobuf upload was rejected with
-// HTTP 400, 415, or 413 (with typed history) and the stream was downgraded to
+// HTTP 400, 415, or 413 (with typed data) and the stream was downgraded to
 // JSONL, signaling the caller to resend data as JSONL.
 func (fs *fileStream) sendOnce(
 	data *FileStreamRequestJSON,
@@ -263,7 +258,7 @@ func (fs *fileStream) sendOnce(
 	if req.Header.Get("Content-Type") == protoContentType &&
 		(resp.StatusCode == http.StatusBadRequest ||
 			resp.StatusCode == http.StatusUnsupportedMediaType ||
-			(resp.StatusCode == http.StatusRequestEntityTooLarge && data.TypedHistory != nil)) {
+			(resp.StatusCode == http.StatusRequestEntityTooLarge && data.hasTypedData())) {
 		_ = resp.Body.Close()
 		fs.downgradeToJSONL(resp.StatusCode)
 		return true, nil
@@ -514,7 +509,7 @@ func (fs *fileStream) marshalTimed(
 ) ([]byte, string, error) {
 	marshalStart := time.Now()
 
-	encoded, contentType, err := marshalRequest(data, fs.typedHistoryEnabled.Load())
+	encoded, contentType, err := marshalRequest(data, fs.typedHistoryEnabled())
 	if err != nil {
 		return nil, "", err
 	}

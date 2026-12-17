@@ -37,6 +37,7 @@ import (
 	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/runhistory"
 	"github.com/wandb/wandb/core/internal/settings"
+	"github.com/wandb/wandb/core/internal/sparselist"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -145,7 +146,7 @@ func TestFetchInitialState_SlowFeatureLookupFallsBackToFullAndJSONL(t *testing.T
 		start := time.Now()
 		state := fs.fetchInitialState("entity", "project", nil)
 		assert.False(t, state.IncrementalSummaries)
-		assert.False(t, fs.typedHistoryEnabled.Load())
+		assert.False(t, fs.typedHistoryEnabled())
 		assert.Equal(t, startupQueryTimeout, time.Since(start))
 		assert.Len(t, client.AllRequests(), 1)
 	})
@@ -400,7 +401,8 @@ func newDowngradeTestStream(
 	factory := FileStreamFactory{
 		BaseURL: baseURL,
 		FeatureProvider: featurechecker.NewPreloaded(map[spb.ServerFeature]bool{
-			spb.ServerFeature_FILESTREAM_PROTO_V1: true,
+			spb.ServerFeature_FILESTREAM_PROTO_V1:  true,
+			spb.ServerFeature_TYPED_SYSTEM_METRICS: true,
 		}),
 		Logger:  logger,
 		Printer: observability.NewPrinter(0),
@@ -408,7 +410,8 @@ func newDowngradeTestStream(
 			XFileStreamHistoryEncoding: wrapperspb.String("proto+v1"),
 			XFileStreamNoGzip:          wrapperspb.Bool(true),
 		}),
-		Stats: stats,
+		Stats:               stats,
+		MaxRequestSizeBytes: maxRequestBytes,
 	}
 	client := retryablehttp.NewClient()
 	client.Logger = nil
@@ -418,9 +421,6 @@ func newDowngradeTestStream(
 	client.RetryWaitMax = time.Millisecond
 
 	fs := factory.New(client, t.Context(), time.Hour, rate.NewLimiter(rate.Inf, 1)).(*fileStream)
-	if maxRequestBytes > 0 {
-		fs.maxRequestSizeBytes = maxRequestBytes
-	}
 	return fs, server, logs, stats
 }
 
@@ -624,39 +624,91 @@ func extractSteps(t *testing.T, lines []string) []int64 {
 	return steps
 }
 
-func TestDowngradeSplitResend(t *testing.T) {
-	handler := func(w http.ResponseWriter, r *http.Request) {
+func cpuSample(sec int64, label string) *spb.SystemMetricsSample {
+	return &spb.SystemMetricsSample{
+		Timestamp: timestamppb.New(time.Unix(sec, 500_000_000)),
+		Writer:    &spb.WriterInfo{Label: label},
+		Process:   &spb.ProcessMetrics{CpuRatio: proto.Float64(0.25)},
+	}
+}
+
+func rejectProto(status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Content-Type") == protoContentType {
-			w.WriteHeader(http.StatusUnsupportedMediaType)
+			w.WriteHeader(status)
 			return
 		}
-		_, _ = io.WriteString(w, `{}`)
+		_, _ = io.WriteString(w, "{}")
 	}
+}
 
-	fs, server, _, _ := newDowngradeTestStream(t, handler, 90)
+func TestDowngradeSystemMetricsWithoutHistory(t *testing.T) {
+	fs, server, _, _ := newDowngradeTestStream(t, rejectProto(http.StatusRequestEntityTooLarge), 0)
+	fs.settings.Proto.XFileStreamHistoryEncoding = nil
 	fs.Start("entity", "project", "run", "", nil)
 	defer fs.FinishWithoutExit()
 
-	var b metricsbatch.Builder
-	for i := range 3 {
-		b.Append(historyRow(t, int64(i), "metric", strings.Repeat("x", 40)))
+	require.True(t, fs.typedSystemMetricsEnabled())
+
+	// Simulate a second sample already queued when the first upload fails.
+	feedback := make(chan map[string]any, 2)
+	for offset := int64(7); offset <= 8; offset++ {
+		data := &FileStreamRequestJSON{SystemMetrics: &filestreamv1.SystemMetricsChunk{
+			Offset:       offset,
+			RunStartedAt: timestamppb.New(time.Unix(100, 0)),
+			Records:      []*spb.SystemMetricsSample{cpuSample(102, "worker")},
+		}}
+		require.NoError(t, fs.send(data, feedback))
 	}
-	rows, _ := b.Pop(1024)
-	data := &FileStreamRequestJSON{
-		TypedHistory: &TypedHistoryChunk{
-			Offset: 20,
-			Rows:   rows,
-		},
-		Files: map[string]OffsetAndContent{
-			EventsFileName:  {Offset: 1, Content: []string{`{"cpu":1}`}},
-			SummaryFileName: {Offset: 2, Content: []string{`{"acc":1}`}},
-			OutputFileName:  {Offset: 3, Content: []string{"log line"}},
-		},
-		Uploaded:   []string{"model.bin"},
-		Preempting: proto.Bool(true),
-		Complete:   proto.Bool(true),
-		ExitCode:   proto.Int32(0),
+	require.False(t, fs.typedSystemMetricsEnabled())
+	reqs := server.Requests()
+	require.Len(t, reqs, 3)
+	assert.Equal(t, protoContentType, reqs[0].Header.Get("Content-Type"))
+	for i, req := range reqs[1:] {
+		require.Equal(t, "application/json", req.Header.Get("Content-Type"))
+		var body FileStreamRequestJSON
+		require.NoError(t, json.Unmarshal(req.Body, &body))
+		events := body.Files[EventsFileName]
+		assert.Equal(t, 7+i, events.Offset)
+		assert.Len(t, events.Content, 1)
 	}
+}
+
+func TestDowngradeSplitResend(t *testing.T) {
+	const budget, lineLimit = 400, 140
+	handler := rejectProto(http.StatusUnsupportedMediaType)
+	fs, server, logs, _ := newDowngradeTestStream(t, handler, budget)
+	fs.settings.Proto.XFileStreamMaxLineBytes = wrapperspb.Int32(lineLimit)
+	fs.Start("entity", "project", "run", "", nil)
+	defer fs.FinishWithoutExit()
+
+	// The batch stores the long key once. JSON repeats it for each step.
+	request := typedHistoryUpdate()
+	for i := range 7 {
+		request.TypedHistory.Append(historyRow(t, int64(i), strings.Repeat("m", 64), "x"))
+	}
+	// The middle sample fits as protobuf but exceeds the line limit as JSON.
+	for i, label := range []string{"a", strings.Repeat("w", 84), "b"} {
+		sample := cpuSample(102+int64(i), label)
+		request.Events = append(request.Events, Event{
+			sample: sample, sampleBytes: proto.Size(sample), startTime: time.Unix(100, 0),
+		})
+	}
+	request.ConsoleLines = &sparselist.SparseList[string]{}
+	request.ConsoleLines.Put(3, "log line")
+	request.UploadedFiles = map[string]struct{}{"model.bin": {}}
+	request.Preempting = true
+	request.Complete = true
+	state := FileStreamState{
+		MaxRequestSizeBytes: budget,
+		MaxFileLineSize:     lineLimit,
+		HistoryLineNum:      20,
+		EventsLineNum:       7,
+		SummaryLineNum:      2,
+		UnsentSummary:       `{"acc":1}`,
+	}
+	data, more := popTypedHistoryForTest(&state, request)
+	require.False(t, more)
 
 	feedback := make(chan map[string]any, 10)
 	require.NoError(t, fs.send(data, feedback))
@@ -666,24 +718,22 @@ func TestDowngradeSplitResend(t *testing.T) {
 	assert.Equal(t, protoContentType, reqs[0].Header.Get("Content-Type"))
 
 	jsonReqs := reqs[1:]
-	nextOffset := 20
 	var gotSteps []int64
+	var events []string
 	for i, req := range jsonReqs {
 		assert.Equal(t, "application/json", req.Header.Get("Content-Type"))
 		var body FileStreamRequestJSON
 		require.NoError(t, json.Unmarshal(req.Body, &body))
 		if hist, ok := body.Files[HistoryFileName]; ok {
-			assert.Equal(t, nextOffset, hist.Offset)
-			nextOffset += len(hist.Content)
-			for _, line := range hist.Content {
-				var parsed map[string]any
-				require.NoError(t, json.Unmarshal([]byte(line), &parsed))
-				gotSteps = append(gotSteps, int64(parsed["_step"].(float64)))
-			}
+			assert.Equal(t, 20+len(gotSteps), hist.Offset)
+			gotSteps = append(gotSteps, extractSteps(t, hist.Content)...)
+		}
+		if chunk, ok := body.Files[EventsFileName]; ok {
+			assert.Equal(t, 7+len(events), chunk.Offset)
+			events = append(events, chunk.Content...)
 		}
 		isLast := i == len(jsonReqs)-1
 		if !isLast {
-			assert.NotContains(t, body.Files, EventsFileName)
 			assert.NotContains(t, body.Files, SummaryFileName)
 			assert.NotContains(t, body.Files, OutputFileName)
 			assert.Empty(t, body.Uploaded)
@@ -691,7 +741,6 @@ func TestDowngradeSplitResend(t *testing.T) {
 			assert.Nil(t, body.Complete)
 			assert.Nil(t, body.ExitCode)
 		} else {
-			assert.Equal(t, data.Files[EventsFileName], body.Files[EventsFileName])
 			assert.Equal(t, data.Files[SummaryFileName], body.Files[SummaryFileName])
 			assert.Equal(t, data.Files[OutputFileName], body.Files[OutputFileName])
 			assert.Equal(t, data.Uploaded, body.Uploaded)
@@ -700,7 +749,17 @@ func TestDowngradeSplitResend(t *testing.T) {
 			assert.Equal(t, data.ExitCode, body.ExitCode)
 		}
 	}
-	assert.Equal(t, []int64{0, 1, 2}, gotSteps)
+	assert.Equal(t, []int64{0, 1, 2, 3, 4, 5, 6}, gotSteps)
+	assert.Contains(t, logs.String(), "system metrics line too long")
+	wantEvents := []string{
+		`{"_wandb":true,"_timestamp":102.5,"_runtime":2.5,"system.cpu/l:a":25}`,
+		`{"_wandb":true,"_timestamp":103.5,"_runtime":3.5}`,
+		`{"_wandb":true,"_timestamp":104.5,"_runtime":4.5,"system.cpu/l:b":25}`,
+	}
+	require.Len(t, events, len(wantEvents))
+	for i, want := range wantEvents {
+		assert.JSONEq(t, want, events[i])
+	}
 }
 
 func TestDowngradeSecondFailureStopsStream(t *testing.T) {

@@ -2,6 +2,7 @@
 package filestream
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -53,6 +54,10 @@ const (
 	// A 3-minute timeout for all filestream post requests
 	DefaultNonRetryTimeout = 180 * time.Second
 )
+
+func maxFileLineBytes(s *settings.Settings) int {
+	return cmp.Or(int(s.GetFileStreamMaxLineBytes()), defaultMaxFileLineBytes)
+}
 
 type ChunkTypeEnum int8
 type FileStreamOffsetMap map[ChunkTypeEnum]int
@@ -140,7 +145,10 @@ type fileStream struct {
 	// incremental summaries.
 	graphqlClient graphql.Client
 
-	typedHistoryEnabled atomic.Bool
+	// History and system metrics negotiate separately. A rejected protobuf
+	// upload disables both for the rest of this stream.
+	typedHistoryNegotiated bool
+	protoRejected          atomic.Bool
 
 	// maxRequestSizeBytes is the approximate maximum request size in bytes.
 	maxRequestSizeBytes int
@@ -212,6 +220,14 @@ type fileStream struct {
 	//
 	// It is defaultFeaturePrefetchCooldown; tests change it.
 	featurePrefetchCooldown time.Duration
+}
+
+func (fs *fileStream) typedHistoryEnabled() bool {
+	return fs.typedHistoryNegotiated && !fs.protoRejected.Load()
+}
+
+func (fs *fileStream) typedSystemMetricsEnabled() bool {
+	return !fs.protoRejected.Load() && fs.useProto()
 }
 
 // FileStreamProviders binds FileStreamFactory.
@@ -317,7 +333,7 @@ func (fs *fileStream) Start(
 	)
 
 	state := fs.fetchInitialState(entity, project, offsetMap)
-	if fs.typedHistoryEnabled.Load() {
+	if fs.typedHistoryEnabled() {
 		fs.stats.SetWireEncoding(filestreamstats.WireEncodingProtoV1)
 	}
 	transmitChan := fs.startProcessingUpdates(fs.processChan)

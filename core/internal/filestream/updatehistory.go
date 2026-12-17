@@ -32,7 +32,7 @@ func (u *HistoryUpdate) Apply(ctx UpdateContext) error {
 			time.Since(start),
 		)
 
-		maxLineBytes := maxHistoryLineBytes(ctx)
+		maxLineBytes := maxFileLineBytes(ctx.Settings)
 		if size := row.ProtoSizeBound(); size > maxLineBytes {
 			skipOversizedHistoryLine(ctx, size, maxLineBytes)
 			return nil
@@ -58,7 +58,7 @@ func (u *HistoryUpdate) Apply(ctx UpdateContext) error {
 		time.Since(start),
 	)
 
-	maxLineBytes := maxHistoryLineBytes(ctx)
+	maxLineBytes := maxFileLineBytes(ctx.Settings)
 	if buf.Len() > maxLineBytes {
 		skipOversizedHistoryLine(ctx, buf.Len(), maxLineBytes)
 	} else {
@@ -69,15 +69,6 @@ func (u *HistoryUpdate) Apply(ctx UpdateContext) error {
 	}
 
 	return nil
-}
-
-func maxHistoryLineBytes(ctx UpdateContext) int {
-	// Override the default max line length if the user has set a custom value.
-	maxLineBytes := ctx.Settings.GetFileStreamMaxLineBytes()
-	if maxLineBytes == 0 {
-		return defaultMaxFileLineBytes
-	}
-	return int(maxLineBytes)
 }
 
 func skipOversizedHistoryLine(ctx UpdateContext, lineBytes, maxLineBytes int) {
