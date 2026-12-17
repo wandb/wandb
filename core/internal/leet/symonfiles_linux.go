@@ -42,3 +42,5 @@ func openedForWriting(fdinfo string) bool {
 	}
 	return false
 }
+
+const runReadFlags = syscall.O_NONBLOCK | syscall.O_NOFOLLOW

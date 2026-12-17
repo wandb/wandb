@@ -1,9 +1,12 @@
 package leet
 
 import (
+	"cmp"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,17 +57,7 @@ func (p *symonRunsPane) View(width, height int) string {
 
 	for i := start; i < end; i++ {
 		run := p.runs.FilteredItems[i]
-		dir := filepath.Dir(run.Path)
-		age := "-"
-		if !run.Since.IsZero() {
-			age = formatUptime(max(time.Since(run.Since), 0))
-		}
-		line := fmt.Sprintf("%-36s  up %-7s  tree %-6d  CPU %5.0f%%  MEM %8s  %s",
-			truncateValue(sanitizeRecordSummary(filepath.Base(dir)), 36),
-			age, run.TreePID, run.CPUPercent, formatBytesBinary(float64(run.RSS)),
-			abbreviateHome(filepath.Dir(dir)),
-		)
-		line = truncateValue(line, contentW)
+		line := run.row(contentW)
 		if p.runs.Active && i-start == p.runs.CurrentLine() {
 			lines = append(lines, runOverviewSidebarHighlightedItem.Width(contentW).Render(line))
 		} else {
@@ -72,6 +65,61 @@ func (p *symonRunsPane) View(width, height int) string {
 		}
 	}
 	return symonContainerStyle.Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+}
+
+// Keep the name, step and metric together even when the terminal is too
+// narrow to show the project and process tree.
+func (run *SymonRun) row(width int) string {
+	age := "-"
+	if !run.Since.IsZero() {
+		age = formatUptime(max(time.Since(run.Since), 0))
+	}
+	cost := fmt.Sprintf("tree %-6d  CPU %4.0f%%  MEM %7s  up %s",
+		run.TreePID, run.CPUPercent, formatBytesBinary(float64(run.RSS)), age)
+	p := run.progress
+	if p == nil {
+		dir := filepath.Dir(run.Path)
+		name := truncateValue(sanitizeRecordSummary(filepath.Base(dir)), 36)
+		line := fmt.Sprintf("%-36s  %s  %s", name, cost, abbreviateHome(filepath.Dir(dir)))
+		return truncateValue(line, width)
+	}
+	name := cmp.Or(p.Name, strings.TrimSuffix(filepath.Base(run.Path), ".wandb"))
+	progress := "no history yet"
+	switch {
+	case p.Finished:
+		progress = "finished"
+	case p.Step >= 0:
+		progress = fmt.Sprintf("step %-7d %5.1f/s", p.Step, p.StepRate)
+	}
+	metric := ""
+	if n := len(p.Values); n > 0 {
+		metric = fmt.Sprintf("%-12s %7s %s", truncateValue(sanitizeRecordSummary(p.Metric), 12),
+			formatSigFigs(p.Values[n-1], 4), sparkline(p.Values))
+	}
+	line := fmt.Sprintf("%-20s  %-20s  %-33s  %-12s  %s",
+		truncateValue(sanitizeRecordSummary(name), 20), progress, metric,
+		truncateValue(sanitizeRecordSummary(p.Project), 12), cost)
+	return truncateValue(line, width)
+}
+
+// sparkline maps the finite values in the visible window onto eight levels.
+func sparkline(values []float64) string {
+	lo, hi := slices.Min(values), slices.Max(values)
+	// Opposite-sign finite extremes can overflow when subtracted.
+	scale := 1.0
+	if math.IsInf(hi-lo, 1) {
+		scale = 0.5
+	}
+	var b strings.Builder
+	for _, value := range values {
+		level := 0
+		if hi > lo {
+			fraction := (value*scale - lo*scale) / (hi*scale - lo*scale)
+			level = clamp(int(fraction*8), 0, 7)
+		}
+		b.WriteRune('▁' + rune(level))
+	}
+	return b.String()
 }
 
 // selectAt moves the cursor to the run rendered at the given row of the
