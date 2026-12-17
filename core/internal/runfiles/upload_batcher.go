@@ -1,14 +1,11 @@
 package runfiles
 
 import (
-	"maps"
 	"sync"
 	"time"
 
 	"github.com/wandb/wandb/core/internal/paths"
 )
-
-type uploadBatch map[paths.RelativePath]*savedFile
 
 // uploadBatcher helps batch many simultaneous upload operations.
 type uploadBatcher struct {
@@ -24,7 +21,7 @@ type uploadBatcher struct {
 	addWG *sync.WaitGroup
 
 	// Files collected so far.
-	runPaths uploadBatch
+	runPaths map[paths.RelativePath]struct{}
 
 	// Whether an upload is queued to happen soon.
 	isQueued bool
@@ -32,18 +29,18 @@ type uploadBatcher struct {
 	// How long to wait to collect a batch before sending it.
 	delay time.Duration
 
-	// Callback to upload a batch of files.
-	upload func(uploadBatch)
+	// Callback to upload a list of files.
+	upload func([]paths.RelativePath)
 }
 
 func newUploadBatcher(
 	delay time.Duration,
-	upload func(uploadBatch),
+	upload func([]paths.RelativePath),
 ) *uploadBatcher {
 	return &uploadBatcher{
 		done:     make(chan struct{}),
 		addWG:    &sync.WaitGroup{},
-		runPaths: make(uploadBatch),
+		runPaths: make(map[paths.RelativePath]struct{}),
 
 		delay:  delay,
 		upload: upload,
@@ -51,7 +48,7 @@ func newUploadBatcher(
 }
 
 // Add adds files to the next upload batch, scheduling one if necessary.
-func (b *uploadBatcher) Add(runPaths uploadBatch) {
+func (b *uploadBatcher) Add(runPaths []paths.RelativePath) {
 	if len(runPaths) == 0 {
 		return
 	}
@@ -63,7 +60,9 @@ func (b *uploadBatcher) Add(runPaths uploadBatch) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	maps.Copy(b.runPaths, runPaths)
+	for _, runPath := range runPaths {
+		b.runPaths[runPath] = struct{}{}
+	}
 
 	if !b.isQueued {
 		b.isQueued = true
@@ -102,9 +101,14 @@ func (b *uploadBatcher) uploadBatch() {
 	// Cut the batch.
 	b.mu.Lock()
 	b.isQueued = false
-	batch := b.runPaths
-	b.runPaths = make(uploadBatch)
+	runPathsSet := b.runPaths
+	b.runPaths = make(map[paths.RelativePath]struct{})
 	b.mu.Unlock()
 
-	b.upload(batch)
+	runPaths := make([]paths.RelativePath, 0, len(runPathsSet))
+	for runPath := range runPathsSet {
+		runPaths = append(runPaths, runPath)
+	}
+
+	b.upload(runPaths)
 }
