@@ -45,7 +45,7 @@ func TestProtobufBody(t *testing.T) {
 	record := systemmetrics.StatsRecord(sample)
 	record.Sample = sample
 	require.NoError(t, (&StatsUpdate{Record: record}).Apply(UpdateContext{
-		UseProto:    func() bool { return true },
+		UseProto:    true,
 		MakeRequest: request.Merge,
 		Settings:    settings.New(),
 	}))
@@ -105,7 +105,7 @@ func TestOversizedTypedSampleIsSkipped(t *testing.T) {
 	sample := &spb.SystemMetricsSample{Host: &spb.HostMetrics{UptimeS: proto.Float64(1)}}
 
 	require.NoError(t, (&StatsUpdate{Record: &spb.StatsRecord{Sample: sample}}).Apply(UpdateContext{
-		UseProto:    func() bool { return true },
+		UseProto:    true,
 		MakeRequest: request.Merge,
 		Settings: settings.From(&spb.Settings{
 			XFileStreamMaxLineBytes: wrapperspb.Int32(1),
@@ -126,10 +126,7 @@ func TestLegacyStatsUseJSON(t *testing.T) {
 			Item:      []*spb.StatsItem{{Key: "cpu", ValueJson: "25"}},
 		},
 	}).Apply(UpdateContext{
-		UseProto: func() bool {
-			t.Error("UseProto called for a record without a sample")
-			return true
-		},
+		UseProto:    true,
 		MakeRequest: request.Merge,
 		Settings:    settings.New(),
 		Logger:      logger,
@@ -168,7 +165,7 @@ func TestProtobufWriterOverride(t *testing.T) {
 func TestMixedStatsKeepLogOrder(t *testing.T) {
 	request := &FileStreamRequest{}
 	ctx := UpdateContext{
-		UseProto:    func() bool { return true },
+		UseProto:    true,
 		MakeRequest: request.Merge,
 		Settings:    settings.New(),
 		Logger:      observability.NewNoOpLogger(),

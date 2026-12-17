@@ -21,7 +21,7 @@ type StatsUpdate struct {
 func (u *StatsUpdate) Apply(ctx UpdateContext) error {
 	maxLineBytes := maxFileLineBytes(ctx.Settings)
 
-	if sample := u.Record.GetSample(); sample != nil && ctx.UseProto() {
+	if sample := u.Record.GetSample(); sample != nil && ctx.UseProto {
 		size := proto.Size(sample)
 		if size > maxLineBytes {
 			ctx.Logger.CaptureWarn(
