@@ -319,8 +319,10 @@ type ProcessStats struct {
 	Pid   int32                  `protobuf:"varint,1,opt,name=pid,proto3" json:"pid,omitempty"`
 	Name  string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// CPU use since the previous sample in percent of one core.
-	CpuPercent    float64 `protobuf:"fixed64,3,opt,name=cpu_percent,json=cpuPercent,proto3" json:"cpu_percent,omitempty"`
-	RssBytes      uint64  `protobuf:"varint,4,opt,name=rss_bytes,json=rssBytes,proto3" json:"rss_bytes,omitempty"`
+	CpuPercent float64 `protobuf:"fixed64,3,opt,name=cpu_percent,json=cpuPercent,proto3" json:"cpu_percent,omitempty"`
+	RssBytes   uint64  `protobuf:"varint,4,opt,name=rss_bytes,json=rssBytes,proto3" json:"rss_bytes,omitempty"`
+	// Parent process ID, or zero when unavailable.
+	ParentPid     int32 `protobuf:"varint,5,opt,name=parent_pid,json=parentPid,proto3" json:"parent_pid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -379,6 +381,13 @@ func (x *ProcessStats) GetCpuPercent() float64 {
 func (x *ProcessStats) GetRssBytes() uint64 {
 	if x != nil {
 		return x.RssBytes
+	}
+	return 0
+}
+
+func (x *ProcessStats) GetParentPid() int32 {
+	if x != nil {
+		return x.ParentPid
 	}
 	return 0
 }
@@ -600,13 +609,15 @@ const file_wandb_proto_wandb_system_monitor_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x92\x01\n" +
 	"\x11SubscribeResponse\x12;\n" +
 	"\x06sample\x18\x03 \x01(\v2#.wandb_internal.SystemMetricsSampleR\x06sample\x12:\n" +
-	"\tprocesses\x18\x02 \x03(\v2\x1c.wandb_internal.ProcessStatsR\tprocessesJ\x04\b\x01\x10\x02\"r\n" +
+	"\tprocesses\x18\x02 \x03(\v2\x1c.wandb_internal.ProcessStatsR\tprocessesJ\x04\b\x01\x10\x02\"\x91\x01\n" +
 	"\fProcessStats\x12\x10\n" +
 	"\x03pid\x18\x01 \x01(\x05R\x03pid\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
 	"\vcpu_percent\x18\x03 \x01(\x01R\n" +
 	"cpuPercent\x12\x1b\n" +
-	"\trss_bytes\x18\x04 \x01(\x04R\brssBytes\"\x9e\x02\n" +
+	"\trss_bytes\x18\x04 \x01(\x04R\brssBytes\x12\x1d\n" +
+	"\n" +
+	"parent_pid\x18\x05 \x01(\x05R\tparentPid\"\x9e\x02\n" +
 	"\x12GetMetadataRequest\x12\x1d\n" +
 	"\n" +
 	"disk_paths\x18\x01 \x03(\tR\tdiskPaths\x12#\n" +
