@@ -68,6 +68,14 @@ jobs:
         run: |
           bump2version patch --no-tag --no-commit --config-file .bumpversion.cfg --new-version ${{ github.event.inputs.version }}
 
+      - name: Set Rust SDK release version
+        if: ${{ inputs.mode == 'release' }}
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          python .github/scripts/set_rust_version.py "$VERSION"
+
       - name: Update CHANGELOG.md
         if: ${{ inputs.mode == 'release' }}
         run: |
@@ -439,6 +447,47 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
 
+  crates-publish:
+    name: Publish Rust SDK to crates.io
+    if: ${{ inputs.mode == 'release' && vars.WANDB_PUBLISH_RUST == 'true' }}
+    needs: [prepare-release, pypi-publish]
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+      url: https://crates.io/crates/wandb
+    permissions:
+      contents: read
+      id-token: write # trusted publishing
+    defaults:
+      run:
+        working-directory: experimental/rust-sdk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare-release.outputs.sha }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Verify the crate version and test the release commit
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          cargo metadata --locked --no-deps --format-version 1 |
+            jq -e --arg v "$VERSION" 'any(.packages[]; .name == "wandb" and .version == $v)'
+          cargo test --locked --all-features
+
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish crate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked
+
   create-dev-branch:
     name: Create dev branch and PR
     needs: [prepare-release, pypi-publish]
@@ -469,6 +518,7 @@ jobs:
           new_version="${major}.${minor}.$((patch + 1)).dev1"
           git checkout -b bump-${new_version}
           bump2version patch --no-tag --no-commit --config-file .bumpversion.cfg --new-version ${new_version}
+          python .github/scripts/set_rust_version.py "$new_version"
           git commit -am "chore(sdk): bump version to ${new_version}"
           # Force push so re-runs of the release workflow succeed even when the
           # dev-bump branch was already created by an earlier run.
