@@ -1,24 +1,5 @@
-# Wandb Rust Client (Experimental)
+# W&B Rust SDK (experimental)
 
-This is an experimental Rust client for [Weights & Biases](https://wandb.ai/), the AI developer platform.
+This synchronous preview logs JSON metrics, config and summary values to online and offline runs. The API may change. It requires Rust 1.88 and a separate `wandb-core` executable on `PATH` or at `WANDB_CORE_PATH`.
 
-## Example
-
-Below is an example demonstrating how to use the client:
-
-```rust
-use std::collections::HashMap;
-use wandb;
-
-fn main() {
-    let project = Some("test-rust".to_string());
-    let settings = Some(wandb::settings::Settings::default());
-    let mut run = wandb::init(project, settings).unwrap();
-
-    let mut data = HashMap::new();
-    data.insert("accuracy".to_string(), wandb::run::Value::Float(0.9));
-    data.insert("loss".to_string(), wandb::run::Value::Float(0.1));
-    run.log(data);
-    run.finish();
-}
-```
+From this directory, run `WANDB_MODE=offline cargo run --example basic` to try the SDK without an account. Set `WANDB_API_KEY` for an online run.
