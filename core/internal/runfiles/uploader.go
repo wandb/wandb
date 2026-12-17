@@ -147,7 +147,9 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 			strings.HasPrefix(file.GetPath(), "media") {
 			category = filetransfer.RunFileKindMedia
 		}
-		u.registerFile(runPath, category, allowsMediaCleanup(file, runPath, category))
+		deleteAfterUpload := file.GetDeleteAfterUpload() &&
+			strings.HasPrefix(filepath.ToSlash(string(runPath)), "media/")
+		u.registerFile(runPath, category, deleteAfterUpload)
 
 		switch file.GetPolicy() {
 		case spb.FilesItem_NOW:
@@ -177,16 +179,6 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 	}
 
 	u.uploadBatcher.Add(nowFiles)
-}
-
-func allowsMediaCleanup(
-	file *spb.FilesItem,
-	runPath paths.RelativePath,
-	category filetransfer.RunFileKind,
-) bool {
-	return file.GetPolicy() == spb.FilesItem_NOW && file.GetDeleteAfterUpload() &&
-		category == filetransfer.RunFileKindMedia &&
-		strings.HasPrefix(filepath.ToSlash(string(runPath)), "media/")
 }
 
 // toRealPath takes a path relative to the run's files directory and returns

@@ -373,31 +373,31 @@ func TestUploader(t *testing.T) {
 				fakeFileWatcher.IsWatching(filepath.Join(filesDir, "test.txt")))
 		})
 
-	runTest("Process sets file category",
-		func() {},
-		func(t *testing.T) {
-			stubCreateRunFilesOneFile(mockGQLClient, "test.txt")
-			writeEmptyFile(t, filepath.Join(filesDir, "test.txt"))
+	for _, policy := range []spb.FilesItem_PolicyType{spb.FilesItem_LIVE, spb.FilesItem_END} {
+		runTest(fmt.Sprintf("Process honors %v deletion permission", policy),
+			func() { deleteAfterUpload = true },
+			func(t *testing.T) {
+				stubCreateRunFilesOneFile(mockGQLClient, name)
+				path := filepath.Join(filesDir, name)
+				writeEmptyFile(t, path)
 
-			uploader.Process(&spb.FilesRecord{
-				Files: []*spb.FilesItem{
-					{
-						Path:   "test.txt",
-						Policy: spb.FilesItem_NOW,
-						Type:   spb.FilesItem_ARTIFACT,
-					},
-				},
+				uploader.Process(&spb.FilesRecord{Files: []*spb.FilesItem{{
+					Path:              name,
+					Policy:            policy,
+					Type:              spb.FilesItem_ARTIFACT,
+					DeleteAfterUpload: true,
+				}}})
+				if policy == spb.FilesItem_END {
+					uploader.UploadRemaining()
+				}
+				uploader.Finish()
+
+				require.Len(t, fakeFileTransfer.Tasks(), 1)
+				task := fakeFileTransfer.Tasks()[0].(*filetransfer.DefaultUploadTask)
+				assert.Equal(t, filetransfer.RunFileKindArtifact, task.FileKind)
+				assert.NoFileExists(t, path)
 			})
-			uploader.Finish()
-
-			assert.Len(t, fakeFileTransfer.Tasks(), 1)
-			task, ok := fakeFileTransfer.Tasks()[0].(*filetransfer.DefaultUploadTask)
-			assert.Equal(t, ok, true)
-			assert.Equal(t,
-				filetransfer.RunFileKindArtifact,
-				task.FileKind,
-			)
-		})
+	}
 
 	runTest("UploadNow uploads media without granting deletion",
 		func() { deleteAfterUpload = true },
