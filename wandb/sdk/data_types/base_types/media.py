@@ -131,12 +131,12 @@ class Media(WBValue):
 
         assert run is not None, 'Argument "run" must not be None.'
 
-        keep_source = (
+        cleanup = (
             self._delete_after_upload
-            and not self._is_tmp
             and run.settings.delete_media_after_upload
             and not run.offline
         )
+        keep_source = cleanup and not self._is_tmp
         if self._run is run and keep_source:
             # In the event that the file has already been cleaned up,
             # we can reuse the published path
@@ -154,13 +154,17 @@ class Media(WBValue):
 
         file_path = _wb_filename(key, step, id_, extension)
         media_path = os.path.join(self.get_media_subdir(), file_path)
+        if cleanup and not delete_after_upload:
+            filesystem.validate_non_media_destination(pathlib.PurePath(media_path))
         new_path = os.path.join(run.dir, media_path)
         filesystem.mkdir_exists_ok(os.path.dirname(new_path))
 
         if self._is_tmp:
             shutil.move(self._path, new_path, copy_function=filesystem.copy_media_file)
             self._is_tmp = False
-        elif run._settings.allow_media_symlink:
+        elif run._settings.allow_media_symlink and not (
+            cleanup and delete_after_upload
+        ):
             filesystem.link_or_copy(
                 run._settings,
                 pathlib.Path(self._path).resolve(),

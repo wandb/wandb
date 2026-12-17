@@ -150,6 +150,7 @@ class Settings(BaseModel, validate_assignment=True):
     logging and reduced disk usage. However, deleting or modifying
     the original files before upload to the W&B server will be
     reflected in the uploaded data.
+    Media eligible for online cleanup is always staged independently.
     """
 
     allow_offline_artifacts: bool = True
@@ -286,8 +287,10 @@ class Settings(BaseModel, validate_assignment=True):
     delete_media_after_upload: bool = False
     """Whether to delete temporary generated media files after upload.
 
-    If a media path links to a source file elsewhere, cleanup removes only
-    the entry in the run directory.
+    W&B stages independent copies even when `allow_media_symlink` is enabled.
+    Leave source files unchanged until logging completes. Generated media
+    paths in the run directory are reserved for W&B: do not modify them.
+    Logging the same content at the same path can reuse a successful upload.
 
     If you plan to reuse file-backed media in a table or artifact, keep the
     original file available and unchanged.

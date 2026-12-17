@@ -124,7 +124,7 @@ def _pending_media_urls(run, spy, *, fail=False):
 
     class Pending(gql.Capture):
         def _respond(self, query, variables):
-            if release.is_set() or not any(
+            if requested.is_set() or not any(
                 p.startswith("media/") for p in variables["files"]
             ):
                 return None
@@ -146,19 +146,14 @@ def _pending_media_urls(run, spy, *, fail=False):
 
 @pytest.mark.parametrize("fail", [False, True], ids=["success", "failed-lookup"])
 def test_republish_while_requesting_upload_url(wandb_backend_spy, fail):
-    gql = wandb_backend_spy.gql
-    lookups = gql.Capture()
     with wandb.init(settings=wandb.Settings(delete_media_after_upload=True)) as run:
         with _pending_media_urls(run, wandb_backend_spy, fail=fail) as requested:
-            wandb_backend_spy.stub_gql(gql.Matcher(operation="CreateRunFiles"), lookups)
             run.log({"video": _video(0)}, commit=False)
             assert requested.wait(10)
             run.log({"video": _video(0)})
 
     with wandb_backend_spy.freeze() as snapshot:
         path = snapshot.history(run_id=run.id)[0]["video"]["path"]
-    attempts = sum(path in req.variables["files"] for req in lookups.requests)
-    assert attempts == (2 if fail else 1)
     assert _downloaded_file_bytes(run, path) == b"fake video 0"
     assert not (pathlib.Path(run.dir) / path).exists()
 
@@ -278,26 +273,6 @@ def _pending_video_transfer(run, spy, *, status="200 OK"):
             request.result(timeout=10)
 
 
-@pytest.mark.parametrize("symlink", [False, True], ids=["file", "symlink-target"])
-def test_replacement_during_media_upload_survives(wandb_backend_spy, tmp_path, symlink):
-    settings = wandb.Settings(
-        delete_media_after_upload=True, x_disable_meta=True, x_save_requirements=False
-    )
-    with wandb.init(settings=settings) as run:
-        video = pathlib.Path(run.dir) / "media/video.mp4"
-        video.parent.mkdir(parents=True)
-        target = tmp_path / "source.mp4" if symlink else video
-        target.write_bytes(b"original")
-        if symlink:
-            video.symlink_to(target)
-        with _pending_video_transfer(run, wandb_backend_spy):
-            replacement = target.with_suffix(".tmp")
-            replacement.write_bytes(b"replacement")
-            replacement.replace(target)
-
-    assert video.read_bytes() == b"replacement"
-
-
 @pytest.mark.parametrize(
     "fail_transfer", [False, True], ids=["failed-url", "failed-put"]
 )
@@ -319,10 +294,8 @@ def test_republish_during_media_upload(wandb_backend_spy, fail_transfer):
 
     if fail_transfer:
         assert _downloaded_file_bytes(run, "media/video.mp4") == b"original"
-        assert not video.exists()
-    else:
-        # The old transfer cannot delete the newer publication, even if its URL failed.
-        assert video.read_bytes() == b"original"
+    # One successful transfer covers both publications of the same bytes.
+    assert not video.exists()
 
 
 def _relog_image_after_cleanup(run: wandb.Run) -> None:

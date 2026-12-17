@@ -400,7 +400,7 @@ def _place_media_file_in_run(media: Media, run: Run, logical_path: str) -> None:
     if media._is_tmp:
         shutil.move(media._path, new_path, copy_function=filesystem.copy_media_file)
         media._is_tmp = False
-    elif run._settings.allow_media_symlink:
+    elif run._settings.allow_media_symlink and not keep_source:
         filesystem.link_or_copy(
             run._settings,
             pathlib.Path(media._path).resolve(),

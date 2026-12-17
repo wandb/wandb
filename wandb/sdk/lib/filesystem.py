@@ -266,6 +266,25 @@ def _copy_and_replace(source_path: StrPath, output_path: Path) -> None:
         tmp_path.replace(output_path)
 
 
+def validate_non_media_destination(path: PurePath) -> None:
+    """Reject writes to digest-named run files reserved for online cleanup."""
+    # Media.bind_to_run uses key_step_<digest>; EvalTables use the digest alone.
+    if len(path.parts) < 3 or path.parts[0].casefold() != "media":
+        return
+    directory = path.parts[1].casefold()
+    if directory == "eval_tables":
+        reserved = re.match(r"[0-9a-f]{30}(?:[.]|$)", path.name, re.IGNORECASE)
+    elif directory in {"images", "audio", "videos"}:
+        reserved = re.search(r"_[0-9a-f]{20}(?:[.]|$)", path.name, re.IGNORECASE)
+    else:
+        return
+    if reserved:
+        raise ValueError(
+            f"{path} is reserved for SDK media when delete_media_after_upload is enabled. "
+            "Choose a different destination."
+        )
+
+
 def copy_media_file(source_path: str, target_path: str) -> None:
     """Atomically copy a file into the run directory
 

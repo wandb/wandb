@@ -54,6 +54,7 @@ from wandb.sdk.lib.filesystem import (
     link_or_copy_with_policy,
     unlink_path,
     validate_glob_path,
+    validate_non_media_destination,
 )
 from wandb.sdk.lib.import_hooks import (
     register_post_import_hook,
@@ -1973,6 +1974,9 @@ class Run:
         Files are automatically deduplicated: calling `save()` multiple times
         on the same file without modifications will not re-upload it.
 
+        With online media cleanup enabled, `save()` cannot replace an SDK
+        media file. Saving the existing file in place keeps it local.
+
         Args:
             glob_str: A relative or absolute path or Unix glob.
             base_path: A path to use to infer a directory structure; see examples.
@@ -2191,11 +2195,10 @@ class Run:
         stats = LinkStats()
         publish_entries: list[tuple[GlobStr, PolicyName]] = []
         created_targets: set[pathlib.Path] = set()
-        copy_saved_media = (
-            policy in ("now", "end")
-            and self._settings.delete_media_after_upload
-            and not self._settings._offline
+        cleanup = (
+            self._settings.delete_media_after_upload and not self._settings._offline
         )
+        copy_saved_media = cleanup and policy in ("now", "end")
         media_root = files_root / "media"
         resolved_media_root = media_root.resolve() if copy_saved_media else media_root
 
@@ -2213,6 +2216,8 @@ class Run:
                     )
                     continue
 
+            if cleanup:
+                validate_non_media_destination(rel)
             dst.parent.mkdir(parents=True, exist_ok=True)
             if copy_saved_media and (
                 src.is_relative_to(media_root)
@@ -4124,8 +4129,6 @@ def restore(
             )
     if root is None and run is not None:
         root = run.dir
-    api = public.Api()
-    api_run = api.run(run_path)
     if root is None:
         root = os.getcwd()
     path = os.path.join(root, name)
@@ -4133,6 +4136,13 @@ def restore(
         return open(path)
     if is_disabled:
         return None
+    if run is not None and run.settings.delete_media_after_upload and not run.offline:
+        destination = pathlib.Path(path).resolve()
+        files_root = pathlib.Path(run.dir).resolve()
+        if destination.is_relative_to(files_root):
+            validate_non_media_destination(destination.relative_to(files_root))
+    api = public.Api()
+    api_run = api.run(run_path)
     files = api_run.files([name])
     if len(files) == 0:
         return None

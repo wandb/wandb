@@ -3,9 +3,7 @@ package runfiles_test
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -13,7 +11,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/hashicorp/go-retryablehttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -825,7 +822,6 @@ type deleteMediaTest struct {
 type deleteMediaOpts struct {
 	deleteMedia bool
 	offline     bool
-	batchDelay  time.Duration
 }
 
 func newDeleteMediaTest(t *testing.T, opts deleteMediaOpts) *deleteMediaTest {
@@ -857,7 +853,6 @@ func newDeleteMediaTest(t *testing.T, opts deleteMediaOpts) *deleteMediaTest {
 			FileStream:   fileStream,
 			FileTransfer: fileTransfer,
 			FileWatcher:  watchertest.NewFakeWatcher(),
-			BatchDelay:   opts.batchDelay,
 			Settings:     testSettings,
 		}),
 	}
@@ -901,7 +896,7 @@ func (d *deleteMediaTest) completeTask(index int, err error) {
 func TestDeleteMediaAfterUpload(t *testing.T) {
 	const mediaPath = "media/videos/video_1_abc.mp4"
 
-	t.Run("removes a leaf symlink without deleting through symlinks", func(t *testing.T) {
+	t.Run("cleanup skips symlinks and files below symlinked directories", func(t *testing.T) {
 		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
 		d.fileTransfer.ShouldCompleteImmediately = true
 		targetDir := t.TempDir()
@@ -918,8 +913,7 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		d.uploader.Finish()
 
 		assert.Len(t, d.fileTransfer.Tasks(), 2)
-		_, err := os.Lstat(link)
-		assert.ErrorIs(t, err, os.ErrNotExist)
+		assert.FileExists(t, link)
 		assert.FileExists(t, target)
 		assert.FileExists(t, filepath.Join(mediaDir, "external", "video.mp4"))
 	})
@@ -1057,106 +1051,6 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 		})
 	}
 
-	for _, state := range []string{"batched", "awaiting an upload URL"} {
-		t.Run("older transfer cannot delete a NOW that is "+state, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				d := newDeleteMediaTest(
-					t,
-					deleteMediaOpts{deleteMedia: true, batchDelay: time.Hour},
-				)
-				path := d.writeFile(mediaPath, "first")
-				d.process(mediaPath, spb.FilesItem_NOW)
-
-				releaseURL := make(chan struct{}, 1)
-				defer close(releaseURL)
-				d.gqlClient.StubMatchOnce(gomock.Cond(func(any) bool {
-					<-releaseURL
-					return true
-				}), fmt.Sprintf(`{"createRunFiles":{"files":[{"name":%q,"uploadUrl":"url"}]}}`, mediaPath))
-				d.writeFile(mediaPath, "second")
-				d.uploader.Process(
-					&spb.FilesRecord{
-						Files: []*spb.FilesItem{{Path: mediaPath, DeleteAfterUpload: true}},
-					},
-				)
-				if state == "awaiting an upload URL" {
-					time.Sleep(time.Hour)
-					synctest.Wait()
-				}
-				d.completeTask(0, nil)
-				assert.FileExists(t, path)
-
-				releaseURL <- struct{}{}
-				d.uploader.(UploaderTesting).FlushSchedulingForTest()
-				d.completeTask(1, nil)
-				d.uploader.Finish()
-				assert.NoFileExists(t, path)
-			})
-		})
-	}
-
-	t.Run("older transfer cannot delete a NOW that failed scheduling", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		path := d.writeFile(mediaPath, "first")
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.writeFile(mediaPath, "second")
-		d.gqlClient.StubMatchWithError(
-			gqlmock.WithOpName("CreateRunFiles"),
-			errors.New("no upload URL"),
-		)
-		d.uploader.Process(
-			&spb.FilesRecord{Files: []*spb.FilesItem{{Path: mediaPath, DeleteAfterUpload: true}}},
-		)
-		d.uploader.(UploaderTesting).FlushSchedulingForTest()
-		d.completeTask(0, nil)
-		assert.FileExists(t, path)
-
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.completeTask(1, nil)
-		d.uploader.Finish()
-		assert.NoFileExists(t, path)
-	})
-
-	t.Run("queued reupload runs even when content matches the preflight hash", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		path := d.writeFile(mediaPath, "version 1")
-		d.process(mediaPath, spb.FilesItem_NOW)
-
-		bodies := make(chan string, 2)
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, err := io.ReadAll(r.Body)
-			assert.NoError(t, err)
-			bodies <- string(body)
-		}))
-		defer server.Close()
-		client := retryablehttp.NewClient()
-		client.RetryMax = 0
-		transfer := filetransfer.NewDefaultFileTransfer(
-			client, observabilitytest.NewTestLogger(t), filetransfer.NewFileTransferStats(),
-		)
-		first := d.fileTransfer.Tasks()[0].(*filetransfer.DefaultUploadTask)
-		first.Url = server.URL
-		// The first transfer reads version 2, then version 1 is published again.
-		d.writeFile(mediaPath, "version 2")
-		require.NoError(t, transfer.Upload(first))
-		require.Equal(t, "version 2", <-bodies)
-		d.writeFile(mediaPath, "version 1")
-		d.process(mediaPath, spb.FilesItem_NOW)
-		require.Len(t, d.fileTransfer.Tasks(), 1)
-
-		d.completeTask(0, nil)
-		require.Len(t, d.fileTransfer.Tasks(), 2)
-		assert.FileExists(t, path)
-
-		second := d.fileTransfer.Tasks()[1].(*filetransfer.DefaultUploadTask)
-		second.Url = server.URL
-		require.NoError(t, transfer.Upload(second))
-		require.Equal(t, "version 1", <-bodies)
-		d.completeTask(1, nil)
-		d.uploader.Finish()
-		assert.NoFileExists(t, path)
-	})
-
 	t.Run("kept until the transfer succeeds", func(t *testing.T) {
 		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
 		path := d.writeFile(mediaPath, "video")
@@ -1170,23 +1064,5 @@ func TestDeleteMediaAfterUpload(t *testing.T) {
 			d.fileStream.GetUpdates(),
 		)
 		d.uploader.Finish()
-	})
-
-	t.Run("identical publications need their own upload", func(t *testing.T) {
-		d := newDeleteMediaTest(t, deleteMediaOpts{deleteMedia: true})
-		path := d.writeFile(mediaPath, "video")
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.completeTask(0, nil)
-		assert.FileExists(t, path)
-		d.completeTask(1, nil)
-		require.NoFileExists(t, path)
-
-		d.writeFile(mediaPath, "video")
-		d.process(mediaPath, spb.FilesItem_NOW)
-		d.completeTask(2, nil)
-		d.uploader.Finish()
-		assert.Len(t, d.fileTransfer.Tasks(), 3)
-		assert.NoFileExists(t, path)
 	})
 }

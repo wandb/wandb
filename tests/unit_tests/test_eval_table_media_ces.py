@@ -313,6 +313,28 @@ def test_unbound_media_is_bound_in_place_to_eval_table_path(run_factory, tmp_pat
     run._publish_file.assert_called_once_with(expected_path, delete_after_upload=True)
 
 
+def test_cleanup_reserves_independent_eval_media(run_factory, tmp_path):
+    run = run_factory(
+        "run-one", delete_media_after_upload=True, allow_media_symlink=True
+    )
+    source = _png(tmp_path)
+    image = wandb.Image(source)
+    _media_ces._ensure_eval_table_run_file(image, run, "eval")
+    relative = Path(image.to_json(run)["path"])
+    staged = Path(run.dir) / relative
+    assert staged.read_bytes() == source.read_bytes()
+    assert not staged.samefile(source)
+
+    # The path remains reserved after Core removes the staged copy.
+    staged.unlink()
+    replacement = tmp_path / relative
+    replacement.parent.mkdir(parents=True)
+    replacement.write_bytes(b"different")
+    with pytest.raises(ValueError, match="reserved"):
+        run.save(replacement, base_path=tmp_path, policy="live")
+    assert not staged.exists()
+
+
 def test_repeated_media_content_is_placed_once(run_factory, tmp_path):
     run = run_factory("run-one")
     path = _png(tmp_path)

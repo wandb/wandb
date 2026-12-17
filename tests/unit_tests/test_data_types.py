@@ -193,6 +193,33 @@ def test_image_cleanup_requires_digest_id(mock_run, image, parse_records, record
     assert cleanup[Path(generated.to_json(run)["path"])]
 
 
+def test_cleanup_reserves_generated_media(mock_run, tmp_path):
+    run = mock_run(
+        settings={"delete_media_after_upload": True, "allow_media_symlink": True}
+    )
+    source = tmp_path / "image.png"
+    Image.new("L", (3, 2)).save(source)
+    image = wandb.Image(source)
+    image.bind_to_run(run, "frame", 0)
+    relative = Path(image.to_json(run)["path"])
+    staged = Path(run.dir) / relative
+    assert not source.samefile(staged)
+
+    replacement = tmp_path / relative
+    replacement.parent.mkdir(parents=True)
+    replacement.write_bytes(b"different")
+    with pytest.raises(ValueError, match="reserved"):
+        run.save(replacement, base_path=tmp_path, policy="now")
+    with pytest.raises(ValueError, match="reserved"):
+        run.restore(str(relative), run_path="entity/project/other", replace=True)
+    with pytest.raises(ValueError, match="reserved"):
+        wandb.Image(source).bind_to_run(
+            run, "frame", 0, id_=relative.stem.split("_")[-1]
+        )
+    assert staged.read_bytes() == source.read_bytes()
+    assert run.save(staged, base_path=run.dir, policy="end") == [str(staged)]
+
+
 def test_image_accepts_other_images():
     image_a = wandb.Image(np.random.random((300, 300, 3)))
     image_b = wandb.Image(image_a)
