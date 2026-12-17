@@ -19,6 +19,7 @@ from concurrent.futures import Executor, ThreadPoolExecutor, as_completed
 from copy import copy
 from dataclasses import asdict, replace
 from datetime import timedelta
+from fnmatch import fnmatchcase
 from itertools import filterfalse
 from pathlib import Path, PurePosixPath
 from typing import (  # noqa: UP035 (can't use `type` - shadows `Artifact.type`)
@@ -1772,6 +1773,8 @@ class Artifact:
         skip_cache: bool | None = False,
         policy: Literal["mutable", "immutable"] | None = "mutable",
         merge: bool = False,
+        *,
+        exclude: str | Sequence[str] = (),
     ) -> None:
         """Add a local directory to the artifact.
 
@@ -1793,6 +1796,12 @@ class Artifact:
                 and never removes files. To replace an entire directory, pass a name
                 when adding the directory using `add_dir(local_path, name=my_prefix)`
                 and call `remove(my_prefix)` to remove the directory, then add it again.
+            exclude: A glob pattern or sequence of patterns for files to skip
+                before hashing or copying. Patterns match case-sensitive paths
+                relative to `local_path`, using `/` as the separator. A `*` can
+                match across directories. For example, `["*.mp4", "tmp/*"]`
+                skips MP4 files at any depth and everything under `tmp/`.
+                Excluding a file leaves any existing artifact entry unchanged.
 
         Raises:
             ArtifactFinalizedError: You cannot make changes to the current
@@ -1809,12 +1818,18 @@ class Artifact:
         )
         start_time = time.monotonic()
 
+        patterns = (exclude,) if isinstance(exclude, str) else exclude
         paths: deque[tuple[str, str]] = deque()
         logical_root = name or ""  # shared prefix, if any, for logical paths
         for dirpath, _, filenames in os.walk(local_path, followlinks=True):
             for fname in filenames:
                 physical_path = os.path.join(dirpath, fname)
                 logical_path = os.path.relpath(physical_path, start=local_path)
+                if patterns and any(
+                    fnmatchcase(logical_path.replace(os.sep, "/"), pattern)
+                    for pattern in patterns
+                ):
+                    continue
                 logical_path = os.path.join(logical_root, logical_path)
                 paths.append((logical_path, physical_path))
 

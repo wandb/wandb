@@ -39,6 +39,37 @@ def singleton_queue(x):
     return q
 
 
+def test_add_dir_excludes_before_staging(tmp_path):
+    (tmp_path / "train").mkdir()
+    for key in ("a.mp4", "train/b.mp4", "train/features.npy", "features.npy"):
+        (tmp_path / key).write_bytes(b"data")
+
+    artifact = Artifact("features", type="dataset")
+    with mock.patch.object(
+        artifact, "_add_local_file", wraps=artifact._add_local_file
+    ) as add:
+        artifact.add_dir(
+            str(tmp_path), name="data", exclude=["*.mp4", "train/features.npy"]
+        )
+
+    assert set(artifact.manifest.entries) == {"data/features.npy"}
+    add.assert_called_once()
+
+
+def test_add_dir_exclusion_is_local_to_each_call(tmp_path):
+    (tmp_path / "movie.mp4").write_bytes(b"video")
+    (tmp_path / "labels.txt").write_text("labels")
+    artifact = Artifact("dataset", type="dataset")
+    artifact.add_dir(str(tmp_path), name="labels", exclude="*.mp4")
+    artifact.add_dir(str(tmp_path), name="all")
+
+    assert set(artifact.manifest.entries) == {
+        "labels/labels.txt",
+        "all/labels.txt",
+        "all/movie.mp4",
+    }
+
+
 def test_capped_cache():
     for i in range(101):
         art = Artifact(f"foo-{i}", type="test")
