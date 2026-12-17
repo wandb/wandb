@@ -166,43 +166,37 @@ func TestPrepareRequest_RunEvents(t *testing.T) {
 					spb.ServerFeature_RUN_EVENTS: tc.enabled,
 				}),
 			}
-			complete, preempting, exitCode := true, true, int32(42)
-			for _, useProto := range []bool{false, true} {
+			prepare := func(
+				metrics *filestreamv1.SystemMetricsChunk,
+			) (body []byte, contentType, encoding string) {
+				t.Helper()
+				complete, preempting, exitCode := true, true, int32(42)
 				data := &FileStreamRequestJSON{
 					RunEvents: []string{`{"event_id":"first"}`},
 					Files: map[string]OffsetAndContent{
 						HistoryFileName: {Offset: 5, Content: []string{`{"loss":1}`}},
 					},
-					Uploaded: []string{"model.pt"}, Preempting: &preempting,
-					SummaryDelta: true, Complete: &complete, ExitCode: &exitCode,
-				}
-				if useProto {
-					data.SystemMetrics = &filestreamv1.SystemMetricsChunk{
-						Records: []*spb.SystemMetricsSample{{Sequence: 1}},
-					}
+					Uploaded:      []string{"model.pt"},
+					Preempting:    &preempting,
+					SummaryDelta:  true,
+					Complete:      &complete,
+					ExitCode:      &exitCode,
+					SystemMetrics: metrics,
 				}
 				var report filestreamstats.RequestReport
 				req, err := fs.prepareRequest(t.Context(), data, &report)
 				require.NoError(t, err)
 				raw, err := req.BodyBytes()
 				require.NoError(t, err)
-				if useProto {
-					assert.Equal(t, protoContentType, req.Header.Get("Content-Type"))
-					assert.Equal(t, filestreamstats.WireEncodingProtoV1, report.WireEncoding)
-					var upload filestreamv1.FileStreamUpload
-					require.NoError(t, proto.Unmarshal(raw, &upload))
-					require.Len(t, upload.GetSystemMetrics().GetRecords(), 1)
-					if tc.enabled {
-						assert.Equal(t, []string{`{"event_id":"first"}`}, upload.GetRunEvents())
-					} else {
-						assert.Empty(t, upload.GetRunEvents())
-					}
-					continue
-				}
-				assert.Equal(t, "application/json", req.Header.Get("Content-Type"))
-				assert.Equal(t, filestreamstats.WireEncodingJSONL, report.WireEncoding)
+				return raw, req.Header.Get("Content-Type"), report.WireEncoding
+			}
+
+			jsonBody, jsonType, jsonEncoding := prepare(nil)
+			t.Run("JSON", func(t *testing.T) {
+				assert.Equal(t, "application/json", jsonType)
+				assert.Equal(t, filestreamstats.WireEncodingJSONL, jsonEncoding)
 				var body map[string]json.RawMessage
-				require.NoError(t, json.Unmarshal(raw, &body))
+				require.NoError(t, json.Unmarshal(jsonBody, &body))
 				if tc.enabled {
 					assert.JSONEq(t, `["{\"event_id\":\"first\"}"]`, string(body["run_events"]))
 				} else {
@@ -216,7 +210,24 @@ func TestPrepareRequest_RunEvents(t *testing.T) {
 					"uploaded":["model.pt"],"preempting":true,"summary_delta":true,
 					"complete":true,"exitcode":42
 				}`, string(rest))
-			}
+			})
+
+			protoBody, protoType, protoEncoding := prepare(&filestreamv1.SystemMetricsChunk{
+				Records: []*spb.SystemMetricsSample{{Sequence: 1}},
+			})
+			t.Run("protobuf", func(t *testing.T) {
+				assert.Equal(t, protoContentType, protoType)
+				assert.Equal(t, filestreamstats.WireEncodingProtoV1, protoEncoding)
+				var upload filestreamv1.FileStreamUpload
+				require.NoError(t, proto.Unmarshal(protoBody, &upload))
+				require.Len(t, upload.GetSystemMetrics().GetRecords(), 1)
+				if tc.enabled {
+					assert.Equal(t, []string{`{"event_id":"first"}`}, upload.GetRunEvents())
+				} else {
+					assert.Empty(t, upload.GetRunEvents())
+				}
+			})
+
 			warnings := printer.Read()
 			if tc.enabled {
 				assert.Empty(t, warnings)

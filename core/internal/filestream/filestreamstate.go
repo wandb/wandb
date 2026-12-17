@@ -124,6 +124,13 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 		}
 	}
 
+	return s.runEventsReachSizeLimit(request, approxSize)
+}
+
+func (s *FileStreamState) runEventsReachSizeLimit(
+	request *FileStreamRequest,
+	approxSize int,
+) bool {
 	useProto := len(request.Events) > 0 && request.Events[0].sample != nil
 	for _, event := range request.RunEvents {
 		approxSize += runEventSize(event, useProto)
