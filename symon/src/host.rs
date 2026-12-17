@@ -327,10 +327,7 @@ impl Collector for Host {
     }
 
     /// The CPU model, such as "Apple M4 Max".
-    async fn collect_metadata(
-        &self,
-        _samples: &HashMap<String, &metrics::MetricValue>,
-    ) -> EnvironmentRecord {
+    async fn collect_metadata(&self) -> EnvironmentRecord {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let model = state.system.cpus().first().map(|cpu| cpu.brand().trim());
         EnvironmentRecord {
