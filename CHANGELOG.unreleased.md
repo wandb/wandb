@@ -42,6 +42,13 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Fixed
 
+- Long-running jobs on macOS no longer accumulate Mach port references as W&B samples memory usage (@dmitryduev in https://github.com/wandb/wandb/pull/13703)
+- W&B records CPU times and thread counts on Linux even when the process name contains invalid UTF-8 (@dmitryduev in https://github.com/wandb/wandb/pull/13705)
+- Concurrent Trainium monitors keep their own sampling intervals, and W&B resumes sampling if `neuron-monitor` exits (@dmitryduev in https://github.com/wandb/wandb/pull/13706 and https://github.com/wandb/wandb/pull/13707)
+- Trainium runs launched with `torchrun` report the correct worker’s NeuronCore and host memory usage (@dmitryduev in https://github.com/wandb/wandb/pull/13708)
+- NVIDIA DCGM profiling records PCIe and NVLink throughput and skips unavailable readings (@dmitryduev in https://github.com/wandb/wandb/pull/13709)
+- TPU v2 and v3 runs keep per-device metrics on the correct device when using the gRPC fallback (@dmitryduev in https://github.com/wandb/wandb/pull/13710)
+- Malformed TPU histograms can no longer cause excessive memory use when calculating percentiles (@dmitryduev in https://github.com/wandb/wandb/pull/13711)
 - Corrected the `OnLinkArtifact` example to remove an unsupported alias filter (@matthoare117-wandb in https://github.com/wandb/wandb/pull/13661)
 - `Run.scan_history()` no longer returns the same step twice when part of a run's history is archived (@jstack-wandb in https://github.com/wandb/wandb/pull/13636)
 - System metrics timestamps no longer shift by the time it took to collect the sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
