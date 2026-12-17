@@ -29,6 +29,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Changed
 
+- New runs upload their first logged metrics sooner, even when background updates go out first (@dmitryduev in https://github.com/wandb/wandb/pull/12170)
 - `Artifact.link()` now defers fetching the linked artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13250)
 - `Artifact.save()` now defers fetching the updated artifact's membership aliases until `Artifact.aliases` is accessed, then fetches them in pages (@ibindlish in https://github.com/wandb/wandb/pull/13258)
 

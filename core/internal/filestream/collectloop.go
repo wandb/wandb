@@ -13,8 +13,10 @@ import (
 // This batches all incoming requests while waiting for transmissions
 // to go through.
 type CollectLoop struct {
-	Logger            *observability.CoreLogger
-	Printer           *observability.Printer
+	Logger  *observability.CoreLogger
+	Printer *observability.Printer
+
+	// If nil, use the default cadence with a shorter wait for the first two rows.
 	TransmitRateLimit *rate.Limiter
 }
 
@@ -28,8 +30,11 @@ func (cl CollectLoop) Start(
 		panic("filestream: CollectLoop.Logger is nil")
 	case cl.Printer == nil:
 		panic("filestream: CollectLoop.Printer is nil")
-	case cl.TransmitRateLimit == nil:
-		panic("filestream: CollectLoop.TransmitRateLimit is nil")
+	}
+
+	useDefault := cl.TransmitRateLimit == nil
+	if useDefault {
+		cl.TransmitRateLimit = rate.NewLimiter(rate.Every(defaultTransmitInterval), 1)
 	}
 
 	output := NewTransmitChan()
@@ -42,7 +47,8 @@ func (cl CollectLoop) Start(
 			buffer.Merge(request)
 
 			for {
-				cl.waitForRateLimit(state, buffer, requests)
+				earlyHistory := useDefault && state.HistoryLineNum < 2
+				cl.waitForRateLimit(state, buffer, requests, earlyHistory)
 				hasMore = cl.transmit(state, buffer, requests, output)
 				if !hasMore {
 					break
@@ -68,6 +74,7 @@ func (cl CollectLoop) waitForRateLimit(
 	state *FileStreamState,
 	buffer *FileStreamRequest,
 	requests <-chan *FileStreamRequest,
+	earlyHistory bool,
 ) {
 	if cl.shouldSendASAP(state, buffer) {
 		return
@@ -80,15 +87,24 @@ func (cl CollectLoop) waitForRateLimit(
 		return
 	}
 
+	timer := time.NewTimer(reservation.Delay())
+	defer timer.Stop()
 	for {
-		timer := time.NewTimer(reservation.Delay())
+		// A chart needs two points. Start the short wait once per batch,
+		// even if history arrives while we're already batching other data.
+		const maxWait = 2 * time.Second
+		if earlyHistory && reservation.Delay() > maxWait &&
+			(len(buffer.HistoryLines) > 0 || buffer.TypedHistory.HasMore()) {
+			earlyHistory = false
+			reservation.Cancel()
+			timer.Reset(maxWait)
+		}
+
 		select {
 		case <-timer.C:
 			return
 
 		case request, ok := <-requests:
-			_ = timer.Stop()
-
 			if !ok {
 				return
 			}
