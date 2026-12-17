@@ -43,8 +43,8 @@ func TestMetricsBatchSizingConstants(t *testing.T) {
 }
 
 func TestBuilderTryAppendRejectsWithoutMutation(t *testing.T) {
-	b := newBuilder()
-	b.append(&Row{cells: []cell{{key: "shared", kind: filestreamv1.MetricsBatch_KIND_NULL}}})
+	b := &Builder{}
+	b.Append(&Row{cells: []cell{{key: "shared", kind: filestreamv1.MetricsBatch_KIND_NULL}}})
 
 	row := &Row{
 		cells: []cell{
@@ -74,7 +74,7 @@ func TestBuilderTryAppendRejectsWithoutMutation(t *testing.T) {
 }
 
 func TestBuilderTryAppend(t *testing.T) {
-	b := newBuilder()
+	b := &Builder{}
 	check := func(row *Row) {
 		t.Helper()
 		fits, predicted := b.tryAppend(row, math.MaxInt)
@@ -163,8 +163,8 @@ func TestRowProtoSizeBound(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			bound := tc.row.ProtoSizeBound()
-			b := newBuilder()
-			b.append(tc.row)
+			b := &Builder{}
+			b.Append(tc.row)
 			actual := proto.Size(Build(b.finish()))
 			require.GreaterOrEqual(t, bound, actual)
 			require.LessOrEqual(t, bound-actual, packedColumnsOverhead)
