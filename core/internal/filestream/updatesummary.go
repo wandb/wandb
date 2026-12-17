@@ -10,7 +10,7 @@ type SummaryUpdate struct {
 
 	// FinalSummary is the optional serialized summary at exit, including
 	// values ordinarily omitted because they come from history.
-	FinalSummary []byte
+	FinalSummary []byte `json:"-"`
 }
 
 func (u *SummaryUpdate) Apply(ctx UpdateContext) error {
