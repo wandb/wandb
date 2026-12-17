@@ -441,8 +441,9 @@ func (u *uploader) scheduleUploadTask(
 	defer u.uploadWG.Done()
 
 	u.stateMu.Lock()
+	defer u.stateMu.Unlock()
+
 	file := u.knownFiles[runPath]
-	u.stateMu.Unlock()
 	if file == nil {
 		u.logger.Warn("runfiles: CreateRunFiles returned unknown file", "path", runPath)
 		return
