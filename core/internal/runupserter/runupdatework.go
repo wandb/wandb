@@ -126,7 +126,7 @@ func (w *RunUpdateWork) initRun(request *runwork.Request) {
 
 	if err != nil {
 		w.Logger.Error("runupserter: failed to init run", "error", err)
-		respondRunUpdate(request, runInitErrorResult(err))
+		request.Respond(RunInitErrorResponse(err))
 		return
 	}
 
@@ -140,23 +140,19 @@ func (w *RunUpdateWork) initRun(request *runwork.Request) {
 			),
 		)
 
-		respondRunUpdate(request, runInitErrorResult(err))
+		request.Respond(RunInitErrorResponse(err))
 		return
 	}
 
 	if request != nil {
 		updatedRun := proto.CloneOf(w.Record.GetRun())
 		upserter.FillRunRecord(updatedRun)
-		respondRunUpdate(request, &spb.RunUpdateResult{Run: updatedRun})
+		request.Respond(runUpdateResponse(&spb.RunUpdateResult{Run: updatedRun}))
 	}
 }
 
-// respondRunUpdate responds with a RunUpdateResult to the request.
-func respondRunUpdate(
-	request *runwork.Request,
-	result *spb.RunUpdateResult,
-) {
-	request.Respond(&spb.ServerResponse{
+func runUpdateResponse(result *spb.RunUpdateResult) *spb.ServerResponse {
+	return &spb.ServerResponse{
 		ServerResponseType: &spb.ServerResponse_ResultCommunicate{
 			ResultCommunicate: &spb.Result{
 				ResultType: &spb.Result_RunResult{
@@ -164,23 +160,23 @@ func respondRunUpdate(
 				},
 			},
 		},
-	})
+	}
 }
 
-// runInitErrorResult produces a RunUpdateResult for an initialization error.
+// RunInitErrorResponse produces a run record response for an initialization error.
 //
 // If the error is a RunUpdateError, it is used to enhance the message.
 // Otherwise, a generic error with an unknown code is returned.
-func runInitErrorResult(err error) *spb.RunUpdateResult {
+func RunInitErrorResponse(err error) *spb.ServerResponse {
 	if runUpdateError, ok := errors.AsType[*RunUpdateError](err); ok {
-		return runUpdateError.AsResult()
+		return runUpdateResponse(runUpdateError.AsResult())
 	} else {
-		return &spb.RunUpdateResult{
+		return runUpdateResponse(&spb.RunUpdateResult{
 			Error: &spb.ErrorInfo{
 				Message: fmt.Sprintf("Error initializing run: %v", err),
 				Code:    spb.ErrorInfo_UNKNOWN,
 			},
-		}
+		})
 	}
 }
 
