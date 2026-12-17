@@ -17,8 +17,6 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Notable Changes
 
 - The private `Run.starting_step` property has been removed and `Run.start_time` is deprecated. Outside shared mode, read `run.step` immediately after `wandb.init()` to get the starting step.
-- If you use `http://api.forge.coreweave.com` as your server address, switch to `https://api.forge.coreweave.com`.
-- Launch agents in secure mode now reject jobs that set `resource_args.kubernetes.configFile`. Configure Kubernetes on the agent instead.
 
 ### Added
 
@@ -60,29 +58,24 @@ Section headings should be at level 3 (e.g. `### Added`).
   - `Run.scan_history()` no longer returns the same step twice when part of a run's history is archived (@jstack-wandb in https://github.com/wandb/wandb/pull/13636)
   - `Run.scan_history()` and `wandb leet <run-url>` no longer read partial history files after interrupted downloads or while another process is downloading the same run (@dmitryduev in https://github.com/wandb/wandb/pull/13554)
 - `wandb.Api()` closes idle server connections after 90 seconds. Previously, creating and discarding API objects could leave connections open and tie up memory (@dmitryduev in https://github.com/wandb/wandb/pull/13615)
+- Retried API requests no longer forward credentials if redirected outside the configured server URL (@dmitryduev in https://github.com/wandb/wandb/pull/13628)
+- The local W&B service now authenticates incoming TCP connections on `localhost` (@dmitryduev in https://github.com/wandb/wandb/pull/13627)
 - System metrics are now timestamped when sampling starts. Previously, slow collection shifted timestamps by the time it took to gather each sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
 - W&B LEET now charts nested metrics such as `stats.count` that it previously mistook for media fields (@dmitryduev in https://github.com/wandb/wandb/pull/13566)
 - Run settings
   - Reading `run.settings` no longer fails when a callback such as `stop_fn` can't be pickled (@timoffex in https://github.com/wandb/wandb/pull/13520)
   - `wandb.Settings` keeps its previous values if you try to set conflicting values for `resume`, `resume_from` or `fork_from` (@dmitryduev in https://github.com/wandb/wandb/pull/13611)
+  - `wandb.Settings` now rejects `http://api.forge.coreweave.com` as a server address. Use `https://api.forge.coreweave.com` instead (@dmitryduev in https://github.com/wandb/wandb/pull/13660)
 - Artifacts and registries
   - `Artifact.download(skip_cache=True)` no longer changes where concurrent or later downloads in the same process save their files (@dmitryduev in https://github.com/wandb/wandb/pull/13624)
-  - `Registry.save()` no longer saves other pending changes when a rename fails, for example because the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
-  - The `OnLinkArtifact` example no longer uses an unsupported alias filter. To trigger an automation when an alias is assigned, use `OnAddArtifactAlias` (@matthoare117-wandb in https://github.com/wandb/wandb/pull/13661)
-- `wandb sweep` now reports invalid state changes, such as trying to pause a pending sweep with `--pause`, without a stack trace (@nathancy-wandb in https://github.com/wandb/wandb/pull/13351)
-- Importing `wandb` and exporting logs no longer trigger deprecation warnings from OpenTelemetry 1.46 (@dmitryduev in https://github.com/wandb/wandb/pull/13719)
-- In the experimental C# client, `Session.Authenticate()` now accepts valid API keys for accounts without a default entity and returns an empty string (@dmitryduev in https://github.com/wandb/wandb/pull/13689)
-
-### Security
-
-- Credentials and connections
-  - SDK debug logs no longer include API keys from run settings or credentials from system metrics requests (@dmitryduev in https://github.com/wandb/wandb/pull/13629)
-  - Retried API requests no longer forward credentials if redirected outside the configured server URL (@dmitryduev in https://github.com/wandb/wandb/pull/13628)
-  - The SDK requires HTTPS for CoreWeave Forge API addresses such as `https://api.forge.coreweave.com`, as it already did for `https://api.wandb.ai` (@dmitryduev in https://github.com/wandb/wandb/pull/13660)
-  - The local W&B service now authenticates incoming TCP connections on `localhost` (@dmitryduev in https://github.com/wandb/wandb/pull/13627)
-- Artifacts and files
-  - Loading a table or media object no longer loads saved scikit-learn, PyTorch or Keras models it references. You can still load a model explicitly with `Artifact.get()` (@dmitryduev in https://github.com/wandb/wandb/pull/13632)
   - Downloads from W&B artifact storage now fail if the file's checksum differs from its manifest entry. The SDK checks the file before caching it or placing it in the download directory (@dmitryduev in https://github.com/wandb/wandb/pull/13626)
   - Artifact downloads reject symbolic links that point outside the download directory. Artifact and run file downloads also reject paths that start with a Windows drive letter after normalization (@dmitryduev in https://github.com/wandb/wandb/pull/13625, https://github.com/wandb/wandb/pull/13693)
   - New artifact cache files respect the process's `umask`. Previously, some files were writable by all users (@dmitryduev in https://github.com/wandb/wandb/pull/13630)
-- Launch agents in secure mode reject jobs that override the agent's Kubernetes configuration with `resource_args.kubernetes.configFile` (@dmitryduev in https://github.com/wandb/wandb/pull/13620)
+  - Loading a table or media object no longer loads saved scikit-learn, PyTorch or Keras models it references. You can still load a model explicitly with `Artifact.get()` (@dmitryduev in https://github.com/wandb/wandb/pull/13632)
+  - `Registry.save()` no longer saves other pending changes when a rename fails, for example because the name is already taken (@gdecarvalhovaz-lgtm in https://github.com/wandb/wandb/pull/13376)
+  - The `OnLinkArtifact` example no longer uses an unsupported alias filter. To trigger an automation when an alias is assigned, use `OnAddArtifactAlias` (@matthoare117-wandb in https://github.com/wandb/wandb/pull/13661)
+- `wandb sweep` now reports invalid state changes, such as trying to pause a pending sweep with `--pause`, without a stack trace (@nathancy-wandb in https://github.com/wandb/wandb/pull/13351)
+- Launch agents in secure mode reject jobs that set `resource_args.kubernetes.configFile`. Configure Kubernetes on the agent instead (@dmitryduev in https://github.com/wandb/wandb/pull/13620)
+- Importing `wandb` and exporting logs no longer trigger deprecation warnings from OpenTelemetry 1.46 (@dmitryduev in https://github.com/wandb/wandb/pull/13719)
+- SDK debug logs no longer include API keys from run settings or credentials from system metrics requests (@dmitryduev in https://github.com/wandb/wandb/pull/13629)
+- In the experimental C# client, `Session.Authenticate()` now accepts valid API keys for accounts without a default entity and returns an empty string (@dmitryduev in https://github.com/wandb/wandb/pull/13689)
