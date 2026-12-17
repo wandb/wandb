@@ -25,6 +25,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 - `wandb leet summary` prints a run's state, latest metrics, config, the keys it logged with their last values and its last 50 console lines as one JSON object (@dmitryduev in https://github.com/wandb/wandb/pull/13236)
 - `wandb leet console` prints the console output of a run from its local `.wandb` file as one JSON object, with ANSI escapes stripped: `--grep` and `--since` select lines, `--last` keeps the last N of them, `--after` pages through them and `--follow` keeps printing new lines as a running run writes them (@dmitryduev in https://github.com/wandb/wandb/pull/13571)
 - `wandb leet system` prints the system metrics of a run (CPU, memory, GPU, disk, network) from its local `.wandb` file as one JSON object: the samples over time, or with `--bins N` their min, max, average and last value per bin with each metric's title and unit. `--keys 'system.gpu.*'`, `--since 10m` and `--last N` select samples (@dmitryduev in https://github.com/wandb/wandb/pull/13237)
+- `wandb leet symon` lists your live runs on Linux and macOS with each run’s step, step rate and latest loss or another metric, plus CPU and memory usage per process tree. Press `1` to hide the pane or drag its border to resize it (@dmitryduev in https://github.com/wandb/wandb/pull/13023 and https://github.com/wandb/wandb/pull/13024)
 
 ### Changed
 
@@ -61,3 +62,5 @@ Section headings should be at level 3 (e.g. `### Added`).
 - Artifact cache files written by wandb-core respect the umask instead of being world-writable (@dmitryduev in https://github.com/wandb/wandb/pull/13630)
 - Launch agents in secure mode reject jobs that set `resource_args.kubernetes.configFile` (@dmitryduev in https://github.com/wandb/wandb/pull/13620)
 - Setting the server address to `http://api.forge.coreweave.com` now raises an error that asks for HTTPS, as `http://api.wandb.ai` already did (@dmitryduev in https://github.com/wandb/wandb/pull/13660)
+- Runs that are interrupted during `run.finish()` are no longer treated as broken and don't print an error when synced (@timoffex in https://github.com/wandb/wandb/pull/13694)
+- In the experimental C# client, `Session.Authenticate()` now accepts valid API keys for accounts without a default entity and returns an empty string for those accounts (@dmitryduev in https://github.com/wandb/wandb/pull/13689)
