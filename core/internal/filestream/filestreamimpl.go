@@ -217,9 +217,10 @@ func (fs *fileStream) sendDowngraded(
 	)
 }
 
-func (fs *fileStream) downgradeToJSONL(statusCode int) {
+func (fs *fileStream) downgradeToJSONL(ctx context.Context, statusCode int) {
 	fs.protoRejected.Store(true)
 	fs.stats.SetWireEncoding(filestreamstats.WireEncodingJSONL)
+	fs.stats.RecordDowngrade(ctx, statusCode)
 	fs.logger.Warn(
 		"filestream: server rejected protobuf request, downgrading to JSONL",
 		"status", statusCode,
@@ -265,7 +266,7 @@ func (fs *fileStream) sendOnce(
 			resp.StatusCode == http.StatusUnsupportedMediaType ||
 			(resp.StatusCode == http.StatusRequestEntityTooLarge && data.hasTypedData())) {
 		_ = resp.Body.Close()
-		fs.downgradeToJSONL(resp.StatusCode)
+		fs.downgradeToJSONL(ctx, resp.StatusCode)
 		return true, nil
 	}
 
