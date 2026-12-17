@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/wandb/wandb/core/internal/filestream"
@@ -183,7 +184,7 @@ func (f *savedFile) checkContentB64MD5() (string, bool) {
 	return currentB64MD5, isUnchanged
 }
 
-// maybeReupload lets a queued publication check its bytes before cleanup.
+// maybeReupload clears the in-flight state and honors any queued reupload.
 //
 // It must be called while holding the lock.
 func (f *savedFile) maybeReupload(upToDate bool) {
@@ -192,7 +193,9 @@ func (f *savedFile) maybeReupload(upToDate bool) {
 		f.reuploadScheduled = false
 		f.doUpload(f.reuploadURL, f.reuploadHeaders)
 	} else if upToDate && f.deleteAfterUpload {
-		f.removeUploadedMedia()
+		if err := f.removeUploadedMedia(); err != nil && !os.IsNotExist(err) {
+			f.logger.Warn("runfiles: media cleanup failed", "path", f.realPath, "error", err)
+		}
 	}
 }
 
@@ -217,6 +220,35 @@ func (f *savedFile) onFinishUpload(
 	f.Unlock()
 
 	f.wg.Done()
+}
+
+// The SDK owns this digest-named entry and can only replace it with the same
+// bytes. The caller holds the file lock to exclude new retention requests.
+func (f *savedFile) removeUploadedMedia() error {
+	root, err := os.OpenRoot(f.filesDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	// A relative symlink below media/ can still escape into the rest of the run.
+	dir, path, _ := strings.Cut(string(f.runPath), string(os.PathSeparator))
+	info, err := root.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return err
+	}
+	media, err := root.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer media.Close()
+
+	file, err := media.Lstat(path)
+	if err != nil || !file.Mode().IsRegular() {
+		return err
+	}
+
+	return media.Remove(path)
 }
 
 // Finish waits for all scheduled uploads of the file to complete.
