@@ -142,7 +142,7 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 		}
 		deleteAfterUpload := file.GetDeleteAfterUpload() &&
 			strings.HasPrefix(filepath.ToSlash(string(runPath)), "media/")
-		u.registerFile(runPath, category, deleteAfterUpload)
+		u.knownFile(runPath, deleteAfterUpload).SetCategory(category)
 
 		switch file.GetPolicy() {
 		case spb.FilesItem_NOW:
@@ -195,7 +195,7 @@ func (u *uploader) UploadNow(
 	}
 	defer u.stateMu.Unlock()
 
-	u.registerFile(path, category, false)
+	u.knownFile(path, false).SetCategory(category)
 	u.uploadBatcher.Add([]paths.RelativePath{path})
 }
 
@@ -209,7 +209,7 @@ func (u *uploader) UploadAtEnd(
 	}
 	defer u.stateMu.Unlock()
 
-	u.registerFile(path, category, false)
+	u.knownFile(path, false).SetCategory(category)
 	u.uploadAtEnd[path] = struct{}{}
 }
 
@@ -260,11 +260,7 @@ func (u *uploader) FlushSchedulingForTest() {
 }
 
 // Only the first publication can grant deletion; any publication can revoke it.
-func (u *uploader) registerFile(
-	runPath paths.RelativePath,
-	category filetransfer.RunFileKind,
-	deleteAfterUpload bool,
-) {
+func (u *uploader) knownFile(runPath paths.RelativePath, deleteAfterUpload bool) *savedFile {
 	f, known := u.knownFiles[runPath]
 	if !known {
 		f = newSavedFile(
@@ -275,19 +271,14 @@ func (u *uploader) registerFile(
 			u.operations,
 			u.settings.GetFilesDir(),
 			runPath,
+			deleteAfterUpload && u.settings.IsDeleteMediaAfterUpload(),
 		)
 		u.knownFiles[runPath] = f
-	}
-
-	f.Lock()
-	defer f.Unlock()
-	f.category = category
-
-	if !known {
-		f.deleteAfterUpload = deleteAfterUpload && u.settings.IsDeleteMediaAfterUpload()
 	} else if !deleteAfterUpload {
-		f.deleteAfterUpload = false
+		f.keepLocal()
 	}
+
+	return f
 }
 
 // Acquires the stateMu mutex if Finish() has not been called.

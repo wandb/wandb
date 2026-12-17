@@ -74,6 +74,7 @@ func newSavedFile(
 	operations *wboperation.WandbOperations,
 	filesDir string,
 	runPath paths.RelativePath,
+	deleteAfterUpload bool,
 ) *savedFile {
 	return &savedFile{
 		beforeRunEndCtx: beforeRunEndCtx,
@@ -85,8 +86,21 @@ func newSavedFile(
 		realPath:        filepath.Join(filesDir, string(runPath)),
 		runPath:         runPath,
 
-		wg: &sync.WaitGroup{},
+		deleteAfterUpload: deleteAfterUpload,
+		wg:                &sync.WaitGroup{},
 	}
+}
+
+func (f *savedFile) SetCategory(category filetransfer.RunFileKind) {
+	f.Lock()
+	defer f.Unlock()
+	f.category = category
+}
+
+func (f *savedFile) keepLocal() {
+	f.Lock()
+	defer f.Unlock()
+	f.deleteAfterUpload = false
 }
 
 // Upload schedules an upload of savedFile.
