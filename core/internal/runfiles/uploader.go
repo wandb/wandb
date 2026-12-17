@@ -150,12 +150,8 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 		savedFile := u.knownFile(runPath)
 		savedFile.SetCategory(category)
 
-		if u.retention != nil {
-			if !allowsMediaCleanup(file, runPath, category) {
-				savedFile.keepLocal()
-			} else if !savedFile.shouldRequestUploadURL() {
-				continue
-			}
+		if u.retention != nil && !allowsMediaCleanup(file, runPath, category) {
+			savedFile.keepLocal()
 		}
 
 		switch file.GetPolicy() {
@@ -344,16 +340,6 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 	}
 
 	u.uploadWG.Go(func() {
-		// Filtered paths still need their pending publication released, but
-		// must never accept a URL from this response.
-		pending := make(map[paths.RelativePath]bool, len(runPaths))
-		if u.retention != nil {
-			for _, path := range runPaths {
-				pending[path] = false
-			}
-			defer u.retryUnscheduled(pending)
-		}
-
 		u.logger.Debug("runfiles: uploading files", "files", runPaths)
 
 		runUpserter, err := u.runHandle.Upserter()
@@ -369,6 +355,7 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 			return
 		}
 
+		pending := make(map[paths.RelativePath]bool, len(runPaths))
 		runSlashPaths := make([]string, len(runPaths))
 		for i, path := range runPaths {
 			pending[path] = true
@@ -437,26 +424,6 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 			)
 		}
 	})
-}
-
-// Retry only paths published again while waiting for a URL. Finish may
-// already have closed the batcher, so schedule them in the same wait group.
-func (u *uploader) retryUnscheduled(pending map[paths.RelativePath]bool) {
-	if len(pending) == 0 {
-		return
-	}
-	u.stateMu.Lock()
-	defer u.stateMu.Unlock()
-
-	var retry []paths.RelativePath
-	for path := range pending {
-		if u.knownFiles[path].retryAfterURLFailure() {
-			retry = append(retry, path)
-		}
-	}
-	if len(retry) > 0 {
-		u.upload(retry)
-	}
 }
 
 // Warns for any non-existing files and returns a slice without them.

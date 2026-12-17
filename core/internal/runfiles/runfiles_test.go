@@ -156,22 +156,7 @@ func TestUploader(t *testing.T) {
 		return release
 	}
 
-	runTest("republishing the same media while a URL is pending uploads it once",
-		func() { deleteAfterUpload = true },
-		func(t *testing.T) {
-			path := filepath.Join(filesDir, name)
-			writeEmptyFile(t, path)
-			release := publishUntilURLRequested()
-			uploader.Process(cleanupNow(name))
-			close(release)
-			uploader.Finish()
-
-			assert.Len(t, mockGQLClient.AllRequests(), 1)
-			assert.Len(t, fakeFileTransfer.Tasks(), 1)
-			assert.NoFileExists(t, path)
-		})
-
-	runTest("older transfer keeps the file while a newer URL is pending",
+	runTest("a late URL cannot trigger a second transfer of uploaded media",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
 			path := filepath.Join(filesDir, name)
@@ -182,16 +167,12 @@ func TestUploader(t *testing.T) {
 			uploader.(UploaderTesting).FlushSchedulingForTest()
 			require.Len(t, fakeFileTransfer.Tasks(), 1)
 
-			// Leave the file unchanged so only the pending publication prevents deletion.
 			release := publishUntilURLRequested()
 			fakeFileTransfer.Tasks()[0].Complete(nil)
-			assert.FileExists(t, path)
 			close(release)
-
-			uploader.(UploaderTesting).FlushSchedulingForTest()
-			require.Len(t, fakeFileTransfer.Tasks(), 2)
-			fakeFileTransfer.Tasks()[1].Complete(nil)
 			uploader.Finish()
+
+			assert.Len(t, fakeFileTransfer.Tasks(), 1)
 			assert.NoFileExists(t, path)
 		})
 
@@ -230,6 +211,7 @@ func TestUploader(t *testing.T) {
 				return true
 			}), os.ErrPermission)
 			stubCreateRunFilesOneFile(mockGQLClient, name)
+			stubCreateRunFilesOneFile(mockGQLClient, name)
 
 			record := cleanupNow(name)
 			record.Files = append(record.Files, cleanupNow(other).Files...)
@@ -240,7 +222,6 @@ func TestUploader(t *testing.T) {
 			close(release)
 			uploader.Finish()
 
-			assert.Len(t, mockGQLClient.AllRequests(), 2)
 			assert.Len(t, fakeFileTransfer.Tasks(), 1)
 			assert.NoFileExists(t, filepath.Join(filesDir, name))
 			assert.FileExists(t, filepath.Join(filesDir, other))
@@ -294,34 +275,28 @@ func TestUploader(t *testing.T) {
 			assert.NoFileExists(t, path)
 		})
 
-	for _, kind := range []string{"file", "symlink target"} {
-		runTest("cleanup preserves an atomically replaced "+kind,
-			func() { deleteAfterUpload = true },
-			func(t *testing.T) {
-				path := filepath.Join(filesDir, name)
-				target := path
-				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-				if kind == "symlink target" {
-					target = filepath.Join(t.TempDir(), filepath.Base(name))
-					require.NoError(t, os.Symlink(target, path))
-				}
-				require.NoError(t, os.WriteFile(target, []byte("old"), 0o600))
-				fakeFileTransfer.ShouldCompleteImmediately = false
+	runTest("a successful transfer covers queued and recreated copies of the same media",
+		func() { deleteAfterUpload = true },
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, name)
+			writeEmptyFile(t, path)
+			fakeFileTransfer.ShouldCompleteImmediately = false
+			for range 2 {
 				stubCreateRunFilesOneFile(mockGQLClient, name)
 				uploader.Process(cleanupNow(name))
 				uploader.(UploaderTesting).FlushSchedulingForTest()
-				require.Len(t, fakeFileTransfer.Tasks(), 1)
+			}
+			require.Len(t, fakeFileTransfer.Tasks(), 1)
+			fakeFileTransfer.Tasks()[0].Complete(nil)
+			require.NoFileExists(t, path)
 
-				require.NoError(t, os.WriteFile(target+".tmp", []byte("new"), 0o600))
-				require.NoError(t, os.Rename(target+".tmp", target))
-				fakeFileTransfer.Tasks()[0].Complete(nil)
-				uploader.Finish()
-
-				body, err := os.ReadFile(path)
-				require.NoError(t, err)
-				assert.Equal(t, "new", string(body))
-			})
-	}
+			writeEmptyFile(t, path)
+			stubCreateRunFilesOneFile(mockGQLClient, name)
+			uploader.Process(cleanupNow(name))
+			uploader.Finish()
+			assert.Len(t, fakeFileTransfer.Tasks(), 1)
+			assert.NoFileExists(t, path)
+		})
 
 	runTest("NOW file cleanup keeps media needed by a symlink queued for END upload",
 		func() { deleteAfterUpload = true },

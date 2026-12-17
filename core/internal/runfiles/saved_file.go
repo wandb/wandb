@@ -15,14 +15,6 @@ import (
 	"github.com/wandb/wandb/core/internal/wboperation"
 )
 
-type uploadURLState uint8
-
-const (
-	uploadURLIdle uploadURLState = iota
-	uploadURLPending
-	uploadURLRepublished // Another NOW arrived while waiting for a URL.
-)
-
 // savedFile is a file in the run's files directory.
 type savedFile struct {
 	sync.Mutex
@@ -54,11 +46,8 @@ type savedFile struct {
 	// Nil when cleanup is disabled or the path was permanently retained.
 	retention *localRetention
 
-	// Only the current transfer can remove this entry. A newer publication revokes it.
-	activeCleanup *cleanupSource
-
-	// URL scheduling for cleanup-eligible media, independent of any active transfer.
-	uploadURLState uploadURLState
+	// An immutable media path needs only one successful transfer.
+	uploaded bool
 
 	// Whether an upload of the file is currently in-flight.
 	isUploading bool
@@ -108,42 +97,6 @@ func (f *savedFile) SetCategory(category filetransfer.RunFileKind) {
 	f.category = category
 }
 
-// shouldRequestUploadURL records a media publication and reports
-// whether a new upload URL is needed.
-func (f *savedFile) shouldRequestUploadURL() bool {
-	f.Lock()
-	defer f.Unlock()
-
-	if f.retention == nil {
-		return true
-	}
-	if f.reuploadScheduled {
-		return false
-	}
-	if f.uploadURLState != uploadURLIdle {
-		f.uploadURLState = uploadURLRepublished
-		return false
-	}
-
-	// Revoke deletion before requesting a URL, even if scheduling later fails.
-	f.activeCleanup = nil
-	f.uploadURLState = uploadURLPending
-	return true
-}
-
-// retryAfterURLFailure reports whether a coalesced publication still needs a URL.
-func (f *savedFile) retryAfterURLFailure() bool {
-	f.Lock()
-	defer f.Unlock()
-
-	if f.uploadURLState == uploadURLRepublished {
-		f.uploadURLState = uploadURLPending
-		return true
-	}
-	f.uploadURLState = uploadURLIdle
-	return false
-}
-
 // Upload schedules an upload of savedFile.
 //
 // If there is an ongoing upload operation for the file, the new upload
@@ -157,6 +110,11 @@ func (f *savedFile) Upload(
 	defer f.Unlock()
 
 	if f.isFinished {
+		return
+	}
+	if f.retention != nil && f.uploaded {
+		// The SDK may have staged another copy since the first upload.
+		f.removeUploadedMedia()
 		return
 	}
 
@@ -177,13 +135,8 @@ func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header) {
 	// Mark as uploading first so concurrent f.Upload calls defer and queue.
 	f.isUploading = true
 
-	// Consume the publication only when its transfer starts, including queued retries.
-	cleanup := f.retention != nil && f.uploadURLState != uploadURLIdle
-	f.uploadURLState = uploadURLIdle
 	var currentB64MD5 string
-	if cleanup {
-		f.activeCleanup = f.captureCleanupSource()
-	} else {
+	if f.retention == nil {
 		var isUnchanged bool
 		currentB64MD5, isUnchanged = f.checkContentB64MD5()
 		if isUnchanged {
@@ -258,11 +211,12 @@ func (f *savedFile) onFinishUpload(
 	f.Lock()
 	if task.Err == nil {
 		f.lastUploadedB64MD5 = uploadedB64MD5
-		if f.activeCleanup != nil {
-			f.warnCleanup(f.removeLocalFile(f.activeCleanup))
+		if f.retention != nil {
+			f.uploaded = true
+			f.reuploadScheduled = false
+			f.removeUploadedMedia()
 		}
 	}
-	f.activeCleanup = nil
 	f.maybeReupload()
 	f.Unlock()
 
