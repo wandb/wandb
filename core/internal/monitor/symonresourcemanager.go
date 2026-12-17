@@ -3,6 +3,7 @@ package monitor
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -141,6 +142,16 @@ func (m *SymonResourceManager) Release(ref SymonResourceManagerRef) {
 	}()
 }
 
+// symonToken authenticates every RPC on the local sidecar connection.
+type symonToken string
+
+func (t symonToken) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	return map[string]string{"authorization": "Bearer " + string(t)}, nil
+}
+
+// The sidecar listens only on a Unix socket or loopback, without TLS.
+func (symonToken) RequireTransportSecurity() bool { return false }
+
 func (m *SymonResourceManager) startCollector(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -151,7 +162,10 @@ func (m *SymonResourceManager) startCollector(ctx context.Context) error {
 		return fmt.Errorf("monitor: wandb-symon binary not found: %v", err)
 	}
 
-	cmd := exec.Command(cmdPath, "--parent-pid", strconv.Itoa(os.Getpid()))
+	// Keep the per-launch token out of the command line and environment.
+	token := rand.Text()
+	cmd := exec.Command(cmdPath, "--parent-pid", strconv.Itoa(os.Getpid()), "--auth-token-stdin")
+	cmd.Stdin = strings.NewReader(token)
 	if m.enableDCGMProfiling {
 		cmd.Args = append(cmd.Args, "--enable-dcgm-profiling")
 	}
@@ -198,7 +212,9 @@ func (m *SymonResourceManager) startCollector(ctx context.Context) error {
 
 	conn, err := grpc.NewClient(
 		targetURI,
+		grpc.WithNoProxy(),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithPerRPCCredentials(symonToken(token)),
 	)
 	if err != nil {
 		_ = cmd.Process.Kill()

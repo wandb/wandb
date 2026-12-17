@@ -29,6 +29,7 @@ sysinfo = { version = "0.38", default-features = false, features = ["system", "d
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 regex-lite = "0.1"
+subtle = { version = "2.6.1", default-features = false }
 
 tonic-prost-build = { version = "0.14.6", optional = true }
 tempfile = { version = "3.27.0", optional = true }
