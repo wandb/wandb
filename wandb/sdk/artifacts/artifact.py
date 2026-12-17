@@ -135,7 +135,7 @@ _MP_EXECUTOR_WORKERS = 32
 _REGISTRY_NOT_FOUND_CODE: Final[str] = "REGISTRY_NOT_FOUND"
 _REGISTRY_NOT_FOUND_HINT: Final[str] = (
     "Create it with `wandb.Api().create_registry()` "
-    "or on the Registry page in the W&B App."
+    "or on the Registry page in CoreWeave Forge."
 )
 
 

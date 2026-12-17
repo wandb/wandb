@@ -184,5 +184,5 @@ def test_link_to_nonexistent_registry_includes_create_hint(
     assert f'registry "missing-registry" not found in organization "{org}"' in msg
     assert (
         "Create it with `wandb.Api().create_registry()` "
-        "or on the Registry page in the W&B App."
+        "or on the Registry page in CoreWeave Forge."
     ) in msg
