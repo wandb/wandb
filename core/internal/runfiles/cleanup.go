@@ -54,7 +54,7 @@ func (f *savedFile) removeLocalFile() error {
 	f.retention.mu.Lock()
 	defer f.retention.mu.Unlock()
 	for kept := range f.retention.keptPaths {
-		if info, err := os.Stat(kept); err == nil && os.SameFile(info, file) {
+		if info, err := os.Lstat(kept); err == nil && os.SameFile(info, file) {
 			return nil
 		}
 	}

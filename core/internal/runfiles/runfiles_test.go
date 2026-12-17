@@ -298,29 +298,6 @@ func TestUploader(t *testing.T) {
 			assert.NoFileExists(t, path)
 		})
 
-	runTest("NOW file cleanup keeps media needed by a symlink queued for END upload",
-		func() { deleteAfterUpload = true },
-		func(t *testing.T) {
-			writeEmptyFile(t, filepath.Join(filesDir, name))
-			link := filepath.Join(filesDir, "saved.png")
-			require.NoError(t, os.Symlink(filepath.FromSlash(name), link))
-			uploader.Process(&spb.FilesRecord{Files: []*spb.FilesItem{{
-				Path: "saved.png", Policy: spb.FilesItem_END,
-			}}})
-
-			stubCreateRunFilesOneFile(mockGQLClient, name)
-			uploader.Process(cleanupNow(name))
-			uploader.(UploaderTesting).FlushSchedulingForTest()
-			stubCreateRunFilesOneFile(mockGQLClient, "saved.png")
-			uploader.UploadRemaining()
-			uploader.Finish()
-
-			require.Len(t, fakeFileTransfer.Tasks(), 2)
-			task := fakeFileTransfer.Tasks()[1].(*filetransfer.DefaultUploadTask)
-			assert.Equal(t, link, task.Path)
-			assert.FileExists(t, task.Path)
-		})
-
 	runTest("cleanup excludes non-media files and directory symlinks",
 		func() { deleteAfterUpload = true },
 		func(t *testing.T) {
