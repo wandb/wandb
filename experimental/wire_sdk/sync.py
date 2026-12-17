@@ -157,6 +157,9 @@ class Run:
     def log(self, data, step=None, commit=None):
         self._submit(self._inner.log, _snapshot(data), step=step, commit=commit)
 
+    def define_metric(self, name, **options):
+        self._submit(self._inner.define_metric, name, **options)
+
     def mark_preempting(self):
         self._submit(self._inner.mark_preempting)
 
