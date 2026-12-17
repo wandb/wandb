@@ -60,6 +60,17 @@ func joinedErrors(err error) []error {
 	return []error{err}
 }
 
+func joinedErrorMessages(err error) []string {
+	errs := joinedErrors(err)
+
+	messages := make([]string, len(errs))
+	for i, err := range errs {
+		messages[i] = err.Error()
+	}
+
+	return messages
+}
+
 // TestFixtures runs each T16 fixture through SetFromRecord, Prepare,
 // Build, protobuf serialization and DecodeBatch.
 func TestFixtures(t *testing.T) {
@@ -338,10 +349,10 @@ func TestMalformedCells(t *testing.T) {
 
 	row, err := Prepare(rh)
 
-	errs := joinedErrors(err)
-	require.Len(t, errs, 2)
-	assert.Equal(t, "metricsbatch: empty key", errs[0].Error())
-	assert.Equal(t, "metricsbatch: sequence must be int64", errs[1].Error())
+	assert.ElementsMatch(t, []string{
+		"metricsbatch: empty key",
+		"metricsbatch: sequence must be int64",
+	}, joinedErrorMessages(err))
 	assert.NotContains(t, err.Error(), "1234567")
 	assert.NotContains(t, err.Error(), "private-value")
 	assert.Equal(t, []map[string]typedValue{{
@@ -379,11 +390,14 @@ func TestOwnership(t *testing.T) {
 	)
 	row, err := Prepare(rh)
 	require.NoError(t, err)
-	rh.ForEachTopLevel(func(_ string, value any) {
-		if array, ok := value.([]any); ok {
-			array[0] = "changed"
-		}
-	})
+	rh.ForEach(nil, nil,
+		// onOther:
+		func(_ pathtree.TreePath, value any) bool {
+			if array, ok := value.([]any); ok {
+				array[0] = "changed"
+			}
+			return true
+		})
 	rh.SetString(pathtree.PathOf("obj", "x"), "changed")
 	rh.SetString(pathtree.PathOf("new"), "changed")
 
