@@ -47,6 +47,9 @@ type savedFile struct {
 	// True only if cleanup is enabled and every publication of this path permits it.
 	deleteAfterUpload bool
 
+	// Whether any publication of this path has ruled out deletion.
+	keepLocal bool
+
 	// Whether an upload of the file is currently in-flight.
 	isUploading bool
 
@@ -72,7 +75,6 @@ func newSavedFile(
 	operations *wboperation.WandbOperations,
 	filesDir string,
 	runPath paths.RelativePath,
-	deleteAfterUpload bool,
 ) *savedFile {
 	return &savedFile{
 		beforeRunEndCtx: beforeRunEndCtx,
@@ -83,9 +85,7 @@ func newSavedFile(
 		filesDir:        filesDir,
 		realPath:        filepath.Join(filesDir, string(runPath)),
 		runPath:         runPath,
-
-		deleteAfterUpload: deleteAfterUpload,
-		wg:                &sync.WaitGroup{},
+		wg:              &sync.WaitGroup{},
 	}
 }
 
@@ -95,10 +95,13 @@ func (f *savedFile) SetCategory(category filetransfer.RunFileKind) {
 	f.category = category
 }
 
-func (f *savedFile) keepLocal() {
+// SetDeleteAfterUpload records a publication's permission to delete the file.
+// Once a publication requires retention, later ones cannot override it.
+func (f *savedFile) SetDeleteAfterUpload(requested bool) {
 	f.Lock()
 	defer f.Unlock()
-	f.deleteAfterUpload = false
+	f.keepLocal = f.keepLocal || !requested
+	f.deleteAfterUpload = requested && !f.keepLocal
 }
 
 // Upload schedules an upload of savedFile.

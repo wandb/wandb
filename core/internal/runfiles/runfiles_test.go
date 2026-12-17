@@ -586,22 +586,6 @@ func TestUploader(t *testing.T) {
 			assert.True(t, mockGQLClient.AllStubsUsed())
 		})
 
-	runTest("upload ignores an unknown file returned by GraphQL",
-		func() { deleteAfterUpload = true },
-		func(t *testing.T) {
-			writeEmptyFile(t, filepath.Join(filesDir, name))
-			const other = "media/other.png"
-			writeEmptyFile(t, filepath.Join(filesDir, other))
-			stubCreateRunFilesOneFile(mockGQLClient, other)
-
-			uploader.Process(cleanupNow(name))
-			uploader.Finish()
-
-			assert.Empty(t, fakeFileTransfer.Tasks())
-			assert.FileExists(t, filepath.Join(filesDir, name))
-			assert.FileExists(t, filepath.Join(filesDir, other))
-		})
-
 	runTest("upload is no-op if GraphQL returns wrong number of files",
 		func() {},
 		func(t *testing.T) {

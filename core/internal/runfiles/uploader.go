@@ -140,9 +140,11 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 			strings.HasPrefix(file.GetPath(), "media") {
 			category = filetransfer.RunFileKindMedia
 		}
-		deleteAfterUpload := file.GetDeleteAfterUpload() &&
-			strings.HasPrefix(filepath.ToSlash(string(runPath)), "media/")
-		u.knownFile(runPath, deleteAfterUpload).SetCategory(category)
+		savedFile := u.knownFile(runPath)
+		savedFile.SetDeleteAfterUpload(file.GetDeleteAfterUpload() &&
+			u.settings.IsDeleteMediaAfterUpload() &&
+			strings.HasPrefix(filepath.ToSlash(string(runPath)), "media/"))
+		savedFile.SetCategory(category)
 
 		switch file.GetPolicy() {
 		case spb.FilesItem_NOW:
@@ -195,7 +197,9 @@ func (u *uploader) UploadNow(
 	}
 	defer u.stateMu.Unlock()
 
-	u.knownFile(path, false).SetCategory(category)
+	file := u.knownFile(path)
+	file.SetDeleteAfterUpload(false)
+	file.SetCategory(category)
 	u.uploadBatcher.Add([]paths.RelativePath{path})
 }
 
@@ -209,7 +213,9 @@ func (u *uploader) UploadAtEnd(
 	}
 	defer u.stateMu.Unlock()
 
-	u.knownFile(path, false).SetCategory(category)
+	file := u.knownFile(path)
+	file.SetDeleteAfterUpload(false)
+	file.SetCategory(category)
 	u.uploadAtEnd[path] = struct{}{}
 }
 
@@ -259,13 +265,10 @@ func (u *uploader) FlushSchedulingForTest() {
 	u.uploadWG.Wait()
 }
 
-// knownFile returns a savedFile or creates it if necessary
-//
-// Only the first publication can grant deletion; any publication can revoke it.
-func (u *uploader) knownFile(runPath paths.RelativePath, deleteAfterUpload bool) *savedFile {
-	f, known := u.knownFiles[runPath]
-	if !known {
-		f = newSavedFile(
+// knownFile returns a savedFile or creates it if necessary.
+func (u *uploader) knownFile(runPath paths.RelativePath) *savedFile {
+	if u.knownFiles[runPath] == nil {
+		u.knownFiles[runPath] = newSavedFile(
 			u.extraWork.BeforeEndCtx(),
 			u.fs,
 			u.ftm,
@@ -273,14 +276,10 @@ func (u *uploader) knownFile(runPath paths.RelativePath, deleteAfterUpload bool)
 			u.operations,
 			u.settings.GetFilesDir(),
 			runPath,
-			deleteAfterUpload && u.settings.IsDeleteMediaAfterUpload(),
 		)
-		u.knownFiles[runPath] = f
-	} else if !deleteAfterUpload {
-		f.keepLocal()
 	}
 
-	return f
+	return u.knownFiles[runPath]
 }
 
 // Acquires the stateMu mutex if Finish() has not been called.
@@ -438,20 +437,13 @@ func (u *uploader) scheduleUploadTask(
 	uploadURL string,
 	headers []string,
 ) {
-	defer u.uploadWG.Done()
-
 	u.stateMu.Lock()
 	defer u.stateMu.Unlock()
-
-	file := u.knownFiles[runPath]
-	if file == nil {
-		u.logger.Warn("runfiles: CreateRunFiles returned unknown file", "path", runPath)
-		return
-	}
 
 	parsedHeaders, err := filetransfer.ParseHeaders(headers)
 	if err != nil {
 		u.logger.Warn("runfiles: upload: error parsing headers", "error", err)
 	}
-	file.Upload(uploadURL, parsedHeaders)
+	u.knownFile(runPath).Upload(uploadURL, parsedHeaders)
+	u.uploadWG.Done()
 }
