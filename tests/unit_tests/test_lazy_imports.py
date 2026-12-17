@@ -37,6 +37,8 @@ def modules_loaded_by_cli() -> set[str]:
         # The public API and launch serve `wandb.Api()` and the CLI.
         "wandb.apis.public",
         "wandb.sdk.launch",
+        # Optional activation capture pulls in numpy/pyarrow on first use.
+        "wandb.activations",
     ],
 )
 def test_import_wandb_does_not_load(module, modules_loaded_by_import_wandb):
