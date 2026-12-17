@@ -170,6 +170,28 @@ func TestTypedHistoryPopOversizedAndSeparateFromJSONL(t *testing.T) {
 	require.Equal(t, 8, state.HistoryLineNum)
 }
 
+func TestTypedHistoryPopUnaffectedByAppend(t *testing.T) {
+	state := &FileStreamState{MaxRequestSizeBytes: 256}
+	head := historyRow(t, 1, "head", strings.Repeat("a", 128))
+	tail := historyRow(t, 2, "tail", strings.Repeat("b", 128))
+	buffer := typedHistoryUpdate(head, tail)
+
+	first, more := popTypedHistoryForTest(state, buffer)
+	require.True(t, more)
+	require.NotNil(t, first.TypedHistory)
+	before := metricsbatch.Build(first.TypedHistory.Rows)
+
+	added := historyRow(t, 3, "added", "c")
+	buffer.Merge(typedHistoryUpdate(added))
+	rest, more := popTypedHistoryForTest(state, buffer)
+	require.False(t, more)
+	require.NotNil(t, rest.TypedHistory)
+	require.True(t, proto.Equal(metricsbatch.Build([]*metricsbatch.Row{tail, added}),
+		metricsbatch.Build(rest.TypedHistory.Rows)), "remaining history changed")
+	require.True(t, proto.Equal(before, metricsbatch.Build(first.TypedHistory.Rows)),
+		"appending changed popped history")
+}
+
 func TestCollectLoopTypedHistoryFlush(t *testing.T) {
 	for _, flush := range []string{"input close", "preemption", "sealed backlog"} {
 		t.Run(flush, func(t *testing.T) {

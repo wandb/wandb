@@ -228,6 +228,9 @@ type FileStreamFactory struct {
 	Printer         *observability.Printer
 	Settings        *settings.Settings
 	Stats           *filestreamstats.Stats
+
+	// MaxRequestSizeBytes, if positive, replaces the settings-derived limit and its 10 MiB minimum.
+	MaxRequestSizeBytes int `wire:"-"`
 }
 
 // New returns a new FileStream.
@@ -250,6 +253,9 @@ func (f *FileStreamFactory) New(
 	maxRequestBytes := defaultMaxRequestSizeBytes
 	if f.Settings != nil {
 		maxRequestBytes = max(int(f.Settings.GetFileStreamMaxBytes()), defaultMaxRequestSizeBytes)
+	}
+	if f.MaxRequestSizeBytes > 0 {
+		maxRequestBytes = f.MaxRequestSizeBytes
 	}
 
 	fs := &fileStream{
