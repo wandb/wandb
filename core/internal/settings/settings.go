@@ -529,10 +529,8 @@ func (s *Settings) IsDisableGitForkPoint() bool {
 }
 
 // Whether to delete SDK media marked for cleanup after a successful file transfer.
-//
-// Always false in offline mode, where the files are needed for `wandb sync`.
 func (s *Settings) IsDeleteMediaAfterUpload() bool {
-	return !s.IsOffline() && s.Proto.DeleteMediaAfterUpload.GetValue()
+	return s.Proto.DeleteMediaAfterUpload.GetValue()
 }
 
 // Whether to disable machine info collection, such as hostname and hardware

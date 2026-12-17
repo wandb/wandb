@@ -177,13 +177,12 @@ func (u *uploader) Process(record *spb.FilesRecord) {
 // shouldDeleteAfterUpload reports whether a publication requests deleting
 // the file after upload.
 //
-// Only media files published for immediate upload can be deleted.
+// Only media files can be deleted.
 func (u *uploader) shouldDeleteAfterUpload(
 	file *spb.FilesItem,
 	runPath paths.RelativePath,
 ) bool {
 	return file.GetDeleteAfterUpload() &&
-		file.GetPolicy() == spb.FilesItem_NOW &&
 		u.settings.IsDeleteMediaAfterUpload() &&
 		strings.HasPrefix(filepath.ToSlash(string(runPath)), "media/")
 }

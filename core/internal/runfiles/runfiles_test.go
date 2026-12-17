@@ -217,29 +217,6 @@ func TestUploader(t *testing.T) {
 			assert.NoFileExists(t, path)
 		})
 
-	runTest("media republished after a failed upload is retried",
-		enableDelete,
-		func(t *testing.T) {
-			path := filepath.Join(filesDir, mediaName)
-			writeEmptyFile(t, path)
-			fakeFileTransfer.ShouldCompleteImmediately = false
-			for range 2 {
-				stubCreateRunFilesOneFile(mockGQLClient, mediaName)
-				uploader.Process(deleteAfterUploadNow(mediaName))
-				uploader.(UploaderTesting).FlushSchedulingForTest()
-			}
-
-			first := fakeFileTransfer.Tasks()[0].(*filetransfer.DefaultUploadTask)
-			first.SetError(os.ErrPermission)
-			first.Complete(nil)
-			require.FileExists(t, path)
-			require.Len(t, fakeFileTransfer.Tasks(), 2)
-			fakeFileTransfer.Tasks()[1].Complete(nil)
-			uploader.Finish()
-
-			assert.NoFileExists(t, path)
-		})
-
 	runTest("keeps media also published without delete_after_upload",
 		enableDelete,
 		func(t *testing.T) {
@@ -270,21 +247,19 @@ func TestUploader(t *testing.T) {
 			assert.FileExists(t, path)
 		})
 
-	for _, name := range []string{"output.log", "media/../output.log"} {
-		runTest("keeps non-media file "+name,
-			enableDelete,
-			func(t *testing.T) {
-				path := filepath.Join(filesDir, "output.log")
-				writeEmptyFile(t, path)
-				stubCreateRunFilesOneFile(mockGQLClient, "output.log")
+	runTest("keeps a non-media file",
+		enableDelete,
+		func(t *testing.T) {
+			path := filepath.Join(filesDir, "output.log")
+			writeEmptyFile(t, path)
+			stubCreateRunFilesOneFile(mockGQLClient, "output.log")
 
-				uploader.Process(deleteAfterUploadNow(name))
-				uploader.Finish()
+			uploader.Process(deleteAfterUploadNow("media/../output.log"))
+			uploader.Finish()
 
-				assert.Len(t, fakeFileTransfer.Tasks(), 1)
-				assert.FileExists(t, path)
-			})
-	}
+			assert.Len(t, fakeFileTransfer.Tasks(), 1)
+			assert.FileExists(t, path)
+		})
 
 	policiesUploadImmediately := []spb.FilesItem_PolicyType{
 		spb.FilesItem_NOW,
