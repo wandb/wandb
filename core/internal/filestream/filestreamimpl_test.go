@@ -210,15 +210,7 @@ func TestHistoryEncodingNegotiation(t *testing.T) {
 			fs.Start("entity", "project", "run", "", nil)
 			defer fs.FinishWithoutExit()
 
-			wantMediaType := "application/json"
-			if tc.wantProto {
-				wantMediaType = protoContentType
-			}
-			for range 2 {
-				_, mediaType, err := fs.marshalRequest(&FileStreamRequestJSON{})
-				require.NoError(t, err)
-				assert.Equal(t, wantMediaType, mediaType)
-			}
+			assert.Equal(t, tc.wantProto, fs.typedHistoryEnabled)
 			assert.Len(t, mockGQL.AllRequests(), tc.lookups)
 		})
 	}
@@ -318,11 +310,15 @@ func TestSendProtobufHistory(t *testing.T) {
 
 			require.Len(t, requests, 2)
 			for i, request := range requests {
-				upload := decodeProtobufRequest(t, request, useGzip)
+				body := decodeRequestBody(t, request, useGzip)
 				if i == 1 {
-					assert.True(t, proto.Equal(&filestreamv1.FileStreamUpload{}, upload))
+					assert.Equal(t, "application/json", request.Header.Get("Content-Type"))
+					assert.JSONEq(t, `{}`, string(body))
 					continue
 				}
+				assert.Equal(t, protoContentType, request.Header.Get("Content-Type"))
+				upload := &filestreamv1.FileStreamUpload{}
+				require.NoError(t, proto.Unmarshal(body, upload))
 				assert.True(t, proto.Equal(wantHistory, upload.History))
 				require.Len(t, upload.Files, len(data.Files))
 				for _, chunk := range upload.Files {
@@ -341,15 +337,14 @@ func TestSendProtobufHistory(t *testing.T) {
 	}
 }
 
-func decodeProtobufRequest(
+func decodeRequestBody(
 	t *testing.T,
 	request apitest.RequestCopy,
 	useGzip bool,
-) *filestreamv1.FileStreamUpload {
+) []byte {
 	t.Helper()
 	assert.Equal(t, http.MethodPost, request.Method)
 	assert.Equal(t, "/files/entity/project/run/file_stream", request.URL.Path)
-	assert.Equal(t, protoContentType, request.Header.Get("Content-Type"))
 	body := request.Body
 	if useGzip {
 		assert.Equal(t, "gzip", request.Header.Get("Content-Encoding"))
@@ -362,21 +357,5 @@ func decodeProtobufRequest(
 		assert.Empty(t, request.Header.Get("Content-Encoding"))
 	}
 
-	upload := &filestreamv1.FileStreamUpload{}
-	require.NoError(t, proto.Unmarshal(body, upload))
-	return upload
-}
-
-func TestMarshalRejectsInvalidTypedHistory(t *testing.T) {
-	data := &FileStreamRequestJSON{
-		TypedHistory: &TypedHistoryChunk{},
-	}
-	fs := &fileStream{}
-	_, _, err := fs.marshalRequest(data)
-	require.ErrorContains(t, err, "not negotiated")
-
-	fs.typedHistoryEnabled = true
-	data.Files = map[string]OffsetAndContent{HistoryFileName: {Content: []string{"{}"}}}
-	_, _, err = fs.marshalRequest(data)
-	require.ErrorContains(t, err, "both typed and JSONL history")
+	return body
 }

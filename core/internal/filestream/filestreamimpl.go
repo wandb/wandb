@@ -455,7 +455,7 @@ func (fs *fileStream) marshalTimed(
 ) ([]byte, string, error) {
 	marshalStart := time.Now()
 
-	encoded, contentType, err := fs.marshalRequest(data)
+	encoded, contentType, err := marshalRequest(data)
 	if err != nil {
 		return nil, "", err
 	}

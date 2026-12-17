@@ -15,27 +15,18 @@ import (
 
 const protoContentType = "application/vnd.wandb.filestream.proto+v1"
 
-func (fs *fileStream) marshalRequest(data *FileStreamRequestJSON) ([]byte, string, error) {
-	if data.TypedHistory != nil {
-		if !fs.typedHistoryEnabled {
-			return nil, "", fmt.Errorf("filestream: typed history was not negotiated")
-		}
-		if _, ok := data.Files[HistoryFileName]; ok {
-			return nil, "", fmt.Errorf("filestream: request contains both typed and JSONL history")
-		}
-	}
-
-	if fs.typedHistoryEnabled || data.SystemMetrics != nil {
+func marshalRequest(data *FileStreamRequestJSON) ([]byte, string, error) {
+	if data.TypedHistory != nil || data.SystemMetrics != nil {
 		body, err := proto.Marshal(data.toProto())
 		if err != nil {
-			return nil, "", fmt.Errorf("filestream: protobuf marshal error in send(): %w", err)
+			return nil, "", fmt.Errorf("filestream: protobuf marshal error in send(): %v", err)
 		}
 		return body, protoContentType, nil
 	}
 
 	body, err := json.Marshal(data)
 	if err != nil {
-		return nil, "", fmt.Errorf("filestream: json marshal error in send(): %w", err)
+		return nil, "", fmt.Errorf("filestream: json marshal error in send(): %v", err)
 	}
 	return body, "application/json", nil
 }
