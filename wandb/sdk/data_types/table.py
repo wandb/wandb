@@ -8,6 +8,7 @@ import json
 import logging
 import os
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast, get_args, overload
 
 import wandb
@@ -343,12 +344,17 @@ class Table(Media):
         return self._run is not None or self._artifact_target is not None
 
     @staticmethod
-    def _assert_valid_columns(columns: list[ColumnKey]) -> None:
-        valid_col_types = [str, int]
+    def _validate_columns(columns: list[ColumnKey]) -> list[ColumnKey]:
         assert isinstance(columns, list), "columns argument expects a `list` object"
-        assert len(columns) == 0 or all(
-            [type(col) in valid_col_types for col in columns]
-        ), "columns argument expects list of strings or ints"
+        # str(MyEnum.KEY) can be "MyEnum.KEY" even when its JSON key is "key".
+        columns = [
+            col.value if isinstance(col, str) and isinstance(col, Enum) else col
+            for col in columns
+        ]
+        assert all(type(col) in (str, int) for col in columns), (
+            "columns argument expects list of strings or ints"
+        )
+        return columns
 
     def _init_from_list(
         self,
@@ -359,8 +365,7 @@ class Table(Media):
     ) -> None:
         assert isinstance(data, list), "data argument expects a `list` object"
         self.data = []
-        self._assert_valid_columns(columns)
-        self.columns = columns
+        self.columns = self._validate_columns(columns)
         self._make_column_types(dtype, optional)
         for row in data:
             self.add_data(*row)
@@ -376,8 +381,7 @@ class Table(Media):
             "ndarray argument expects a `numpy.ndarray` object"
         )
         self.data = []
-        self._assert_valid_columns(columns)
-        self.columns = columns
+        self.columns = self._validate_columns(columns)
         self._make_column_types(dtype, optional)
         for row in ndarray:
             self.add_data(*row)
@@ -393,9 +397,7 @@ class Table(Media):
             "dataframe argument expects a `pandas.core.frame.DataFrame` object"
         )
         self.data = []
-        columns = list(dataframe.columns)
-        self._assert_valid_columns(columns)
-        self.columns = columns
+        self.columns = self._validate_columns(list(dataframe.columns))
         self._make_column_types(dtype, optional)
         for row in range(len(dataframe)):
             self.add_data(*tuple(dataframe[col].values[row] for col in self.columns))

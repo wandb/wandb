@@ -42,6 +42,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Fixed
 
+- `wandb.Table` accepts string enum column names, including pandas index names after `reset_index()`.
 - Corrected the `OnLinkArtifact` example to remove an unsupported alias filter (@matthoare117-wandb in https://github.com/wandb/wandb/pull/13661)
 - `Run.scan_history()` no longer returns the same step twice when part of a run's history is archived (@jstack-wandb in https://github.com/wandb/wandb/pull/13636)
 - System metrics timestamps no longer shift by the time it took to collect the sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)

@@ -1,12 +1,46 @@
 import datetime
 import json
+import sys
+from enum import Enum
 
 import numpy as np
+import pandas as pd
 import pytest
 import wandb
 from wandb.sdk.artifacts.artifact_manifest_entry import ArtifactManifestEntry
 from wandb.sdk.artifacts.artifact_state import ArtifactState
 from wandb.sdk.data_types.table import _ForeignKeyType, _PrimaryKeyType
+
+
+def test_string_enum_column_round_trip():
+    class Field(str, Enum):
+        SCORE = "score"
+
+    table = wandb.Table(dataframe=pd.DataFrame({Field.SCORE: [0.5]}))
+    assert table.get_column("score") == [0.5]
+
+    artifact = wandb.Artifact("scores", type="dataset")
+    restored = wandb.Table.from_json(table.to_json(artifact), artifact)
+    assert restored.columns == ["score"]
+    assert restored.data == [[0.5]]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="StrEnum requires Python 3.11")
+def test_strenum_index_column():
+    from enum import StrEnum
+
+    class Key(StrEnum):
+        ID = "id"
+
+    frame = pd.DataFrame({"score": [0.5]}).rename_axis(Key.ID).reset_index()
+    table = wandb.Table(dataframe=frame)
+    assert table.columns == ["id", "score"]
+    assert table.data == [[0, 0.5]]
+
+
+def test_boolean_column_still_rejected():
+    with pytest.raises(AssertionError, match="strings or ints"):
+        wandb.Table(columns=[True])
 
 
 def test_basic_ndx():
