@@ -299,34 +299,38 @@ func (u *uploader) lockForOperation(method string) error {
 }
 
 // Uploads the given files unless we are offline.
+//
+// This increments `uploadWG` and returns immediately. The wait group is
+// signalled as file uploads finish.
 func (u *uploader) upload(runPaths []paths.RelativePath) {
 	if u.settings.IsOffline() {
 		return
 	}
 
-	u.uploadWG.Go(func() {
-		u.logger.Debug("runfiles: uploading files", "files", runPaths)
+	u.logger.Debug("runfiles: uploading files", "files", runPaths)
 
-		runUpserter, err := u.runHandle.Upserter()
-		if err != nil {
-			u.logger.CaptureError("runfiles", fmt.Errorf("runfiles: %v", err))
-			return
-		}
-		runFullID := runUpserter.RunPath()
+	runUpserter, err := u.runHandle.Upserter()
+	if err != nil {
+		u.logger.CaptureError("runfiles", fmt.Errorf("runfiles: %v", err))
+		return
+	}
+	runFullID := runUpserter.RunPath()
 
-		runPaths = u.filterNonExistingAndWarn(runPaths)
-		runPaths = u.filterIgnored(runPaths)
-		if len(runPaths) == 0 {
-			return
-		}
+	runPaths = u.filterNonExistingAndWarn(runPaths)
+	runPaths = u.filterIgnored(runPaths)
+	if len(runPaths) == 0 {
+		return
+	}
+	u.uploadWG.Add(len(runPaths))
 
-		pending := make(map[paths.RelativePath]bool, len(runPaths))
-		runSlashPaths := make([]string, len(runPaths))
-		for i, path := range runPaths {
-			pending[path] = true
-			runSlashPaths[i] = filepath.ToSlash(string(path))
-		}
+	pending := make(map[paths.RelativePath]bool, len(runPaths))
+	runSlashPaths := make([]string, len(runPaths))
+	for i, path := range runPaths {
+		pending[path] = true
+		runSlashPaths[i] = filepath.ToSlash(string(path))
+	}
 
+	go func() {
 		createRunFilesResponse, err := gql.CreateRunFiles(
 			u.extraWork.BeforeEndCtx(),
 			u.graphQL,
@@ -340,6 +344,7 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 				"runfiles",
 				fmt.Errorf("runfiles: CreateRunFiles returned error: %v", err),
 			)
+			u.uploadWG.Add(-len(runPaths))
 			return
 		}
 
@@ -352,6 +357,7 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 				"actual", len(createRunFilesResponse.CreateRunFiles.Files),
 				"expected", len(runPaths),
 			)
+			u.uploadWG.Add(-len(runPaths))
 			return
 		}
 
@@ -360,6 +366,7 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 				u.logger.CaptureWarn(
 					"runfiles: CreateRunFiles has empty UploadUrl",
 					"response", createRunFilesResponse)
+				u.uploadWG.Done()
 				continue
 			}
 
@@ -373,11 +380,13 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 					),
 					"response", createRunFilesResponse,
 				)
+				u.uploadWG.Done()
 				continue
 			}
 			runPath := *maybeRunPath
 			if !pending[runPath] {
 				u.logger.Warn("runfiles: CreateRunFiles returned unrequested file", "path", f.Name)
+				u.uploadWG.Done()
 				continue
 			}
 			delete(pending, runPath)
@@ -388,14 +397,14 @@ func (u *uploader) upload(runPaths []paths.RelativePath) {
 				createRunFilesResponse.CreateRunFiles.UploadHeaders,
 			)
 		}
-	})
+	}()
 }
 
 // Warns for any non-existing files and returns a slice without them.
 func (u *uploader) filterNonExistingAndWarn(
 	runPaths []paths.RelativePath,
 ) []paths.RelativePath {
-	existingPaths := runPaths[:0]
+	existingPaths := make([]paths.RelativePath, 0)
 
 	for _, runPath := range runPaths {
 		realPath := u.toRealPath(string(runPath))
@@ -431,6 +440,8 @@ outerLoop:
 }
 
 // Schedules a file upload task.
+//
+// Decrements `uploadWG` when the task is complete or fails.
 func (u *uploader) scheduleUploadTask(
 	runPath paths.RelativePath,
 	uploadURL string,
@@ -445,4 +456,5 @@ func (u *uploader) scheduleUploadTask(
 		u.logger.Warn("runfiles: upload: error parsing headers", "error", err)
 	}
 	file.Upload(uploadURL, parsedHeaders)
+	u.uploadWG.Done()
 }
