@@ -1,10 +1,7 @@
 package metricsbatch
 
 import (
-	"fmt"
-	"maps"
 	"math"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +9,7 @@ import (
 	"github.com/wandb/simplejsonext"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/wandb/wandb/core/internal/filestream/metricsbatch/testfixtures"
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/runhistory"
@@ -37,139 +35,18 @@ func prepared(t *testing.T, items ...*spb.HistoryItem) *Row {
 
 func build(t *testing.T, rows ...*Row) *filestreamv1.MetricsBatch {
 	t.Helper()
-	b := NewBuilder()
-	for _, row := range rows {
-		b.Append(row)
-	}
-	return b.Finish()
+	return Build(rows)
 }
 
-// typedValue is a decoded cell with its kind.
-type typedValue struct {
-	kind  filestreamv1.MetricsBatch_Kind
-	value any
-}
+type typedValue = testfixtures.Cell
 
-// checkAndDecode round-trips the batch through protobuf, checks each
-// decoder rule of the wire proto, and returns the rows. A present step is
-// under "_step" with KIND_INT.
-func checkAndDecode(t *testing.T, batch *filestreamv1.MetricsBatch) []map[string]typedValue {
+func roundTripBatch(t *testing.T, batch *filestreamv1.MetricsBatch) *filestreamv1.MetricsBatch {
 	t.Helper()
 	encoded, err := proto.Marshal(batch)
-	require.NoError(t, err)
+	require.True(t, err == nil, "could not marshal metrics batch")
 	decoded := &filestreamv1.MetricsBatch{}
-	require.NoError(t, proto.Unmarshal(encoded, decoded))
-	batch = decoded
-
-	assert.Equal(t, seqKey, batch.SeqKey)
-	cellCount := len(batch.CellKinds)
-	require.Len(t, batch.CellKeys, cellCount)
-	if len(batch.RowEnds) > 0 {
-		require.EqualValues(t, cellCount, batch.RowEnds[len(batch.RowEnds)-1])
-	} else {
-		require.Zero(t, cellCount)
-	}
-	if len(batch.Seqs) > 0 || len(batch.HasSeq) > 0 {
-		require.Len(t, batch.Seqs, len(batch.RowEnds))
-		require.Len(t, batch.HasSeq, len(batch.RowEnds))
-	}
-
-	dictionary := make(map[string]bool)
-	for _, key := range batch.Keys {
-		require.NotEmpty(t, key)
-		require.NotEqual(t, seqKey, key)
-		require.False(t, dictionary[key], "duplicate dictionary key")
-		dictionary[key] = true
-	}
-
-	counts := make(map[filestreamv1.MetricsBatch_Kind]int)
-	for _, kind := range batch.CellKinds {
-		_, known := filestreamv1.MetricsBatch_Kind_name[int32(kind)]
-		require.True(t, known)
-		require.NotEqual(t, filestreamv1.MetricsBatch_KIND_UNSPECIFIED, kind)
-		counts[kind]++
-	}
-	require.Len(t, batch.Floats, counts[filestreamv1.MetricsBatch_KIND_FLOAT])
-	require.Len(t, batch.Ints, counts[filestreamv1.MetricsBatch_KIND_INT])
-	require.Len(t, batch.Bools, counts[filestreamv1.MetricsBatch_KIND_BOOL])
-	require.Len(t, batch.Strings, counts[filestreamv1.MetricsBatch_KIND_STRING])
-	require.Len(t, batch.Jsons, counts[filestreamv1.MetricsBatch_KIND_JSON])
-
-	rows := make([]map[string]typedValue, len(batch.RowEnds))
-	next := make(map[filestreamv1.MetricsBatch_Kind]int)
-	var start uint32
-	for i, end := range batch.RowEnds {
-		require.GreaterOrEqual(t, end, start)
-		row := make(map[string]typedValue)
-		for j := start; j < end; j++ {
-			id := batch.CellKeys[j]
-			require.Less(t, int(id), len(batch.Keys))
-			key := batch.Keys[id]
-			_, repeated := row[key]
-			require.False(t, repeated, "key repeated in a row")
-			kind := batch.CellKinds[j]
-			row[key] = typedValue{kind, payload(t, batch, kind, next[kind])}
-			next[kind]++
-		}
-		if len(batch.HasSeq) > 0 && batch.HasSeq[i] {
-			row[seqKey] = typedValue{filestreamv1.MetricsBatch_KIND_INT, batch.Seqs[i]}
-		} else if len(batch.Seqs) > 0 {
-			assert.Zero(t, batch.Seqs[i])
-		}
-		rows[i] = row
-		start = end
-	}
-	return rows
-}
-
-func payload(
-	t *testing.T,
-	batch *filestreamv1.MetricsBatch,
-	kind filestreamv1.MetricsBatch_Kind,
-	i int,
-) any {
-	t.Helper()
-	switch kind {
-	case filestreamv1.MetricsBatch_KIND_FLOAT:
-		return batch.Floats[i]
-	case filestreamv1.MetricsBatch_KIND_INT:
-		return batch.Ints[i]
-	case filestreamv1.MetricsBatch_KIND_BOOL:
-		return batch.Bools[i]
-	case filestreamv1.MetricsBatch_KIND_STRING:
-		return batch.Strings[i]
-	case filestreamv1.MetricsBatch_KIND_JSON:
-		value, err := simplejsonext.UnmarshalString(batch.Jsons[i])
-		require.NoError(t, err)
-		switch value.(type) {
-		case []any, map[string]any:
-		default:
-			require.Fail(t, "KIND_JSON cell holds a scalar")
-		}
-		return value
-	default:
-		return nil
-	}
-}
-
-// sameValue reports whether two decoded values are identical, with no
-// conversion between int64 and float64. Floats compare by bits, but
-// NaN matches NaN.
-func sameValue(a, b any) bool {
-	switch x := a.(type) {
-	case float64:
-		y, ok := b.(float64)
-		return ok && (math.Float64bits(x) == math.Float64bits(y) ||
-			math.IsNaN(x) && math.IsNaN(y))
-	case []any:
-		y, ok := b.([]any)
-		return ok && slices.EqualFunc(x, y, sameValue)
-	case map[string]any:
-		y, ok := b.(map[string]any)
-		return ok && maps.EqualFunc(x, y, sameValue)
-	default:
-		return a == b
-	}
+	require.True(t, proto.Unmarshal(encoded, decoded) == nil, "could not unmarshal metrics batch")
+	return decoded
 }
 
 func joinedErrors(err error) []error {
@@ -182,35 +59,47 @@ func joinedErrors(err error) []error {
 	return []error{err}
 }
 
-// TestFixtures runs each T16 fixture through SetFromRecord, Prepare,
-// Append, Finish and checkAndDecode.
-func TestFixtures(t *testing.T) {
-	b := NewBuilder()
-	for _, f := range fixtures {
-		item := proto.Clone(f.item).(*spb.HistoryItem)
-		item.Key = "metric"
-		b.Append(prepared(t, item))
+func joinedErrorMessages(err error) []string {
+	errs := joinedErrors(err)
+
+	messages := make([]string, len(errs))
+	for i, err := range errs {
+		messages[i] = err.Error()
 	}
-	rows := checkAndDecode(t, b.Finish())
+
+	return messages
+}
+
+// TestFixtures runs each T16 fixture through SetFromRecord, Prepare,
+// Build, protobuf serialization and DecodeBatch.
+func TestFixtures(t *testing.T) {
+	fixtures := testfixtures.Fixtures
+	input := make([]*Row, 0, len(fixtures))
+	for _, f := range fixtures {
+		item := proto.Clone(f.Item).(*spb.HistoryItem)
+		item.Key = "metric"
+		input = append(input, prepared(t, item))
+	}
+	rows := testfixtures.DecodeBatch(t, roundTripBatch(t, Build(input)))
 	require.Len(t, rows, len(fixtures))
 
 	seen := make(map[filestreamv1.MetricsBatch_Kind]bool)
 	for i, f := range fixtures {
-		t.Run(f.name, func(t *testing.T) {
+		t.Run(f.Name(), func(t *testing.T) {
 			got, present := rows[i]["metric"]
-			if f.absent {
+			if f.Absent {
 				assert.False(t, present)
 				return
 			}
 			require.True(t, present)
 			require.Len(t, rows[i], 1)
-			assert.Equal(t, f.kind, got.kind)
-			seen[got.kind] = true
+			assert.Equal(t, f.Kind, got.Kind)
+			seen[got.Kind] = true
 
-			expected, err := simplejsonext.UnmarshalString(f.json)
+			expected, err := simplejsonext.UnmarshalString(f.JSON)
 			require.NoError(t, err)
-			assert.True(t, sameValue(expected, got.value),
-				"expected %#v, got %#v", expected, got.value)
+			assert.True(t, testfixtures.SameValue(expected, got.Value),
+				"expected %#v, got %#v", expected, got.Value)
 		})
 	}
 
@@ -231,8 +120,8 @@ func TestOneofCoverage(t *testing.T) {
 	require.NotNil(t, oneof)
 
 	covered := make(map[string]int)
-	for _, f := range fixtures {
-		field := f.item.ProtoReflect().WhichOneof(oneof)
+	for _, f := range testfixtures.Fixtures {
+		field := f.Item.ProtoReflect().WhichOneof(oneof)
 		require.NotNil(t, field)
 		covered[string(field.Name())]++
 	}
@@ -272,12 +161,12 @@ func TestValueEncodings(t *testing.T) {
 		both = append(both, item)
 	}
 	want := []map[string]typedValue{{
-		"null":   {filestreamv1.MetricsBatch_KIND_NULL, nil},
-		"bool":   {filestreamv1.MetricsBatch_KIND_BOOL, true},
-		"int":    {filestreamv1.MetricsBatch_KIND_INT, int64(7)},
-		"float":  {filestreamv1.MetricsBatch_KIND_FLOAT, 1.5},
-		"string": {filestreamv1.MetricsBatch_KIND_STRING, "s"},
-		"json":   {filestreamv1.MetricsBatch_KIND_JSON, []any{int64(1), "x"}},
+		"null":   {Kind: filestreamv1.MetricsBatch_KIND_NULL, Value: nil},
+		"bool":   {Kind: filestreamv1.MetricsBatch_KIND_BOOL, Value: true},
+		"int":    {Kind: filestreamv1.MetricsBatch_KIND_INT, Value: int64(7)},
+		"float":  {Kind: filestreamv1.MetricsBatch_KIND_FLOAT, Value: 1.5},
+		"string": {Kind: filestreamv1.MetricsBatch_KIND_STRING, Value: "s"},
+		"json":   {Kind: filestreamv1.MetricsBatch_KIND_JSON, Value: []any{int64(1), "x"}},
 	}}
 
 	for name, items := range map[string][]*spb.HistoryItem{
@@ -286,7 +175,11 @@ func TestValueEncodings(t *testing.T) {
 		"both":       both,
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, want, checkAndDecode(t, build(t, prepared(t, items...))))
+			assert.Equal(
+				t,
+				want,
+				testfixtures.DecodeBatch(t, roundTripBatch(t, build(t, prepared(t, items...)))),
+			)
 		})
 	}
 }
@@ -305,7 +198,7 @@ func TestSteps(t *testing.T) {
 	assert.Equal(t, []int64{0, -2, math.MaxInt64, 3}, batch.Seqs)
 	assert.Equal(t, []bool{false, true, true, true}, batch.HasSeq)
 	assert.Equal(t, []string{"a"}, batch.Keys)
-	checkAndDecode(t, batch)
+	testfixtures.DecodeBatch(t, roundTripBatch(t, batch))
 }
 
 func TestMalformedSteps(t *testing.T) {
@@ -324,7 +217,7 @@ func TestMalformedSteps(t *testing.T) {
 			assert.Equal(t, []bool{false}, batch.HasSeq)
 			assert.Equal(t, []int64{0}, batch.Seqs)
 			assert.Equal(t, []string{"a"}, batch.Keys)
-			checkAndDecode(t, batch)
+			testfixtures.DecodeBatch(t, roundTripBatch(t, batch))
 		})
 	}
 }
@@ -339,28 +232,27 @@ func TestEmptyRows(t *testing.T) {
 		prepared(t, &spb.HistoryItem{Key: "_step", ValueJson: "5"}),
 	)
 	assert.Equal(t, []map[string]typedValue{
-		{"a": {kInt, int64(1)}},
+		{"a": {Kind: filestreamv1.MetricsBatch_KIND_INT, Value: int64(1)}},
 		{},
-		{seqKey: {kInt, int64(5)}},
-	}, checkAndDecode(t, batch))
+		{seqKey: {Kind: filestreamv1.MetricsBatch_KIND_INT, Value: int64(5)}},
+	}, testfixtures.DecodeBatch(t, roundTripBatch(t, batch)))
 
 	// A batch with no rows is valid.
-	assert.Empty(t, checkAndDecode(t, NewBuilder().Finish()))
+	assert.Empty(t, testfixtures.DecodeBatch(t, roundTripBatch(t, Build(nil))))
 }
 
 func TestDictionary(t *testing.T) {
-	b := NewBuilder()
-	b.Append(prepared(t,
-		&spb.HistoryItem{Key: "z", ValueJson: "1"},
-		&spb.HistoryItem{Key: "m", ValueJson: `"s"`},
-	))
-	b.Append(prepared(t,
-		&spb.HistoryItem{Key: "z", ValueJson: `"now a string"`},
-		&spb.HistoryItem{Key: "b", ValueJson: "true"},
-		&spb.HistoryItem{Key: "a", ValueJson: "1.5"},
-	))
-	assert.Equal(t, 2, b.Rows())
-	batch := b.Finish()
+	batch := Build([]*Row{
+		prepared(t,
+			&spb.HistoryItem{Key: "z", ValueJson: "1"},
+			&spb.HistoryItem{Key: "m", ValueJson: `"s"`},
+		),
+		prepared(t,
+			&spb.HistoryItem{Key: "z", ValueJson: `"now a string"`},
+			&spb.HistoryItem{Key: "b", ValueJson: "true"},
+			&spb.HistoryItem{Key: "a", ValueJson: "1.5"},
+		),
+	})
 
 	assert.Equal(t, []string{"m", "z", "a", "b"}, batch.Keys)
 	assert.Equal(t, []uint32{0, 1, 2, 3, 1}, batch.CellKeys)
@@ -372,34 +264,48 @@ func TestDictionary(t *testing.T) {
 		filestreamv1.MetricsBatch_KIND_STRING,
 	}, batch.CellKinds)
 	assert.Equal(t, []uint32{2, 5}, batch.RowEnds)
-	checkAndDecode(t, batch)
+	testfixtures.DecodeBatch(t, roundTripBatch(t, batch))
 }
 
 func TestNestedValues(t *testing.T) {
-	rows := checkAndDecode(t, build(t, prepared(t,
+	rows := testfixtures.DecodeBatch(t, roundTripBatch(t, build(t, prepared(t,
 		&spb.HistoryItem{NestedKey: []string{"a", "b"}, ValueJson: "1.0"},
 		&spb.HistoryItem{NestedKey: []string{"a", "_step"}, ValueJson: "7"},
 		&spb.HistoryItem{NestedKey: []string{"a", ""}, ValueJson: "2"},
 		&spb.HistoryItem{Key: "a.b", ValueJson: "false"},
 		&spb.HistoryItem{Key: "obj", ValueJson: `{"x":{"y":"z"}}`},
+		&spb.HistoryItem{Key: "multiline", ValueJson: "{\"line\\nbreak\":\"a\\nb\\rc\\r\\n\"}"},
 		&spb.HistoryItem{Key: "arr", Value: &spb.HistoryItem_Json{Json: `[1,{"k":null}]`}},
 		&spb.HistoryItem{Key: "image", Value: &spb.HistoryItem_Json{
 			Json: `{"_type":"image-file","path":"media/image.png","width":32}`}},
-	)))
+	))))
 	require.Len(t, rows, 1)
 	row := rows[0]
 
 	json := filestreamv1.MetricsBatch_KIND_JSON
-	assert.Equal(t, typedValue{json, map[string]any{
+	assert.Equal(t, typedValue{Kind: json, Value: map[string]any{
 		"b": int64(1), "_step": int64(7), "": int64(2),
 	}}, row["a"])
-	assert.Equal(t, typedValue{filestreamv1.MetricsBatch_KIND_BOOL, false}, row["a.b"])
-	assert.Equal(t, typedValue{json, map[string]any{"x": map[string]any{"y": "z"}}}, row["obj"])
-	assert.Equal(t, typedValue{json, []any{int64(1), map[string]any{"k": nil}}}, row["arr"])
-	assert.Equal(t, typedValue{json, map[string]any{
+	assert.Equal(t, typedValue{Kind: filestreamv1.MetricsBatch_KIND_BOOL, Value: false}, row["a.b"])
+	assert.Equal(
+		t,
+		typedValue{Kind: json, Value: map[string]any{"x": map[string]any{"y": "z"}}},
+		row["obj"],
+	)
+	assert.Equal(
+		t,
+		typedValue{Kind: json, Value: map[string]any{"line\nbreak": "a\nb\rc\r\n"}},
+		row["multiline"],
+	)
+	assert.Equal(
+		t,
+		typedValue{Kind: json, Value: []any{int64(1), map[string]any{"k": nil}}},
+		row["arr"],
+	)
+	assert.Equal(t, typedValue{Kind: json, Value: map[string]any{
 		"_type": "image-file", "path": "media/image.png", "width": int64(32),
 	}}, row["image"])
-	assert.Len(t, row, 5)
+	assert.Len(t, row, 6)
 	assert.NotContains(t, row, seqKey)
 }
 
@@ -431,8 +337,8 @@ func TestInvalidUTF8(t *testing.T) {
 	_, err = proto.Marshal(batch)
 	require.NoError(t, err)
 	assert.Equal(t, []map[string]typedValue{{
-		"good": {filestreamv1.MetricsBatch_KIND_INT, int64(2)},
-	}}, checkAndDecode(t, batch))
+		"good": {Kind: filestreamv1.MetricsBatch_KIND_INT, Value: int64(2)},
+	}}, testfixtures.DecodeBatch(t, roundTripBatch(t, batch)))
 }
 
 func TestMalformedCells(t *testing.T) {
@@ -442,35 +348,15 @@ func TestMalformedCells(t *testing.T) {
 
 	row, err := Prepare(rh)
 
-	errs := joinedErrors(err)
-	require.Len(t, errs, 2)
-	assert.Equal(t, "metricsbatch: empty key", errs[0].Error())
-	assert.Equal(t, "metricsbatch: sequence must be int64", errs[1].Error())
+	assert.ElementsMatch(t, []string{
+		"metricsbatch: empty key",
+		"metricsbatch: sequence must be int64",
+	}, joinedErrorMessages(err))
 	assert.NotContains(t, err.Error(), "1234567")
 	assert.NotContains(t, err.Error(), "private-value")
 	assert.Equal(t, []map[string]typedValue{{
-		"good": {filestreamv1.MetricsBatch_KIND_INT, int64(1)},
-	}}, checkAndDecode(t, build(t, row)))
-}
-
-func TestUnsupportedTypes(t *testing.T) {
-	cases := []struct {
-		value any
-		err   string
-	}{
-		{struct{ Secret string }{"private-value"}, "metricsbatch: unsupported value type"},
-		{
-			map[string]any{"private-key": struct{ Secret string }{"private-value"}},
-			"metricsbatch: JSON encoding failed",
-		},
-	}
-	for i, c := range cases {
-		t.Run(fmt.Sprint(i), func(t *testing.T) {
-			_, err := encodeCell("private-key", c.value)
-
-			require.EqualError(t, err, c.err)
-		})
-	}
+		"good": {Kind: filestreamv1.MetricsBatch_KIND_INT, Value: int64(1)},
+	}}, testfixtures.DecodeBatch(t, roundTripBatch(t, build(t, row))))
 }
 
 func TestOwnership(t *testing.T) {
@@ -483,34 +369,24 @@ func TestOwnership(t *testing.T) {
 	)
 	row, err := Prepare(rh)
 	require.NoError(t, err)
-	rh.ForEachTopLevel(func(_ string, value any) {
-		if array, ok := value.([]any); ok {
-			array[0] = "changed"
-		}
-	})
+	rh.ForEach(nil, nil,
+		// onOther:
+		func(_ pathtree.TreePath, value any) bool {
+			if array, ok := value.([]any); ok {
+				array[0] = "changed"
+			}
+			return true
+		})
 	rh.SetString(pathtree.PathOf("obj", "x"), "changed")
 	rh.SetString(pathtree.PathOf("new"), "changed")
 
-	// Append the same row to two builders. The first batch must have the
-	// values from before the history changed.
-	first, second := NewBuilder(), NewBuilder()
-	first.Append(row)
-	second.Append(row)
-	batch := first.Finish()
+	// Pack the same row twice. The first batch must have the values from before
+	// the history changed, and packing must not mutate the row.
+	batch := Build([]*Row{row})
 	assert.Equal(t, []string{"[1,2]", `{"x":1}`}, batch.Jsons)
-
-	// Finish resets the builder. More appends to the first builder must not
-	// change the batch it already returned.
-	before := proto.Clone(batch)
-	first.Append(prepared(t, &spb.HistoryItem{Key: "arr", ValueJson: "3"}))
-	first.Finish()
-	assert.True(t, proto.Equal(before, batch))
-
-	// Append must not change the row, so the second builder gives the same
-	// batch as the first.
-	assert.True(t, proto.Equal(batch, second.Finish()))
+	assert.True(t, proto.Equal(batch, Build([]*Row{row})))
 	assert.Equal(t, []map[string]typedValue{{
-		"arr": {filestreamv1.MetricsBatch_KIND_JSON, []any{int64(1), int64(2)}},
-		"obj": {filestreamv1.MetricsBatch_KIND_JSON, map[string]any{"x": int64(1)}},
-	}}, checkAndDecode(t, batch))
+		"arr": {Kind: filestreamv1.MetricsBatch_KIND_JSON, Value: []any{int64(1), int64(2)}},
+		"obj": {Kind: filestreamv1.MetricsBatch_KIND_JSON, Value: map[string]any{"x": int64(1)}},
+	}}, testfixtures.DecodeBatch(t, roundTripBatch(t, batch)))
 }

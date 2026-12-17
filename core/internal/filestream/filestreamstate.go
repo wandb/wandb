@@ -6,6 +6,9 @@ import (
 	"slices"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/nullify"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runsummary"
@@ -65,10 +68,13 @@ type FileStreamState struct {
 	ConsoleLineOffset int
 }
 
-// IsAtSizeLimit returns true if the next JSON chunk of the request could
+// IsAtSizeLimit returns true if the next chunk of the request could
 // contain more than around maxBytes of data.
 func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
-	approxSize := 0
+	approxSize := request.TypedHistory.SizeBytes()
+	if approxSize >= s.MaxRequestSizeBytes {
+		return true
+	}
 
 	for _, line := range request.HistoryLines {
 		approxSize += len(line)
@@ -77,8 +83,8 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 		}
 	}
 
-	for _, line := range request.EventsLines {
-		approxSize += len(line)
+	for i := range request.Events {
+		approxSize += request.Events[i].size()
 		if approxSize >= s.MaxRequestSizeBytes {
 			return true
 		}
@@ -104,7 +110,7 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 	return false
 }
 
-// Pop extracts a chunk of data from the request, limiting its JSON
+// Pop extracts a chunk of data from the request, limiting its wire
 // representation to approximately the maximum size.
 //
 // The second return value is true if there remains unsent data in the request.
@@ -116,7 +122,11 @@ func (s *FileStreamState) Pop(
 	builder := &requestJSONBuilder{}
 	builder.MaxSizeBytes = s.MaxRequestSizeBytes
 
-	s.popHistory(builder, request)
+	if request.TypedHistory.HasMore() {
+		s.popTypedHistory(builder, request)
+	} else {
+		s.popHistory(builder, request)
+	}
 	s.popEvents(builder, request)
 	s.popSummary(builder, request, logger, printer)
 	s.popConsoleLines(builder, request)
@@ -130,6 +140,22 @@ func (s *FileStreamState) Pop(
 	}
 
 	return builder.Build(), builder.HasMore
+}
+
+func (s *FileStreamState) popTypedHistory(
+	builder *requestJSONBuilder,
+	request *FileStreamRequest,
+) {
+	history := request.TypedHistory
+	rows, sizeBytes := history.Pop(s.MaxRequestSizeBytes)
+	builder.TypedHistory = &TypedHistoryChunk{
+		Offset: int64(s.HistoryLineNum),
+		Rows:   rows,
+	}
+	// History goes first, so an oversized singleton still makes progress.
+	builder.ApproxSizeBytes = sizeBytes
+	builder.HasMore = history.HasMore() || len(request.HistoryLines) > 0
+	s.HistoryLineNum += len(rows)
 }
 
 func (s *FileStreamState) popHistory(
@@ -165,27 +191,36 @@ func (s *FileStreamState) popEvents(
 	builder *requestJSONBuilder,
 	request *FileStreamRequest,
 ) {
-	poppedLines := false
-	defer func() {
-		if poppedLines {
-			// Free unused memory.
-			request.EventsLines = slices.Clone(request.EventsLines)
-		}
-	}()
+	if len(request.Events) == 0 {
+		return
+	}
 
+	// Each upload can carry one representation and one run start time.
+	first := request.Events[0]
+	typed := first.sample != nil
 	builder.EventsChunk.Offset = s.EventsLineNum
-
-	for len(request.EventsLines) > 0 {
-		line := request.EventsLines[0]
-
-		if !builder.TryAddSize(len(line)) {
+	for len(request.Events) > 0 {
+		event := request.Events[0]
+		if (event.sample != nil) != typed ||
+			(typed && !event.startTime.Equal(first.startTime)) ||
+			!builder.TryAddSize(event.size()) {
 			builder.HasMore = true
 			return
 		}
 
-		poppedLines = true
-		builder.EventsChunk.Content = append(builder.EventsChunk.Content, line)
-		request.EventsLines = request.EventsLines[1:]
+		if typed {
+			if builder.SystemMetrics == nil {
+				builder.SystemMetrics = &filestreamv1.SystemMetricsChunk{
+					Offset:       int64(s.EventsLineNum),
+					RunStartedAt: timestamppb.New(first.startTime),
+				}
+			}
+			builder.SystemMetrics.Records = append(builder.SystemMetrics.Records, event.sample)
+		} else {
+			builder.EventsChunk.Content = append(builder.EventsChunk.Content, event.Line)
+		}
+		request.Events[0] = Event{}
+		request.Events = request.Events[1:]
 		s.EventsLineNum++
 	}
 }
@@ -328,9 +363,11 @@ type requestJSONBuilder struct {
 	HasMore                       bool
 
 	HistoryChunk      OffsetAndContent
+	TypedHistory      *TypedHistoryChunk
 	EventsChunk       OffsetAndContent
 	SummaryChunk      OffsetAndContent
 	ConsoleLinesChunk OffsetAndContent
+	SystemMetrics     *filestreamv1.SystemMetricsChunk
 
 	Uploaded     []string
 	Preempting   bool
@@ -356,6 +393,7 @@ func (b *requestJSONBuilder) TryAddSize(n int) bool {
 // Build returns the JSON value to upload.
 func (x *requestJSONBuilder) Build() *FileStreamRequestJSON {
 	json := &FileStreamRequestJSON{}
+	json.TypedHistory = x.TypedHistory
 	json.Files = make(map[string]OffsetAndContent)
 
 	if len(x.HistoryChunk.Content) > 0 {
@@ -372,6 +410,7 @@ func (x *requestJSONBuilder) Build() *FileStreamRequestJSON {
 	}
 
 	json.Uploaded = x.Uploaded
+	json.SystemMetrics = x.SystemMetrics
 	json.Preempting = nullify.NilIfZero(x.Preempting)
 	json.SummaryDelta = x.SummaryDelta
 

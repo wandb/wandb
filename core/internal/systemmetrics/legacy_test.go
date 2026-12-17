@@ -22,6 +22,24 @@ func itemMap(t *testing.T, rec *spb.SystemMetricsSample) map[string]string {
 	return m
 }
 
+func TestItems_OneItemPerKey(t *testing.T) {
+	gpu := func(source string, smActive float64) *spb.AcceleratorMetrics {
+		return &spb.AcceleratorMetrics{
+			Type:   spb.AcceleratorType_NVIDIA_GPU,
+			Source: source,
+			Vendor: &spb.AcceleratorMetrics_Nvidia{Nvidia: &spb.NvidiaMetrics{
+				SmActiveRatio: proto.Float64(smActive),
+			}},
+		}
+	}
+
+	items := itemMap(t, &spb.SystemMetricsSample{
+		Accelerators: []*spb.AcceleratorMetrics{gpu("nvml", 0.25), gpu("dcgm", 0.5)},
+	})
+
+	assert.Equal(t, map[string]string{"gpu.0.smActive": "50"}, items)
+}
+
 // TestItems_LegacyKeys pins the legacy keys of every field to the keys
 // wandb-symon emitted before it sent typed records.
 func TestItems_LegacyKeys(t *testing.T) {
@@ -123,6 +141,15 @@ func TestItems_LegacyKeys(t *testing.T) {
 				Vendor: &spb.AcceleratorMetrics_Amd{Amd: &spb.AmdMetrics{
 					MemoryOverdriveRatio: f(0.01),
 				}},
+			},
+			{
+				Type:            spb.AcceleratorType_NVIDIA_GPU,
+				Index:           2,
+				Uuid:            "MIG-1",
+				ParentUuid:      "GPU-2",
+				Profile:         "3g.40gb",
+				Share:           f(3.0 / 7),
+				MemoryUsedBytes: u(1),
 			},
 			{Type: spb.AcceleratorType_APPLE_GPU, Index: 0, ClockHz: f(1e6)},
 			{

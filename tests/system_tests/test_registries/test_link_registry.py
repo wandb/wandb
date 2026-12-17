@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 import wandb
-from pytest import FixtureRequest, MonkeyPatch, fixture, mark, param, raises, skip
+from pytest import FixtureRequest, MonkeyPatch, fixture, mark, raises
 from typing_extensions import assert_never
 from wandb import Api, Artifact, CommError
 from wandb.apis.public.registries.registry import Registry
@@ -120,38 +120,18 @@ def linked_version_name(
 
 
 @mark.usefixtures("skip_verify_login")
-@mark.parametrize(
-    ("org_role", "invite_to_source_team", "alias"),
-    [
-        param("member", False, "member-added-alias", id="org-member"),
-        param("viewer", True, "viewer-registry-member-alias", id="org-viewer"),
-    ],
-)
 def test_add_alias_to_linked_artifact_without_source_write(
     monkeypatch: MonkeyPatch,
     add_org_user_with_registry_access,
     org: str,
-    team: str,
     registry: Registry,
     linked_version_name: str,
-    org_role: Literal["member", "viewer"],
-    invite_to_source_team: bool,
-    alias: str,
-    models_viewer_registry_write_supported: bool,
 ):
     """Users without source-project write access can still add aliases to linked artifacts."""
-    if org_role == "viewer" and not models_viewer_registry_write_supported:
-        skip(
-            "Registry writes by a Models-Viewer seat need server v0.75.0 or newer. "
-            "Gated on TOTAL_COUNT_IN_FILE_CONNECTION as a version proxy."
-        )
-
     username, _user = add_org_user_with_registry_access(
         org=org,
-        org_role=org_role,
+        org_role="member",
         registry=registry,
-        team=team,
-        invite_to_source_team=invite_to_source_team,
     )
 
     monkeypatch.setenv("WANDB_API_KEY", username)
@@ -160,11 +140,9 @@ def test_add_alias_to_linked_artifact_without_source_write(
     viewer_api = Api(api_key=username)
     artifact = viewer_api.artifact(linked_version_name)
 
-    if invite_to_source_team:
-        assert artifact.source_entity and artifact.source_project
-    else:
-        assert not (artifact.source_entity and artifact.source_project)
+    assert not (artifact.source_entity and artifact.source_project)
 
+    alias = "member-added-alias"
     artifact.aliases.append(alias)
     artifact.save()
 

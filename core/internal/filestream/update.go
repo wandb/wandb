@@ -18,8 +18,13 @@ type UpdateContext struct {
 
 	Settings *settings.Settings
 
+	// UseProto reports whether the server accepts typed system metrics.
+	UseProto bool
+
 	Logger  *observability.CoreLogger
 	Printer *observability.Printer
 
 	Stats *filestreamstats.Stats
+
+	typedHistory bool
 }
