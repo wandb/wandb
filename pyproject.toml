@@ -109,6 +109,10 @@ launch = [
 ]
 models = ["cloudpickle"]
 workspaces = ["wandb-workspaces"]
+activations = [
+    "numpy>=1.24",
+    "pyarrow>=15.0",
+]
 # cwsandbox requires Python >=3.11, so this extra is unavailable on 3.10.
 sandbox = ["cwsandbox[cli]>=1.0.0; python_version >= '3.11'"]
 eval-table = [ # wandb.EvalTable support (private testing only)
