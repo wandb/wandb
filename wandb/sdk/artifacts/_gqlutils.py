@@ -19,8 +19,7 @@ if TYPE_CHECKING:
     )
 
 
-@lru_cache(maxsize=16)
-def org_info_from_entity(
+def fetch_org_info_from_entity(
     service_api: ServiceApi, entity: str
 ) -> FetchOrgInfoFromEntityEntity | None:
     """Returns the organization info for a given entity."""
@@ -32,6 +31,9 @@ def org_info_from_entity(
         parse=FetchOrgInfoFromEntity.model_validate_json,
     )
     return result.entity
+
+
+org_info_from_entity = lru_cache(maxsize=16)(fetch_org_info_from_entity)
 
 
 @lru_cache(maxsize=16)

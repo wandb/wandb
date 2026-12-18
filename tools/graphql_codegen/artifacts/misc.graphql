@@ -25,6 +25,7 @@ fragment OrgInfoFragment on Organization {
 
 query FetchOrgInfoFromEntity($entity: String!) {
   entity(name: $entity) {
+    name
     organization {
       ...OrgInfoFragment
     }

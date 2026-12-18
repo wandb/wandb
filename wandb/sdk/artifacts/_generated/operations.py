@@ -15,6 +15,7 @@ __all__ = [
     "ARTIFACT_TYPE_GQL",
     "ARTIFACT_UNLINK_TARGET_GQL",
     "ARTIFACT_USED_BY_GQL",
+    "CREATE_REGISTRY_HUGGING_FACE_IMPORT_GQL",
     "CREATE_REGISTRY_MEMBERS_GQL",
     "DELETE_ALIASES_GQL",
     "DELETE_ARTIFACT_COLLECTION_TAGS_GQL",
@@ -1501,6 +1502,7 @@ mutation UnlinkArtifact($input: UnlinkArtifactInput!) {
 FETCH_ORG_INFO_FROM_ENTITY_GQL = """
 query FetchOrgInfoFromEntity($entity: String!) {
   entity(name: $entity) {
+    name
     organization {
       ...OrgInfoFragment
     }
@@ -1923,6 +1925,44 @@ query RegistryHuggingFaceSource($organization: String!, $hfRepoId: String!, $hfR
       }
     }
   }
+}
+"""
+
+CREATE_REGISTRY_HUGGING_FACE_IMPORT_GQL = """
+mutation CreateRegistryHuggingFaceImport($input: CreateRegistryHuggingFaceImportInput!) {
+  createRegistryHuggingFaceImport(input: $input) {
+    registryHuggingFaceImport {
+      ...RegistryHuggingFaceImportFragment
+    }
+  }
+}
+
+fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
+  __typename
+  id
+  state
+  phase
+  stats
+  createdAt
+  terminalAt
+  hfRepoId
+  hfRequestedRevision
+  hfResolvedRevision
+  entity {
+    name
+  }
+  project {
+    name
+  }
+  registryProject {
+    name
+  }
+  registryCollectionName
+  artifact {
+    id
+  }
+  artifactRef
+  registryRef
 }
 """
 

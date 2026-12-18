@@ -5,6 +5,9 @@ query RegistryHuggingFaceSource($organization: String!, $hfRepoId: String!, $hfR
     }
   }
 }
+mutation CreateRegistryHuggingFaceImport($input: CreateRegistryHuggingFaceImportInput!) {
+  createRegistryHuggingFaceImport(input: $input) { registryHuggingFaceImport { ...RegistryHuggingFaceImportFragment } }
+}
 query RegistryHuggingFaceImport($id: ID!) {
   registryHuggingFaceImport(id: $id) {
     ...RegistryHuggingFaceImportFragment
