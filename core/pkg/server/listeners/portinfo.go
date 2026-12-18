@@ -40,13 +40,27 @@ func (info PortInfo) WriteToFile(path string) error {
 }
 
 // writeToNewFile creates a new file and writes the info to it.
-func (info PortInfo) writeToNewFile(path string) (err error) {
+func (info PortInfo) writeToNewFile(path string) error {
 	// Only the user may read the file, because it holds the localhost secret.
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return fmt.Errorf("server/listeners: create port file: %v", err)
 	}
 
+	return info.writeAndClose(f)
+}
+
+// WriteToFD publishes connection details on a private, inherited socket.
+// Closing it tells the parent the entire message has been written.
+func (info PortInfo) WriteToFD(fd uintptr) error {
+	f := os.NewFile(fd, "port-fd")
+	if f == nil {
+		return fmt.Errorf("server/listeners: invalid port descriptor %d", fd)
+	}
+	return info.writeAndClose(f)
+}
+
+func (info PortInfo) writeAndClose(f *os.File) (err error) {
 	defer func() {
 		closeErr := f.Close()
 		if err == nil && closeErr != nil {
