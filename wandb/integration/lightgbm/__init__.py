@@ -42,7 +42,9 @@ def _define_metric(data: str, metric_name: str, higher_better: bool) -> None:
     instead of the last step, of training in your `wandb.summary`
     """
     summary = "max" if higher_better else "min"
-    wandb.define_metric(f"{data}_{metric_name}", summary=summary)
+    # define_metric reads "." as a nested key, so escape it (e.g. score.v2).
+    key = f"{data}_{metric_name}".replace(".", "\\.")
+    wandb.define_metric(key, summary=summary)
 
 
 def _checkpoint_artifact(

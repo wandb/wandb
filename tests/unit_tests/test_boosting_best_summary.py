@@ -47,6 +47,7 @@ def test_lightgbm_uses_the_metric_direction_lightgbm_reports():
         evaluation_result_list=[
             ("valid", "binary_error", 0.2, False),
             ("valid", "ndcg@3", 0.6, True),
+            ("valid", "score.v2", 0.5, True),  # custom metric with a dot
             ("cv_agg", "valid map@3", 0.7, True, 0.01),
         ]
     )
@@ -56,5 +57,6 @@ def test_lightgbm_uses_the_metric_direction_lightgbm_reports():
     assert define_metric.call_args_list == [
         mock.call("valid_binary_error", summary="min"),
         mock.call("valid_ndcg@3", summary="max"),
+        mock.call("valid_score\\.v2", summary="max"),
         mock.call("valid_map@3-mean", summary="max"),
     ]
