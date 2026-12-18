@@ -15,6 +15,7 @@ from wandb.sdk.artifacts._generated import RegistryHuggingFaceImportFragment
 from wandb.sdk.artifacts._generated.registry_hugging_face_import import (
     RegistryHuggingFaceImportRegistryHuggingFaceImport,
 )
+from wandb.sdk.artifacts.artifact import Artifact
 from wandb.sdk.artifacts.exceptions import WaitTimeoutError
 from wandb.sdk.lib.service.service_connection import WandbApiFailedError
 from wandb.sdk.mailbox import MailboxClosedError
@@ -341,4 +342,138 @@ class TestWait:
         else:
             assert imp.wait() is imp
 
+        assert service_api.execute_graphql.call_count == 1
+
+
+class TestArtifactAccessors:
+    @fixture
+    def membership(self):
+        project = {
+            "id": "UHJvamVjdDox",
+            "internalId": "1",
+            "name": "imports",
+            "entity": {"name": "my-team"},
+        }
+        source = {
+            "id": "YXJ0aWZhY3Q6MTIz",
+            "artifactSequence": {"name": "model", "project": project},
+            "versionIndex": 2,
+            "artifactType": {"name": "model"},
+            "description": None,
+            "metadata": "{}",
+            "ttlDurationSeconds": -2,
+            "ttlIsInherited": False,
+            "tags": [],
+            "historyStep": None,
+            "state": "COMMITTED",
+            "size": 1,
+            "digest": "digest",
+            "commitHash": None,
+            "fileCount": 1,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": None,
+        }
+        return {
+            "id": "bWVtYmVyc2hpcDox",
+            "versionIndex": 0,
+            "createdAt": source["createdAt"],
+            "artifactCollection": {
+                "__typename": "ArtifactPortfolio",
+                "id": "original-portfolio",
+                "name": "renamed",
+                "project": {
+                    **project,
+                    "name": "wandb-registry-renamed",
+                    "entity": {"name": "acme"},
+                },
+            },
+            "artifact": source,
+        }
+
+    def test_live_link_and_source_use_import_client(
+        self, service_api, gql, membership, mocker: MockerFixture
+    ):
+        source = membership["artifact"]
+        gql.extend(
+            [
+                {"registryHuggingFaceImport": {"registryMembership": membership}},
+                {"artifact": source},
+                {"artifact": source},
+                {"artifact": source},
+            ]
+        )
+        mocker.patch("wandb.sdk.artifacts.artifact.artifact_instance_cache", {})
+        imp = make_import(
+            service_api,
+            artifact={"id": source["id"]},
+            registryRef="acme/wandb-registry-old/reused:v0",
+        )
+        link = imp.registry_artifact()
+        assert service_api.execute_graphql.call_args_list[0].kwargs["variables"] == {
+            "id": imp.id
+        }
+        assert link.is_link and link.name == "renamed:v0"
+        assert link.project == "wandb-registry-renamed"
+
+        artifact = imp.artifact()
+        assert not artifact.is_link and artifact.name == "model:v2"
+        assert Artifact._from_id(source["id"], service_api) is artifact
+        other = mocker.Mock()
+        other.execute_graphql.side_effect = service_api.execute_graphql.side_effect
+        second = make_import(other, artifact={"id": source["id"]}).artifact()
+        assert second._service_api is other
+        assert second.id == artifact.id
+        again = Artifact._from_id(source["id"], service_api)
+        assert again is not None and again._service_api is service_api
+
+    @mark.parametrize("aliases", [["latest", "prod"], []])
+    def test_reused_portfolio_name_does_not_redirect_writes(
+        self, service_api, gql, membership, aliases
+    ):
+        membership["aliases"] = [{"id": "alias-1", "alias": "latest"}]
+        gql.append({"registryHuggingFaceImport": {"registryMembership": membership}})
+        link = make_import(service_api).registry_artifact()
+        assert link.aliases == ["latest"]
+
+        # The old name and version now refer to a second link to the same source.
+        replacement = {
+            "__typename": "ArtifactPortfolio",
+            "id": "replacement-portfolio",
+            "artifactMembership": {
+                "id": "replacement-membership",
+                "artifact": {"id": membership["artifact"]["id"]},
+            },
+        }
+        gql.append({"project": {"artifactCollection": replacement}})
+        link.aliases = aliases
+        with raises(CommError, match="Could not verify artifact membership"):
+            link.save()
+        assert service_api.execute_graphql.call_count == 2
+        assert "ArtifactAliasTarget" in service_api.execute_graphql.call_args.args[0]
+
+        gql.append(
+            {
+                "artifactCollection": {
+                    "__typename": "ArtifactPortfolio",
+                    "artifactMembership": {
+                        "id": membership["id"],
+                        "artifact": {"id": membership["artifact"]["id"]},
+                    },
+                }
+            }
+        )
+        gql.append({"result": {"success": True}})
+        link.unlink()
+        assert service_api.execute_graphql.call_count == 4
+        assert "UnlinkArtifact" in service_api.execute_graphql.call_args.args[0]
+        assert service_api.execute_graphql.call_args.kwargs["variables"]["input"] == {
+            "artifactID": membership["artifact"]["id"],
+            "artifactPortfolioID": "original-portfolio",
+        }
+
+    def test_missing_membership_never_uses_snapshot(self, service_api, gql):
+        imp = make_import(service_api, registryRef="acme/wandb-registry-old/reused:v0")
+        gql.append({"registryHuggingFaceImport": {"registryMembership": None}})
+
+        assert imp.registry_artifact() is None
         assert service_api.execute_graphql.call_count == 1
