@@ -2277,7 +2277,7 @@ class Api:
             id: The ID of the import, e.g. from `HuggingFaceImport.id`.
 
         Returns:
-            A `HuggingFaceImport` handle with the current import state.
+            A `HuggingFaceImport` handle, which can be polled with `.wait()`.
 
         Raises:
             CommError: If no import with the given ID exists or the request
@@ -2288,7 +2288,7 @@ class Api:
         import wandb
 
         api = wandb.Api()
-        print(api.huggingface_import("aW1wb3J0OjEyMw==").state)
+        api.huggingface_import("aW1wb3J0OjEyMw==").wait()
         ```
         """
         from wandb.apis.public.registries import HuggingFaceImport

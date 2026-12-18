@@ -5,7 +5,10 @@ The server performs the import. The client can inspect its state.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import math
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
@@ -13,7 +16,10 @@ from typing_extensions import Self, override
 
 from wandb.apis.normalize import normalize_exceptions
 from wandb.apis.paginator import RelayPaginator
-from wandb.errors import CommError
+from wandb.errors import CommError, Error
+from wandb.errors.term import termlog
+from wandb.sdk.artifacts.exceptions import WaitTimeoutError
+from wandb.sdk.lib.service.service_connection import WandbApiFailedError
 
 if TYPE_CHECKING:
     from wandb._pydantic import Connection
@@ -109,6 +115,43 @@ class HuggingFaceImportEvent:
 
     message: str | None
     """A human-readable detail, if the server recorded one."""
+
+
+class HuggingFaceImportError(Error):
+    """A Hugging Face import finished unsuccessfully.
+
+    Raised by `HuggingFaceImport.wait()` when the import fails or is stopped.
+    """
+
+    def __init__(
+        self,
+        import_id: str,
+        state: str,
+        error_code: str | None,
+        error_message: str | None,
+    ) -> None:
+        self.import_id = import_id
+        """The ID of the import that did not succeed."""
+
+        self.state = state
+        """The terminal state of the import (`FAILED` or `STOPPED`)."""
+
+        self.error_code = error_code
+        """The error code recorded by the server, if any."""
+
+        self.error_message = error_message
+        """The error message recorded by the server, if any."""
+
+        detail = error_message or error_code or "no error details"
+        super().__init__(f"Hugging Face import {import_id!r} {state.lower()}: {detail}")
+
+    def __reduce__(self) -> tuple[type[Self], tuple[str, str, str | None, str | None]]:
+        return type(self), (
+            self.import_id,
+            self.state,
+            self.error_code,
+            self.error_message,
+        )
 
 
 class HuggingFaceImport:
@@ -238,7 +281,8 @@ class HuggingFaceImport:
     def events(self) -> list[HuggingFaceImportEvent]:
         """The events recorded for the import, oldest first.
 
-        List responses omit events. Use `refresh()` to load them.
+        List responses omit events. They are loaded by `refresh()`,
+        `wait()`, or fetching failure details.
         """
         if (current := self._attrs_with_events()) is None:
             return []
@@ -307,6 +351,136 @@ class HuggingFaceImport:
         if (fragment := result.registry_hugging_face_import) is None:
             raise ValueError(f"Hugging Face import {id!r} was not found.")
         return cls(service_api, fragment)
+
+    def wait(self, timeout: float | None = None, *, poll_interval: float = 5.0) -> Self:
+        """Poll the server until the import reaches a terminal state.
+
+        A finished handle from `Api.huggingface_imports()` tries to load
+        events and error details once within the remaining time.
+
+        Args:
+            timeout: Maximum number of seconds to wait. `None` waits
+                indefinitely.
+            poll_interval: Seconds between state polls. If the timeout is
+                positive and at most one interval, the first poll starts
+                immediately. No poll starts once the timeout expires. A poll
+                already in flight can still return a terminal result.
+
+        Returns:
+            This `HuggingFaceImport` once it has `SUCCEEDED`.
+
+        Raises:
+            ValueError: If `poll_interval` is not positive or either timing
+                argument is non-finite.
+            WaitTimeoutError: If `timeout` elapsed first.
+            HuggingFaceImportError: If the import `FAILED` or was `STOPPED`.
+            CommError: If the server cannot be reached. The import may
+                still be running; resume waiting with the command logged.
+        """
+        self._validate_wait_args(timeout, poll_interval)
+        deadline = None if timeout is None else time.monotonic() + timeout
+        delay = (
+            0.0 if timeout is not None and timeout <= poll_interval else poll_interval
+        )
+        logged_phase: str | None = None
+        seen_event_ids: set[str] = set()
+        try:
+            self._load_finished_events(deadline)
+            while True:
+                if self.phase is not None and self.phase != logged_phase:
+                    termlog(f"Hugging Face import {self.id}: {self.phase}")
+                logged_phase = self.phase
+                self._log_new_events(seen_event_ids)
+
+                if self.done:
+                    break
+
+                self._poll(deadline, timeout, delay)
+                delay = poll_interval
+        except KeyboardInterrupt:
+            termlog(
+                f"Hugging Face import {self.id} is still running on the server."
+                f" Resume waiting with {self._resume_command()}."
+            )
+            raise
+        except CommError:
+            termlog(
+                f"Lost contact with Hugging Face import {self.id};"
+                " it may still be running on the server."
+                f" Resume waiting with {self._resume_command()}."
+            )
+            raise
+
+        if self.state in ("FAILED", "STOPPED"):
+            # Don't trigger another request if the best-effort refresh failed.
+            details = self._attrs_with_events()
+            raise HuggingFaceImportError(
+                import_id=self.id,
+                state=self.state,
+                error_code=details.error_code if details else None,
+                error_message=details.error_message if details else None,
+            )
+        return self
+
+    @staticmethod
+    def _validate_wait_args(timeout: float | None, poll_interval: float) -> None:
+        if not math.isfinite(poll_interval) or poll_interval <= 0:
+            raise ValueError("poll_interval must be positive and finite")
+        if timeout is not None and not math.isfinite(timeout):
+            raise ValueError("timeout must be finite or None")
+
+    def _resume_command(self) -> str:
+        return (
+            f"api.huggingface_import({self.id!r}).wait()"
+            " using the same API client or one configured identically"
+        )
+
+    def _log_new_events(self, seen_event_ids: set[str]) -> None:
+        for event in self.events:
+            if event.id not in seen_event_ids:
+                seen_event_ids.add(event.id)
+                detail = f": {event.message}" if event.message else ""
+                termlog(f"Hugging Face import {self.id}: {event.name}{detail}")
+
+    def _load_finished_events(self, deadline: float | None) -> None:
+        # Best effort: the terminal state is already known, so a failed or
+        # out-of-budget event fetch must not change the outcome of wait().
+        if self.done and self._attrs_with_events() is None:
+            # Debug mode can propagate raw errors, including service disconnects.
+            with contextlib.suppress(Exception):
+                self._refresh_before(deadline)
+
+    def _refresh_before(self, deadline: float | None) -> bool:
+        """Whether a refresh completed within the wait budget."""
+        if deadline is None:
+            self.refresh()
+            return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        if (limit := self._service_api._timeout) is not None:
+            remaining = min(remaining, limit)
+        try:
+            self.refresh(timeout=remaining)
+        except (CommError, WandbApiFailedError):
+            # Debug mode preserves the raw service exception.
+            if time.monotonic() < deadline:
+                raise
+            return False
+        return time.monotonic() <= deadline
+
+    def _poll(
+        self, deadline: float | None, timeout: float | None, delay: float
+    ) -> None:
+        if deadline is not None:
+            delay = min(delay, deadline - time.monotonic())
+        if delay > 0:
+            time.sleep(delay)
+        if not self._refresh_before(deadline) and not self.done:
+            raise WaitTimeoutError(
+                f"Hugging Face import {self.id!r} did not finish within"
+                f" {timeout} seconds (state: {self.state})."
+            )
 
     def __repr__(self) -> str:
         return f"<HuggingFaceImport {self.id} ({self.repo_id}, {self.state})>"
