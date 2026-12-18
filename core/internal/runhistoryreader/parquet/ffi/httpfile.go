@@ -61,37 +61,49 @@ func getRange(client *http.Client, rawURL string, offset int64, dst []byte) (int
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("HTTP error: %s", resp.Status)
-	}
-	if resp.StatusCode == http.StatusOK && offset != 0 {
-		return 0, fmt.Errorf("server ignored range request for offset %d", offset)
+	size, err := checkRange(resp, offset, end)
+	if err != nil {
+		return 0, err
 	}
 	if len(dst) == 0 {
-		return rangeFileSize(resp)
+		if size < 0 {
+			return 0, errors.New("missing file size in response headers")
+		}
+		if resp.StatusCode == http.StatusPartialContent {
+			// Drain the probe byte so this connection can be reused.
+			_, err = io.CopyN(io.Discard, resp.Body, 1)
+		}
+		return size, err
 	}
 
 	n, err := io.ReadFull(resp.Body, dst)
 	return int64(n), err
 }
 
-func rangeFileSize(resp *http.Response) (int64, error) {
-	if resp.StatusCode == http.StatusOK {
-		if resp.ContentLength < 0 {
-			return 0, errors.New("missing file size in response headers")
+// checkRange verifies the response starts at the requested offset and returns
+// the size of the entire file, or -1 when the server omits it.
+func checkRange(resp *http.Response, offset, end int64) (int64, error) {
+	switch resp.StatusCode {
+	case http.StatusOK:
+		if offset != 0 {
+			return 0, fmt.Errorf("server ignored range request for offset %d", offset)
 		}
 		return resp.ContentLength, nil
+	case http.StatusPartialContent:
+		// A full buffer from the wrong range would corrupt the Parquet data.
+		bounds, total, ok := strings.Cut(resp.Header.Get("Content-Range"), "/")
+		if !ok || !strings.EqualFold(bounds, fmt.Sprintf("bytes %d-%d", offset, end)) {
+			return 0, errors.New("unexpected Content-Range in Parquet response")
+		}
+		if total == "*" {
+			return -1, nil
+		}
+		size, err := strconv.ParseInt(total, 10, 64)
+		if err != nil || size <= end {
+			return 0, errors.New("invalid file size in Content-Range")
+		}
+		return size, nil
+	default:
+		return 0, fmt.Errorf("HTTP error: %s", resp.Status)
 	}
-
-	// Drain the byte so this connection can be reused.
-	if _, err := io.CopyN(io.Discard, resp.Body, 1); err != nil {
-		return 0, err
-	}
-	header := resp.Header.Get("Content-Range")
-	_, total, _ := strings.Cut(header, "/")
-	size, err := strconv.ParseInt(total, 10, 64)
-	if err != nil || size < 0 {
-		return 0, fmt.Errorf("invalid Content-Range %q", header)
-	}
-	return size, nil
 }
