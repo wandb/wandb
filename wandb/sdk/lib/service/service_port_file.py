@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import pathlib
 import re
+import socket
 import subprocess
 import time
 
@@ -87,8 +88,41 @@ def _poll_once(file: pathlib.Path) -> service_token.ServiceToken | None:
     except OSError:
         return None
 
+    return _parse_token(text, str(file))
+
+
+def read_token(
+    receiver: socket.socket, proc: subprocess.Popen, *, timeout: float
+) -> service_token.ServiceToken:
+    """Read one port message from a socket owned by the parent and child."""
+    deadline = _MONOTONIC() + timeout
+    data = bytearray()
+    while (remaining := deadline - _MONOTONIC()) > 0:
+        receiver.settimeout(remaining)
+        try:
+            chunk = receiver.recv(4096)
+        except TimeoutError:
+            break
+        if not chunk:
+            if token := _parse_token(data.decode(), "wandb-core"):
+                return token
+            break
+        data.extend(chunk)
+
+    if _MONOTONIC() >= deadline:
+        raise ServicePollForTokenError(
+            f"Failed to read port info after {timeout} seconds (wandb-core PID={proc.pid})"
+        )
+    if (code := proc.poll()) is not None:
+        raise ServicePollForTokenError(f"wandb-core exited with code {code}")
+    raise ServicePollForTokenError(
+        "wandb-core closed the socket without connection details"
+    )
+
+
+def _parse_token(text: str, source: str) -> service_token.ServiceToken | None:
     lines = text.splitlines()
-    if lines[-1] != "EOF":
+    if not lines or lines[-1] != "EOF":
         return None
 
     for line in lines:
@@ -105,5 +139,5 @@ def _poll_once(file: pathlib.Path) -> service_token.ServiceToken | None:
             )
 
     raise ServicePollForTokenError(
-        f"No known connection method in {file}:\n{text}",
+        f"No known connection method in {source}",
     )
