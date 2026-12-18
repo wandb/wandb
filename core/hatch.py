@@ -18,6 +18,7 @@ def build_wandb_core(
     wandb_commit_sha: str | None,
     target_system,
     target_arch,
+    with_cloud_references: bool = True,
 ) -> None:
     """Builds the wandb-core Go module.
 
@@ -37,6 +38,8 @@ def build_wandb_core(
             to use the current OS.
         target_arch: The target architecture (GOARCH) or an empty string
             to use the current architecture.
+        with_cloud_references: Include cloud artifact reference downloads and
+            remote TensorBoard storage drivers.
     """
     # The `disable_grpc_modules` build tag reduces binary size by ~12MB.
     # Without it, cloud.google.com/go/storage transitively includes test
@@ -46,7 +49,9 @@ def build_wandb_core(
     # The `grpcnotrace` build tag keeps golang.org/x/net/trace out of gRPC.
     # Azure Blob Storage pulls in Arrow. Use Go's existing JSON encoder
     # there instead of linking a second one (github.com/goccy/go-json).
-    build_tags = ["-tags", "disable_grpc_modules grpcnotrace arrow_json_stdlib"]
+    build_tags = "disable_grpc_modules grpcnotrace arrow_json_stdlib"
+    if not with_cloud_references:
+        build_tags += " wandb_no_cloud_references"
     coverage_flags = ["-cover"] if with_code_coverage else []
     race_detect_flags = ["-race"] if with_race_detection else []
     output_flags = ["-o", str(".." / output_path)]
@@ -62,7 +67,8 @@ def build_wandb_core(
             str(go_binary),
             "build",
             "-trimpath",
-            *build_tags,
+            "-tags",
+            build_tags,
             *coverage_flags,
             *race_detect_flags,
             *ld_flags,
