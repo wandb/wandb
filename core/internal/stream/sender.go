@@ -383,6 +383,16 @@ func (s *Sender) sendRecord(record *spb.Record, request *runwork.Request) {
 		s.sendExit(x.Exit, request)
 	case *spb.Record_Alert:
 		s.sendAlert(record, x.Alert)
+	case *spb.Record_Event:
+		if s.receivedExit() || s.fileStream == nil {
+			return
+		}
+		event, err := fs.NewRunEventUpdate(x.Event)
+		if err != nil {
+			s.logger.CaptureError("stream", err)
+			return
+		}
+		s.fileStream.StreamUpdate(event)
 	case *spb.Record_Metric:
 		s.sendMetric(record, x.Metric)
 	case *spb.Record_Files:
