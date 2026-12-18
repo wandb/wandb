@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const Version = "0.32.0"
+const Version = "0.32.1.dev1"
 
 const MinServerVersion = "0.70.0"
 
