@@ -235,6 +235,16 @@ query ArtifactAliasTarget($entity: String!, $project: String!, $collection: Stri
   }
 }
 
+# Unlink uses the portfolio ID even after a rename.
+query ArtifactUnlinkTarget($id: ID!, $version: String!) {
+  artifactCollection(id: $id) {
+    artifactMembership(aliasName: $version) {
+      id
+      artifact { id }
+    }
+  }
+}
+
 # Paginates `ArtifactCollectionMembership.aliasesConnection`. Used to fetch an
 # entire membership's aliases lazily, on the first access to
 # `Artifact.aliases`, rather than fetching them with the rest of the

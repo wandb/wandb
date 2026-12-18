@@ -2853,7 +2853,12 @@ class Artifact:
 
     @normalize_exceptions
     def _unlink(self) -> None:
-        from ._generated import UNLINK_ARTIFACT_GQL, UnlinkArtifactInput
+        from ._generated import (
+            ARTIFACT_UNLINK_TARGET_GQL,
+            UNLINK_ARTIFACT_GQL,
+            ArtifactUnlinkTarget,
+            UnlinkArtifactInput,
+        )
 
         if self._service_api is None:
             raise RuntimeError("Client not initialized for artifact mutations")
@@ -2862,14 +2867,31 @@ class Artifact:
         if self._collection_id is None:
             raise CommError("Missing portfolio ID. Fetch the linked artifact again.")
 
-        mutation = UNLINK_ARTIFACT_GQL
+        # The mutation has no membership precondition. Reject stale handles
+        # before unlinking, even if the same artifact was linked again.
+        target = self._service_api.execute_graphql(
+            ARTIFACT_UNLINK_TARGET_GQL,
+            variables={"id": self._collection_id, "version": self.version},
+            parse=ArtifactUnlinkTarget.model_validate_json,
+        )
+        if not (
+            (collection := target.artifact_collection)
+            and (membership := collection.artifact_membership)
+            and membership.artifact
+            and membership.artifact.id == self.id
+            and (self._membership_id is None or membership.id == self._membership_id)
+        ):
+            raise CommError(
+                "Could not verify artifact membership. Fetch the artifact again before unlinking."
+            )
+
         gql_input = UnlinkArtifactInput(
             artifact_id=self.id,
             artifact_portfolio_id=self._collection_id,
         )
         gql_vars = {"input": gql_input.model_dump()}
         try:
-            self._service_api.execute_graphql(mutation, variables=gql_vars)
+            self._service_api.execute_graphql(UNLINK_ARTIFACT_GQL, variables=gql_vars)
         except CommError as e:
             raise CommError(
                 f"You do not have permission to unlink the artifact {self.qualified_name!r}"

@@ -2,6 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 from wandb.apis.public.artifacts import Artifacts
+from wandb.errors import CommError
 from wandb.proto import wandb_internal_pb2 as pb
 from wandb.sdk.artifacts._generated import (
     FETCH_LINKED_ARTIFACTS_GQL,
@@ -10,6 +11,7 @@ from wandb.sdk.artifacts._generated import (
     ArtifactFragment,
     ArtifactMembershipAliases,
     ArtifactMembershipByName,
+    ArtifactUnlinkTarget,
     FetchLinkedArtifacts,
     LinkArtifact,
     ProjectArtifacts,
@@ -237,6 +239,33 @@ def test_aliases_retry_starts_over_after_failed_later_page():
     assert service_api.variable_snapshots[3]["cursor"] is None
 
 
+@pytest.mark.parametrize("relinked", [False, True])
+def test_unlink_rejects_removed_or_relinked_membership(relinked):
+    original = _membership_dict()
+    replacement = (
+        {"id": "new", "artifact": {"id": original["artifact"]["id"]}}
+        if relinked
+        else None
+    )
+    target = ArtifactUnlinkTarget.model_validate(
+        {
+            "artifactCollection": {
+                "__typename": "ArtifactPortfolio",
+                "artifactMembership": replacement,
+            }
+        }
+    )
+    service_api = _service_api(_membership_data(), target)
+    link = Artifact._from_name(path=_PATH, service_api=service_api)
+
+    with pytest.raises(CommError, match="Could not verify artifact membership"):
+        link.unlink()
+
+    assert service_api.variable_snapshots[1:] == [
+        {"id": "portfolio-id", "version": "v3"}
+    ]
+
+
 def test_listed_link_uses_portfolio_version_without_version_alias():
     source = _membership_dict()["artifact"]
     collection = {
@@ -262,6 +291,7 @@ def test_listed_link_uses_portfolio_version_without_version_alias():
         ArtifactAliasTarget.model_validate({"project": {"artifactCollection": target}}),
         {},  # AddAliases
         None,  # No access to the source project
+        ArtifactUnlinkTarget.model_validate({"artifactCollection": target}),
         {},  # UnlinkArtifact
     )
     link = next(Artifacts(service_api, "team", "project", "portfolio", "dataset"))

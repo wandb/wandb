@@ -13,6 +13,7 @@ __all__ = [
     "ARTIFACT_MEMBERSHIP_FILES_GQL",
     "ARTIFACT_TYPE_ARTIFACT_COLLECTIONS_GQL",
     "ARTIFACT_TYPE_GQL",
+    "ARTIFACT_UNLINK_TARGET_GQL",
     "ARTIFACT_USED_BY_GQL",
     "CREATE_REGISTRY_MEMBERS_GQL",
     "DELETE_ALIASES_GQL",
@@ -1132,6 +1133,20 @@ query ArtifactAliasTarget($entity: String!, $project: String!, $collection: Stri
         artifact {
           id
         }
+      }
+    }
+  }
+}
+"""
+
+ARTIFACT_UNLINK_TARGET_GQL = """
+query ArtifactUnlinkTarget($id: ID!, $version: String!) {
+  artifactCollection(id: $id) {
+    __typename
+    artifactMembership(aliasName: $version) {
+      id
+      artifact {
+        id
       }
     }
   }

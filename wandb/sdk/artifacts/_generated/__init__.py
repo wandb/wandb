@@ -15,6 +15,7 @@ __all__ = [
     "ARTIFACT_MEMBERSHIP_FILES_GQL",
     "ARTIFACT_TYPE_ARTIFACT_COLLECTIONS_GQL",
     "ARTIFACT_TYPE_GQL",
+    "ARTIFACT_UNLINK_TARGET_GQL",
     "ARTIFACT_USED_BY_GQL",
     "CREATE_REGISTRY_MEMBERS_GQL",
     "DELETE_ALIASES_GQL",
@@ -76,6 +77,7 @@ __all__ = [
     "ArtifactByID",
     "ArtifactMembershipByName",
     "ArtifactAliasTarget",
+    "ArtifactUnlinkTarget",
     "ArtifactMembershipAliases",
     "ArtifactUsedBy",
     "ArtifactCreatedBy",
@@ -166,6 +168,7 @@ if TYPE_CHECKING:
     from .artifact_membership_files import ArtifactMembershipFiles
     from .artifact_type import ArtifactType
     from .artifact_type_artifact_collections import ArtifactTypeArtifactCollections
+    from .artifact_unlink_target import ArtifactUnlinkTarget
     from .artifact_used_by import ArtifactUsedBy
     from .create_registry_members import CreateRegistryMembers
     from .delete_aliases import DeleteAliases
@@ -253,6 +256,7 @@ if TYPE_CHECKING:
         ARTIFACT_MEMBERSHIP_FILES_GQL,
         ARTIFACT_TYPE_ARTIFACT_COLLECTIONS_GQL,
         ARTIFACT_TYPE_GQL,
+        ARTIFACT_UNLINK_TARGET_GQL,
         ARTIFACT_USED_BY_GQL,
         CREATE_REGISTRY_MEMBERS_GQL,
         DELETE_ALIASES_GQL,
@@ -324,6 +328,7 @@ _LAZY_IMPORTS = {
     "ARTIFACT_MEMBERSHIP_FILES_GQL": ".operations",
     "ARTIFACT_TYPE_ARTIFACT_COLLECTIONS_GQL": ".operations",
     "ARTIFACT_TYPE_GQL": ".operations",
+    "ARTIFACT_UNLINK_TARGET_GQL": ".operations",
     "ARTIFACT_USED_BY_GQL": ".operations",
     "CREATE_REGISTRY_MEMBERS_GQL": ".operations",
     "DELETE_ALIASES_GQL": ".operations",
@@ -385,6 +390,7 @@ _LAZY_IMPORTS = {
     "ArtifactByID": ".artifact_by_id",
     "ArtifactMembershipByName": ".artifact_membership_by_name",
     "ArtifactAliasTarget": ".artifact_alias_target",
+    "ArtifactUnlinkTarget": ".artifact_unlink_target",
     "ArtifactMembershipAliases": ".artifact_membership_aliases",
     "ArtifactUsedBy": ".artifact_used_by",
     "ArtifactCreatedBy": ".artifact_created_by",
