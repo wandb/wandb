@@ -51,7 +51,7 @@ func (info PortInfo) writeToNewFile(path string) error {
 }
 
 // WriteToFD publishes connection details on a private, inherited socket.
-// Closing it tells the parent the entire message has been written.
+// The EOF marker terminates the message even if a fork inherited the socket.
 func (info PortInfo) WriteToFD(fd uintptr) error {
 	f := os.NewFile(fd, "port-fd")
 	if f == nil {

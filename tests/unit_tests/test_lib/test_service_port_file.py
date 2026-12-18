@@ -136,12 +136,37 @@ def test_times_out_if_file_incomplete(tmp_path, running_process):
 def test_reads_token_from_inherited_socket(running_process):
     receiver, sender = socket.socketpair()
     with receiver, sender:
+        # A forked worker may hold the sender open after the message arrives.
         sender.sendall(b"sock=123 secret=abc\nEOF")
-        sender.close()
         token = service_port_file.read_token(receiver, running_process, timeout=1)
     assert isinstance(token, service_token.TCPServiceToken)
     assert token._port == 123
     assert token._secret == "abc"
+
+
+def test_socket_wait_checks_child_even_without_deadline(finished_process):
+    receiver = mock.Mock(spec=socket.socket)
+    receiver.recv.side_effect = TimeoutError
+    with pytest.raises(
+        service_port_file.ServicePollForTokenError, match="wandb-core exited"
+    ):
+        service_port_file.read_token(receiver, finished_process, timeout=float("inf"))
+    receiver.settimeout.assert_called_once_with(1.0)
+
+
+def test_socket_wait_respects_deadline(running_process):
+    receiver = mock.Mock(spec=socket.socket)
+
+    def timeout(_size):
+        service_port_file._SLEEP(0.25)
+        raise TimeoutError
+
+    receiver.recv.side_effect = timeout
+    with pytest.raises(
+        service_port_file.ServicePollForTokenError, match="after 0.25 seconds"
+    ):
+        service_port_file.read_token(receiver, running_process, timeout=0.25)
+    receiver.settimeout.assert_called_once_with(0.25)
 
 
 def test_rejects_partial_socket_token(finished_process):

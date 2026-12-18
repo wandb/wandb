@@ -98,16 +98,22 @@ def read_token(
     deadline = _MONOTONIC() + timeout
     data = bytearray()
     while (remaining := deadline - _MONOTONIC()) > 0:
-        receiver.settimeout(remaining)
+        # A concurrent fork can keep the sender open after the service exits.
+        receiver.settimeout(min(remaining, 1.0))
         try:
             chunk = receiver.recv(4096)
         except TimeoutError:
+            if proc.poll() is None:
+                continue
             break
         if not chunk:
-            if token := _parse_token(data.decode(), "wandb-core"):
-                return token
             break
         data.extend(chunk)
+        # Use the message terminator even if another process holds the sender.
+        if data.endswith(b"\nEOF") and (
+            token := _parse_token(data.decode(), "wandb-core")
+        ):
+            return token
 
     if _MONOTONIC() >= deadline:
         raise ServicePollForTokenError(
