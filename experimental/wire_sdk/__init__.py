@@ -236,6 +236,7 @@ class Run:
         self._lock = asyncio.Lock()
         self._closed = self.resumed = False
         self._journal = self.journal_path = None
+        self._metrics = None
         self._meta, self._lines, self._pending = {}, [], None
         self._offset = self._cursor = 0
         self._start = time.monotonic()
@@ -337,6 +338,8 @@ class Run:
     async def _upsert(self, op):
         cfg = {k: {"value": v} for k, v in self.config.items()}
         cfg["_wandb"] = {"value": {"t": {}}}
+        if self._metrics:
+            cfg["_wandb"]["value"]["m"] = self._metrics.wire()
         result = await _graphql(
             self._http, op, dict(**self._identity, **self._meta, config=_json(cfg))
         )
@@ -353,6 +356,16 @@ class Run:
                 self._journal.update(name=name, tags=tags, notes=notes)
             self._meta.update(_fields(name=name, tags=tags, notes=notes))
             await self._send(policy.UPDATE)
+
+    async def define_metric(self, name, **options):
+        from .metrics import Metrics
+
+        async with self._lock:
+            self._check()
+            metrics = self._metrics or Metrics()
+            metrics.define_metric(name, **options)
+            self._metrics = metrics
+            await self._send(policy.CONFIG)
 
     async def mark_preempting(self):
         async with self._lock:
@@ -388,10 +401,7 @@ class Run:
                 time.time(),
                 time.monotonic() - self._start,
             )
-            if self._journal:
-                self._journal.history(row)
-            self._lines.append(_json(row))
-            self.summary._data = _merge(self.summary._data, row)
+            self._commit(row)
             if "_step" in row:
                 self._cursor = row["_step"] + 1
         if self._pending is not None:
@@ -401,6 +411,17 @@ class Run:
             self._journal.finish(exit_code)
         if exit_code is not None or (plan.rows and len(self._lines) >= self._batch):
             await self._send(plan, exit_code)
+
+    def _commit(self, row):
+        update = self._metrics.apply if self._metrics else None
+        self.summary._data = (
+            update(row, self.summary._data)
+            if update
+            else _merge(self.summary._data, row)
+        )
+        if self._journal:
+            self._journal.history(row)
+        self._lines.append(_json(row))
 
     async def _send(self, plan, exit_code=None):
         files, payload = {}, {}
