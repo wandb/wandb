@@ -100,6 +100,16 @@ type treeNode[T any] struct {
 	Value T
 }
 
+func (t treeData[T]) Children() iter.Seq2[string, IterNode[T]] {
+	return func(yield func(string, IterNode[T]) bool) {
+		for key, node := range t {
+			if !yield(key, node.ToIterNode()) {
+				return
+			}
+		}
+	}
+}
+
 // IsLeaf reports whether the node is a leaf.
 func (n treeNode[T]) IsLeaf() bool {
 	return n.Children == nil
@@ -111,16 +121,6 @@ func (n treeNode[T]) ToIterNode() IterNode[T] {
 		return LeafNode(n.Value)
 	} else {
 		return InnerNode(Iter[T](n.Children))
-	}
-}
-
-func (t treeData[T]) Children() iter.Seq2[string, IterNode[T]] {
-	return func(yield func(string, IterNode[T]) bool) {
-		for key, node := range t {
-			if !yield(key, node.ToIterNode()) {
-				return
-			}
-		}
 	}
 }
 
