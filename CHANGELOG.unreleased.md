@@ -14,6 +14,10 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ## Unreleased
 
+### Added
+
+- `Run.log_event()` records structured events for chart overlays (experimental; requires a W&B server that accepts run events) (@kr-igor in https://github.com/wandb/wandb/pull/13396)
+
 ### Fixed
 
 - `wandb.sklearn.plot_silhouette` now plots every cluster, including noise (`-1`) and labels that do not start at 0 (@David-Wu1119 in https://github.com/wandb/wandb/pull/13116)
