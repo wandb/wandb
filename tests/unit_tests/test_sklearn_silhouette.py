@@ -18,6 +18,8 @@ X = np.array([[0.0, 0.0], [0.1, 0.0], [5.0, 5.0], [5.1, 5.0], [9.0, 0.0], [9.1, 
         [0, 0, 1, 1, 2, 2],
         [1, 1, 2, 2, 3, 3],  # numbered from 1
         [-1, -1, 0, 0, 1, 1],  # DBSCAN-style noise label
+        [10, 10, 20, 20, 30, 30],  # larger than the number of samples
+        ["a", "a", "b", "b", "c", "c"],  # not integers
     ],
 )
 def test_every_sample_gets_a_silhouette_row(cluster_labels):
@@ -27,3 +29,4 @@ def test_every_sample_gets_a_silhouette_row(cluster_labels):
 
     color_sil = chart.table.get_column("color_sil")
     assert Counter(color_sil) == Counter(cluster_labels)
+    assert chart.table.get_column("centerx") == [None] * len(cluster_labels)

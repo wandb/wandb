@@ -61,8 +61,8 @@ def silhouette(clusterer, X, cluster_labels, labels, metric, kmeans):  # noqa: N
         centery = centers[:, 1]
 
     else:
-        centerx = [None] * len(color_sil)
-        centery = [None] * len(color_sil)
+        # No centers to look up: cluster labels can be any value (e.g. 10, "a").
+        centerx = centery = None
 
     table = make_table(
         X[:, 0],
@@ -99,8 +99,8 @@ def make_table(x, y, colors, centerx, centery, y_sil, x_sil, color_sil, silhouet
             x[i],
             y[i],
             colors[i],
-            centerx[colors[i]],
-            centery[colors[i]],
+            None if centerx is None else centerx[colors[i]],
+            None if centery is None else centery[colors[i]],
             y_sil[i],
             0,
             x_sil[i],
