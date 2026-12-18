@@ -16,15 +16,38 @@ type Iter[T any] interface {
 }
 
 // IterNode is a node in a PathTree iterator.
-type IterNode[T any] interface {
-	// IsLeaf reports whether this is a leaf node.
-	IsLeaf() bool
+type IterNode[T any] struct {
+	subtree Iter[T]
+	leaf    T
+}
 
-	// Leaf is the node's value, if it's a leaf node.
-	Leaf() T
+// LeafNode creates a leaf IterNode.
+func LeafNode[T any](value T) IterNode[T] {
+	return IterNode[T]{leaf: value}
+}
 
-	// Subtree is the node's subtree iterator, if it's a non-leaf node.
-	Subtree() Iter[T]
+// InnerNode creates a non-leaf IterNode.
+//
+// The subtree must not be nil.
+func InnerNode[T any](subtree Iter[T]) IterNode[T] {
+	return IterNode[T]{subtree: subtree}
+}
+
+// IsLeaf returns whether this is a leaf node.
+func (n IterNode[T]) IsLeaf() bool {
+	return n.subtree == nil
+}
+
+// Leaf returns this node's value if it's a leaf node.
+//
+// Returns the default value if it's not an inner node.
+func (n IterNode[T]) Leaf() T {
+	return n.leaf
+}
+
+// Subtree returns this node's subtree, or nil if it's a leaf node.
+func (n IterNode[T]) Subtree() Iter[T] {
+	return n.subtree
 }
 
 // IsEmpty reports whether the tree has no leaf values.
