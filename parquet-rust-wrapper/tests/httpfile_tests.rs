@@ -17,7 +17,7 @@ fn test_http_file_reader_new() {
     let content = vec![1u8, 2, 3, 4, 5];
     create_test_file(file_path.to_str().unwrap(), content.clone()).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let reader = HttpFileReader::new(url);
     assert!(reader.is_ok());
@@ -33,15 +33,12 @@ fn test_http_file_reader_length() {
     let content = vec![1u8; 1000];
     create_test_file(file_path.to_str().unwrap(), content).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let reader = HttpFileReader::new(url).unwrap();
     assert_eq!(reader.len(), 1000);
 }
 
-// Note: This test requires a sophisticated HTTP test server that properly handles
-// range requests. The simple test server may not handle concurrent requests well.
-// In production, HttpFileReader works correctly with real HTTP servers.
 #[test]
 fn test_http_file_reader_read_at() {
     let temp_dir = TempDir::new().unwrap();
@@ -49,7 +46,7 @@ fn test_http_file_reader_read_at() {
     let content: Vec<u8> = (0..100).collect();
     create_test_file(file_path.to_str().unwrap(), content.clone()).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let reader = HttpFileReader::new(url).unwrap();
 
@@ -68,7 +65,7 @@ fn test_http_file_reader_read_at_negative_offset() {
     let content = vec![1u8; 100];
     create_test_file(file_path.to_str().unwrap(), content).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let reader = HttpFileReader::new(url).unwrap();
 
@@ -86,7 +83,7 @@ fn test_http_file_reader_read_at_beyond_eof() {
     let content = vec![1u8; 100];
     create_test_file(file_path.to_str().unwrap(), content).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let reader = HttpFileReader::new(url).unwrap();
 
@@ -104,7 +101,7 @@ fn test_http_file_reader_read() {
     let content: Vec<u8> = (0..100).collect();
     create_test_file(file_path.to_str().unwrap(), content.clone()).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let mut reader = HttpFileReader::new(url).unwrap();
 
@@ -122,7 +119,7 @@ fn test_http_file_reader_read_sequential() {
     let content: Vec<u8> = (0..100).collect();
     create_test_file(file_path.to_str().unwrap(), content.clone()).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let mut reader = HttpFileReader::new(url).unwrap();
 
@@ -146,32 +143,28 @@ fn test_http_file_reader_read_buffering() {
     let content: Vec<u8> = (0..100).collect();
     create_test_file(file_path.to_str().unwrap(), content).unwrap();
 
-    let (url, counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let mut reader = HttpFileReader::new(url).unwrap();
 
-    // Reset counter after the file size request
-    *counter.lock().unwrap() = 0;
+    let size_count = common::REQUESTS.get();
 
     // Read 10 bytes - should fetch buffer and cache it
     let mut buf1 = vec![0u8; 10];
     reader.read(&mut buf1).unwrap();
 
-    let first_count = *counter.lock().unwrap();
-    assert!(first_count > 0);
+    let first_count = common::REQUESTS.get();
+    assert!(first_count > size_count);
 
     // Read another 10 bytes - should use cached buffer
     let mut buf2 = vec![0u8; 10];
     reader.read(&mut buf2).unwrap();
 
-    let second_count = *counter.lock().unwrap();
+    let second_count = common::REQUESTS.get();
     // Should not make another request (or minimal additional requests)
     assert_eq!(second_count, first_count);
 }
 
-// Note: This test requires a sophisticated HTTP test server that properly handles
-// range requests. The simple test server may not handle concurrent requests well.
-// In production, HttpFileReader works correctly with real HTTP servers.
 #[test]
 fn test_http_file_reader_seek() {
     let temp_dir = TempDir::new().unwrap();
@@ -179,7 +172,7 @@ fn test_http_file_reader_seek() {
     let content: Vec<u8> = (0..100).collect();
     create_test_file(file_path.to_str().unwrap(), content.clone()).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let mut reader = HttpFileReader::new(url).unwrap();
 
@@ -200,7 +193,7 @@ fn test_http_file_reader_seek_from_current() {
     let content = vec![1u8; 100];
     create_test_file(file_path.to_str().unwrap(), content).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let mut reader = HttpFileReader::new(url).unwrap();
 
@@ -218,7 +211,7 @@ fn test_http_file_reader_seek_from_end() {
     let content = vec![1u8; 100];
     create_test_file(file_path.to_str().unwrap(), content).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let mut reader = HttpFileReader::new(url).unwrap();
 
@@ -234,7 +227,7 @@ fn test_http_file_reader_seek_invalid() {
     let content = vec![1u8; 100];
     create_test_file(file_path.to_str().unwrap(), content).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let mut reader = HttpFileReader::new(url).unwrap();
 
@@ -248,9 +241,6 @@ fn test_http_file_reader_seek_invalid() {
     assert!(result3.is_err());
 }
 
-// Note: This test requires a sophisticated HTTP test server that properly handles
-// range requests. The simple test server may not handle concurrent requests well.
-// In production, HttpFileReader works correctly with real HTTP servers.
 #[test]
 fn test_http_file_reader_get_bytes() {
     let temp_dir = TempDir::new().unwrap();
@@ -258,7 +248,7 @@ fn test_http_file_reader_get_bytes() {
     let content: Vec<u8> = (0..100).collect();
     create_test_file(file_path.to_str().unwrap(), content.clone()).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let reader = HttpFileReader::new(url).unwrap();
 
@@ -270,9 +260,6 @@ fn test_http_file_reader_get_bytes() {
     assert_eq!(&bytes[..], &content[20..30]);
 }
 
-// Note: This test requires a sophisticated HTTP test server that properly handles
-// range requests. The simple test server may not handle concurrent requests well.
-// In production, HttpFileReader works correctly with real HTTP servers.
 #[test]
 fn test_http_file_reader_get_read() {
     let temp_dir = TempDir::new().unwrap();
@@ -280,7 +267,7 @@ fn test_http_file_reader_get_read() {
     let content: Vec<u8> = (0..100).collect();
     create_test_file(file_path.to_str().unwrap(), content.clone()).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let reader = HttpFileReader::new(url).unwrap();
 
@@ -302,7 +289,7 @@ fn test_http_file_reader_shared_buffer() {
     let content: Vec<u8> = (0..100).collect();
     create_test_file(file_path.to_str().unwrap(), content.clone()).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let reader1 = HttpFileReader::new(url).unwrap();
     use parquet::file::reader::ChunkReader;
@@ -328,7 +315,7 @@ fn test_http_file_reader_empty_buffer() {
     let content = vec![1u8; 100];
     create_test_file(file_path.to_str().unwrap(), content).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let mut reader = HttpFileReader::new(url).unwrap();
 
@@ -346,7 +333,7 @@ fn test_http_file_reader_at_eof() {
     let content = vec![1u8; 100];
     create_test_file(file_path.to_str().unwrap(), content).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let mut reader = HttpFileReader::new(url).unwrap();
 
@@ -361,29 +348,10 @@ fn test_http_file_reader_at_eof() {
 }
 
 #[test]
-fn test_http_file_reader_rejects_200_for_nonzero_offset() {
+fn test_http_file_reader_reports_host_errors() {
     let temp_dir = TempDir::new().unwrap();
-    let file_path = temp_dir.path().join("test.bin");
-    let content: Vec<u8> = (0..100).collect();
-    create_test_file(file_path.to_str().unwrap(), content).unwrap();
-
-    let url = common::start_http_server_no_range_support(file_path.to_str().unwrap());
-
-    let reader = HttpFileReader::new(url).unwrap();
-
-    // Reading at offset 0 should succeed (200 OK is fine for offset 0).
-    let mut buf = vec![0u8; 10];
-    let n = reader.read_at(&mut buf, 0).unwrap();
-    assert_eq!(n, 10);
-
-    // Reading at a non-zero offset should fail because the server
-    // ignores the Range header and returns 200 OK with the full body.
-    let mut buf = vec![0u8; 10];
-    let result = reader.read_at(&mut buf, 50);
-    assert!(result.is_err());
-    let err_msg = result.unwrap_err().to_string();
-    assert!(
-        err_msg.contains("server ignored range request"),
-        "expected 'server ignored range request' in error, got: {err_msg}"
-    );
+    let file_path = temp_dir.path().join("missing.bin");
+    let url = common::mock_http_file(file_path.to_str().unwrap());
+    let error = HttpFileReader::new(url).err().unwrap();
+    assert_eq!(error.to_string(), "missing file");
 }

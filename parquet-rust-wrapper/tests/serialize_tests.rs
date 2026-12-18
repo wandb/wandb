@@ -1,4 +1,4 @@
-use arrow::array::{
+use arrow_array::{
     Array,
     BinaryArray,
     BooleanArray,
@@ -13,8 +13,9 @@ use arrow::array::{
     StructArray,
     UInt64Array,
 };
-use arrow::buffer::OffsetBuffer;
-use arrow::datatypes::{DataType, Field, Fields, Int32Type, Schema};
+use arrow_array::types::Int32Type;
+use arrow_buffer::OffsetBuffer;
+use arrow_schema::{DataType, Field, Fields, Schema};
 use arrow_rs_wrapper::serialize::*;
 use std::sync::Arc;
 
@@ -22,7 +23,7 @@ use std::sync::Arc;
 /// with offset positioned at the start of the row data (after the header).
 fn serialize_single_column(
     field: Field,
-    column: Arc<dyn arrow::array::Array>,
+    column: Arc<dyn arrow_array::Array>,
 ) -> (Vec<u8>, usize) {
     let schema = Arc::new(Schema::new(vec![field]));
     let batch = RecordBatch::try_new(schema, vec![column]).unwrap();
@@ -211,11 +212,11 @@ fn test_serialize_struct_as_map() {
     let struct_arr = StructArray::from(vec![
         (
             Arc::new(Field::new("x", DataType::Int64, false)),
-            Arc::new(Int64Array::from(vec![10])) as Arc<dyn arrow::array::Array>,
+            Arc::new(Int64Array::from(vec![10])) as Arc<dyn arrow_array::Array>,
         ),
         (
             Arc::new(Field::new("y", DataType::Utf8, false)),
-            Arc::new(StringArray::from(vec!["hi"])) as Arc<dyn arrow::array::Array>,
+            Arc::new(StringArray::from(vec!["hi"])) as Arc<dyn arrow_array::Array>,
         ),
     ]);
     let fields = Fields::from(vec![
