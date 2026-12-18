@@ -1,6 +1,6 @@
 version: v2
 
-# Released SDKs persist these messages in .wandb files.
+# Released SDKs persist .wandb files and send filestream protos across versions.
 breaking:
   use: [WIRE]
 
