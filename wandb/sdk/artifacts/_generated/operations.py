@@ -252,7 +252,7 @@ query ArtifactTypeArtifactCollections($entity: String!, $project: String!, $type
         filters: $filters
         order: $order
       ) {
-        totalCount
+        totalCount @include(if: true)
         pageInfo {
           ...PageInfoFragment
         }
@@ -1634,7 +1634,7 @@ query RegistryCollections($organization: String!, $registryFilter: JSONString, $
         first: $perPage
         order: $order
       ) {
-        totalCount
+        totalCount @include(if: true)
         pageInfo {
           ...PageInfoFragment
         }

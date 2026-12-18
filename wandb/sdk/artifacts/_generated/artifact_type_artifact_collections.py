@@ -27,7 +27,7 @@ class ArtifactTypeArtifactCollectionsProjectArtifactType(GQLResult):
 
 
 class ArtifactTypeArtifactCollectionsProjectArtifactTypeArtifactCollections(GQLResult):
-    total_count: int = Field(alias="totalCount")
+    total_count: int | None = Field(alias="totalCount", default=None)
     page_info: PageInfoFragment = Field(alias="pageInfo")
     edges: list[
         ArtifactTypeArtifactCollectionsProjectArtifactTypeArtifactCollectionsEdges

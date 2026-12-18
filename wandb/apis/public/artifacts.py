@@ -348,6 +348,7 @@ class ArtifactCollections(
     """
 
     QUERY: ClassVar[str | None] = None
+    FETCH_TOTAL_COUNT_ONCE: ClassVar[bool] = True
     last_response: ArtifactCollectionConnection | None
 
     def __init__(
@@ -461,6 +462,7 @@ class ProjectArtifactCollections(
     """
 
     QUERY: ClassVar[str | None] = None
+    FETCH_TOTAL_COUNT_ONCE: ClassVar[bool] = True
     last_response: ArtifactCollectionConnection | None
 
     def __init__(

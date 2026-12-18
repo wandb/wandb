@@ -393,6 +393,7 @@ class Collections(
     """An lazy iterator of `ArtifactCollection` objects in a Registry."""
 
     QUERY: ClassVar[str | None] = None
+    FETCH_TOTAL_COUNT_ONCE: ClassVar[bool] = True
     last_response: RegistryCollectionConnection | None
 
     def __init__(

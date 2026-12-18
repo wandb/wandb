@@ -213,11 +213,36 @@ class SizedRelayPaginator(RelayPaginator[_NodeT, _WandbT], Sized, ABC):
 
     last_response: Connection[_NodeT] | None
 
+    FETCH_TOTAL_COUNT_ONCE: ClassVar[bool] = False
+    """Whether to request `totalCount` with the first page only.
+
+    The server recomputes the total for every request that selects it.
+    Enable this only if the query's response model accepts a missing `totalCount`.
+    """
+
+    _total_count: int | None = None
+    """The total count from the first page, if `FETCH_TOTAL_COUNT_ONCE` is set."""
+
+    def _load_page(self) -> bool:
+        if not super()._load_page():
+            return False
+        if (
+            self.FETCH_TOTAL_COUNT_ONCE
+            and self._total_count is None
+            and (conn := self.last_response)
+            and (total := conn.total_count) is not None
+        ):
+            self._total_count = total
+            self._omit_fields = [*(self._omit_fields or ()), "totalCount"]
+        return True
+
     def __len__(self) -> int:
         """Returns the total number of objects to expect."""
         # If the first page hasn't been fetched yet, do that first
         if self.last_response is None:
             self._load_page()
         if (conn := self.last_response) and (total := conn.total_count) is not None:
+            return total
+        if (total := self._total_count) is not None:
             return total
         raise NotImplementedError(f"{nameof(type(self))!r} doesn't provide length")
