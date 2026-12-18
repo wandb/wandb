@@ -56,6 +56,7 @@ func TestSaveGraphQLRequest(t *testing.T) {
 		ftm,
 		func() bool { return true },
 		func() bool { return false },
+		func() bool { return false },
 	)
 
 	result := <-saver.Save(
@@ -120,6 +121,7 @@ func TestSave_CleansUpManifestFileInStagingDir(t *testing.T) {
 		ftm,
 		func() bool { return true },
 		func() bool { return false },
+		func() bool { return false },
 	)
 
 	stagingDir := t.TempDir()
@@ -165,6 +167,7 @@ func TestSave_PreservesInputsOnFailure(t *testing.T) {
 				observabilitytest.NewTestLogger(t), observability.NewPrinter(0), mockGQL,
 				filetransfertest.NewFakeFileTransferManager(),
 				func() bool { return true }, func() bool { return false },
+				func() bool { return false },
 			)
 			artifact := &spb.ArtifactRecord{
 				Manifest: &spb.ArtifactManifest{Contents: []*spb.ArtifactManifestEntry{{
@@ -211,6 +214,7 @@ func TestSave_DeletesOnlyStagingFiles(t *testing.T) {
 				observabilitytest.NewTestLogger(t), observability.NewPrinter(0), mockGQL,
 				filetransfertest.NewFakeFileTransferManager(),
 				func() bool { return true }, func() bool { return false },
+				func() bool { return false },
 			)
 			result := <-saver.Save(context.Background(), &spb.ArtifactRecord{
 				Manifest: &spb.ArtifactManifest{Contents: []*spb.ArtifactManifestEntry{{
@@ -247,6 +251,7 @@ func TestSave_MissingMD5File(t *testing.T) {
 				observabilitytest.NewTestLogger(t), observability.NewPrinter(0), mockGQL,
 				filetransfertest.NewFakeFileTransferManager(),
 				func() bool { return true }, func() bool { return false },
+				func() bool { return false },
 			)
 			result := <-saver.Save(context.Background(), &spb.ArtifactRecord{
 				Manifest: &spb.ArtifactManifest{Contents: []*spb.ArtifactManifestEntry{{

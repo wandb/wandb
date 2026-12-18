@@ -72,6 +72,7 @@ class ServerFeature(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     RESPONSE_ORIGIN_HEADER: _ClassVar[ServerFeature]
     FILESTREAM_PROTO_V1: _ClassVar[ServerFeature]
     RUN_EVENTS: _ClassVar[ServerFeature]
+    ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH: _ClassVar[ServerFeature]
 EVENT_LEVEL_UNSPECIFIED: EventLevel
 EVENT_LEVEL_DEBUG: EventLevel
 EVENT_LEVEL_INFO: EventLevel
@@ -124,6 +125,7 @@ FILESTREAM_SUMMARY_DELTA: ServerFeature
 RESPONSE_ORIGIN_HEADER: ServerFeature
 FILESTREAM_PROTO_V1: ServerFeature
 RUN_EVENTS: ServerFeature
+ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH: ServerFeature
 
 class Record(_message.Message):
     __slots__ = ("num", "history", "summary", "output", "config", "files", "stats", "artifact", "tbrecord", "alert", "telemetry", "metric", "output_raw", "run", "exit", "final", "header", "footer", "preempting", "noop_link_artifact", "use_artifact", "environment", "output_logger", "event", "request", "control", "uuid", "_info")

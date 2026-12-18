@@ -4255,6 +4255,9 @@ pub enum ServerFeature {
     FilestreamProtoV1 = 45,
     /// Indicates that the server accepts run events over filestream.
     RunEvents = 46,
+    /// Indicates that the server supports signing new part URLs for a multipart
+    /// artifact file upload that is in progress.
+    ArtifactMultipartUploadUrlRefresh = 47,
 }
 impl ServerFeature {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4337,6 +4340,9 @@ impl ServerFeature {
             Self::ResponseOriginHeader => "RESPONSE_ORIGIN_HEADER",
             Self::FilestreamProtoV1 => "FILESTREAM_PROTO_V1",
             Self::RunEvents => "RUN_EVENTS",
+            Self::ArtifactMultipartUploadUrlRefresh => {
+                "ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH"
+            }
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4424,6 +4430,9 @@ impl ServerFeature {
             "RESPONSE_ORIGIN_HEADER" => Some(Self::ResponseOriginHeader),
             "FILESTREAM_PROTO_V1" => Some(Self::FilestreamProtoV1),
             "RUN_EVENTS" => Some(Self::RunEvents),
+            "ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH" => {
+                Some(Self::ArtifactMultipartUploadUrlRefresh)
+            }
             _ => None,
         }
     }
