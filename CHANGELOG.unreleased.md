@@ -65,4 +65,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 - Runs that are interrupted during `run.finish()` are no longer treated as broken and don't print an error when synced (@timoffex in https://github.com/wandb/wandb/pull/13694)
 - In the experimental C# client, `Session.Authenticate()` now accepts valid API keys for accounts without a default entity and returns an empty string for those accounts (@dmitryduev in https://github.com/wandb/wandb/pull/13689)
 - Importing `wandb` and exporting telemetry no longer trigger deprecation warnings from OpenTelemetry 1.46 (@dmitryduev in https://github.com/wandb/wandb/pull/13719)
-- When a part of a multipart artifact upload (files of 2 GiB or more) is rejected, for example because its upload URL expired, the SDK retries it once with a new URL. This feature requires server version >=0.88.0 (@dwu-wb in https://github.com/wandb/wandb/pull/13532)
+- For artifact files of 2 GiB or more, the SDK retries a part once with a fresh URL if storage returns HTTP 400, 401, or 403. This feature requires server version >=0.88.0 (@dwu-wb in https://github.com/wandb/wandb/pull/13532)

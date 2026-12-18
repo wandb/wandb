@@ -226,7 +226,7 @@ func (f *SenderFactory) NewWithFileStream(
 			spb.ServerFeature_ARTIFACT_DIGEST_ALGORITHM,
 		)
 	})
-	serverRefreshesMultipartUploadURLs := sync.OnceValue(func() bool {
+	serverSupportsMultipartURLRefresh := sync.OnceValue(func() bool {
 		return f.FeatureProvider.Enabled(
 			featureCtx,
 			spb.ServerFeature_ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH,
@@ -264,7 +264,7 @@ func (f *SenderFactory) NewWithFileStream(
 			f.FileTransferManager,
 			useArtifactProjectEntityInfo,
 			serverProvidesArtifactDigestAlgorithm,
-			serverRefreshesMultipartUploadURLs,
+			serverSupportsMultipartURLRefresh,
 		),
 		networkPeeker:     f.Peeker,
 		printer:           f.Printer,

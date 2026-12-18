@@ -70,7 +70,7 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 		}
 	}(file)
 
-	newBody, err := getUploadRequestBody(task, file, ft.fileTransferStats, ft.logger)
+	newBody, err := prepareUploadBody(task, file, ft.fileTransferStats, ft.logger)
 	if err != nil {
 		return err
 	}
@@ -79,9 +79,9 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 	if err != nil {
 		return err
 	}
-	if task.RefreshURL != nil && mayBeExpiredURL(resp.StatusCode) {
-		// The body is closed without reading it: the status is enough to
-		// decide, and the rest of the response may take long to arrive.
+	if task.RefreshURL != nil && shouldRefreshURL(resp.StatusCode) {
+		// The status alone determines whether to refresh. Waiting for the
+		// error body could delay the retry.
 		_ = resp.Body.Close()
 		ft.logger.Warn(
 			"file transfer: upload rejected, retrying with a new URL",
@@ -101,7 +101,7 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		// Try to read the body to know the detail error message
+		// Include the final response body in the upload error.
 		return attachErrorResponseBody(
 			"file transfer: upload: failed to upload: status: "+resp.Status,
 			resp,
@@ -112,7 +112,6 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 	return nil
 }
 
-// put sends the body of the task to the URL with a PUT request.
 func (ft *DefaultFileTransfer) put(
 	task *DefaultUploadTask,
 	uploadURL string,
@@ -129,11 +128,9 @@ func (ft *DefaultFileTransfer) put(
 	return ft.client.Do(req)
 }
 
-// mayBeExpiredURL reports whether the status is one that storage returns
-// for an expired upload URL.
-//
-// Storage returns the same statuses for other errors, such as a wrong MD5.
-func mayBeExpiredURL(statusCode int) bool {
+// Storage can return these statuses for both expired URLs and bad checksums.
+// Retrying once avoids parsing provider-specific error bodies.
+func shouldRefreshURL(statusCode int) bool {
 	return statusCode == http.StatusBadRequest ||
 		statusCode == http.StatusUnauthorized ||
 		statusCode == http.StatusForbidden
@@ -248,13 +245,10 @@ func (ft *DefaultFileTransfer) Download(task *DefaultDownloadTask) error {
 	return nil
 }
 
-// getUploadRequestBody returns a function that returns the part of the file
-// that the task uploads.
-//
-// Each call returns a new reader, so that a request that is sent again does
-// not share a reader with the request before it, which net/http may still
-// be reading.
-func getUploadRequestBody(
+// prepareUploadBody validates the file range and sets up progress tracking.
+// The returned function creates a fresh reader for each attempt because
+// net/http may still be reading the previous request body.
+func prepareUploadBody(
 	task *DefaultUploadTask,
 	file *os.File,
 	fileTransferStats FileTransferStats,

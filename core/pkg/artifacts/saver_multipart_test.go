@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -23,10 +24,8 @@ import (
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 )
 
-// partStorage is a storage server for the parts of a multipart upload.
-//
-// It rejects every upload to /expired with status 403 and accepts all
-// other uploads.
+// partStorage rejects PUTs to /expired with 403 and returns a distinct
+// ETag for each successful path.
 type partStorage struct {
 	*httptest.Server
 
@@ -59,26 +58,23 @@ func newPartStorage(t *testing.T) *partStorage {
 func (s *partStorage) uploadedPaths() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]string(nil), s.paths...)
+	return slices.Clone(s.paths)
 }
 
-// uploadFile runs ArtifactSaver.uploadMultipart for a file with one part
-// for each of firstURLs, the first upload URLs of the parts.
-//
-// Part N has the MD5 "0000000000000000000000000000000N".
-func uploadFile(
+// uploadTestParts uploads one part per URL. Each synthetic MD5 encodes
+// the part number so tests can tell which part the SDK asked to refresh.
+func uploadTestParts(
 	t *testing.T,
-	serverRefreshesURLs bool,
+	supportsRefresh bool,
 	mockGQL *gqlmock.MockClient,
-	firstURLs ...string,
+	initialURLs ...string,
 ) uploadResult {
 	t.Helper()
 
-	// Every part but the last has the default part size. The file is sparse,
-	// so it takes no disk space.
+	// Use a sparse file with a one-byte final part.
 	path := filepath.Join(t.TempDir(), "big.bin")
-	require.NoError(t, os.WriteFile(path, []byte("content"), 0o600))
-	size := int64(len(firstURLs)-1)*S3DefaultChunkSize + 7
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	size := int64(len(initialURLs)-1)*S3DefaultChunkSize + 1
 	require.NoError(t, os.Truncate(path, size))
 
 	logger := observabilitytest.NewTestLogger(t)
@@ -96,29 +92,29 @@ func uploadFile(
 	t.Cleanup(transferManager.Close)
 
 	saver := &ArtifactSaver{
-		ctx:                                context.Background(),
-		logger:                             logger,
-		graphqlClient:                      mockGQL,
-		fileTransferManager:                transferManager,
-		serverRefreshesMultipartUploadURLs: serverRefreshesURLs,
+		ctx:                               context.Background(),
+		logger:                            logger,
+		graphqlClient:                     mockGQL,
+		fileTransferManager:               transferManager,
+		serverSupportsMultipartURLRefresh: supportsRefresh,
 	}
 
 	storagePath := "wandb_artifacts/1/2/abc"
 	singleUploadURL := "unused"
 	fileInfo := serverFileResponse{
-		name:            "big.bin",
-		birthArtifactID: "birth-artifact-id",
-		artifactID:      "artifact-id",
-		uploadUrl:       &singleUploadURL,
-		uploadID:        "upload-id",
-		storagePath:     &storagePath,
+		name:              "big.bin",
+		birthArtifactID:   "birth-artifact-id",
+		pendingArtifactID: "pending-artifact-id",
+		uploadUrl:         &singleUploadURL,
+		uploadID:          "upload-id",
+		storagePath:       &storagePath,
 	}
-	fileInfo.multipartUploadInfo = make(multipartUploadInfo, len(firstURLs))
-	parts := make([]gql.UploadPartsInput, len(firstURLs))
-	for i, firstURL := range firstURLs {
+	fileInfo.multipartUploadInfo = make(multipartUploadInfo, len(initialURLs))
+	parts := make([]gql.UploadPartsInput, len(initialURLs))
+	for i, initialURL := range initialURLs {
 		partNumber := int64(i + 1)
 		fileInfo.multipartUploadInfo[i].PartNumber = partNumber
-		fileInfo.multipartUploadInfo[i].UploadUrl = firstURL
+		fileInfo.multipartUploadInfo[i].UploadUrl = initialURL
 		parts[i] = gql.UploadPartsInput{
 			PartNumber: partNumber,
 			HexMD5:     fmt.Sprintf("%032d", partNumber),
@@ -142,7 +138,7 @@ func TestUploadMultipart_RetriesOnlyTheRejectedPart(t *testing.T) {
 		`{"completeMultipartUploadArtifact": {"digest": "digest"}}`,
 	)
 
-	result := uploadFile(t, true, mockGQL,
+	result := uploadTestParts(t, true, mockGQL,
 		storage.URL+"/part1", storage.URL+"/expired")
 
 	require.NoError(t, result.err)
@@ -152,7 +148,7 @@ func TestUploadMultipart_RetriesOnlyTheRejectedPart(t *testing.T) {
 	require.Len(t, requests, 2)
 	gqlmock.AssertVariables(t,
 		requests[0],
-		gqlmock.GQLVar("artifactID", gomock.Eq("artifact-id")),
+		gqlmock.GQLVar("artifactID", gomock.Eq("pending-artifact-id")),
 		gqlmock.GQLVar("storagePath", gomock.Eq("wandb_artifacts/1/2/abc")),
 		gqlmock.GQLVar("uploadID", gomock.Eq("upload-id")),
 		gqlmock.GQLVar("uploadParts", gomock.Eq([]any{map[string]any{
@@ -161,6 +157,8 @@ func TestUploadMultipart_RetriesOnlyTheRejectedPart(t *testing.T) {
 		}})))
 	gqlmock.AssertVariables(t,
 		requests[1],
+		gqlmock.GQLVar("artifactID", gomock.Eq("birth-artifact-id")),
+		gqlmock.GQLVar("uploadID", gomock.Eq("upload-id")),
 		gqlmock.GQLVar("completedParts", gomock.Eq([]any{
 			map[string]any{"partNumber": float64(1), "hexMD5": "etag-of-/part1"},
 			map[string]any{"partNumber": float64(2), "hexMD5": "etag-of-/new"},
@@ -171,7 +169,7 @@ func TestUploadMultipart_NoNewURLWhenServerCannotRefresh(t *testing.T) {
 	storage := newPartStorage(t)
 	mockGQL := gqlmock.NewMockClient()
 
-	result := uploadFile(t, false, mockGQL, storage.URL+"/expired")
+	result := uploadTestParts(t, false, mockGQL, storage.URL+"/expired")
 
 	assert.ErrorContains(t, result.err, "403 Forbidden")
 	assert.Equal(t, []string{"/expired"}, storage.uploadedPaths())
@@ -186,7 +184,7 @@ func TestUploadMultipart_FailsWhenRefreshFails(t *testing.T) {
 		errors.New("refresh failed"),
 	)
 
-	result := uploadFile(t, true, mockGQL, storage.URL+"/expired")
+	result := uploadTestParts(t, true, mockGQL, storage.URL+"/expired")
 
 	assert.ErrorContains(t, result.err, "403 Forbidden")
 	assert.ErrorContains(t, result.err, "refresh failed")
@@ -201,7 +199,7 @@ func TestUploadMultipart_FailsWhenRefreshReturnsNoURL(t *testing.T) {
 		`{"refreshArtifactMultipartUploadURLs": null}`,
 	)
 
-	result := uploadFile(t, true, mockGQL, storage.URL+"/expired")
+	result := uploadTestParts(t, true, mockGQL, storage.URL+"/expired")
 
 	assert.ErrorContains(t, result.err, "server did not return one upload URL")
 	assert.Equal(t, []string{"/expired"}, storage.uploadedPaths())

@@ -9,9 +9,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/go-retryablehttp"
 	"github.com/stretchr/testify/assert"
@@ -361,24 +363,33 @@ func TestDefaultFileTransfer_UploadConnectionClosed(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// refreshTestServer is a server that rejects uploads to /first with the
-// given status and accepts uploads to any other path.
-//
-// Returns the server's URL and a function that returns the requests it got.
+type recordedUpload struct {
+	path          string
+	body          string
+	contentLength int64
+	header        http.Header
+}
+
+// refreshTestServer rejects /first with rejectStatus and accepts other paths.
+// The returned function snapshots the upload attempts in arrival order.
 func refreshTestServer(
 	t *testing.T,
 	rejectStatus int,
-) (string, func() []*http.Request) {
+) (string, func() []recordedUpload) {
 	t.Helper()
 
 	var mu sync.Mutex
-	var requests []*http.Request
+	var uploads []recordedUpload
 	url := runServer(t, func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		assert.NoError(t, err)
-		r.Body = io.NopCloser(bytes.NewReader(body))
 		mu.Lock()
-		requests = append(requests, r)
+		uploads = append(uploads, recordedUpload{
+			path:          r.URL.Path,
+			body:          string(body),
+			contentLength: r.ContentLength,
+			header:        r.Header,
+		})
 		mu.Unlock()
 
 		if r.URL.Path == "/first" {
@@ -386,14 +397,14 @@ func refreshTestServer(
 			_, _ = w.Write([]byte("rejected"))
 		}
 	})
-	return url, func() []*http.Request {
+	return url, func() []recordedUpload {
 		mu.Lock()
 		defer mu.Unlock()
-		return append([]*http.Request(nil), requests...)
+		return slices.Clone(uploads)
 	}
 }
 
-func TestDefaultFileTransfer_UploadRetriesRejectedUploadWithNewURL(t *testing.T) {
+func TestDefaultFileTransfer_UploadRetriesWithFreshURL(t *testing.T) {
 	for _, status := range []int{
 		http.StatusBadRequest,
 		http.StatusUnauthorized,
@@ -420,14 +431,14 @@ func TestDefaultFileTransfer_UploadRetriesRejectedUploadWithNewURL(t *testing.T)
 			require.NoError(t, err)
 			assert.Equal(t, 1, refreshes)
 			assert.Equal(t, http.StatusOK, task.Response.StatusCode)
-			require.Len(t, requests(), 2)
-			for i, wantPath := range []string{"/first", "/second"} {
-				request := requests()[i]
-				body, _ := io.ReadAll(request.Body)
-				assert.Equal(t, wantPath, request.URL.Path)
-				assert.Equal(t, "test data", string(body))
-				assert.EqualValues(t, 9, request.ContentLength)
-				assert.Equal(t, "value", request.Header.Get("X-Test"))
+			attempts := requests()
+			require.Len(t, attempts, 2)
+			assert.Equal(t, "/first", attempts[0].path)
+			assert.Equal(t, "/second", attempts[1].path)
+			for _, attempt := range attempts {
+				assert.Equal(t, "test data", attempt.body)
+				assert.EqualValues(t, 9, attempt.contentLength)
+				assert.Equal(t, "value", attempt.header.Get("X-Test"))
 			}
 		})
 	}
@@ -435,7 +446,7 @@ func TestDefaultFileTransfer_UploadRetriesRejectedUploadWithNewURL(t *testing.T)
 
 // Storage can reject a part before it has read all of it. The second request
 // must not share a reader with the first, which net/http may still be reading.
-func TestDefaultFileTransfer_UploadRetriesUploadRejectedEarly(t *testing.T) {
+func TestDefaultFileTransfer_UploadReplaysBodyAfterEarlyRejection(t *testing.T) {
 	content := bytes.Repeat([]byte("0123456789abcdef"), 1<<20) // 16 MiB
 	path := writeTempFile(t, content)
 	received := make(chan []byte, 1)
@@ -463,7 +474,7 @@ func TestDefaultFileTransfer_UploadRetriesUploadRejectedEarly(t *testing.T) {
 
 // The body of a rejection can arrive long after its status, so the upload
 // must not wait for it before it asks for a new URL.
-func TestDefaultFileTransfer_UploadDoesNotReadRejectedBody(t *testing.T) {
+func TestDefaultFileTransfer_UploadRefreshesWithoutWaitingForErrorBody(t *testing.T) {
 	path := writeTempFile(t, []byte("test data"))
 	refreshed := make(chan struct{})
 	testURL := runServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -478,9 +489,12 @@ func TestDefaultFileTransfer_UploadDoesNotReadRejectedBody(t *testing.T) {
 		case <-r.Context().Done():
 		}
 	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
 	task := &filetransfer.DefaultUploadTask{
-		Path: path,
-		Url:  testURL + "/first",
+		Context: ctx,
+		Path:    path,
+		Url:     testURL + "/first",
 		RefreshURL: func() (string, error) {
 			close(refreshed)
 			return testURL + "/second", nil
@@ -493,7 +507,7 @@ func TestDefaultFileTransfer_UploadDoesNotReadRejectedBody(t *testing.T) {
 	assert.Equal(t, http.StatusOK, task.Response.StatusCode)
 }
 
-func TestDefaultFileTransfer_UploadGetsOneNewURL(t *testing.T) {
+func TestDefaultFileTransfer_UploadRefreshesURLOnlyOnce(t *testing.T) {
 	path := writeTempFile(t, []byte("test data"))
 	testURL, requests := refreshTestServer(t, http.StatusForbidden)
 	refreshes := 0
@@ -529,7 +543,7 @@ func TestDefaultFileTransfer_UploadFailsWhenRefreshURLFails(t *testing.T) {
 	assert.Len(t, requests(), 1)
 }
 
-func TestDefaultFileTransfer_UploadGetsNoNewURLForOtherStatuses(t *testing.T) {
+func TestDefaultFileTransfer_UploadSkipsRefreshForOtherStatuses(t *testing.T) {
 	for _, status := range []int{
 		http.StatusNotFound,
 		http.StatusRequestEntityTooLarge,

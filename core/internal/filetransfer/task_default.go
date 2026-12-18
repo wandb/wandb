@@ -23,12 +23,9 @@ type DefaultTask struct {
 	// Url is the endpoint to upload to/download from
 	Url string
 
-	// RefreshURL returns a new URL to upload to.
-	//
-	// If it is set and the upload is rejected with status 400, 401 or 403,
-	// which is what storage returns for an expired URL, the upload is tried
-	// once more with the URL it returns. Only DefaultFileTransfer.Upload
-	// uses it.
+	// RefreshURL optionally provides a fresh URL for the same upload.
+	// On HTTP 400, 401, or 403, DefaultFileTransfer.Upload calls it once
+	// and retries the PUT if it gets a new URL.
 	RefreshURL func() (string, error)
 
 	// Headers to send on the upload
