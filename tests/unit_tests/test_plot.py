@@ -1,4 +1,6 @@
+import numpy as np
 import pytest
+import wandb
 from wandb.plot import confusion_matrix, line_series, pr_curve, roc_curve
 
 
@@ -161,6 +163,41 @@ def test_curves_skip_classes_that_cannot_be_matched_to_columns():
     y_probas = [(0.1, 0.2, 0.7), (0.6, 0.3, 0.1)]
     assert roc_curve(y_true=y_true, y_probas=y_probas) is None
     assert pr_curve(y_true=y_true, y_probas=y_probas) is None
+
+
+def test_plot_classifier_uses_the_models_class_columns(monkeypatch):
+    """Test plot_classifier when y_test lacks a class and classes don't start at 0.
+
+    predict_proba() has a column per model.classes_ ([1, 2, 3]); y_test has
+    only classes 1 and 2, whose columns are the first two.
+    """
+    pytest.importorskip("sklearn")
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import auc
+
+    logged = {}
+    monkeypatch.setattr(wandb, "log", logged.update)
+    x = np.array([[0.0], [1.0], [2.0], [3.0], [4.0], [5.0]])
+    y = np.array([1, 1, 2, 2, 3, 3])
+    model = LogisticRegression().fit(x, y)
+    x_test, y_test = x[:4], y[:4]
+
+    wandb.sklearn.plot_classifier(
+        model,
+        x,
+        x_test,
+        y,
+        y_test,
+        model.predict(x_test),
+        model.predict_proba(x_test),
+        None,
+    )
+
+    rows = logged["roc"].table.data
+    for cls in (1, 2):
+        fpr = [r[1] for r in rows if r[0] == cls]
+        tpr = [r[2] for r in rows if r[0] == cls]
+        assert auc(fpr, tpr) == 1.0
 
 
 def test_confusion_matrix():
