@@ -623,6 +623,33 @@ def test_add_private_artifact_entry_uses_source_client(mocker):
     default.assert_not_called()
 
 
+@mark.parametrize(
+    "path", ["weights#final.bin", "weights?final.bin", "weights#", "we\tights"]
+)
+@mark.parametrize("nested", [False, True])
+def test_add_reference_rejects_ambiguous_entry_path(path, nested):
+    source = Artifact("source", type="dataset")
+    source._id = "YWJjZA=="
+    source._state = ArtifactState.COMMITTED
+    for filename in ("weights", path):
+        source.manifest.add_entry(
+            ArtifactManifestEntry(path=filename, digest=md5_string(filename))
+        )
+    entry = source.get_entry(path)
+    if nested:
+        source.manifest.add_entry(
+            ArtifactManifestEntry(
+                path="alias", ref=entry.ref_url(), digest=entry.digest
+            )
+        )
+        entry = source.get_entry("alias")
+
+    draft = Artifact("draft", type="dataset")
+    with raises(ValueError, match="ambiguous artifact reference"):
+        draft.add_reference(entry, name="copy")
+    assert not draft.manifest.entries
+
+
 class FakePublicApi:
     service_api = object()
 

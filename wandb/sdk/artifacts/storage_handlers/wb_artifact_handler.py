@@ -20,6 +20,16 @@ if TYPE_CHECKING:
     from wandb.sdk.artifacts.artifact_file_cache import ArtifactFileCache
 
 
+def _validate_entry_ref(ref: str) -> None:
+    # ref_url() embeds the filename verbatim. URL parsing on download would
+    # split or strip these characters and could select a different file.
+    if any(char in ref for char in "?#\r\n\t"):
+        raise ValueError(
+            "Cannot save an ambiguous artifact reference. Rename the source file "
+            "to remove '?', '#', tabs, or line breaks."
+        )
+
+
 class WBArtifactHandler(StorageHandler):
     """Handles loading and storing Artifact reference-type files."""
 
@@ -118,6 +128,7 @@ class WBArtifactHandler(StorageHandler):
         seen: set[str] = set()
         while (artifact_id := entry._referenced_artifact_id()) is not None:
             assert entry.ref is not None
+            _validate_entry_ref(entry.ref)
             if entry.ref in seen:
                 raise ValueError("Cyclic artifact reference")
             seen.add(entry.ref)
@@ -126,9 +137,11 @@ class WBArtifactHandler(StorageHandler):
                 raise ValueError("Referenced artifact is unavailable")
             entry = target.get_entry(urlparse(entry.ref).path.removeprefix("/"))
 
+        ref = entry.ref_url()
+        _validate_entry_ref(ref)
         return ArtifactManifestEntry(
             path=name or os.path.basename(entry.path),
-            ref=entry.ref_url(),
+            ref=ref,
             size=0,
             digest=entry.digest,
         )
