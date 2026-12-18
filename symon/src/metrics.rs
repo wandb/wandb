@@ -12,6 +12,7 @@ use crate::wandb_internal::{
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(untagged)] // This makes the enum serialize to just the inner value without the variant name
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
 pub enum MetricValue {
     Int(i64),
     String(String),
