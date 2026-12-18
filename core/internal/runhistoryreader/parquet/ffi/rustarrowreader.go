@@ -91,6 +91,13 @@ func NewRustArrowWrapper() (*RustArrowWrapper, error) {
 		return nil, err
 	}
 
+	// Older libraries provide their own HTTP client.
+	if symbol, err := lookupSymbol(rustLib, "register_http_reader"); err == nil {
+		var registerHTTPReader func(uintptr)
+		purego.RegisterFunc(&registerHTTPReader, symbol)
+		registerHTTPReader(httpCallback())
+	}
+
 	var createReader func(
 		filePathOrURL *byte,
 		columnNames **byte,
