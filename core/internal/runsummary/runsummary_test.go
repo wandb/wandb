@@ -80,9 +80,10 @@ func TestUpdateSummaries(t *testing.T) {
 	assert.Len(t, updatesRecord.Update, 3) // not no-summary
 	assert.Empty(t, updatesRecord.Remove)
 
-	result, resultNoHistory := runsummary.New(), runsummary.New()
+	result := runsummary.New()
 	updates.Apply(result)
-	updates.ApplyWithoutHistory(resultNoHistory)
+	noHistoryJSON, err := updates.SerializeWithoutHistory()
+	require.NoError(t, err)
 
 	assert.Equal(t, map[string]any{
 		"string": "xyz",
@@ -90,9 +91,7 @@ func TestUpdateSummaries(t *testing.T) {
 		"int":    map[string]any{"min": float64(13)},
 	}, result.ToNestedMaps())
 
-	assert.Equal(t, map[string]any{
-		"int": map[string]any{"min": float64(13)},
-	}, resultNoHistory.ToNestedMaps())
+	assert.JSONEq(t, `{"int": {"min": 13.0}}`, string(noHistoryJSON))
 }
 
 func TestNestedKey(t *testing.T) {

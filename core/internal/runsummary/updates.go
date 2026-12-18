@@ -90,6 +90,30 @@ func (u *Updates) ToProto() (*spb.SummaryRecord, error) {
 	return record, err
 }
 
+// Serialize returns the JSON string corresponding to the updated keys.
+func (u *Updates) Serialize() (string, error) {
+	return u.serialize(true)
+}
+
+// SerializeWithoutHistory returns the JSON string corresponding to the
+// updated keys that aren't set to their latest history value.
+func (u *Updates) SerializeWithoutHistory() (string, error) {
+	return u.serialize(false)
+}
+
+func (u *Updates) serialize(includeLatestFromHistory bool) (string, error) {
+	if u == nil {
+		return "{}", nil
+	}
+
+	return simplejsonext.MarshalToString(
+		pathtree.ToNestedMaps(
+			pathtree.FilterMap(u.update.Iter(),
+				func(v metricValue) (any, bool) {
+					return v.Value, includeLatestFromHistory || !v.FromHistory
+				})))
+}
+
 // Ignore makes this instance neither remove nor update a path.
 //
 // Returns self for a fluent API.
@@ -152,29 +176,12 @@ func (u *Updates) Merge(newUpdates *Updates) {
 
 // Apply modifies the summary with these updates.
 func (u *Updates) Apply(rs *RunSummary) {
-	u.apply(rs, false)
-}
-
-// ApplyWithoutHistory modifies a summary that leaves out latest history
-// values.
-//
-// It is like Apply, except that a path updated to its latest history value
-// is removed from the summary.
-func (u *Updates) ApplyWithoutHistory(rs *RunSummary) {
-	u.apply(rs, true)
-}
-
-func (u *Updates) apply(rs *RunSummary, withoutHistory bool) {
 	if u == nil {
 		return
 	}
 
 	for path, value := range pathtree.Leaves(u.update.Iter()) {
-		if withoutHistory && value.FromHistory {
-			rs.Remove(path)
-		} else {
-			rs.Set(path, value.Value)
-		}
+		rs.Set(path, value.Value)
 	}
 
 	for path := range pathtree.Leaves(u.remove.Iter()) {
