@@ -83,7 +83,11 @@ func (fs *fileStream) forEachDowngradedJSONL(
 	if err := fs.renderTypedLines(data, add); err != nil {
 		return err
 	}
-	if err := flushBefore(totalFileBytes(data.Files)); err != nil {
+	tailBytes := totalFileBytes(data.Files)
+	for _, event := range data.RunEvents {
+		tailBytes += len(event)
+	}
+	if err := flushBefore(tailBytes); err != nil {
 		return err
 	}
 	tail := *data
@@ -166,6 +170,7 @@ func totalFileBytes(files map[string]OffsetAndContent) int {
 // toProto builds the wire body without modifying records from the transaction log.
 func (r *FileStreamRequestJSON) toProto() *filestreamv1.FileStreamUpload {
 	upload := &filestreamv1.FileStreamUpload{
+		RunEvents:  r.RunEvents,
 		Uploaded:   r.Uploaded,
 		Preempting: r.Preempting,
 		Complete:   r.Complete,
