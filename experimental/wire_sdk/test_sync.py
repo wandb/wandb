@@ -54,6 +54,19 @@ class TestSync(unittest.TestCase):
         self.assertEqual(self.server.history(run.id)[2]["epoch"], 7)
         self.assertEqual(self.server.summary(run.id)["loss"], {"min": 2, "mean": 3})
 
+    def test_save_and_finish_order(self):
+        with wandb.init() as run:
+            directory = run.journal_path.parent
+            path = directory / "sample.txt"
+            path.write_text("demo")
+            self.assertEqual(run.save(path, base_path=directory), ["sample.txt"])
+        streams = [
+            body for path, body in self.server.requests if path.endswith("file_stream")
+        ]
+        self.assertEqual(streams[0]["uploaded"], ["sample.txt"])
+        self.assertEqual(streams[1]["uploaded"], ["config.yaml", "wandb-summary.json"])
+        self.assertTrue(streams[-1]["complete"])
+
     def test_metadata(self):
         with wandb.init(project="test", config={"width": 4}) as run:
             run.config.update({"width": 6}, allow_val_change=True)

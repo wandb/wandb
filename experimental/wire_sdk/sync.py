@@ -42,6 +42,7 @@ def init(*, settings=None, **kwargs):
     kwargs.setdefault("mode", settings.mode)
     kwargs.setdefault("dir", os.environ.get("WANDB_DIR", "."))
     kwargs.setdefault("batch_size", 16)
+    kwargs.setdefault("save_run_files", True)
     flag = settings.x_update_finish_state
     kwargs.setdefault(
         "update_finish_state", settings.x_primary if flag is None else flag
@@ -135,7 +136,7 @@ class Run:
         # Stop on the first error. Never retry an ambiguous HTTP write.
         if self._error is None:
             try:
-                self._loop.run(method(*args, **kwargs))
+                return self._loop.run(method(*args, **kwargs))
             except BaseException as exc:
                 self._error = exc
 
@@ -145,7 +146,9 @@ class Run:
                 raise RuntimeError("Run already finished")
             if len(self._pending) == 128:
                 self._pending.popleft().result()
-            self._pending.append(self._pool.submit(self._write, method, args, kwargs))
+            future = self._pool.submit(self._write, method, args, kwargs)
+            self._pending.append(future)
+            return future
 
     def _drain(self):
         with self._lock:
@@ -156,6 +159,11 @@ class Run:
 
     def log(self, data, step=None, commit=None):
         self._submit(self._inner.log, _snapshot(data), step=step, commit=commit)
+
+    def save(self, path, base_path=None, policy="now"):
+        result = self._submit(self._inner.save, path, base_path, policy)
+        self._drain()
+        return result.result()
 
     def define_metric(self, name, **options):
         self._submit(self._inner.define_metric, name, **options)
