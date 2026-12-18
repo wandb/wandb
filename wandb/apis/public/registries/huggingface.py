@@ -13,6 +13,7 @@ from typing_extensions import Self, override
 
 from wandb.apis.normalize import normalize_exceptions
 from wandb.apis.paginator import RelayPaginator
+from wandb.errors import CommError
 
 if TYPE_CHECKING:
     from wandb._pydantic import Connection
@@ -75,7 +76,7 @@ class HuggingFaceSource:
     """The requested revision (branch, tag or commit), if any."""
 
     status: HuggingFaceSourceStatus
-    """The outcome of the check."""
+    """The outcome of the check. `UNKNOWN` is inconclusive, not a rejection."""
 
     message: str | None
     """A human-readable detail about the status, if the server returned one."""
@@ -91,11 +92,6 @@ class HuggingFaceSource:
 
     files: tuple[HuggingFaceSourceFile, ...]
     """The files that would be imported."""
-
-    @property
-    def ok(self) -> bool:
-        """Whether the source can be imported as-is."""
-        return self.status == "OK"
 
 
 @dataclass(frozen=True)
@@ -344,6 +340,7 @@ class HuggingFaceImports(
         )
 
     @override
+    @normalize_exceptions
     def _update_response(self) -> None:
         """Fetch and parse the response data for the current page."""
         from wandb._pydantic import Connection
@@ -352,11 +349,13 @@ class HuggingFaceImports(
         result = self._execute_query(
             parse=RegistryHuggingFaceImports.model_validate_json
         )
-        if not (
-            (org := result.organization) and (conn := org.registry_hugging_face_imports)
-        ):
-            raise ValueError("Unexpected response data")
-        self.last_response = Connection.model_validate(conn)
+        if (org := result.organization) is None:
+            raise CommError(
+                f"Organization {self.variables['organization']!r} was not found."
+            )
+        self.last_response = Connection.model_validate(
+            org.registry_hugging_face_imports
+        )
 
     def _convert(self, node: RegistryHuggingFaceImportFragment) -> HuggingFaceImport:
         return HuggingFaceImport(self._service_api, node)

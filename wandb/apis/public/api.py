@@ -2192,17 +2192,18 @@ class Api:
             repo_id: The Hugging Face repo id to check, e.g. `"org/name"`.
             revision: A branch, tag or commit on the Hub. The repo's default
                 branch is checked if omitted.
-            organization: The organization the import would run in. If not
-                given, the organization is resolved from the settings or the
-                default entity.
+            organization: The organization the import would run in. Defaults to
+                the configured organization, then the organization of the
+                supplied team or the default entity.
             entity: The team whose secrets are consulted when resolving
                 `token_secret_name`.
             token_secret_name: The name of a secret holding a Hugging Face
                 access token, needed to check gated or private repos.
 
         Returns:
-            A `HuggingFaceSource` describing the check outcome; its `.ok`
-            property reports whether the repo can be imported.
+            A `HuggingFaceSource` describing the check outcome. An `UNKNOWN`
+            status means the Hub check was inconclusive. The server can
+            still attempt the import.
 
         Raises:
             CommError: If the organization cannot be found or the server
@@ -2214,8 +2215,12 @@ class Api:
 
         api = wandb.Api()
         source = api.check_huggingface_source("org/model", organization="my-org")
-        if source.ok:
+        if source.status == "OK":
             print(source.resolved_revision, source.size_bytes)
+        elif source.status == "UNKNOWN":
+            print("Could not verify the source.")
+        else:
+            print("Source rejected:", source.status, source.message)
         ```
         """
         from wandb.apis.public.registries import (
@@ -2227,9 +2232,13 @@ class Api:
             RegistryHuggingFaceSource,
         )
 
-        organization = organization or fetch_org_from_settings_or_entity(
-            self._service_api, self.settings, self.default_entity
-        )
+        organization = organization or self.settings.get("organization")
+        if not organization:
+            organization = fetch_org_from_settings_or_entity(
+                self._service_api,
+                {"entity": entity} if entity else self.settings,
+                None if entity else self.default_entity,
+            )
         result = self._service_api.execute_graphql(
             REGISTRY_HUGGING_FACE_SOURCE_GQL,
             variables={
@@ -2242,7 +2251,9 @@ class Api:
             parse=RegistryHuggingFaceSource.model_validate_json,
         )
         if not (org := result.organization):
-            raise ValueError(f"Organization {organization!r} was not found.")
+            raise wandb.errors.CommError(
+                f"Organization {organization!r} was not found."
+            )
         source = org.registry_hugging_face_source
         return HuggingFaceSource(
             repo_id=repo_id,
