@@ -90,6 +90,7 @@ func (fs *fileStream) fetchInitialState(
 			ctx,
 			spb.ServerFeature_TYPED_SYSTEM_METRICS,
 		)
+		fs.runEventsEnabled = fs.featureProvider.Enabled(ctx, spb.ServerFeature_RUN_EVENTS)
 		state.IncrementalSummaries = fs.acceptsSummaryDelta(ctx, entity, project)
 	}
 
@@ -465,6 +466,17 @@ func (fs *fileStream) prepareRequest(
 	data *FileStreamRequestJSON,
 	report *filestreamstats.RequestReport,
 ) (*retryablehttp.Request, error) {
+	if len(data.RunEvents) > 0 && !fs.runEventsEnabled {
+		data.RunEvents = nil
+		fs.warnRunEvents.Do(func() {
+			warning := "Run events will not be uploaded to this W&B server"
+			if !fs.settings.IsSkipTransactionLog() {
+				warning += "; they remain in the run's transaction log (local run files)"
+			}
+			fs.printer.Warnf("%s.", warning)
+		})
+	}
+
 	body, contentType, err := fs.marshalTimed(data)
 	if err != nil {
 		return nil, err
