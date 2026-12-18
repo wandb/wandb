@@ -377,10 +377,7 @@ class HuggingFaceImport:
             CommError: If the server cannot be reached. The import may
                 still be running; resume waiting with the command logged.
         """
-        if not math.isfinite(poll_interval) or poll_interval <= 0:
-            raise ValueError("poll_interval must be positive and finite")
-        if timeout is not None and not math.isfinite(timeout):
-            raise ValueError("timeout must be finite or None")
+        self._validate_wait_args(timeout, poll_interval)
         deadline = None if timeout is None else time.monotonic() + timeout
         delay = (
             0.0 if timeout is not None and timeout <= poll_interval else poll_interval
@@ -424,6 +421,13 @@ class HuggingFaceImport:
                 error_message=details.error_message if details else None,
             )
         return self
+
+    @staticmethod
+    def _validate_wait_args(timeout: float | None, poll_interval: float) -> None:
+        if not math.isfinite(poll_interval) or poll_interval <= 0:
+            raise ValueError("poll_interval must be positive and finite")
+        if timeout is not None and not math.isfinite(timeout):
+            raise ValueError("timeout must be finite or None")
 
     def _resume_command(self) -> str:
         return (
