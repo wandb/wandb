@@ -103,7 +103,7 @@ type treeNode[T any] struct {
 func (t treeData[T]) Children() iter.Seq2[string, IterNode[T]] {
 	return func(yield func(string, IterNode[T]) bool) {
 		for key, node := range t {
-			if !yield(key, node) {
+			if !yield(key, node.ToIterNode()) {
 				return
 			}
 		}
@@ -115,12 +115,13 @@ func (n treeNode[T]) IsLeaf() bool {
 	return n.Children == nil
 }
 
-func (n treeNode[T]) Leaf() T {
-	return n.Value
-}
-
-func (n treeNode[T]) Subtree() Iter[T] {
-	return n.Children
+func (n treeNode[T]) ToIterNode() IterNode[T] {
+	// NOTE: This if-else exists because Iter[T](nil) != nil
+	if n.Children == nil {
+		return LeafNode(n.Value)
+	} else {
+		return InnerNode(Iter[T](n.Children))
+	}
 }
 
 func New[T any]() *PathTree[T] {
