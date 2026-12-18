@@ -108,6 +108,9 @@ func ListRuns(wandbDir, runFile string, q RunsQuery, w io.Writer) error {
 	})
 	total := len(listings)
 	listings = listings[:min(limit, total)]
+	if len(q.SummaryKeys) > 0 {
+		warnings = append(warnings, summaryGapWarnings(listings)...)
+	}
 
 	ds := loadDirState(wandbDir, observability.NewNoOpLogger())
 	runs := make([]any, 0, len(listings))
@@ -139,6 +142,23 @@ func configGapWarnings(listings []runListing) []string {
 	}
 	return []string{fmt.Sprintf("%d runs were read at their start and end only:"+
 		" the filter does not see config they set in between", gaps)}
+}
+
+// summaryGapWarnings returns a warning when listed runs have files too
+// large for their end to hold every summary key.
+func summaryGapWarnings(listings []runListing) []string {
+	gaps := 0
+	for i := range listings {
+		if listings[i].tail.partial {
+			gaps++
+		}
+	}
+	if gaps == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("%d of the listed runs were read at their last 2 MiB only:"+
+		" their summary may lack keys last written before that;"+
+		" read the summary of those runs", gaps)}
 }
 
 // dirListings returns a listing for each run of a wandb directory that has

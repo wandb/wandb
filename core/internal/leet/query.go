@@ -242,6 +242,8 @@ type runTail struct {
 	summary map[string]any
 	// config holds the config updates within the tail.
 	config []*spb.ConfigItem
+	// partial is whether the file has records before the tail.
+	partial bool
 }
 
 // readRunTail reads the records in the last queryTailBytes of a .wandb file
@@ -259,6 +261,7 @@ func readRunTail(path string, size int64) runTail {
 		if err := reader.SeekRecord(start); err != nil {
 			return tail
 		}
+		tail.partial = true
 	}
 	var summary *runsummary.RunSummary
 	for {

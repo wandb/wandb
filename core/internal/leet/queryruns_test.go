@@ -70,6 +70,9 @@ func TestListRuns_TailOfALongFile(t *testing.T) {
 	byDir := listRuns(t, filepath.Join(wandbDir, key), leet.RunsQuery{}).Runs
 	require.Len(t, byDir, 1)
 	assert.Equal(t, true, byDir[0]["pinned"])
+
+	withSummary := listRuns(t, wandbDir, leet.RunsQuery{SummaryKeys: []string{"loss"}})
+	assert.Len(t, withSummary.Warnings, 1)
 }
 
 func TestListRuns_FilterThenLimit(t *testing.T) {
