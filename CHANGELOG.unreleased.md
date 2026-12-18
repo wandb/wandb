@@ -20,7 +20,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Added
 
-- System metrics
+- **System metrics**
   - Choose which system metrics to record with `x_stats_keep` (default `["*"]`) and `x_stats_drop` (default `[]`). For example, `wandb.Settings(x_stats_drop=["host.network"])` excludes network readings even if `x_stats_keep` selects them (@dmitryduev in https://github.com/wandb/wandb/pull/13674, https://github.com/wandb/wandb/pull/13675, https://github.com/wandb/wandb/pull/13676)
   - Local `.wandb` files now include process CPU time on Linux and macOS. For NVIDIA GPUs in MIG mode, they also record memory use per instance when available (@dmitryduev in https://github.com/wandb/wandb/pull/13302, https://github.com/wandb/wandb/pull/13314, https://github.com/wandb/wandb/pull/13339, https://github.com/wandb/wandb/pull/13617)
 - `run.summary.items()` returns all key-value pairs in a live run's summary. Use `dict(run.summary.items())` to copy it in one read, even for large summaries (@dmitryduev in https://github.com/wandb/wandb/pull/13546)
@@ -50,23 +50,25 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Fixed
 
 - `wandb init` once again lists up to 10 projects to choose from instead of crashing at the prompt. This was a regression in 0.30.0 (@dmitryduev in https://github.com/wandb/wandb/pull/13577, https://github.com/wandb/wandb/pull/13579)
-- With W&B Server 0.88.0 or later, a live run can retry uploads for up to two hours if a proxy returns HTTP 404 during an outage. Previously, uploads stopped for the rest of the run (@guanw in https://github.com/wandb/wandb/pull/13461)
-- Interrupting `run.finish()` no longer causes `wandb sync` to report a broken run or the SDK to crash with `sync_tensorboard=True` (@timoffex in https://github.com/wandb/wandb/pull/13694, https://github.com/wandb/wandb/pull/13695)
-- `run.log()` no longer modifies nested dictionaries you pass to it. Previously it replaced media and DataFrames with their serialized values and removed custom charts (@dmitryduev in https://github.com/wandb/wandb/pull/13517)
-- `key in run.summary` and `for key in run.summary` no longer raise an error on live runs (@dmitryduev in https://github.com/wandb/wandb/pull/13547)
-- Run history
+- **Logging and uploads**
+  - `run.log()` no longer modifies nested dictionaries you pass to it. Previously it replaced media and DataFrames with their serialized values and removed custom charts (@dmitryduev in https://github.com/wandb/wandb/pull/13517)
+  - `key in run.summary` and `for key in run.summary` no longer raise an error on live runs (@dmitryduev in https://github.com/wandb/wandb/pull/13547)
+  - Interrupting `run.finish()` no longer causes `wandb sync` to report a broken run or the SDK to crash with `sync_tensorboard=True` (@timoffex in https://github.com/wandb/wandb/pull/13694, https://github.com/wandb/wandb/pull/13695)
+  - With W&B Server 0.88.0 or later, a live run can retry uploads for up to two hours if a proxy returns HTTP 404 during an outage. Previously, uploads stopped for the rest of the run (@guanw in https://github.com/wandb/wandb/pull/13461)
+- **Run history**
   - `Run.scan_history()` no longer returns the same step twice when part of a run's history is archived (@jstack-wandb in https://github.com/wandb/wandb/pull/13636)
   - `Run.scan_history()` and `wandb leet <run-url>` no longer read partial history files after interrupted downloads or while another process is downloading the same run (@dmitryduev in https://github.com/wandb/wandb/pull/13554)
-- `wandb.Api()` closes idle server connections after 90 seconds. Previously, creating and discarding API objects could leave connections open and tie up memory (@dmitryduev in https://github.com/wandb/wandb/pull/13615)
-- Retried API requests no longer forward credentials if redirected outside the configured server URL (@dmitryduev in https://github.com/wandb/wandb/pull/13628)
-- The local W&B service now authenticates incoming TCP connections on `localhost` (@dmitryduev in https://github.com/wandb/wandb/pull/13627)
-- System metrics are now timestamped when sampling starts. Previously, slow collection shifted timestamps by the time it took to gather each sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
-- W&B LEET now charts nested metrics such as `stats.count` that it previously mistook for media fields (@dmitryduev in https://github.com/wandb/wandb/pull/13566)
-- Run settings
+- **Run settings**
   - Reading `run.settings` no longer fails when a callback such as `stop_fn` can't be pickled (@timoffex in https://github.com/wandb/wandb/pull/13520)
   - `wandb.Settings` keeps its previous values if you try to set conflicting values for `resume`, `resume_from` or `fork_from` (@dmitryduev in https://github.com/wandb/wandb/pull/13611)
   - `wandb.Settings` now rejects `http://api.forge.coreweave.com` as a server address. Use `https://api.forge.coreweave.com` instead (@dmitryduev in https://github.com/wandb/wandb/pull/13660)
-- Artifacts and registries
+- System metrics are now timestamped when sampling starts. Previously, slow collection shifted timestamps by the time it took to gather each sample (@dmitryduev in https://github.com/wandb/wandb/pull/13343)
+- W&B LEET now charts nested metrics such as `stats.count` that it previously mistook for media fields (@dmitryduev in https://github.com/wandb/wandb/pull/13566)
+- **Connections**
+  - `wandb.Api()` closes idle server connections after 90 seconds. Previously, creating and discarding API objects could leave connections open and tie up memory (@dmitryduev in https://github.com/wandb/wandb/pull/13615)
+  - Retried API requests no longer forward credentials if redirected outside the configured server URL (@dmitryduev in https://github.com/wandb/wandb/pull/13628)
+  - The local W&B service now authenticates incoming TCP connections on `localhost` (@dmitryduev in https://github.com/wandb/wandb/pull/13627)
+- **Artifacts and registries**
   - `Artifact.download(skip_cache=True)` no longer changes where concurrent or later downloads in the same process save their files (@dmitryduev in https://github.com/wandb/wandb/pull/13624)
   - Downloads from W&B artifact storage now fail if the file's checksum differs from its manifest entry. The SDK checks the file before caching it or placing it in the download directory (@dmitryduev in https://github.com/wandb/wandb/pull/13626)
   - Artifact downloads reject symbolic links that point outside the download directory. Artifact and run file downloads also reject paths that start with a Windows drive letter after normalization (@dmitryduev in https://github.com/wandb/wandb/pull/13625, https://github.com/wandb/wandb/pull/13693)
