@@ -78,7 +78,7 @@ def measure() -> dict:
             counts[p] = sloc(ROOT / p)
     lifecycle = [n for p, n in counts.items() if LIFECYCLE.match(p)]
     direct = sum(sloc(ROOT / p, names) for p, names in DIRECT.items())
-    names = ["__init__.py", "transport.py", "policy.py"]
+    names = ["__init__.py", "transport.py", "policy.py", "sync.py", "journal.py"]
     runtime = {n: sloc(HERE / n) for n in names if (HERE / n).exists()}
     model = HERE / "model.json"
     return {
