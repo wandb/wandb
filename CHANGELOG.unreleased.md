@@ -13,3 +13,7 @@ sections:
 Section headings should be at level 3 (e.g. `### Added`).
 
 ## Unreleased
+
+### Fixed
+
+- Linking an artifact to a registry that doesn't exist now appends a hint explaining how to create it with `wandb.Api().create_registry()` or in CoreWeave Forge (@mrobers1982 in https://github.com/wandb/wandb/pull/13330)
