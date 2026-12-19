@@ -2,7 +2,6 @@ from warnings import simplefilter
 
 import numpy as np
 from sklearn.metrics import silhouette_samples, silhouette_score
-from sklearn.preprocessing import LabelEncoder
 
 import wandb
 from wandb.integration.sklearn import utils
@@ -20,10 +19,6 @@ def silhouette(clusterer, X, cluster_labels, labels, metric, kmeans):  # noqa: N
     cluster_labels = np.asarray(cluster_labels)
     labels = np.asarray(labels)
 
-    le = LabelEncoder()
-    _ = le.fit_transform(cluster_labels)
-    n_clusters = len(np.unique(cluster_labels))
-
     # The silhouette_score gives the average value for all the samples.
     # This gives a perspective into the density and separation of the formed
     # clusters
@@ -35,7 +30,9 @@ def silhouette(clusterer, X, cluster_labels, labels, metric, kmeans):  # noqa: N
     x_sil, y_sil, color_sil = [], [], []
 
     count, y_lower = 0, 10
-    for i in range(n_clusters):
+    # Iterate over the labels themselves: they need not be 0..k-1 (DBSCAN noise
+    # is -1, and other clusterers may number them from 1).
+    for i in np.unique(cluster_labels).tolist():
         # Aggregate the silhouette scores for samples belonging to
         # cluster i, and sort them
         ith_cluster_silhouette_values = sample_silhouette_values[cluster_labels == i]
@@ -64,8 +61,8 @@ def silhouette(clusterer, X, cluster_labels, labels, metric, kmeans):  # noqa: N
         centery = centers[:, 1]
 
     else:
-        centerx = [None] * len(color_sil)
-        centery = [None] * len(color_sil)
+        # No centers to look up: cluster labels can be any value (e.g. 10, "a").
+        centerx = centery = None
 
     table = make_table(
         X[:, 0],
@@ -102,8 +99,8 @@ def make_table(x, y, colors, centerx, centery, y_sil, x_sil, color_sil, silhouet
             x[i],
             y[i],
             colors[i],
-            centerx[colors[i]],
-            centery[colors[i]],
+            None if centerx is None else centerx[colors[i]],
+            None if centery is None else centery[colors[i]],
             y_sil[i],
             0,
             x_sil[i],
