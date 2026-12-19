@@ -100,6 +100,13 @@ def classifier(
         calibration_curve(model, X_train, y_train, model_name)
         wandb.termlog("Logged calibration curve.")
 
+    classes = getattr(model, "classes_", None)
+    if classes is not None and np.shape(y_probas) == (len(y_test), len(classes)):
+        # y_probas has a column per model.classes_. Keep the columns of the
+        # classes in y_test, so that a class absent from y_test (e.g. 3 when
+        # classes_ is [1, 2, 3]) doesn't make the curves use the wrong column.
+        y_probas = np.asarray(y_probas)[:, np.isin(classes, y_test)]
+
     roc(y_test, y_probas, labels)
     wandb.termlog("Logged roc curve.")
 
