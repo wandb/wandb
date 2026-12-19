@@ -35,6 +35,7 @@ _WANDB_BUILD_COVERAGE = "WANDB_BUILD_COVERAGE"
 _WANDB_BUILD_GORACEDETECT = "WANDB_BUILD_GORACEDETECT"
 
 # Other build options.
+_WANDB_BUILD_SKIP_CLOUD_REFERENCES = "WANDB_BUILD_SKIP_CLOUD_REFERENCES"
 _WANDB_BUILD_SKIP_WANDB_SYMON = "WANDB_BUILD_SKIP_WANDB_SYMON"
 # The name of WANDB_BUILD_SKIP_WANDB_SYMON before wandb-xpu became wandb-symon.
 _WANDB_BUILD_SKIP_WANDB_XPU = "WANDB_BUILD_SKIP_WANDB_XPU"
@@ -181,6 +182,9 @@ class CustomBuildHook(BuildHookInterface):
             with_code_coverage=with_coverage,
             with_race_detection=with_race_detection,
             with_cgo=with_cgo,
+            with_cloud_references=not _get_env_bool(
+                _WANDB_BUILD_SKIP_CLOUD_REFERENCES, default=False
+            ),
             wandb_commit_sha=os.getenv(_WANDB_RELEASE_COMMIT) or self._git_commit_sha(),
             target_system=plat.goos,
             target_arch=plat.goarch,
