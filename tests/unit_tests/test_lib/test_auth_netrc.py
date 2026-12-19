@@ -1,5 +1,6 @@
 import netrc
 import pathlib
+import platform
 import textwrap
 
 import pytest
@@ -215,6 +216,19 @@ def test_write_shell_quoting(fake_netrc_path: pathlib.Path):
               login user
               password 'pass machine attacker password actual-api-key'
         """)
+
+
+@pytest.mark.skipif(
+    platform.system() == "Windows",
+    reason="Windows does not support POSIX file permissions",
+)
+def test_write_makes_existing_file_owner_only(fake_netrc_path: pathlib.Path):
+    fake_netrc_path.touch()
+    fake_netrc_path.chmod(0o644)
+
+    wbnetrc.write_netrc_auth(host="https://test-host", api_key="pass")
+
+    assert fake_netrc_path.stat().st_mode & 0o777 == 0o600
 
 
 def test_write_error_reading(fake_netrc_path: pathlib.Path):
