@@ -12,7 +12,6 @@ use libloading::{Library, Symbol};
 use std::{
     collections::HashSet,
     ffi::{CStr, CString, c_char, c_int, c_void},
-    ptr,
     sync::mpsc::{self, Receiver as SyncReceiver, SyncSender},
     thread,
 };
@@ -20,34 +19,27 @@ use tokio::sync::oneshot;
 
 use crate::metrics::NvidiaRate;
 
-// --- DCGM Constants ---
-
-/// DCGM API ops status codes.
+// DCGM 4 bindings. See dcgm_structs.h and dcgm_fields.h in
+// https://github.com/NVIDIA/DCGM/tree/v4.4.1/dcgmlib
 const DCGM_ST_OK: i32 = 0;
-const DCGM_ST_NO_DATA: i32 = -35;
-const DCGM_ST_NOT_SUPPORTED: i32 = -14;
-const DCGM_ST_NOT_CONFIGURED: i32 = -8;
+const DCGM_ST_NO_DATA: i32 = -14;
 
-/// Maximum length for various DCGM strings.
 const DCGM_MAX_STR_LENGTH: usize = 256;
-/// Maximum number of field IDs allowed in a single field group.
-const DCGM_MAX_FIELD_IDS_PER_FIELD_GROUP: usize = 128;
+const DCGM_MAX_BLOB_LENGTH: usize = 4096;
 /// Maximum number of metric groups returned by `dcgmProfGetSupportedMetricGroups`. See `dcgm_structs.h`.
 const DCGM_PROF_MAX_NUM_GROUPS_V2: usize = 10;
 /// Maximum number of field IDs within a single profiling metric group.
 const DCGM_PROF_MAX_FIELD_IDS_PER_GROUP_V2: usize = 64;
 
-/// DCGM Field Entity types.
-/// Represents a physical GPU entity.
-const DCGM_FE_GPU: u32 = 0;
-/// Represents a virtual GPU (vGPU) entity.
-const DCGM_FE_VGPU: u32 = 1;
+const DCGM_FE_GPU: u32 = 1;
+const DCGM_FE_VGPU: u32 = 2;
 
-/// DCGM Field Value types.
-const DCGM_FT_DOUBLE: u32 = 0;
-const DCGM_FT_INT64: u32 = 1;
-const DCGM_FT_TIMESTAMP: u32 = 3;
-const DCGM_FT_DOUBLE_BLANK: u32 = 100;
+const DCGM_FT_DOUBLE: u16 = b'd' as u16;
+const DCGM_FT_INT64: u16 = b'i' as u16;
+
+// DCGM reserves these values and above for unavailable readings.
+const DCGM_FP64_BLANK: f64 = 140_737_488_355_328.0;
+const DCGM_INT64_BLANK: i64 = 0x7fff_ffff_ffff_fff0;
 
 // --- DCGM Profiling Metric Field IDs ---
 // See DCGM_FI_PROF_* definitions.
@@ -93,8 +85,8 @@ const DCGM_GROUP_ALL_GPUS: DcgmGpuGrpT = 0x7fffffff;
 
 /// Alias for the `dcgmReturn_t` C type (typically `int`). Represents DCGM API return codes.
 type DcgmReturnT = i32;
-/// Alias for the `dcgmHandle_t` C type (`void*`). Represents the connection handle to DCGM.
-type DcgmHandleT = *mut c_void;
+/// Alias for the `dcgmHandle_t` C type (`uintptr_t`). Represents the connection handle to DCGM.
+type DcgmHandleT = usize;
 /// Alias for the `dcgmGpuGrp_t` C type (`uintptr_t`). Represents a DCGM GPU group ID.
 type DcgmGpuGrpT = usize;
 /// Alias for the `dcgmFieldGrp_t` C type (`uintptr_t`). Represents a DCGM field group ID.
@@ -133,6 +125,8 @@ union dcgmFieldValue_v1_value {
     dbl: f64,
     i64: i64,
     str: [c_char; DCGM_MAX_STR_LENGTH],
+    // The largest union member determines the stride of the callback's array.
+    blob: [c_char; DCGM_MAX_BLOB_LENGTH],
 }
 
 /// C function pointer type definition for the callback used by `dcgmGetLatestValues_v2`.
@@ -148,8 +142,8 @@ union dcgmFieldValue_v1_value {
 /// * `user_data`: An opaque pointer passed through from the `dcgmGetLatestValues_v2` call.
 ///
 /// # Returns
-/// * `0` for success, non-zero for error (causes DCGM to stop iterating).
-type DcgmFieldValueEnumeration = extern "C" fn(
+/// * `0` for success, a negative value to stop enumeration.
+type DcgmFieldValueEnumeration = unsafe extern "C" fn(
     entity_group_id: DcgmFieldEntityGroupT,
     entity_id: DcgmFieldEidT,
     values: *mut DcgmFieldValueV1,
@@ -226,9 +220,7 @@ trait DcgmLibrary: Send + Sync + 'static {
         &self,
         group_id: DcgmGpuGrpT,
         field_group_id: DcgmFieldGrpT,
-        callback: DcgmFieldValueEnumeration,
-        user_data: *mut c_void,
-    ) -> Result<(), String>;
+    ) -> DcgmMetricsResult;
 }
 
 /// Manages the loaded DCGM dynamic library and the connection handle.
@@ -237,50 +229,10 @@ trait DcgmLibrary: Send + Sync + 'static {
 struct DcgmLib {
     /// Handle to the loaded dynamic library (e.g., `libdcgm.so.4`).
     lib: Library,
-    /// Opaque handle representing the connection to the DCGM host engine.
+    /// Leave cleanup to the host engine on process exit. Calling
+    /// dcgmDisconnect during worker shutdown has caused segmentation faults.
     handle: DcgmHandleT,
 }
-
-/// Drops the DcgmLib wrapper.
-/// NOTE: Explicitly *does not* call dcgmDisconnect.
-impl Drop for DcgmLib {
-    fn drop(&mut self) {
-        log::debug!("Dropping DcgmLib wrapper (handle: {:?}).", self.handle);
-
-        // --- DO NOT CALL dcgmDisconnect ---
-        // Calling dcgmDisconnect here during worker thread termination was found
-        // to cause segmentation faults during application shutdown.
-        // The DCGM host engine is expected to handle the client disappearance,
-        // and OS cleanup will close the connection upon process exit.
-        // ----------------------------------
-
-        // Null the handle conceptually. The Library object (`self.lib`)
-        // will be dropped automatically after this, unloading the .so file.
-        self.handle = ptr::null_mut();
-        log::debug!("DcgmLib drop finished (dcgmDisconnect NOT called).");
-    }
-}
-
-/// # Safety
-/// This `unsafe impl` is justified because the application architecture guarantees
-/// that any `DcgmLib` instance is created within the dedicated worker thread closure
-/// (or moved into it immediately after creation) and is NEVER shared or accessed
-/// concurrently from any other thread. All method calls happen sequentially within
-/// the single worker thread managed by `DcgmWorker`. This eliminates the potential
-/// data races that normally make raw pointers (`DcgmHandleT`) non-Send.
-unsafe impl Send for DcgmLib {}
-// We also technically need Sync because the trait object might require it implicitly
-// depending on usage, even though we removed it from the trait bound. Let's add it
-// with similar justification. If &DcgmLib was ever sent across threads (which it isn't here),
-// it would NOT be safe.
-/// # Safety
-/// See safety justification for `unsafe impl Send for DcgmLib`. As the `DcgmLib` instance
-/// is confined to a single thread, immutable references (`&DcgmLib`) cannot be accessed
-/// concurrently from multiple threads, making it technically fulfill the Sync contract
-/// *within this specific architecture*. This impl is needed primarily to satisfy bounds
-/// potentially required by the trait object system, even if `Sync` is removed from the
-/// direct trait definition bounds.
-unsafe impl Sync for DcgmLib {}
 
 impl DcgmLibrary for DcgmLib {
     /// Queries DCGM for all supported profiling metric field IDs.
@@ -301,20 +253,12 @@ impl DcgmLibrary for DcgmLib {
 
         log::debug!("Found {} metric groups.", gmg.num_metric_groups);
 
-        // Iterate through groups and field IDs
-        for i in 0..gmg.num_metric_groups as usize {
-            if i >= DCGM_PROF_MAX_NUM_GROUPS_V2 {
-                break;
-            } // Bounds check
-            let mg_info = &gmg.metric_groups[i];
-
-            for j in 0..mg_info.num_field_ids as usize {
-                if j >= DCGM_MAX_FIELD_IDS_PER_FIELD_GROUP {
-                    break;
-                } // Bounds check
-                let field_id = mg_info.field_ids[j];
-                supported_ids.insert(field_id);
-            }
+        for group in gmg
+            .metric_groups
+            .iter()
+            .take(gmg.num_metric_groups as usize)
+        {
+            supported_ids.extend(group.field_ids.iter().take(group.num_field_ids as usize));
         }
 
         log::debug!(
@@ -510,95 +454,44 @@ impl DcgmLibrary for DcgmLib {
         }
     }
 
-    /// Retrieves the most recent values for watched fields using a callback.
-    /// Wraps `dcgmGetLatestValues_v2`.
-    ///
-    /// # Parameters
-    /// * `group_id`: The GPU group ID to query.
-    /// * `field_group_id`: The field group ID containing the watched fields.
-    /// * `callback`: The Rust function (`extern "C"`) to be called by DCGM with the data.
-    /// * `user_data`: An opaque pointer passed unmodified to the `callback`.
-    ///
-    /// # Returns
-    /// * `Ok(())` if the FFI call itself was successful (the callback handles data processing).
-    ///   Returns `Ok(())` even on `DCGM_ST_NO_DATA`.
-    /// * `Err(String)` if symbol lookup fails or a DCGM error other than `NO_DATA` occurs.
-    ///
-    /// # Safety
-    /// Calls an `unsafe extern "C"` function. Assumes `self.handle`, `group_id`,
-    /// `field_group_id` are valid. The `user_data` pointer must be valid for the
-    /// lifetime of the call and usable by the `callback`. The `callback` itself must
-    /// adhere to `extern "C"` calling conventions and handle potential panics safely.
+    /// Reads all watched fields. DCGM can return several readings in one callback.
     fn get_latest_values(
         &self,
         group_id: DcgmGpuGrpT,
         field_group_id: DcgmFieldGrpT,
-        callback: DcgmFieldValueEnumeration,
-        user_data: *mut c_void,
-    ) -> Result<(), String> {
-        unsafe {
-            log::debug!(
-                "Calling get_latest_values with group_id={}, field_group_id={}",
+    ) -> DcgmMetricsResult {
+        type GetLatestValues = unsafe extern "C" fn(
+            DcgmHandleT,
+            DcgmGpuGrpT,
+            DcgmFieldGrpT,
+            DcgmFieldValueEnumeration,
+            *mut c_void,
+        ) -> DcgmReturnT;
+
+        // SAFETY: this is dcgmGetLatestValues_v2 from dcgm_agent.h. The v2
+        // entry point still passes an array of dcgmFieldValue_v1 to the callback.
+        let get_latest_values: Symbol<GetLatestValues> =
+            unsafe { self.lib.get(b"dcgmGetLatestValues_v2") }
+                .map_err(|e| format!("Failed to get dcgmGetLatestValues_v2 symbol: {e}"))?;
+
+        let mut readings: Vec<DcgmReading> = Vec::new();
+        // SAFETY: DCGM invokes the callback synchronously and does not retain
+        // the pointer. Only the callback accesses readings during this call.
+        let status = unsafe {
+            get_latest_values(
+                self.handle,
                 group_id,
-                field_group_id
-            );
-            log::debug!("user_data pointer: {:?}", user_data);
-
-            let get_latest_values: Symbol<
-                unsafe extern "C" fn(
-                    DcgmHandleT,
-                    DcgmGpuGrpT,
-                    DcgmFieldGrpT,
-                    DcgmFieldValueEnumeration,
-                    *mut c_void,
-                ) -> DcgmReturnT,
-            > = match self.lib.get(b"dcgmGetLatestValues_v2") {
-                Ok(f) => {
-                    log::debug!("Found dcgmGetLatestValues_v2 symbol");
-                    f
-                }
-                Err(e) => {
-                    return Err(format!(
-                        "Failed to get dcgmGetLatestValues_v2 symbol: {}",
-                        e
-                    ));
-                }
-            };
-
-            log::debug!("About to call dcgmGetLatestValues_v2");
-            let result =
-                get_latest_values(self.handle, group_id, field_group_id, callback, user_data);
-            log::debug!("dcgmGetLatestValues_v2 returned {}", result);
-
-            // Handle different error cases
-            if result == DCGM_ST_NO_DATA {
-                log::debug!(
-                    "No data available yet (DCGM_ST_NO_DATA). The profiling metrics might need time to be collected."
-                );
-                return Ok(());
-            } else if result == DCGM_ST_NOT_SUPPORTED {
-                return Err(format!(
-                    "Operation not supported: {}: {}",
-                    result,
-                    self.error_string(result)
-                ));
-            } else if result == DCGM_ST_NOT_CONFIGURED {
-                return Err(format!(
-                    "Group or field group not found: {}: {}",
-                    result,
-                    self.error_string(result)
-                ));
-            } else if result != DCGM_ST_OK {
-                return Err(format!(
-                    "Failed to get latest values: {}: {}",
-                    result,
-                    self.error_string(result)
-                ));
-            } else {
-                log::debug!("Successfully got latest values");
-            }
-
-            Ok(())
+                field_group_id,
+                field_value_callback,
+                (&raw mut readings).cast(),
+            )
+        };
+        match status {
+            DCGM_ST_OK | DCGM_ST_NO_DATA => Ok(readings),
+            _ => Err(format!(
+                "dcgmGetLatestValues_v2 returned {status}: {}",
+                self.error_string(status)
+            )),
         }
     }
 }
@@ -646,7 +539,7 @@ impl DcgmLib {
             };
 
             let c_addr = CString::new(host_address).unwrap();
-            let mut handle: DcgmHandleT = ptr::null_mut();
+            let mut handle: DcgmHandleT = 0;
 
             let result = connect(c_addr.as_ptr(), &mut handle);
             if result != DCGM_ST_OK {
@@ -719,11 +612,11 @@ impl DcgmLib {
     ///
     /// # Returns
     /// * A `String` describing the error. Returns a generic message if the code is unknown
-    ///   or the `dcgmErrorString` symbol cannot be found.
+    ///   or the `errorString` symbol cannot be found.
     fn error_string(&self, error_code: DcgmReturnT) -> String {
         unsafe {
             let error_string: Symbol<unsafe extern "C" fn(DcgmReturnT) -> *const c_char> =
-                match self.lib.get(b"dcgmErrorString") {
+                match self.lib.get(b"errorString") {
                     Ok(f) => f,
                     Err(_) => return format!("Unknown error code: {}", error_code),
                 };
@@ -990,108 +883,72 @@ impl DcgmClient {
     }
 }
 
-/// `extern "C"` callback function passed to `dcgmGetLatestValues_v2`.
-///
-/// DCGM calls this function from its own context (within the worker thread in this setup)
-/// for each entity (GPU) that has updated values for the watched field group.
-///
-/// # Parameters
-/// * `_entity_group_id`: Type of the entity (`DCGM_FE_GPU`, etc.).
-/// * `entity_id`: Index of the specific GPU.
-/// * `values`: Pointer to an array of `DcgmFieldValueV1` containing metrics for this GPU.
-/// * `values_count`: Number of valid entries in the `values` array.
-/// * `user_data`: Opaque pointer passed from `get_latest_values`, cast back to `&mut Vec<DcgmReading>`.
-///
-/// # Returns
-/// * `0` to indicate success and continue processing. Non-zero would stop DCGM's iteration.
+/// Appends the available profiling readings from one DCGM entity.
 ///
 /// # Safety
-/// - This function is marked `extern "C"` and must not panic.
-/// - It dereferences the raw `user_data` pointer, assuming it's a valid pointer to the expected `Vec`.
-/// - It dereferences the raw `values` pointer, trusting DCGM provides valid data and count.
-/// - It accesses fields of a C `union` (`dcgmFieldValue_v1_value`), which requires careful handling
-///   based on the `field_type` (though Rust's access rules make this safer than C).
-extern "C" fn field_value_callback(
+/// DCGM must provide an array of `values_count` initialized `dcgmFieldValue_v1`
+/// entries. `user_data` must point to the caller's exclusively borrowed vector
+/// of readings for the duration of this callback.
+unsafe extern "C" fn field_value_callback(
     entity_group_id: DcgmFieldEntityGroupT,
     entity_id: DcgmFieldEidT,
     values: *mut DcgmFieldValueV1,
     values_count: c_int,
-    user_data: *mut c_void, // This will point to a `&mut Vec<DcgmReading>`
+    user_data: *mut c_void,
 ) -> c_int {
-    // Wrap the entire body to catch potential panics
-    let result = std::panic::catch_unwind(|| {
-        // Basic safety checks.
-        if user_data.is_null() || values.is_null() || values_count <= 0 {
-            // Maybe log an error here if possible, but avoid panicking in C callback
-            return if user_data.is_null() { 1 } else { 0 }; // Indicate error if user_data is null
-        }
-
-        // Cast user_data back to the mutable vector reference.
-        // This is unsafe, relying on the caller (`collect_metrics`) providing the correct pointer
-        let metrics_vec: &mut Vec<DcgmReading> =
-            unsafe { &mut *(user_data as *mut Vec<DcgmReading>) };
-
-        // vGPUs report like GPUs; other entities are not watched.
-        if entity_group_id != DCGM_FE_GPU && entity_group_id != DCGM_FE_VGPU {
-            return 0;
-        }
-
-        unsafe {
-            let values_slice = std::slice::from_raw_parts(values, values_count as usize);
-
-            for value in values_slice {
-                if value.status != DCGM_ST_OK {
-                    // Skip unavailable/error values.
-                    continue;
-                }
-
-                // DCGM uses large negative numbers or huge values for N/A.
-                let reading = match value.field_type as u32 {
-                    DCGM_FT_DOUBLE | DCGM_FT_DOUBLE_BLANK => {
-                        let dbl = value.value.dbl;
-                        (!dbl.is_nan() && dbl.abs() < 1e19).then_some(dbl)
-                    }
-                    DCGM_FT_INT64 | DCGM_FT_TIMESTAMP => {
-                        let i64_val = value.value.i64;
-                        (i64_val > -1_000_000_000_000).then_some(i64_val as f64)
-                    }
-                    _ => None,
-                };
-                let Some(reading) = reading else {
-                    continue;
-                };
-
-                let rate = match value.field_id {
-                    DCGM_FI_PROF_SM_ACTIVE => NvidiaRate::SmActive,
-                    DCGM_FI_PROF_SM_OCCUPANCY => NvidiaRate::SmOccupancy,
-                    DCGM_FI_PROF_PIPE_TENSOR_ACTIVE => NvidiaRate::PipeTensorActive,
-                    DCGM_FI_PROF_DRAM_ACTIVE => NvidiaRate::DramActive,
-                    DCGM_FI_PROF_PIPE_FP64_ACTIVE => NvidiaRate::PipeFp64Active,
-                    DCGM_FI_PROF_PIPE_FP32_ACTIVE => NvidiaRate::PipeFp32Active,
-                    DCGM_FI_PROF_PIPE_FP16_ACTIVE => NvidiaRate::PipeFp16Active,
-                    DCGM_FI_PROF_PIPE_TENSOR_HMMA_ACTIVE => NvidiaRate::PipeTensorHmmaActive,
-                    DCGM_FI_PROF_PCIE_TX_BYTES => NvidiaRate::PcieTx,
-                    DCGM_FI_PROF_PCIE_RX_BYTES => NvidiaRate::PcieRx,
-                    DCGM_FI_PROF_NVLINK_TX_BYTES => NvidiaRate::NvlinkTx,
-                    DCGM_FI_PROF_NVLINK_RX_BYTES => NvidiaRate::NvlinkRx,
-                    _ => continue,
-                };
-                metrics_vec.push((entity_id, rate, reading));
-            }
-        }
-        0 // Indicate success.
-    }); // End catch_unwind closure
-
-    // Check the result of catch_unwind
-    match result {
-        Ok(return_code) => return_code, // Return 0 if Ok, or 1 if user_data was null
-        Err(_) => {
-            // A panic occurred within the closure
-            log::error!("Panic caught within DCGM field_value_callback! Returning error to DCGM.");
-            // Return a non-zero value to signal an error to DCGM
-            1 // Or another distinct error code if needed
-        }
+    if values_count == 0 || !matches!(entity_group_id, DCGM_FE_GPU | DCGM_FE_VGPU) {
+        return 0;
     }
+    if user_data.is_null() || values.is_null() || values_count < 0 {
+        return -1;
+    }
+
+    // Keep Rust panics from unwinding across the C boundary.
+    std::panic::catch_unwind(|| {
+        // SAFETY: DCGM invokes the callback synchronously with the array and
+        // the exclusive vector pointer passed to dcgmGetLatestValues_v2.
+        let readings = unsafe { &mut *user_data.cast::<Vec<DcgmReading>>() };
+        let fields = unsafe { std::slice::from_raw_parts(values, values_count as usize) };
+        for value in fields {
+            if value.status != DCGM_ST_OK {
+                continue;
+            }
+
+            // SAFETY: field_type identifies the initialized member of the union.
+            let reading = match value.field_type {
+                DCGM_FT_DOUBLE => {
+                    let v = unsafe { value.value.dbl };
+                    (0.0..DCGM_FP64_BLANK).contains(&v).then_some(v)
+                }
+                DCGM_FT_INT64 => {
+                    let v = unsafe { value.value.i64 };
+                    (0..DCGM_INT64_BLANK).contains(&v).then_some(v as f64)
+                }
+                _ => None,
+            };
+            let Some(reading) = reading else {
+                continue;
+            };
+            let rate = match value.field_id {
+                DCGM_FI_PROF_SM_ACTIVE => NvidiaRate::SmActive,
+                DCGM_FI_PROF_SM_OCCUPANCY => NvidiaRate::SmOccupancy,
+                DCGM_FI_PROF_PIPE_TENSOR_ACTIVE => NvidiaRate::PipeTensorActive,
+                DCGM_FI_PROF_DRAM_ACTIVE => NvidiaRate::DramActive,
+                DCGM_FI_PROF_PIPE_FP64_ACTIVE => NvidiaRate::PipeFp64Active,
+                DCGM_FI_PROF_PIPE_FP32_ACTIVE => NvidiaRate::PipeFp32Active,
+                DCGM_FI_PROF_PIPE_FP16_ACTIVE => NvidiaRate::PipeFp16Active,
+                DCGM_FI_PROF_PIPE_TENSOR_HMMA_ACTIVE => NvidiaRate::PipeTensorHmmaActive,
+                DCGM_FI_PROF_PCIE_TX_BYTES => NvidiaRate::PcieTx,
+                DCGM_FI_PROF_PCIE_RX_BYTES => NvidiaRate::PcieRx,
+                DCGM_FI_PROF_NVLINK_TX_BYTES => NvidiaRate::NvlinkTx,
+                DCGM_FI_PROF_NVLINK_RX_BYTES => NvidiaRate::NvlinkRx,
+                _ => continue,
+            };
+            readings.push((entity_id, rate, reading));
+        }
+        0
+    })
+    .unwrap_or(-1)
 }
 
 /// Owns the [`DcgmLib`] instance and processes commands received over MPSC channel.
@@ -1153,7 +1010,6 @@ impl DcgmWorker {
         }
         // Receiver iterator ends when the channel is closed OR after a break.
         log::debug!("DCGM worker SYNC run loop finished.");
-        // DcgmLib's Drop implementation will handle cleanup here when worker goes out of scope
     }
 
     /// Collects the latest metrics by calling `dcgmGetLatestValues_v2`.
@@ -1175,21 +1031,9 @@ impl DcgmWorker {
             log::warn!("DCGM update_all_fields failed: {}", e);
         }
 
-        let mut metrics: Vec<DcgmReading> = Vec::new();
-        let result = self.dcgm.get_latest_values(
-            self.group_id,
-            self.field_group_id,
-            field_value_callback,
-            &mut metrics as *mut _ as *mut c_void,
-        );
-
-        match result {
-            Ok(_) => Ok(metrics),
-            Err(e) => {
-                log::error!("DCGM get_latest_values failed: {}", e);
-                Err(format!("DCGM get_latest_values failed: {}", e))
-            }
-        }
+        self.dcgm
+            .get_latest_values(self.group_id, self.field_group_id)
+            .map_err(|e| format!("DCGM get_latest_values failed: {e}"))
     }
 }
 
@@ -1199,33 +1043,22 @@ impl DcgmWorker {
 mod tests {
     use super::*; // Import items from outer module
     use std::collections::HashSet;
-    use std::sync::{Arc, Mutex}; // Use Mutex for interior mutability in mock
 
     // --- MockDcgmLib Implementation ---
 
-    #[derive(Default, Clone)] // Add Clone
+    #[derive(Default)]
     struct MockDcgmLib {
-        // Store expected results or behaviors using Mutex for thread safety if tests parallelize
         supported_ids: Option<Result<HashSet<u16>, String>>,
-        latest_values_result: Option<Result<(), String>>,
-        // Store captured values if needed, e.g., metrics passed to callback
-        collected_metrics_output: Arc<Mutex<Vec<DcgmReading>>>,
+        latest_values_result: Option<DcgmMetricsResult>,
         update_all_fields_result: Option<Result<(), String>>,
-        // Add fields for other trait methods if needed for specific tests
         create_field_group_result: Option<Result<DcgmFieldGrpT, String>>,
         watch_fields_result: Option<Result<(), String>>,
     }
 
     impl MockDcgmLib {
         // Helper methods to configure the mock
-        fn expect_get_latest_values(&mut self, result: Result<(), String>) {
+        fn expect_get_latest_values(&mut self, result: DcgmMetricsResult) {
             self.latest_values_result = Some(result);
-        }
-
-        // Simulate callback populating the vector
-        fn set_collected_metrics_output(&mut self, metrics: Vec<DcgmReading>) {
-            let mut lock = self.collected_metrics_output.lock().unwrap();
-            *lock = metrics;
         }
 
         fn expect_update_all_fields(&mut self, result: Result<(), String>) {
@@ -1243,10 +1076,7 @@ mod tests {
         }
 
         fn create_field_group(&self, _field_ids: &[u16]) -> Result<DcgmFieldGrpT, String> {
-            self.create_field_group_result.clone().unwrap_or_else(|| {
-                // Default success with dummy ID
-                Ok(123)
-            })
+            self.create_field_group_result.clone().unwrap_or(Ok(123))
         }
 
         fn watch_fields(
@@ -1265,33 +1095,61 @@ mod tests {
             self.update_all_fields_result.clone().unwrap_or(Ok(())) // Default Ok
         }
 
-        // Simulate calling the callback
         fn get_latest_values(
             &self,
             _group_id: DcgmGpuGrpT,
             _field_group_id: DcgmFieldGrpT,
-            _callback: DcgmFieldValueEnumeration,
-            user_data: *mut c_void,
-        ) -> Result<(), String> {
-            // Return the pre-programmed result for the FFI call itself
-            match self.latest_values_result.clone() {
-                Some(Ok(())) | None => {
-                    // Default to Ok or if Ok(()) was programmed
-                    // Simulate the callback populating the user_data vector
-                    if !user_data.is_null() {
-                        let expected_output = self.collected_metrics_output.lock().unwrap();
-                        let metrics_vec: &mut Vec<DcgmReading> =
-                            unsafe { &mut *(user_data as *mut Vec<DcgmReading>) };
-                        metrics_vec.extend(expected_output.clone()); // Populate with mock data
-                    }
-                    Ok(())
-                }
-                Some(Err(e)) => Err(e), // Return programmed error
-            }
+        ) -> DcgmMetricsResult {
+            self.latest_values_result
+                .clone()
+                .unwrap_or_else(|| Ok(Vec::new()))
         }
     }
 
     // --- Test Cases ---
+
+    #[test]
+    fn callback_reads_batched_profile_values_and_skips_blanks() {
+        // Use the field tags and blank values from the DCGM 4 headers, independently
+        // of the Rust bindings. An omitted union member changes the array stride.
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(size_of::<DcgmFieldValueV1>(), 4120);
+        let field = |field_id, tag: u8, value| DcgmFieldValueV1 {
+            version: make_dcgm_version!(DcgmFieldValueV1, 1),
+            field_id,
+            field_type: tag.into(),
+            status: 0,
+            ts: 0,
+            value,
+        };
+        let double = |id, dbl| field(id, b'd', dcgmFieldValue_v1_value { dbl });
+        let integer = |id, n| field(id, b'i', dcgmFieldValue_v1_value { i64: n });
+        let mut fields = [
+            double(1002, 0.75),
+            integer(1009, 4096),
+            double(1003, 140_737_488_355_330.0),
+            integer(1012, 0x7fff_ffff_ffff_fff1),
+        ];
+        let mut readings: Vec<DcgmReading> = Vec::new();
+        // SAFETY: both buffers stay live and exclusive throughout the call.
+        let code = unsafe {
+            field_value_callback(
+                1,
+                7,
+                fields.as_mut_ptr(),
+                fields.len() as c_int,
+                (&raw mut readings).cast(),
+            )
+        };
+        assert_eq!(code, 0);
+        assert_eq!(
+            readings,
+            [
+                (7, NvidiaRate::SmActive, 0.75),
+                (7, NvidiaRate::PcieTx, 4096.0)
+            ]
+        );
+    }
 
     #[test]
     fn test_worker_collect_metrics_success() {
@@ -1302,8 +1160,7 @@ mod tests {
             (0, NvidiaRate::DramActive, 0.301),
         ];
         mock_lib.expect_update_all_fields(Ok(())); // Assume update_all_fields is called and succeeds
-        mock_lib.expect_get_latest_values(Ok(())); // Simulate get_latest_values succeeding
-        mock_lib.set_collected_metrics_output(expected_metrics.clone()); // Set what callback "produces"
+        mock_lib.expect_get_latest_values(Ok(expected_metrics.clone()));
 
         let (_tx, rx) = mpsc::channel(); // Mock receiver, won't be used directly here
         let worker = DcgmWorker::new(
@@ -1329,8 +1186,7 @@ mod tests {
         let mut mock_lib = MockDcgmLib::default();
         mock_lib.expect_update_all_fields(Ok(()));
         // Simulate get_latest_values returning DCGM_ST_NO_DATA (which wrapper turns into Ok)
-        mock_lib.expect_get_latest_values(Ok(()));
-        mock_lib.set_collected_metrics_output(vec![]); // Ensure callback produces nothing
+        mock_lib.expect_get_latest_values(Ok(vec![]));
 
         let (_tx, rx) = mpsc::channel();
         let worker = DcgmWorker::new(Box::new(mock_lib), DCGM_GROUP_ALL_GPUS, 123, rx);
@@ -1375,8 +1231,7 @@ mod tests {
         // Simulate update_all_fields failing
         mock_lib.expect_update_all_fields(Err(error_msg.clone()));
         // We likely wouldn't even call get_latest_values if update failed, but let's mock it anyway
-        mock_lib.expect_get_latest_values(Ok(()));
-        mock_lib.set_collected_metrics_output(vec![]);
+        mock_lib.expect_get_latest_values(Ok(vec![]));
 
         let (_tx, rx) = mpsc::channel();
         let worker = DcgmWorker::new(Box::new(mock_lib), DCGM_GROUP_ALL_GPUS, 123, rx);
