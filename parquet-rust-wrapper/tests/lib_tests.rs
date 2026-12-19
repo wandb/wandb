@@ -1,9 +1,9 @@
-use arrow::array::{Array, ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray, StructArray};
-use arrow::datatypes::{DataType, Field, Schema};
+use arrow_array::{Array, ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray, StructArray};
+use arrow_schema::{DataType, Field, Schema};
 use arrow_rs_wrapper::*;
 use parquet::arrow::ArrowWriter;
 use parquet::file::properties::WriterProperties;
-use std::ffi::CString;
+use std::ffi::{c_char, CString};
 use std::fs::File;
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -233,7 +233,7 @@ fn create_nested_column_parquet_file(path: &str) -> std::io::Result<()> {
         vec![
             Arc::new(nested),
             Arc::new(Int64Array::from(vec![7])),
-            Arc::new(arrow::array::Float64Array::from(vec![0.5])),
+            Arc::new(arrow_array::Float64Array::from(vec![0.5])),
         ],
     )
     .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
@@ -257,7 +257,7 @@ fn test_create_reader() {
     create_test_parquet_file(file_path.to_str().unwrap(), 100).unwrap();
 
     let path_cstring = CString::new(file_path.to_str().unwrap()).unwrap();
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(
             path_cstring.as_ptr(),
@@ -285,7 +285,7 @@ fn test_create_reader_with_columns() {
     let col2 = CString::new("value").unwrap();
     let col_ptrs = vec![col1.as_ptr(), col2.as_ptr()];
 
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(
             path_cstring.as_ptr(),
@@ -312,7 +312,7 @@ fn test_reader_scan_step_range_with_nested_columns() {
     let col1 = CString::new(STEP_COLUMN_NAME).unwrap();
     let col2 = CString::new("loss").unwrap();
     let col_ptrs = vec![col1.as_ptr(), col2.as_ptr()];
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(
             path_cstring.as_ptr(),
@@ -358,7 +358,7 @@ fn test_reader_scan_step_range() {
     create_test_parquet_file(file_path.to_str().unwrap(), 100).unwrap();
 
     let path_cstring = CString::new(file_path.to_str().unwrap()).unwrap();
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(
             path_cstring.as_ptr(),
@@ -411,7 +411,7 @@ fn test_reader_scan_step_range_with_columns_subset() {
     let col2 = CString::new("value").unwrap();
     let col_ptrs = vec![col1.as_ptr(), col2.as_ptr()];
 
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(
             path_cstring.as_ptr(),
@@ -473,7 +473,7 @@ fn test_reader_scan_step_range_sequential_calls() {
     create_test_parquet_file(file_path.to_str().unwrap(), 100).unwrap();
 
     let path_cstring = CString::new(file_path.to_str().unwrap()).unwrap();
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(path_cstring.as_ptr(), std::ptr::null(), 0, &mut out_error)
     };
@@ -512,7 +512,7 @@ fn test_reader_scan_step_range_backwards() {
     create_test_parquet_file(file_path.to_str().unwrap(), 100).unwrap();
 
     let path_cstring = CString::new(file_path.to_str().unwrap()).unwrap();
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(path_cstring.as_ptr(), std::ptr::null(), 0, &mut out_error)
     };
@@ -550,7 +550,7 @@ fn test_reader_scan_step_range_empty_result() {
     create_test_parquet_file(file_path.to_str().unwrap(), 100).unwrap();
 
     let path_cstring = CString::new(file_path.to_str().unwrap()).unwrap();
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(path_cstring.as_ptr(), std::ptr::null(), 0, &mut out_error)
     };
@@ -580,7 +580,7 @@ fn test_reader_scan_step_range_null_pointer() {
     assert!(!error.is_null());
 
     unsafe {
-        free_string(error as *mut libc::c_char);
+        free_string(error as *mut c_char);
     }
 }
 
@@ -589,10 +589,10 @@ fn test_reader_scan_step_range_http() {
     let temp_dir = TempDir::new().unwrap();
     let file_path = temp_dir.path().join("test.parquet");
     create_test_parquet_file(file_path.to_str().unwrap(), 100).unwrap();
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
 
     let url_cstring = CString::new(url.clone()).unwrap();
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(url_cstring.as_ptr(), std::ptr::null(), 0, &mut out_error)
     };
@@ -644,13 +644,13 @@ fn test_reader_scan_step_range_http_with_columns_subset() {
     let file_path = temp_dir.path().join("test.parquet");
     create_test_parquet_file(file_path.to_str().unwrap(), 100).unwrap();
 
-    let (url, _counter) = common::start_http_server(file_path.to_str().unwrap());
+    let url = common::mock_http_file(file_path.to_str().unwrap());
     let url_cstring = CString::new(url.clone()).unwrap();
     let col1 = CString::new(STEP_COLUMN_NAME).unwrap();
     let col2 = CString::new("value").unwrap();
     let col_ptrs = vec![col1.as_ptr(), col2.as_ptr()];
 
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(url_cstring.as_ptr(), col_ptrs.as_ptr(), 2, &mut out_error)
     };
@@ -743,7 +743,7 @@ fn test_reader_scan_with_int64_step_column() {
         .unwrap();
 
     let path_cstring = CString::new(file_path.to_str().unwrap()).unwrap();
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(path_cstring.as_ptr(), std::ptr::null(), 0, &mut out_error)
     };
@@ -783,7 +783,7 @@ fn test_reader_scan_with_float64_step_column() {
         .unwrap();
 
     let path_cstring = CString::new(file_path.to_str().unwrap()).unwrap();
-    let mut out_error: *mut libc::c_char = std::ptr::null_mut();
+    let mut out_error: *mut c_char = std::ptr::null_mut();
     let reader_ptr = unsafe {
         create_reader(path_cstring.as_ptr(), std::ptr::null(), 0, &mut out_error)
     };
