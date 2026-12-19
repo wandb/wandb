@@ -13,9 +13,8 @@ import (
 // makeTCPListener starts listening on a localhost socket.
 //
 // Any local user can connect to a localhost socket, so every connection
-// must begin with the secret stored in portInfo. The secret is only written
-// to the port file, which other users must not be able to read: the file is
-// created with mode 0600, in a directory the client made private.
+// must begin with the secret stored in portInfo. The secret travels over an inherited
+// socket or in a file created with mode 0600 in a private directory.
 func makeTCPListener(portInfo *PortInfo) (net.Listener, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

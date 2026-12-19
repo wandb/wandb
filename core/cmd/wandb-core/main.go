@@ -76,6 +76,8 @@ func serviceMain() int {
 	portFilename := flag.String("port-filename", "port_file.txt",
 		"Specifies the filename where the server will write the port number it uses to"+
 			" communicate with clients.")
+	portFD := flag.Uint("port-fd", 0,
+		"Write connection information to this inherited descriptor instead of a port file.")
 	pid := flag.Int("pid", 0,
 		"Specifies the process ID (PID) of the external process that spins up this service.")
 	detached := flag.Bool(
@@ -125,6 +127,11 @@ func serviceMain() int {
 
 	if *idleTimeout < 0 {
 		fmt.Fprintln(os.Stderr, "Error: --idle-timeout must be >= 0")
+		return exitCodeErrorArgs
+	}
+
+	if *portFD != 0 && *portFD < 3 {
+		fmt.Fprintln(os.Stderr, "Error: --port-fd must not be a standard stream")
 		return exitCodeErrorArgs
 	}
 
@@ -182,6 +189,7 @@ func serviceMain() int {
 			LoggerPath:          loggerPath,
 			LogLevel:            slog.Level(*logLevel),
 			ParentPID:           *pid,
+			PortFD:              uintptr(*portFD),
 			Detached:            *detached,
 			IdleTimeout:         *idleTimeout,
 		},

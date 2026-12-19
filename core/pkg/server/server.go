@@ -66,6 +66,9 @@ type Server struct {
 	// The server exits if the parent process is gone.
 	parentPID int
 
+	// If nonzero, publish connection details to this inherited descriptor.
+	portFD uintptr
+
 	// detached is whether the server should ignore parent process lifetime.
 	detached bool
 
@@ -134,6 +137,7 @@ type ServerParams struct {
 	LoggerPath          string
 	LogLevel            slog.Level
 	ParentPID           int
+	PortFD              uintptr
 	Detached            bool
 	IdleTimeout         time.Duration
 }
@@ -151,6 +155,7 @@ func NewServer(params ServerParams) *Server {
 		symonResourceManager: monitor.NewSymonResourceManager(params.EnableDCGMProfiling),
 		connectionsWG:        sync.WaitGroup{},
 		parentPID:            params.ParentPID,
+		portFD:               params.PortFD,
 		detached:             params.Detached,
 		idleTimeout:          params.IdleTimeout,
 		commit:               params.Commit,
@@ -199,7 +204,11 @@ func (s *Server) Serve(portFile string) error {
 	}
 	defer closeListeners()
 
-	if err := portInfo.WriteToFile(portFile); err != nil {
+	if s.portFD != 0 {
+		if err := portInfo.WriteToFD(s.portFD); err != nil {
+			return err
+		}
+	} else if err := portInfo.WriteToFile(portFile); err != nil {
 		return err
 	}
 
