@@ -44,7 +44,9 @@ def build_wandb_core(
     # envoyproxy/go-control-plane package.
     #
     # The `grpcnotrace` build tag keeps golang.org/x/net/trace out of gRPC.
-    build_tags = ["-tags", "disable_grpc_modules grpcnotrace"]
+    # Azure Blob Storage pulls in Arrow. Use Go's existing JSON encoder
+    # there instead of linking a second one (github.com/goccy/go-json).
+    build_tags = ["-tags", "disable_grpc_modules grpcnotrace arrow_json_stdlib"]
     coverage_flags = ["-cover"] if with_code_coverage else []
     race_detect_flags = ["-race"] if with_race_detection else []
     output_flags = ["-o", str(".." / output_path)]
