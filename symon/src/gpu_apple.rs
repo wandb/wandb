@@ -26,7 +26,6 @@ SOFTWARE.
 use crate::gpu_apple_sources::{
     IOHIDSensors, IOReport, SMC, SocInfo, cfio_get_residencies, cfio_watts, libc_ram, libc_swap,
 };
-use crate::metrics::MetricValue;
 use crate::wandb_internal::{
     AcceleratorMetrics, AcceleratorType, AppleHostMetrics, AppleInfo, CpuMetrics,
     EnvironmentRecord, HostMetrics, SwapMetrics, SystemMetricsSample,
@@ -34,7 +33,6 @@ use crate::wandb_internal::{
 use core_foundation::dictionary::CFDictionaryRef;
 use log::warn;
 use serde::Serialize;
-use std::collections::HashMap;
 
 type WithError<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -185,7 +183,7 @@ pub struct Sampler {
 }
 
 impl Sampler {
-    pub fn new() -> WithError<Self> {
+    fn new(soc: SocInfo) -> WithError<Self> {
         let channels = vec![
             ("Energy Model", None), // cpu/gpu/ane power
             // ("CPU Stats", Some(CPU_FREQ_DICE_SUBG)), // cpu freq by cluster
@@ -193,18 +191,22 @@ impl Sampler {
             ("GPU Stats", Some(GPU_FREQ_DICE_SUBG)), // gpu freq
         ];
 
-        let soc = SocInfo::new()?;
-        let ior = IOReport::new(channels)?;
-        let hid = IOHIDSensors::new()?;
-        let (smc, smc_cpu_keys, smc_gpu_keys) = init_smc()?;
-
-        Ok(Sampler {
-            soc,
-            ior,
-            hid,
-            smc,
-            smc_cpu_keys,
-            smc_gpu_keys,
+        // Sensor discovery makes a synchronous SMC request for every key.
+        // The independent IOReport subscription can start at the same time.
+        std::thread::scope(|scope| {
+            let sensors = scope.spawn(|| init_smc().map_err(|e| e.to_string()));
+            let ior = IOReport::new(channels)?;
+            let hid = IOHIDSensors::new()?;
+            let (smc, smc_cpu_keys, smc_gpu_keys) =
+                sensors.join().map_err(|_| "SMC discovery panicked")??;
+            Ok(Self {
+                soc,
+                ior,
+                hid,
+                smc,
+                smc_cpu_keys,
+                smc_gpu_keys,
+            })
         })
     }
 
@@ -356,11 +358,6 @@ impl Sampler {
 
         Ok(rs)
     }
-
-    /// Getter for the `soc` field
-    pub fn get_soc_info(&self) -> &SocInfo {
-        &self.soc
-    }
 }
 
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -381,7 +378,6 @@ impl std::error::Error for SamplerError {}
 /// Commands that can be sent to the sampler thread via the command channel.
 enum SamplerCommand {
     GetMetrics(oneshot::Sender<Result<Metrics, SamplerError>>),
-    GetSockInfo(oneshot::Sender<SocInfo>),
     Shutdown,
 }
 
@@ -392,17 +388,22 @@ enum SamplerCommand {
 /// the main thread needs to periodically query the sampler for metrics.
 pub struct ThreadSafeSampler {
     command_sender: Sender<SamplerCommand>,
+    soc: SocInfo,
 }
 
 impl ThreadSafeSampler {
     pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        // Metadata only needs the SoC description and memory totals. Keep them
+        // independent of IOReport setup and the slow search for SMC sensors.
+        let soc = std::panic::catch_unwind(SocInfo::new)
+            .map_err(|_| "panic reading Apple SoC information")??;
         let (command_sender, command_receiver) = channel();
-
-        std::thread::spawn(move || {
-            sampler_thread(command_receiver);
-        });
-
-        Ok(Self { command_sender })
+        let sampler_soc = soc.clone();
+        std::thread::spawn(move || sampler_thread(command_receiver, sampler_soc));
+        Ok(Self {
+            command_sender,
+            soc,
+        })
     }
 
     /// Get the latest metrics from the sampler.
@@ -418,67 +419,6 @@ impl ThreadSafeSampler {
             .await
             .map_err(|e| Box::new(SamplerError(e.to_string())) as Box<dyn std::error::Error>)?
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)
-    }
-
-    /// Get the soc info from the sampler.
-    ///
-    /// Works by sending a command to the sampler thread and waiting for the response.
-    pub async fn get_soc_info(&self) -> Result<SocInfo, Box<dyn std::error::Error>> {
-        let (response_sender, response_receiver) = oneshot::channel();
-        self.command_sender
-            .send(SamplerCommand::GetSockInfo(response_sender))
-            .map_err(|e| Box::new(SamplerError(e.to_string())) as Box<dyn std::error::Error>)?;
-
-        response_receiver
-            .await
-            .map_err(|e| Box::new(SamplerError(e.to_string())) as Box<dyn std::error::Error>)
-    }
-
-    /// The static facts of a sample, under `_` keys for the metadata.
-    pub fn metadata_metrics(
-        &self,
-        metrics: Metrics,
-        soc_info: SocInfo,
-    ) -> Vec<(String, MetricValue)> {
-        let mut result = Vec::new();
-
-        // Static metadata.
-        result.push((
-            "_apple.mac_model".to_string(),
-            MetricValue::String(soc_info.mac_model),
-        ));
-        result.push((
-            "_apple.chip_name".to_string(),
-            MetricValue::String(soc_info.chip_name),
-        ));
-        result.push((
-            "_apple.ecpu_cores".to_string(),
-            MetricValue::Int(soc_info.ecpu_cores as i64),
-        ));
-        result.push((
-            "_apple.pcpu_cores".to_string(),
-            MetricValue::Int(soc_info.pcpu_cores as i64),
-        ));
-        result.push((
-            "_apple.gpu_cores".to_string(),
-            MetricValue::Int(soc_info.gpu_cores as i64),
-        ));
-        result.push((
-            "_apple.memory_gb".to_string(),
-            MetricValue::Int(soc_info.memory_gb as i64),
-        ));
-
-        result.push((
-            "_swap.total".to_string(),
-            MetricValue::Int(metrics.memory.swap_total as i64),
-        ));
-
-        result.push((
-            "_ram.total".to_string(),
-            MetricValue::Int(metrics.memory.ram_total as i64),
-        ));
-
-        result
     }
 
     /// The readings of a sample as typed record fields. A reading that is not
@@ -535,48 +475,18 @@ impl ThreadSafeSampler {
         }
     }
 
-    pub fn get_metadata(&self, samples: &HashMap<String, &MetricValue>) -> EnvironmentRecord {
-        let mut gpu_apple = AppleInfo {
-            ..Default::default()
-        };
-        if let Some(&MetricValue::String(s)) = samples.get("_apple.chip_name") {
-            gpu_apple.name = s.clone();
-        }
-        if let Some(&MetricValue::String(s)) = samples.get("_apple.mac_model") {
-            gpu_apple.mac_model = s.clone();
-        }
-        if let Some(&value) = samples.get("_apple.ecpu_cores") {
-            if let MetricValue::Int(ecpu_cores) = value {
-                gpu_apple.ecpu_cores = *ecpu_cores as u32;
-            }
-        }
-        if let Some(&value) = samples.get("_apple.pcpu_cores") {
-            if let MetricValue::Int(pcpu_cores) = value {
-                gpu_apple.pcpu_cores = *pcpu_cores as u32;
-            }
-        }
-        if let Some(&value) = samples.get("_apple.gpu_cores") {
-            if let MetricValue::Int(gpu_cores) = value {
-                gpu_apple.gpu_cores = *gpu_cores as u32;
-            }
-        }
-        if let Some(&value) = samples.get("_apple.memory_gb") {
-            if let MetricValue::Int(memory_gb) = value {
-                gpu_apple.memory_gb = *memory_gb as u32;
-            }
-        }
-        if let Some(&value) = samples.get("_swap.total") {
-            if let MetricValue::Int(swap_total) = value {
-                gpu_apple.swap_total_bytes = *swap_total as u64;
-            }
-        }
-        if let Some(&value) = samples.get("_ram.total") {
-            if let MetricValue::Int(ram_total) = value {
-                gpu_apple.ram_total_bytes = *ram_total as u64;
-            }
-        }
+    pub fn get_metadata(&self) -> EnvironmentRecord {
         EnvironmentRecord {
-            apple: Some(gpu_apple),
+            apple: Some(AppleInfo {
+                name: self.soc.chip_name.clone(),
+                mac_model: self.soc.mac_model.clone(),
+                ecpu_cores: self.soc.ecpu_cores.into(),
+                pcpu_cores: self.soc.pcpu_cores.into(),
+                gpu_cores: self.soc.gpu_cores.into(),
+                memory_gb: self.soc.memory_gb.into(),
+                swap_total_bytes: libc_swap().unwrap_or_default().1,
+                ram_total_bytes: libc_ram().unwrap_or_default().1,
+            }),
             ..Default::default()
         }
     }
@@ -588,11 +498,11 @@ impl Drop for ThreadSafeSampler {
     }
 }
 
-fn sampler_thread(receiver: Receiver<SamplerCommand>) {
+fn sampler_thread(receiver: Receiver<SamplerCommand>, soc: SocInfo) {
     // Catch panics during construction. Without this, a panic here kills the
     // thread before it ever serves a request, so every `get_metrics()` call sees
     // "channel closed" with no indication of the real cause.
-    let mut sampler = match std::panic::catch_unwind(Sampler::new) {
+    let mut sampler = match std::panic::catch_unwind(|| Sampler::new(soc)) {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => {
             warn!("Failed to create Sampler: {}", e);
@@ -615,10 +525,6 @@ fn sampler_thread(receiver: Receiver<SamplerCommand>) {
                     Ok(result) => result.map_err(|e| SamplerError(e.to_string())),
                     Err(_) => Err(SamplerError("panic while sampling Apple metrics".into())),
                 };
-                let _ = response.send(result);
-            }
-            SamplerCommand::GetSockInfo(response) => {
-                let result = sampler.get_soc_info().clone();
                 let _ = response.send(result);
             }
             SamplerCommand::Shutdown => break,
