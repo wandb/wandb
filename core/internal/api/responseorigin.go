@@ -28,6 +28,51 @@ func HasServerHeader(resp *http.Response) bool {
 	return resp != nil && resp.Header.Get(ServerHeader) == ServerHeaderValue
 }
 
+// Values of the "response_origin" attribute logged for a failed response.
+const (
+	// responseOriginServer means ServerHeader is ServerHeaderValue, so the
+	// W&B server sent the response.
+	responseOriginServer = ServerHeaderValue
+
+	// responseOriginMissing means the response has no ServerHeader.
+	responseOriginMissing = "missing"
+
+	// responseOriginUnexpected means ServerHeader has another value, such
+	// as one a proxy set.
+	responseOriginUnexpected = "unexpected"
+)
+
+// maxLoggedServerHeaderBytes bounds how much of an unexpected ServerHeader
+// value is logged.
+const maxLoggedServerHeaderBytes = 64
+
+// responseOriginLogAttrs returns log attributes that say whether the W&B
+// server sent a failed response, from its ServerHeader.
+//
+// An unexpected value is logged too, up to maxLoggedServerHeaderBytes. No
+// other response header is logged, since headers can carry credentials.
+func responseOriginLogAttrs(resp *http.Response) []any {
+	values, present := resp.Header[http.CanonicalHeaderKey(ServerHeader)]
+	switch {
+	case !present:
+		return []any{"response_origin", responseOriginMissing}
+	case HasServerHeader(resp):
+		return []any{"response_origin", responseOriginServer}
+	}
+
+	value := ""
+	if len(values) > 0 {
+		value = values[0]
+	}
+	if len(value) > maxLoggedServerHeaderBytes {
+		value = value[:maxLoggedServerHeaderBytes] + "..."
+	}
+	return []any{
+		"response_origin", responseOriginUnexpected,
+		"server_header", value,
+	}
+}
+
 type responseObserverKey struct{}
 
 // WithResponseObserver returns a context in which RetryableClient.Do passes
