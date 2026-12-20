@@ -1,7 +1,9 @@
 package stream
 
 import (
+	"errors"
 	"fmt"
+	"io"
 
 	"github.com/google/wire"
 
@@ -103,8 +105,6 @@ func (fc *FlowControl) loopFlushBuffer() {
 
 // readSavedChunk forwards data from the transaction log.
 //
-// Returns an error and skips the chunk if storeBroken is true.
-//
 // On any error, the rest of the chunk is skipped. This way, we still do
 // a best-effort job of processing the user's run, and later they can hopefully
 // sync.
@@ -123,6 +123,14 @@ func (fc *FlowControl) readSavedChunk(
 
 	for idx := int64(0); idx < chunk.Count; idx++ {
 		record, err := fc.reader.Read()
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			// The reader may have seen a shorter file even after the flush.
+			// Reload the block once, starting at the first unread record.
+			if err := fc.reader.ResetLastRead(); err != nil {
+				return fmt.Errorf("flowcontrol: failed to reset reader: %w", err)
+			}
+			record, err = fc.reader.Read()
+		}
 
 		switch {
 		case err != nil:
