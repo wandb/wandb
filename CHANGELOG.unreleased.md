@@ -17,3 +17,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Added
 
 - `Run.log_event()` records structured events for chart overlays (experimental; requires a W&B server that accepts run events) (@kr-igor in https://github.com/wandb/wandb/pull/13396)
+
+### Fixed
+
+- Live runs no longer skip buffered data when a temporary short read of the `.wandb` file succeeds on retry. (@dmitryduev in https://github.com/wandb/wandb/pull/13752)

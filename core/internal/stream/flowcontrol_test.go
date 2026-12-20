@@ -3,9 +3,11 @@ package stream_test
 import (
 	"bytes"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/wandb/wandb/core/internal/observabilitytest"
@@ -116,6 +118,42 @@ func TestDiscardsAndRereadsWork(t *testing.T) {
 		assert.Equal(t, expectedWork2to5, work,
 			"unexpected output at index %d", idx)
 	}
+}
+
+func TestFlowControlRetriesFromFirstUnreadRecord(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Give the reader a stale view of the file with only the first record.
+		r, visible := transactionlogtest.ReaderWriter(t)
+		defer visible.Close()
+		require.NoError(t, visible.Write(&spb.Record{Num: 1}))
+		require.NoError(t, visible.Flush())
+
+		w, _ := transactionlogtest.NewWriter(t, &transactionlogtest.WriterOptions{})
+		x := setup(t, r, w, stream.FlowControlParams{Limit: 10})
+		x.MockRecordParser.EXPECT().Parse(gomock.Any()).
+			DoAndReturn(runwork.WorkFromRecord).AnyTimes()
+
+		// Block output on local work so both saved records form one chunk.
+		x.Input <- runwork.NoRequest(runwork.WorkFromRecord(&spb.Record{
+			Control: &spb.Control{Local: true},
+		}))
+		x.Input <- runwork.NoRequest(runwork.WorkFromRecord(&spb.Record{}))
+		x.Input <- runwork.NoRequest(runwork.WorkFromRecord(&spb.Record{}))
+		close(x.Input)
+		synctest.Wait()
+		<-x.Output
+
+		// The reader has buffered the first record. A fresh read can see both.
+		synctest.Wait()
+		require.NoError(t, visible.Write(&spb.Record{Num: 2}))
+		require.NoError(t, visible.Flush())
+
+		var numbers []int64
+		for work := range x.Output {
+			numbers = append(numbers, work.ToRecord().Num)
+		}
+		assert.Equal(t, []int64{1, 2}, numbers)
+	})
 }
 
 func TestStopsDiscardingOnStoreError(t *testing.T) {
