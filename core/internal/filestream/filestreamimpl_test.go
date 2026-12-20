@@ -534,8 +534,8 @@ func TestDowngradeToJSONL_QueuedRows(t *testing.T) {
 		HistoryChunk: startOffset,
 	})
 
-	// First batch enters send() and blocks until we queue sealed,
-	// open, and channel rows behind it.
+	// Block row 0 in send() so later typed rows queue in TransmitChan,
+	// CollectLoop's buffer, and the input channel before downgrade.
 	fs.StreamUpdate(historyUpdate(0, "private-metric-key", strings.Repeat("a", 80)))
 	<-firstProtoSeen
 	for i := int64(1); i < 6; i++ {
