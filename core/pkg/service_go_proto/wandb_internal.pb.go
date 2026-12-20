@@ -191,6 +191,9 @@ const (
 	ServerFeature_FILESTREAM_PROTO_V1 ServerFeature = 45
 	// Indicates that the server accepts run events over filestream.
 	ServerFeature_RUN_EVENTS ServerFeature = 46
+	// Indicates that the server supports signing new part URLs for a multipart
+	// artifact file upload that is in progress.
+	ServerFeature_ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH ServerFeature = 47
 )
 
 // Enum value maps for ServerFeature.
@@ -242,6 +245,7 @@ var (
 		44: "RESPONSE_ORIGIN_HEADER",
 		45: "FILESTREAM_PROTO_V1",
 		46: "RUN_EVENTS",
+		47: "ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH",
 	}
 	ServerFeature_value = map[string]int32{
 		"SERVER_FEATURE_UNSPECIFIED":                           0,
@@ -290,6 +294,7 @@ var (
 		"RESPONSE_ORIGIN_HEADER":                               44,
 		"FILESTREAM_PROTO_V1":                                  45,
 		"RUN_EVENTS":                                           46,
+		"ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH":                47,
 	}
 )
 
@@ -13415,7 +13420,7 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x10EVENT_LEVEL_INFO\x10\x02\x12\x14\n" +
 	"\x10EVENT_LEVEL_WARN\x10\x03\x12\x15\n" +
 	"\x11EVENT_LEVEL_ERROR\x10\x04\x12\x15\n" +
-	"\x11EVENT_LEVEL_FATAL\x10\x05*\xc9\f\n" +
+	"\x11EVENT_LEVEL_FATAL\x10\x05*\xf4\f\n" +
 	"\rServerFeature\x12\x1e\n" +
 	"\x1aSERVER_FEATURE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fLARGE_FILENAMES\x10\x11\x12\x11\n" +
@@ -13465,7 +13470,8 @@ const file_wandb_proto_wandb_internal_proto_rawDesc = "" +
 	"\x16RESPONSE_ORIGIN_HEADER\x10,\x12\x17\n" +
 	"\x13FILESTREAM_PROTO_V1\x10-\x12\x0e\n" +
 	"\n" +
-	"RUN_EVENTS\x10.\"\x04\b\b\x10\bB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
+	"RUN_EVENTS\x10.\x12)\n" +
+	"%ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH\x10/\"\x04\b\b\x10\bB\x1bZ\x19core/pkg/service_go_protob\x06proto3"
 
 var (
 	file_wandb_proto_wandb_internal_proto_rawDescOnce sync.Once

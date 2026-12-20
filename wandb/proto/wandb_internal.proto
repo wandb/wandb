@@ -1840,4 +1840,8 @@ enum ServerFeature {
 
   // Indicates that the server accepts run events over filestream.
   RUN_EVENTS = 46;
+
+  // Indicates that the server supports signing new part URLs for a multipart
+  // artifact file upload that is in progress.
+  ARTIFACT_MULTIPART_UPLOAD_URL_REFRESH = 47;
 }
