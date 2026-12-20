@@ -197,6 +197,19 @@ def test_fk_from_pk_local_draft():
     )
 
 
+@pytest.mark.parametrize("data", [[[3]], np.array([[3]])])
+def test_add_column_does_not_modify_shared_columns(data):
+    columns = ["score"]
+    train = wandb.Table(columns=columns, data=data)
+    validation = wandb.Table(columns=columns, data=[[5]])
+
+    train.add_column("rank", [1])
+
+    assert train.columns == ["score", "rank"]
+    assert columns == ["score"]
+    assert validation.get_dataframe().to_dict("list") == {"score": [5]}
+
+
 def test_loading_from_json_with_mixed_types():
     """Test loading a Table from json instantiates the correct types.
 
