@@ -116,7 +116,6 @@ func encodeRequestHop(
 	tb.Helper()
 	switch segment {
 	case filestreamstats.SegmentRequestMarshal:
-		fs := fileStream{typedHistoryEnabled: typed}
 		requests := make([]*FileStreamRequestJSON, 0)
 		drainHistory(
 			tb,
@@ -127,7 +126,7 @@ func encodeRequestHop(
 		)
 		return func() {
 			for _, request := range requests {
-				if _, _, err := fs.marshalRequest(request); err != nil {
+				if _, _, err := marshalRequest(request, typed); err != nil {
 					tb.Fatal("could not marshal filestream request")
 				}
 			}

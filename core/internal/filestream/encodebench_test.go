@@ -110,10 +110,9 @@ func encodeHistory(
 	consume func([]byte),
 ) int {
 	tb.Helper()
-	fs := fileStream{typedHistoryEnabled: typed}
 	var bytes int
 	drainHistory(tb, records, typed, requestBytes, func(request *FileStreamRequestJSON) {
-		body, _, err := fs.marshalRequest(request)
+		body, _, err := marshalRequest(request, typed)
 		if err != nil {
 			tb.Fatal("could not marshal filestream request")
 		}
@@ -132,7 +131,7 @@ func drainHistory(
 	buffer := &FileStreamRequest{}
 	ctx := UpdateContext{
 		Settings: settings.New(), typedHistory: typed,
-		MakeRequest: func(next *FileStreamRequest) { state.merge(buffer, next) },
+		MakeRequest: func(next *FileStreamRequest) { buffer.Merge(next) },
 	}
 
 	sampler := runhistory.NewRunHistorySampler()
