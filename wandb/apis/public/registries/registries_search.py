@@ -25,6 +25,7 @@ from ._utils import (
     BASIC_REGISTRIES_FILTER_ALIASES,
     BASIC_VERSIONS_FILTER_ALIASES,
     advanced_search_enabled,
+    artifact_from_membership,
     prefix_registry_name,
     registry_filter_for,
 )
@@ -627,25 +628,7 @@ class Versions(RelayPaginator["ArtifactMembershipFragment", "Artifact"]):
             raise ValueError("Unexpected response data") from e
 
     def _convert(self, node: ArtifactMembershipFragment) -> Artifact | None:
-        from wandb.sdk.artifacts._validators import FullArtifactPath
-        from wandb.sdk.artifacts.artifact import Artifact
-
-        if not (
-            (collection := node.artifact_collection)
-            and (project := collection.project)
-            and node.artifact
-            and (version_idx := node.version_index) is not None
-        ):
-            return None
-        return Artifact._from_membership(
-            membership=node,
-            target=FullArtifactPath(
-                prefix=project.entity.name,
-                project=project.name,
-                name=f"{collection.name}:v{version_idx}",
-            ),
-            service_api=self._service_api,
-        )
+        return artifact_from_membership(node, self._service_api)
 
 
 _T = TypeVar("_T")

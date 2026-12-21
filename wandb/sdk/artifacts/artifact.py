@@ -365,11 +365,16 @@ class Artifact:
 
     @classmethod
     def _from_id(cls, artifact_id: str, service_api: ServiceApi) -> Artifact | None:
+        cached_artifact = artifact_instance_cache.get(artifact_id)
+        if cached_artifact is not None and cached_artifact._service_api is service_api:
+            return cached_artifact
+        return cls._fetch_by_id(artifact_id, service_api)
+
+    @classmethod
+    def _fetch_by_id(cls, artifact_id: str, service_api: ServiceApi) -> Artifact | None:
+        """Fetch the source version with this client, bypassing the ID cache."""
         from ._generated import ARTIFACT_BY_ID_GQL, ArtifactByID
         from ._validators import FullArtifactPath
-
-        if cached_artifact := artifact_instance_cache.get(artifact_id):
-            return cached_artifact
 
         result = service_api.execute_graphql(
             ARTIFACT_BY_ID_GQL,
@@ -1934,25 +1939,23 @@ class Artifact:
         if name is not None:
             name = LogicalPath(name)
 
-        # This is a bit of a hack, we want to check if the uri is a of the type
-        # ArtifactManifestEntry. If so, then recover the reference URL.
         if isinstance(uri, ArtifactManifestEntry):
-            uri_str = uri.ref_url()
-        elif isinstance(uri, str):
-            uri_str = uri
-        url = urlparse(str(uri_str))
-        if not url.scheme:
-            raise ValueError(
-                "References must be URIs. To reference a local file, use file://"
-            )
+            from .storage_handlers.wb_artifact_handler import WBArtifactHandler
 
-        manifest_entries = self.manifest.storage_policy.store_reference(
-            self,
-            URIStr(uri_str),
-            name=name,
-            checksum=checksum,
-            max_objects=max_objects,
-        )
+            # A URL alone loses the source artifact's authenticated client.
+            manifest_entries = [WBArtifactHandler.store_entry(uri, name)]
+        else:
+            if not urlparse(uri).scheme:
+                raise ValueError(
+                    "References must be URIs. To reference a local file, use file://"
+                )
+            manifest_entries = self.manifest.storage_policy.store_reference(
+                self,
+                URIStr(uri),
+                name=name,
+                checksum=checksum,
+                max_objects=max_objects,
+            )
         for entry in manifest_entries:
             self.manifest.add_entry(entry)
 
