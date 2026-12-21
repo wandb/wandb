@@ -285,6 +285,7 @@ func (f *SenderFactory) NewWithFileStream(
 			GraphqlClient:      f.GraphqlClient,
 			Logger:             f.Logger,
 			Operations:         f.Operations,
+			Printer:            f.Printer,
 			RunfilesUploader:   runfilesUploader,
 			Settings:           f.Settings,
 		})

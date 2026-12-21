@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"sync"
+	"time"
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/google/uuid"
@@ -46,6 +47,10 @@ const (
 	rowBatchSuffix = `]}`
 
 	idempotencyKeyVersion = "v3"
+
+	// createTimeout bounds creating a table for a request, retries
+	// included, since run.log() waits for the response.
+	createTimeout = 5 * time.Minute
 )
 
 type Uploader struct {
@@ -53,6 +58,7 @@ type Uploader struct {
 	graphqlClient graphql.Client
 	logger        *observability.CoreLogger
 	operations    *wboperation.WandbOperations
+	printer       *observability.Printer
 	runfiles      runfiles.Uploader
 
 	// wg tracks the uploads that HandleRequest started.
@@ -74,6 +80,7 @@ type UploaderParams struct {
 	GraphqlClient      graphql.Client
 	Logger             *observability.CoreLogger
 	Operations         *wboperation.WandbOperations
+	Printer            *observability.Printer
 	RunfilesUploader   runfiles.Uploader
 	Settings           *settings.Settings
 }
@@ -84,6 +91,7 @@ func NewUploader(params UploaderParams) *Uploader {
 		graphqlClient: params.GraphqlClient,
 		logger:        params.Logger,
 		operations:    params.Operations,
+		printer:       params.Printer,
 		runfiles:      params.RunfilesUploader,
 		evalTables: sync.OnceValues(func() (*ces.EvalTableService, error) {
 			return NewEvalTableService(
@@ -120,7 +128,7 @@ type EncodedTable struct {
 	cesRows [][]byte
 
 	// cesRowsPath is the CES rows file: a temporary file of the CES JSON of
-	// the table's W&B rows file, if it has one, so that Upload neither holds
+	// the table's W&B rows file, if it has one, so that uploading neither holds
 	// those rows' JSON in memory nor encodes them again.
 	cesRowsPath string
 }
@@ -151,7 +159,7 @@ func (t *EncodedTable) Close() error {
 // Encode validates an EvalTable of the run at runPath, encodes its rows,
 // and picks the ID of its first version.
 //
-// It encodes every row, so that an invalid table fails before Upload
+// It encodes every row, so that an invalid table fails before Create
 // writes anything to CES. The caller must Close the returned table.
 //
 // Errors in the table satisfy IsUsageError. Cancelling ctx stops reading a
@@ -361,12 +369,13 @@ func encodeScorers(
 	return params, nil
 }
 
-// Upload creates an EvalTable in CES, adds its columns and rows,
-// and cuts a version.
-func (u *Uploader) Upload(
+// Create creates an EvalTable in CES and adds its columns.
+//
+// Call Finish on the result to add the table's rows and cut its version.
+func (u *Uploader) Create(
 	ctx context.Context,
 	table *EncodedTable,
-) (*spb.UploadEvalTableResponse, error) {
+) (*CreatedTable, error) {
 	evalTables, err := u.evalTables()
 	if err != nil {
 		return nil, err
@@ -377,103 +386,120 @@ func (u *Uploader) Upload(
 		return nil, err
 	}
 
-	upload := &tableUpload{
+	created := &CreatedTable{
+		logger:     u.logger,
 		evalTables: evalTables,
 		scopeID:    scopeID,
 		keys:       newIdempotencyKeys(table.evaluationVersionID),
+		table:      table,
 	}
+	if err := created.create(ctx); err != nil {
+		return nil, err
+	}
+	return created, nil
+}
 
-	created, err := upload.create(ctx, table)
-	if err != nil {
-		return nil, err
-	}
-	if err := upload.addRows(ctx, table, u.newProgress(ctx)); err != nil {
-		return nil, err
-	}
-	version, err := upload.cutVersion(ctx, table)
-	if err != nil {
-		return nil, err
-	}
+// CreatedTable is an EvalTable created in CES with its columns, whose
+// rows and version Finish adds.
+type CreatedTable struct {
+	// evaluationID and datasetID are the IDs that CES gave the table.
+	evaluationID string
+	datasetID    string
 
+	logger     *observability.CoreLogger
+	evalTables *ces.EvalTableService
+	scopeID    string
+	keys       idempotencyKeys
+	table      *EncodedTable
+}
+
+// Finish adds the table's rows in batches and cuts its version.
+//
+// It reports progress to the operation in ctx, if any.
+func (c *CreatedTable) Finish(ctx context.Context) error {
+	progress := c.newProgress(ctx)
+	progress.SetUnitsOfTotal(0, c.table.nrows, "rows")
+
+	if err := c.addRows(ctx, progress); err != nil {
+		return err
+	}
+	return c.cutVersion(ctx)
+}
+
+// response returns the response to the request that created the table.
+func (c *CreatedTable) response() *spb.UploadEvalTableResponse {
 	return &spb.UploadEvalTableResponse{
-		EvaluationVersionId: version.EvaluationVersionID,
-		DatasetId:           created.DatasetID,
-		DatasetVersionId:    version.DatasetVersionID,
-	}, nil
+		EvaluationVersionId: c.table.evaluationVersionID,
+		DatasetId:           c.datasetID,
+	}
+}
+
+// close removes the table's CES rows file, if it has one.
+func (c *CreatedTable) close() {
+	if err := c.table.Close(); err != nil {
+		c.logger.CaptureError("evaltables", err)
+	}
 }
 
 // newProgress returns the progress of the upload's operation, or nil if
 // it can't, in which case the upload reports no progress.
-func (u *Uploader) newProgress(ctx context.Context) *wboperation.WandbProgress {
+func (c *CreatedTable) newProgress(ctx context.Context) *wboperation.WandbProgress {
 	progress, err := wboperation.Get(ctx).NewProgress()
 	if err != nil {
-		u.logger.Error("evaltables: no upload progress", "error", err)
+		c.logger.Error("evaltables: no upload progress", "error", err)
 	}
 	return progress
 }
 
-// tableUpload makes the CES requests of one Upload.
-type tableUpload struct {
-	evalTables *ces.EvalTableService
-	scopeID    string
-	keys       idempotencyKeys
-
-	// evaluationID is the created EvalTable's ID, set by create.
-	evaluationID string
-}
-
 // create creates the EvalTable in CES and adds its columns.
-func (t *tableUpload) create(
-	ctx context.Context,
-	table *EncodedTable,
-) (*ces.EvalTableNewResponse, error) {
-	created, err := t.evalTables.New(
+func (c *CreatedTable) create(ctx context.Context) error {
+	created, err := c.evalTables.New(
 		ctx,
 		ces.EvalTableNewParams{
-			ScopeID:             ces.F(t.scopeID),
-			Name:                ces.F(table.name),
-			EvaluationVersionID: ces.F(table.evaluationVersionID),
+			ScopeID:             ces.F(c.scopeID),
+			Name:                ces.F(c.table.name),
+			EvaluationVersionID: ces.F(c.table.evaluationVersionID),
 		},
-		t.keys.option("create"),
+		c.keys.option("create"),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("evaltables: failed to create EvalTable: %v", err)
+		return fmt.Errorf("evaltables: failed to create EvalTable: %v", err)
 	}
-	t.evaluationID = created.EvaluationID
+	c.evaluationID = created.EvaluationID
+	c.datasetID = created.DatasetID
 
-	columns := table.columns
-	columns.ScopeID = ces.F(t.scopeID)
-	_, err = t.evalTables.Columns.New(
+	columns := c.table.columns
+	columns.ScopeID = ces.F(c.scopeID)
+	_, err = c.evalTables.Columns.New(
 		ctx,
-		t.evaluationID,
+		c.evaluationID,
 		columns,
-		t.keys.option("columns"),
+		c.keys.option("columns"),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("evaltables: failed to add columns: %v", err)
+		return fmt.Errorf("evaltables: failed to add columns: %v", err)
 	}
 
-	return created, nil
+	return nil
 }
 
 // addRows adds the table's rows in batches, reporting them to progress.
-func (t *tableUpload) addRows(
+func (c *CreatedTable) addRows(
 	ctx context.Context,
-	table *EncodedTable,
 	progress *wboperation.WandbProgress,
 ) error {
 	rowsDone := 0
 	batchIndex := 0
-	for batch, err := range rowBatches(table.rows(), rowsPerBatch(table.nrows)) {
+	for batch, err := range rowBatches(c.table.rows(), rowsPerBatch(c.table.nrows)) {
 		if err != nil {
 			return err
 		}
 
-		if _, err := t.evalTables.Rows.Add(
+		if _, err := c.evalTables.Rows.Add(
 			ctx,
-			t.evaluationID,
-			ces.EvalTableRowAddParams{ScopeID: ces.F(t.scopeID)},
-			t.keys.option(fmt.Sprintf("rows-%d", batchIndex)),
+			c.evaluationID,
+			ces.EvalTableRowAddParams{ScopeID: ces.F(c.scopeID)},
+			c.keys.option(fmt.Sprintf("rows-%d", batchIndex)),
 			// The rows are already JSON, so send them without decoding them
 			// into the CES SDK's types.
 			option.WithRequestBody("application/json", batch.body),
@@ -483,35 +509,32 @@ func (t *tableUpload) addRows(
 		batchIndex++
 
 		rowsDone += batch.rows
-		progress.SetUnitsOfTotal(rowsDone, table.nrows, "rows")
+		progress.SetUnitsOfTotal(rowsDone, c.table.nrows, "rows")
 	}
 	return nil
 }
 
 // cutVersion cuts the table's first version, which CES must name with the
 // table's evaluation version ID.
-func (t *tableUpload) cutVersion(
-	ctx context.Context,
-	table *EncodedTable,
-) (*ces.EvalTableVersionNewResponse, error) {
-	version, err := t.evalTables.Versions.New(
+func (c *CreatedTable) cutVersion(ctx context.Context) error {
+	version, err := c.evalTables.Versions.New(
 		ctx,
-		t.evaluationID,
-		ces.EvalTableVersionNewParams{ScopeID: ces.F(t.scopeID)},
-		t.keys.option("version"),
+		c.evaluationID,
+		ces.EvalTableVersionNewParams{ScopeID: ces.F(c.scopeID)},
+		c.keys.option("version"),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("evaltables: failed to cut version: %v", err)
+		return fmt.Errorf("evaltables: failed to cut version: %v", err)
 	}
 	// The table's marker references the version by this ID.
-	if version.EvaluationVersionID != table.evaluationVersionID {
-		return nil, fmt.Errorf(
+	if version.EvaluationVersionID != c.table.evaluationVersionID {
+		return fmt.Errorf(
 			"evaltables: CES named the version %q instead of %q",
 			version.EvaluationVersionID,
-			table.evaluationVersionID,
+			c.table.evaluationVersionID,
 		)
 	}
-	return version, nil
+	return nil
 }
 
 // projectScopeID returns the internal ID of the run's project.

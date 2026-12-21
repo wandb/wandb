@@ -1512,6 +1512,8 @@ pub struct UploadEvalTableRequest {
     #[prost(message, optional, tag = "1")]
     pub table: ::core::option::Option<EvalTableData>,
 }
+/// Sent once the table and its columns are created in CES. Its rows are added,
+/// and its version cut, in the background before the run finishes.
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UploadEvalTableResponse {
@@ -1519,13 +1521,11 @@ pub struct UploadEvalTableResponse {
     pub evaluation_version_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub dataset_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
-    pub dataset_version_id: ::prost::alloc::string::String,
     /// Set if the upload failed, in which case the IDs are unset.
     ///
     /// The code is USAGE if the request's table is invalid, and UNSUPPORTED
     /// in offline mode.
-    #[prost(message, optional, tag = "4")]
+    #[prost(message, optional, tag = "3")]
     pub error: ::core::option::Option<ErrorInfo>,
 }
 #[allow(clippy::all)]

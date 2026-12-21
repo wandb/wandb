@@ -16,6 +16,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Changed
 
+- `run.log()` returns once a CES `EvalTable` and its columns are created, and uploads its rows in the background. `run.finish()` waits for the rows, and shows an error if they fail to upload. `run.log()` raises an error if CES takes more than 5 minutes to create the table (@kelu-wandb in https://github.com/wandb/wandb/pull/13592)
 - `EvalTable`s backed by the CoreWeave Evaluation Service can now have up to 100,000 rows instead of 10,000 (@kelu-wandb in https://github.com/wandb/wandb/pull/13415)
 
 ### Added

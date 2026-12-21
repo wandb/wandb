@@ -15,16 +15,17 @@ message UploadEvalTableRequest {
   EvalTableData table = 1;
 }
 
+// Sent once the table and its columns are created in CES. Its rows are added,
+// and its version cut, in the background before the run finishes.
 message UploadEvalTableResponse {
   string evaluation_version_id = 1;
   string dataset_id = 2;
-  string dataset_version_id = 3;
 
   // Set if the upload failed, in which case the IDs are unset.
   //
   // The code is USAGE if the request's table is invalid, and UNSUPPORTED
   // in offline mode.
-  ErrorInfo error = 4;
+  ErrorInfo error = 3;
 }
 
 message EvalTableData {
