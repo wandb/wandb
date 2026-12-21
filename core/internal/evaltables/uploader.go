@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"sync"
 
 	"github.com/Khan/genqlient/graphql"
@@ -103,32 +104,99 @@ type EncodedTable struct {
 	name    string
 	runPath runbranch.RunPath
 	columns ces.EvalTableColumnNewParams
+
+	nrows int
+
+	// cesRows is the CES JSON of the table's inline rows.
 	cesRows [][]byte
+
+	// cesRowsPath is the CES rows file: a temporary file of the CES JSON of
+	// the table's W&B rows file, if it has one, so that Upload neither holds
+	// those rows' JSON in memory nor encodes them again.
+	cesRowsPath string
+}
+
+// rows returns each of the table's rows' CES JSON.
+func (t *EncodedTable) rows() iter.Seq2[[]byte, error] {
+	if t.cesRowsPath != "" {
+		return cesRowsFromFile(t.cesRowsPath)
+	}
+
+	return func(yield func([]byte, error) bool) {
+		for _, row := range t.cesRows {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
+}
+
+// Close removes the table's CES rows file, if it has one.
+func (t *EncodedTable) Close() error {
+	if t.cesRowsPath == "" {
+		return nil
+	}
+	return removeCESRowsFile(t.cesRowsPath)
 }
 
 // Encode validates an EvalTable of the run at runPath and encodes its rows.
 //
-// Errors in the table satisfy IsUsageError.
+// It encodes every row, so that an invalid table fails before Upload
+// writes anything to CES. The caller must Close the returned table.
+//
+// Errors in the table satisfy IsUsageError. Cancelling ctx stops reading a
+// W&B rows file.
 func Encode(
+	ctx context.Context,
 	data *spb.EvalTableData,
 	runPath runbranch.RunPath,
 ) (*EncodedTable, error) {
+	wandbRowsPath := data.GetWandbRowsFilePath()
+	if len(data.GetRows()) > 0 && wandbRowsPath != "" {
+		return nil, errors.New("evaltables: request has both rows and a W&B rows file")
+	}
+
 	columns, encoder, err := encodeColumns(data, runPath)
 	if err != nil {
 		return nil, usageError{err}
 	}
 
-	cesRows, err := encoder.encodeRows(data.GetRows())
-	if err != nil {
-		return nil, usageError{err}
-	}
-
-	return &EncodedTable{
+	table := &EncodedTable{
 		name:    data.GetName(),
 		runPath: runPath,
 		columns: columns,
-		cesRows: cesRows,
-	}, nil
+	}
+
+	if wandbRowsPath != "" {
+		table.cesRowsPath, table.nrows, err =
+			writeCESRowsFile(ctx, encoder, wandbRowsPath)
+		if err != nil {
+			return nil, err
+		}
+		return table, nil
+	}
+
+	for rowJSON, err := range encoder.encodeRows(inlineRows(data.GetRows())) {
+		if err != nil {
+			return nil, err
+		}
+		table.cesRows = append(table.cesRows, rowJSON)
+	}
+	table.nrows = len(table.cesRows)
+	return table, nil
+}
+
+// inlineRows returns rows as an iterator for rowEncoder.encodeRows.
+func inlineRows(
+	rows []*spb.EvalTableRow,
+) iter.Seq2[*spb.EvalTableRow, error] {
+	return func(yield func(*spb.EvalTableRow, error) bool) {
+		for _, row := range rows {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
 }
 
 // encodeColumns returns the CES request declaring the table's columns and
@@ -375,24 +443,28 @@ func (t *tableUpload) addRows(
 	table *EncodedTable,
 	progress *wboperation.WandbProgress,
 ) error {
-	totalRows := len(table.cesRows)
 	rowsDone := 0
-	for i, batch := range rowBatches(table.cesRows) {
-		_, err := t.evalTables.Rows.Add(
+	batchIndex := 0
+	for batch, err := range rowBatches(table.rows()) {
+		if err != nil {
+			return err
+		}
+
+		if _, err := t.evalTables.Rows.Add(
 			ctx,
 			t.evaluationID,
 			ces.EvalTableRowAddParams{ScopeID: ces.F(t.scopeID)},
-			t.keys.option(fmt.Sprintf("rows-%d", i)),
+			t.keys.option(fmt.Sprintf("rows-%d", batchIndex)),
 			// The rows are already JSON, so send them without decoding them
 			// into the CES SDK's types.
 			option.WithRequestBody("application/json", batch.body),
-		)
-		if err != nil {
+		); err != nil {
 			return fmt.Errorf("evaltables: failed to add rows: %v", err)
 		}
+		batchIndex++
 
 		rowsDone += batch.rows
-		progress.SetUnitsOfTotal(rowsDone, totalRows, "rows")
+		progress.SetUnitsOfTotal(rowsDone, table.nrows, "rows")
 	}
 	return nil
 }
@@ -463,42 +535,63 @@ type rowBatch struct {
 //
 // Each body has at most maxRowsPerBatch rows and is at most
 // targetRowBatchBytes, unless it has a single larger row.
-func rowBatches(cesRows [][]byte) []rowBatch {
-	var batches []rowBatch
-	var body bytes.Buffer
-	nrows := 0
+// It stops after the first error from rows.
+func rowBatches(rows iter.Seq2[[]byte, error]) iter.Seq2[rowBatch, error] {
+	return func(yield func(rowBatch, error) bool) {
+		var batch rowBatchBuilder
 
-	flush := func() {
-		body.WriteString(rowBatchSuffix)
-		batches = append(batches, rowBatch{
-			body: bytes.Clone(body.Bytes()),
-			rows: nrows,
-		})
-		body.Reset()
-		nrows = 0
-	}
+		for row, err := range rows {
+			if err != nil {
+				yield(rowBatch{}, err)
+				return
+			}
 
-	for _, row := range cesRows {
-		if nrows > 0 &&
-			(nrows >= maxRowsPerBatch ||
-				body.Len()+1+len(row)+len(rowBatchSuffix) > targetRowBatchBytes) {
-			flush()
+			if !batch.fits(row) {
+				if !yield(batch.take(), nil) {
+					return
+				}
+			}
+			batch.add(row)
 		}
 
-		if nrows == 0 {
-			body.WriteString(rowBatchPrefix)
-		} else {
-			body.WriteByte(',')
+		if batch.nrows > 0 {
+			yield(batch.take(), nil)
 		}
-		body.Write(row)
-		nrows++
 	}
+}
 
-	if nrows > 0 {
-		flush()
+// rowBatchBuilder accumulates rows into a row append request body.
+type rowBatchBuilder struct {
+	body  bytes.Buffer
+	nrows int
+}
+
+// fits reports whether row can be added to the batch.
+// Any row fits in an empty batch.
+func (b *rowBatchBuilder) fits(row []byte) bool {
+	return b.nrows == 0 ||
+		(b.nrows < maxRowsPerBatch &&
+			b.body.Len()+1+len(row)+len(rowBatchSuffix) <= targetRowBatchBytes)
+}
+
+// add appends row to the batch.
+func (b *rowBatchBuilder) add(row []byte) {
+	if b.nrows == 0 {
+		b.body.WriteString(rowBatchPrefix)
+	} else {
+		b.body.WriteByte(',')
 	}
+	b.body.Write(row)
+	b.nrows++
+}
 
-	return batches
+// take returns the batch and resets the builder. The batch must be nonempty.
+func (b *rowBatchBuilder) take() rowBatch {
+	b.body.WriteString(rowBatchSuffix)
+	batch := rowBatch{body: bytes.Clone(b.body.Bytes()), rows: b.nrows}
+	b.body.Reset()
+	b.nrows = 0
+	return batch
 }
 
 type idempotencyKeys struct {

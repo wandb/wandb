@@ -81,10 +81,15 @@ func (u *Uploader) encodeAndUpload(
 	msg *spb.UploadEvalTableRequest,
 	runPath runbranch.RunPath,
 ) (*spb.UploadEvalTableResponse, error) {
-	table, err := Encode(msg.GetTable(), runPath)
+	table, err := Encode(ctx, msg.GetTable(), runPath)
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err := table.Close(); err != nil {
+			u.logger.CaptureError("evaltables", err)
+		}
+	}()
 
 	if err := u.uploadMedia(msg.GetTable().GetUploadMediaPaths()); err != nil {
 		return nil, err
