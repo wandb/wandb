@@ -35,6 +35,8 @@ def sagemaker_auth(
         )
 
     overrides[env.API_KEY] = api_key
-    with open(os.path.join(path, "secrets.env"), "w") as file:
+    secrets_path = os.path.join(path, "secrets.env")
+    with open(secrets_path, "w", opener=lambda p, f: os.open(p, f, 0o600)) as file:
+        os.chmod(secrets_path, 0o600)
         for k, v in overrides.items():
             file.write(f"{k}={v}\n")
