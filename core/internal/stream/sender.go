@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/wandb/wandb/core/internal/api"
+	"github.com/wandb/wandb/core/internal/evaltables"
 	"github.com/wandb/wandb/core/internal/featurechecker"
 	fs "github.com/wandb/wandb/core/internal/filestream"
 	"github.com/wandb/wandb/core/internal/filestreamstats"
@@ -128,6 +129,11 @@ type Sender struct {
 
 	// artifactWG is a wait group for artifact-related goroutines
 	artifactWG sync.WaitGroup
+
+	// evalTableUploader uploads EvalTables to CES.
+	//
+	// It is nil in offline mode.
+	evalTableUploader *evaltables.Uploader
 
 	// runHandle is parts of the Stream initialized after the first RunRecord
 	runHandle *runhandle.RunHandle
@@ -270,6 +276,18 @@ func (f *SenderFactory) NewWithFileStream(
 		runHistorySampler: runhistory.NewRunHistorySampler(),
 		consoleLogsSender: runconsolelogs.New(consoleLogsSenderParams),
 		stats:             f.Stats,
+	}
+
+	if !s.settings.IsOffline() {
+		s.evalTableUploader = evaltables.NewUploader(evaltables.UploaderParams{
+			CredentialProvider: f.CredentialProvider,
+			ExtraWork:          runWork,
+			GraphqlClient:      f.GraphqlClient,
+			Logger:             f.Logger,
+			Operations:         f.Operations,
+			RunfilesUploader:   runfilesUploader,
+			Settings:           f.Settings,
+		})
 	}
 
 	if !s.settings.IsOffline() && !s.settings.IsJobCreationDisabled() {
@@ -467,6 +485,9 @@ func (s *Sender) sendRequest(
 		s.sendLinkArtifact(x.LinkArtifact, request)
 	case *spb.Request_DownloadArtifact:
 		s.sendRequestDownloadArtifact(x.DownloadArtifact, request)
+
+	case *spb.Request_UploadEvalTable:
+		s.sendRequestUploadEvalTable(x.UploadEvalTable, request)
 
 	case *spb.Request_SenderRead:
 		// TODO: implement this
@@ -702,6 +723,12 @@ func (s *Sender) finishRunSync(
 	// Wait for artifacts operations to complete here to detect
 	// code artifacts, then upload the code (aka "job") artifact, if any.
 	s.artifactWG.Wait()
+
+	// Finish EvalTable uploads, which queue their media files for upload,
+	// before uploading the remaining run files.
+	if s.evalTableUploader != nil {
+		s.evalTableUploader.Finish()
+	}
 
 	s.mu.Lock()
 	if upserterOrNil != nil {
@@ -1375,6 +1402,34 @@ func (s *Sender) sendRequestLogArtifact(
 				},
 			})
 	}()
+}
+
+func (s *Sender) sendRequestUploadEvalTable(
+	msg *spb.UploadEvalTableRequest,
+	request *runwork.Request,
+) {
+	if s.evalTableUploader == nil {
+		s.respond(request,
+			&spb.Response{
+				ResponseType: &spb.Response_UploadEvalTableResponse{
+					UploadEvalTableResponse: &spb.UploadEvalTableResponse{
+						Error: &spb.ErrorInfo{
+							Code:    spb.ErrorInfo_UNSUPPORTED,
+							Message: "cannot log an EvalTable in offline mode",
+						},
+					},
+				},
+			})
+		return
+	}
+
+	upserter, ok := s.mustInitialize("sendRequestUploadEvalTable")
+	if !ok {
+		request.WillNotRespond()
+		return
+	}
+
+	s.evalTableUploader.HandleRequest(msg, upserter.RunPath(), request)
 }
 
 func (s *Sender) sendRequestDownloadArtifact(

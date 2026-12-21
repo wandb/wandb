@@ -572,6 +572,52 @@ func TestSendLinkArtifact(t *testing.T) {
 		gqlmock.GQLVar("artifactId", gomock.Eq("serverId")))
 }
 
+func sendUploadEvalTable(
+	t *testing.T,
+	x testFixtures,
+	msg *spb.UploadEvalTableRequest,
+) *spb.ServerResponse {
+	t.Helper()
+	request, outputs := runworktest.SimpleRequest(t, "test-id")
+	x.Sender.SendRecord(&spb.Record{
+		RecordType: &spb.Record_Request{
+			Request: &spb.Request{
+				RequestType: &spb.Request_UploadEvalTable{UploadEvalTable: msg},
+			},
+		},
+	}, request)
+	return <-outputs
+}
+
+func TestSendUploadEvalTable_DoesNotRespondBeforeInit(t *testing.T) {
+	x := makeSender(t, gqlmock.NewMockClient())
+
+	output := sendUploadEvalTable(t, x, &spb.UploadEvalTableRequest{
+		Table: &spb.EvalTableData{Name: "t"},
+	})
+
+	assert.Equal(t, "No response.", output.GetErrorResponse().GetMessage())
+}
+
+func TestSendUploadEvalTable_RespondsWithUsageErrorForInvalidTable(t *testing.T) {
+	x := makeSenderWithFileStream(
+		t, gqlmock.NewMockClient(), filestreamtest.NewFakeFileStream())
+
+	output := sendUploadEvalTable(t, x, &spb.UploadEvalTableRequest{Table: &spb.EvalTableData{
+		Name: "t",
+		DatasetFields: []*spb.EvalTableField{
+			{Name: "a", ValueType: spb.EvalTableValueType_EVAL_TABLE_VALUE_TYPE_STRING},
+		},
+	}})
+
+	assert.Equal(t,
+		&spb.ErrorInfo{
+			Code:    spb.ErrorInfo_USAGE,
+			Message: `field "a" has unknown source SOURCE_UNSPECIFIED`,
+		},
+		output.GetResultCommunicate().GetResponse().GetUploadEvalTableResponse().GetError())
+}
+
 func TestSendUseArtifact(t *testing.T) {
 	mockGQL := gqlmock.NewMockClient()
 	x := makeSender(t, mockGQL)
