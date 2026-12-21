@@ -240,6 +240,18 @@ func countSummary(n int, noun string) string {
 // ANSI escapes and control characters are removed and the result is
 // truncated to maxRecordSummaryLen.
 func sanitizeRecordSummary(s string) string {
+	s = singleLineText(s)
+	if len(s) > maxRecordSummaryLen {
+		if runes := []rune(s); len(runes) > maxRecordSummaryLen {
+			s = string(runes[:maxRecordSummaryLen])
+		}
+	}
+	return s
+}
+
+// singleLineText strips terminal escapes and control characters without
+// shortening the text, so a long path can still be trimmed from the left.
+func singleLineText(s string) string {
 	s = ansi.Strip(s)
 	s = strings.Map(func(r rune) rune {
 		if r < ' ' || r == 0x7f {
@@ -247,11 +259,5 @@ func sanitizeRecordSummary(s string) string {
 		}
 		return r
 	}, s)
-	s = strings.TrimSpace(s)
-	if len(s) > maxRecordSummaryLen {
-		if runes := []rune(s); len(runes) > maxRecordSummaryLen {
-			s = string(runes[:maxRecordSummaryLen])
-		}
-	}
-	return s
+	return strings.TrimSpace(s)
 }
