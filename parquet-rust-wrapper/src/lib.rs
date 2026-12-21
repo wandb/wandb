@@ -6,7 +6,7 @@ use parquet::arrow::arrow_reader::{
 };
 use parquet::arrow::ProjectionMask;
 use arrow_array::cast::AsArray;
-use arrow_array::{downcast_primitive_array, Array, BooleanArray, RecordBatch};
+use arrow_array::{downcast_primitive_array, Array, RecordBatch};
 use arrow_array::types::{Float32Type, Float64Type};
 use arrow_buffer::ArrowNativeType;
 use arrow_schema::DataType;
@@ -252,41 +252,28 @@ pub unsafe extern "C" fn reader_scan_step_range(
         }
     }
 
-    // Create a buffer to hold the resulting data
-    let mut buffer: Vec<u8> = Vec::new();
-
-    let mut total_rows_returned = 0;
+    let expected_rows = max_step.saturating_sub(min_step).max(0) as usize;
+    let mut writer = serialize::RowWriter::new(expected_rows);
     let mut actual_max_step_returned: Option<i64> = None;
-
-    // Read batches and process row by row
-    // Collecting the rows that fall within the step range
-    let mut matching_rows: Vec<RecordBatch> = Vec::new();
-    loop {
-        // See if we already have a batch from a previous call
-        let batch = if let Some(ref cached_batch) = handle.current_batch {
-            cached_batch.clone()
+    'batches: loop {
+        let batch = if let Some(batch) = handle.current_batch.as_ref() {
+            batch
         } else {
-            // Fetch next batch from reader
             match handle.reader.next() {
                 Some(Ok(batch)) => {
-                    handle.current_batch = Some(batch.clone());
                     handle.current_batch_row_offset = 0;
-                    batch
+                    handle.current_batch.insert(batch)
                 }
                 Some(Err(e)) => {
                     return error_to_c_string(&format!("Failed to read batch: {}", e));
                 }
-                // Reached end of file
                 None => {
                     handle.reader_exhausted = true;
-                    handle.current_batch = None;
                     break;
                 }
             }
         };
-
-        // Get the index of the step column
-        let step_col_idx = match batch.schema().index_of(STEP_COLUMN_NAME) {
+        let step_col_idx = match batch.schema_ref().index_of(STEP_COLUMN_NAME) {
             Ok(idx) => idx,
             Err(_) => {
                 return error_to_c_string(&format!(
@@ -297,77 +284,34 @@ pub unsafe extern "C" fn reader_scan_step_range(
         };
         let step_column = batch.column(step_col_idx);
 
-        // Get step values as i64
-        let step_values: Vec<Option<i64>> = match step_values_as_i64(step_column, batch.num_rows()) {
-            Ok(v) => v,
+        let read_step = match step_reader(step_column.data_type()) {
+            Ok(read_step) => read_step,
             Err(e) => return error_to_c_string(&e),
         };
-
-        // Filter rows that fall within the step range, using a filter mask.
-        let mut filter_mask_vec = vec![false; batch.num_rows()];
-        let mut should_stop_early = false;
-
-        // Set matching rows to true in the mask
         for i in handle.current_batch_row_offset..batch.num_rows() {
-            let step_value = match step_values[i] {
-                Some(v) => v,
-                None => continue,
+            if step_column.is_null(i) {
+                continue;
+            }
+            let Some(step) = read_step(step_column, i) else {
+                continue;
             };
-
-            // Check if we've reached or exceeded the max step
-            // This assumes that step values are monotonically increasing.
-            if step_value >= max_step {
-                should_stop_early = true;
+            // Steps are monotonically increasing. Resume at this row on the next call.
+            if step >= max_step {
                 handle.current_batch_row_offset = i;
-                break;
-            } else if step_value >= min_step {
-                // Mark this row as matching
-                filter_mask_vec[i] = true;
-
-                // Track the actual max step value we're returning
-                if let Some(current_max) = actual_max_step_returned {
-                    if step_value > current_max {
-                        actual_max_step_returned = Some(step_value);
-                    }
-                } else {
-                    actual_max_step_returned = Some(step_value);
+                break 'batches;
+            }
+            if step >= min_step {
+                if let Err(e) = writer.push(batch, i) {
+                    return error_to_c_string(&format!("Failed to serialize data: {}", e));
                 }
+                actual_max_step_returned =
+                    Some(actual_max_step_returned.map_or(step, |v| v.max(step)));
             }
         }
-
-        // Build the filter mask from the vec
-        let filter_mask = BooleanArray::from(filter_mask_vec);
-
-        // Apply the filter to get matching rows
-        let filtered_batch = match arrow_select::filter::filter_record_batch(&batch, &filter_mask) {
-            Ok(b) => b,
-            Err(e) => {
-                return error_to_c_string(&format!("Failed to filter batch: {}", e));
-            }
-        };
-
-        if filtered_batch.num_rows() > 0 {
-            matching_rows.push(filtered_batch);
-        }
-
-        if should_stop_early {
-            break;
-        } else {
-            handle.current_batch = None;
-            handle.current_batch_row_offset = 0;
-        }
+        handle.current_batch = None;
+        handle.current_batch_row_offset = 0;
     }
-
-    // Serialize the matching data into the buffer
-    if !matching_rows.is_empty() {
-        for batch in &matching_rows {
-            total_rows_returned += batch.num_rows();
-        }
-        buffer = match serialize::serialize_batches_to_kv_binary(&matching_rows) {
-            Ok(b) => b,
-            Err(e) => return error_to_c_string(&format!("Failed to serialize data: {}", e)),
-        };
-    }
+    let (buffer, total_rows_returned) = writer.finish();
 
     // If no rows were found, return empty result
     if total_rows_returned == 0 {
@@ -464,17 +408,17 @@ fn error_to_c_string(error: &str) -> *mut c_char {
     }
 }
 
-fn step_values_as_i64(step_column: &dyn Array, num_rows: usize) -> Result<Vec<Option<i64>>, String> {
-    let value: fn(&dyn Array, usize) -> Option<i64> = match step_column.data_type() {
+type ReadStep = fn(&dyn Array, usize) -> Option<i64>;
+
+fn step_reader(data_type: &DataType) -> Result<ReadStep, String> {
+    let value: ReadStep = match data_type {
         DataType::Float64 => |a, i| float_step(a.as_primitive::<Float64Type>().value(i)),
         DataType::Float32 => |a, i| float_step(a.as_primitive::<Float32Type>().value(i) as f64),
         t if t.is_integer() => |a, i| downcast_primitive_array!(a => a.value(i).to_i64(), _ => None),
         t => return Err(format!("unsupported '{}' column type {:?}", STEP_COLUMN_NAME, t)),
     };
 
-    Ok((0..num_rows)
-        .map(|i| if step_column.is_null(i) { None } else { value(step_column, i) })
-        .collect())
+    Ok(value)
 }
 
 /// Truncates like arrow's cast to Int64, with None for NaN and out-of-range values.
