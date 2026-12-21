@@ -220,7 +220,7 @@ def _use_system_auth(
                 _locked_set_session_auth(auth.auth)
             return auth.auth
 
-        return _session_auth
+    return session_credentials(host=host)
 
 
 def _try_env_auth(*, host: HostUrl) -> AuthWithSource | None:
