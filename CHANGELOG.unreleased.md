@@ -17,3 +17,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Added
 
 - `Run.log_event()` records structured events for chart overlays (experimental; requires a W&B server that accepts run events) (@kr-igor in https://github.com/wandb/wandb/pull/13396)
+
+### Fixed
+
+- You can retry `wandb.init()` with the same run ID after a failed resume without getting a spurious `run ID ... is in use` error. (@dmitryduev in https://github.com/wandb/wandb/pull/13751)

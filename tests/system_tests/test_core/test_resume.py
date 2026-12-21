@@ -20,11 +20,15 @@ def test_resume__no_run__success(user, resume):
     assert not run.resumed
 
 
-def test_resume_must__no_run__raises(user):
+def test_resume_must__no_run__can_retry_same_id(user):
     _ = user  # Create a fake user for the test.
+    run_id = runid.generate_id()
 
     with pytest.raises(wandb.errors.UsageError):
-        wandb.init(resume="must", project="project")
+        wandb.init(resume="must", project="project", id=run_id)
+
+    with wandb.init(resume="allow", project="project", id=run_id) as run:
+        assert run.id == run_id
 
 
 @pytest.mark.parametrize("resume", ("allow", "must"))

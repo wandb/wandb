@@ -969,6 +969,11 @@ class _WandbInit:
         assert result.run_result
 
         if error := ProtobufErrorHandler.to_exception(result.run_result.error):
+            # Release the ID reserved by inform_init without masking the init error.
+            # The service needs an exit response before it can close the stream.
+            with contextlib.suppress(Exception):
+                interface.deliver_exit(exit_code=1).wait_or(timeout=5)
+                service.inform_finish(run_id=run.id)
             raise error
 
         if not result.run_result.HasField("run"):
