@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import contextlib
+import gzip
+import itertools
 import logging
 import math
-from collections.abc import Mapping, Sequence
+import os
+import pathlib
+import tempfile
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 
 import wandb
 from wandb.analytics import get_telemetry_recorder
@@ -24,6 +30,17 @@ if TYPE_CHECKING:
 
 
 _logger = logging.getLogger(__name__)
+
+# Tables with more serialized row bytes than this send their rows to
+# wandb-core in a file. wandb-core streams the file, but holds inline rows in
+# memory several times over until the upload ends.
+_ROWS_FILE_THRESHOLD_BYTES = 64 << 20  # 64 MiB
+
+# Each byte of a varint holds 7 bits of the value, low bits first, and sets
+# its high bit if more bytes follow.
+_VARINT_PAYLOAD_BITS = 7
+_VARINT_PAYLOAD_MASK = 0x7F
+_VARINT_CONTINUATION_BIT = 0x80
 
 # Evaluations request-schema limits.
 _MAX_DATASET_FIELDS = 10_000
@@ -90,6 +107,93 @@ def _number_cell(value: float, column: ColumnKey) -> etpb.EvalTableValue:
     return etpb.EvalTableValue(number_value=value)
 
 
+def _serialized_rows_if_large(
+    rows: Iterable[etpb.EvalTableRow],
+) -> Iterator[bytes] | None:
+    """Return rows' serialized messages if they total over the rows file threshold.
+
+    Returns None for smaller tables, whose rows stay inline. Each row is
+    serialized once, and checking the size holds at most the threshold's worth
+    of messages.
+    """
+    rows_iter = iter(rows)
+    messages: list[bytes] = []
+    total_bytes = 0
+    for row in rows_iter:
+        message = row.SerializeToString()
+        messages.append(message)
+        total_bytes += len(message)
+        if total_bytes > _ROWS_FILE_THRESHOLD_BYTES:
+            return itertools.chain(
+                messages,
+                (row.SerializeToString() for row in rows_iter),
+            )
+    return None
+
+
+@contextlib.contextmanager
+def _move_large_rows_to_wandb_rows_file(
+    table_data: etpb.EvalTableData,
+    run: LocalRun,
+) -> Iterator[None]:
+    """Move a large table's `rows` to a file at its `wandb_rows_file_path`.
+
+    The W&B rows file is in the run's `tmp` directory and is deleted when the
+    context exits. That is safe because wandb-core finishes reading it before
+    it responds.
+    """
+    messages = _serialized_rows_if_large(table_data.rows)
+    if messages is None:
+        yield
+        return
+
+    staging_dir = pathlib.Path(run.sync_dir, "tmp", "eval-tables")
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    file = tempfile.NamedTemporaryFile(
+        dir=staging_dir,
+        suffix=".rows.pb.gz",
+        delete=False,
+    )
+    try:
+        with file:
+            _write_wandb_rows_file(file, messages)
+        del table_data.rows[:]
+        table_data.wandb_rows_file_path = file.name
+        yield
+    finally:
+        # A failure to remove the file, such as on Windows if wandb-core
+        # still has it open after an interrupt, is logged rather than raised,
+        # so that it can't replace the upload's result or error. The file then
+        # stays in the run's `tmp` directory.
+        try:
+            os.remove(file.name)
+        except OSError as e:
+            _logger.warning("Failed to remove W&B rows file %s: %s", file.name, e)
+
+
+def _write_wandb_rows_file(file: IO[bytes], messages: Iterable[bytes]) -> None:
+    """Write serialized rows gzipped, each preceded by its size as a varint.
+
+    This is protobuf's length-delimited encoding.
+    """
+    # The file is local and deleted after the upload, so favor speed.
+    with gzip.open(file, mode="wb", compresslevel=1) as rows_file:
+        for message in messages:
+            rows_file.write(_encode_varint(len(message)))
+            rows_file.write(message)
+
+
+def _encode_varint(value: int) -> bytes:
+    """Encode a non-negative integer as a protobuf varint."""
+    # Python protobuf has no public writer for length-delimited messages.
+    encoded = bytearray()
+    while value > _VARINT_PAYLOAD_MASK:
+        encoded.append((value & _VARINT_PAYLOAD_MASK) | _VARINT_CONTINUATION_BIT)
+        value >>= _VARINT_PAYLOAD_BITS
+    encoded.append(value)
+    return bytes(encoded)
+
+
 class CESWriter:
     """Write an immutable EvalTable through the Evaluations service."""
 
@@ -132,7 +236,8 @@ class CESWriter:
         )
         self._record_media_telemetry(request)
 
-        response = bound_run.run._upload_eval_table(request)
+        with _move_large_rows_to_wandb_rows_file(request.table, bound_run.run):
+            response = bound_run.run._upload_eval_table(request)
 
         _logger.debug(
             "CES EvalTable recorded evaluation_version_id=%s",

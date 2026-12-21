@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
+import pathlib
 from collections.abc import Iterable
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import DEFAULT, MagicMock
 
 import pytest
 import wandb
-from wandb.errors import UsageError
+from wandb.errors import Error, UsageError
 from wandb.proto import wandb_base_pb2 as bpb
 from wandb.proto import wandb_eval_table_pb2 as etpb
 from wandb.sdk.data_types._dtypes import AnyType
@@ -79,6 +81,14 @@ def _rows(request: etpb.EvalTableData) -> list[dict[str, Any]]:
             decoded["example_key"] = row.example_key
         rows.append(decoded)
     return rows
+
+
+def _upload_error(
+    code: bpb.ErrorInfo.ErrorCode,
+    message: str,
+) -> etpb.UploadEvalTableResponse:
+    """Return wandb-core's response for an EvalTable upload that failed."""
+    return etpb.UploadEvalTableResponse(error=bpb.ErrorInfo(code=code, message=message))
 
 
 def test_ces_eval_table_sends_upload_request(
@@ -155,6 +165,116 @@ def test_ces_eval_table_sends_upload_request(
     assert run._telemetry_obj.feature.eval_table is True
     assert run._telemetry_obj.feature.eval_table_ces is True
     assert run._telemetry_obj.feature.eval_table_weave is False
+
+
+def test_ces_eval_table_sends_large_tables_in_a_rows_file(
+    deliver_upload_eval_table,
+    run,
+    monkeypatch,
+):
+    monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
+    et = wandb.EvalTable(
+        columns=["value"],
+        data=[["a"], ["b"]],
+        output_columns=["value"],
+        backend="ces",
+    )
+
+    run.log({"eval": et})
+
+    [request] = _sent(deliver_upload_eval_table)
+    assert not request.rows
+    rows_file_path = pathlib.Path(request.wandb_rows_file_path)
+    assert rows_file_path.parent == pathlib.Path(run.sync_dir, "tmp", "eval-tables")
+    assert not rows_file_path.exists()
+
+
+@pytest.mark.parametrize(
+    ("value", "encoded"),
+    [(127, b"\x7f"), (128, b"\x80\x01"), (300, b"\xac\x02")],
+)
+def test_encode_varint(value, encoded):
+    assert ces._encode_varint(value) == encoded
+
+
+def test_ces_eval_table_sends_rows_in_a_file_only_over_the_threshold(
+    deliver_upload_eval_table,
+    run,
+    monkeypatch,
+):
+    def log(key: str) -> etpb.EvalTableData:
+        run.log(
+            {
+                key: wandb.EvalTable(
+                    columns=["value"],
+                    data=[["a"], ["b"]],
+                    output_columns=["value"],
+                    backend="ces",
+                )
+            }
+        )
+        return _sent(deliver_upload_eval_table)[-1]
+
+    rows_bytes = sum(row.ByteSize() for row in log("inline").rows)
+    monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", rows_bytes)
+    at_threshold = log("at_threshold")
+    monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", rows_bytes - 1)
+    over_threshold = log("over_threshold")
+
+    assert len(at_threshold.rows) == 2
+    assert not at_threshold.wandb_rows_file_path
+    assert not over_threshold.rows
+    assert over_threshold.wandb_rows_file_path
+
+
+def test_ces_eval_table_deletes_rows_file_if_writing_it_fails(
+    deliver_upload_eval_table,
+    run,
+    monkeypatch,
+    mocker,
+):
+    monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
+    mocker.patch.object(ces, "_write_wandb_rows_file", side_effect=OSError("disk full"))
+    et = wandb.EvalTable(
+        columns=["value"],
+        data=[[1]],
+        output_columns=["value"],
+        backend="ces",
+    )
+    et.bind_to_run(run, "eval", 7)
+
+    with pytest.raises(OSError, match="disk full"):
+        et.to_json(run)
+
+    deliver_upload_eval_table.assert_not_called()
+    assert os.listdir(pathlib.Path(run.sync_dir, "tmp", "eval-tables")) == []
+
+
+def test_ces_eval_table_keeps_upload_error_if_removing_rows_file_fails(
+    deliver_upload_eval_table,
+    run,
+    monkeypatch,
+):
+    monkeypatch.setattr(ces, "_ROWS_FILE_THRESHOLD_BYTES", 0)
+    deliver_upload_eval_table.return_value.wait_or.return_value = _upload_error(
+        bpb.ErrorInfo.UNKNOWN, "failed"
+    )
+
+    def remove_rows_file(request: etpb.UploadEvalTableRequest) -> Any:
+        os.remove(request.table.wandb_rows_file_path)
+        return DEFAULT
+
+    deliver_upload_eval_table.side_effect = remove_rows_file
+    et = wandb.EvalTable(
+        columns=["value"],
+        data=[[1]],
+        output_columns=["value"],
+        backend="ces",
+    )
+    et.bind_to_run(run, "eval", 7)
+
+    with pytest.raises(Error, match="failed"):
+        et.to_json(run)
 
 
 def test_ces_eval_table_without_inputs_keys_rows_by_position(
