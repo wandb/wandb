@@ -659,6 +659,7 @@ def test_fetch_registry_artifact(
         content={
             "data": {
                 "entity": {
+                    "name": user,
                     "organization": {
                         "name": "org-name",
                         "orgEntity": {"name": resolve_org_entity_name},

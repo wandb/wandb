@@ -17,6 +17,7 @@ __all__ = [
     "ARTIFACT_TYPE_GQL",
     "ARTIFACT_UNLINK_TARGET_GQL",
     "ARTIFACT_USED_BY_GQL",
+    "CREATE_REGISTRY_HUGGING_FACE_IMPORT_GQL",
     "CREATE_REGISTRY_MEMBERS_GQL",
     "DELETE_ALIASES_GQL",
     "DELETE_ARTIFACT_COLLECTION_TAGS_GQL",
@@ -103,6 +104,7 @@ __all__ = [
     "UpsertRegistry",
     "DeleteRegistry",
     "RegistryHuggingFaceSource",
+    "CreateRegistryHuggingFaceImport",
     "RegistryHuggingFaceImport",
     "RegistryHuggingFaceImportMembership",
     "RegistryHuggingFaceImports",
@@ -118,6 +120,7 @@ __all__ = [
     "ArtifactTypeInput",
     "CreateArtifactCollectionTagAssignmentsInput",
     "CreateProjectMembersInput",
+    "CreateRegistryHuggingFaceImportInput",
     "DeleteAliasesInput",
     "DeleteArtifactCollectionTagAssignmentsInput",
     "DeleteArtifactInput",
@@ -126,6 +129,7 @@ __all__ = [
     "MoveArtifactSequenceInput",
     "ProjectIconInput",
     "RateLimitsInput",
+    "RegistryHuggingFaceImportRegistryInput",
     "RenameProjectInput",
     "TagInput",
     "UnlinkArtifactInput",
@@ -164,6 +168,7 @@ __all__ = [
     "ArtifactCollectionType",
     "ArtifactDigestAlgorithm",
     "ArtifactState",
+    "RegistryHuggingFaceImportRepoType",
     "RegistryHuggingFaceImportState",
     "RegistryHuggingFaceSourceStatus",
 ]
@@ -181,6 +186,7 @@ if TYPE_CHECKING:
     from .artifact_type_artifact_collections import ArtifactTypeArtifactCollections
     from .artifact_unlink_target import ArtifactUnlinkTarget
     from .artifact_used_by import ArtifactUsedBy
+    from .create_registry_hugging_face_import import CreateRegistryHuggingFaceImport
     from .create_registry_members import CreateRegistryMembers
     from .delete_aliases import DeleteAliases
     from .delete_artifact import DeleteArtifact
@@ -194,6 +200,7 @@ if TYPE_CHECKING:
         ArtifactCollectionType,
         ArtifactDigestAlgorithm,
         ArtifactState,
+        RegistryHuggingFaceImportRepoType,
         RegistryHuggingFaceImportState,
         RegistryHuggingFaceSourceStatus,
     )
@@ -239,6 +246,7 @@ if TYPE_CHECKING:
         ArtifactTypeInput,
         CreateArtifactCollectionTagAssignmentsInput,
         CreateProjectMembersInput,
+        CreateRegistryHuggingFaceImportInput,
         DeleteAliasesInput,
         DeleteArtifactCollectionTagAssignmentsInput,
         DeleteArtifactInput,
@@ -247,6 +255,7 @@ if TYPE_CHECKING:
         MoveArtifactSequenceInput,
         ProjectIconInput,
         RateLimitsInput,
+        RegistryHuggingFaceImportRegistryInput,
         RenameProjectInput,
         TagInput,
         UnlinkArtifactInput,
@@ -272,6 +281,7 @@ if TYPE_CHECKING:
         ARTIFACT_TYPE_GQL,
         ARTIFACT_UNLINK_TARGET_GQL,
         ARTIFACT_USED_BY_GQL,
+        CREATE_REGISTRY_HUGGING_FACE_IMPORT_GQL,
         CREATE_REGISTRY_MEMBERS_GQL,
         DELETE_ALIASES_GQL,
         DELETE_ARTIFACT_COLLECTION_TAGS_GQL,
@@ -354,6 +364,7 @@ _LAZY_IMPORTS = {
     "ARTIFACT_TYPE_GQL": ".operations",
     "ARTIFACT_UNLINK_TARGET_GQL": ".operations",
     "ARTIFACT_USED_BY_GQL": ".operations",
+    "CREATE_REGISTRY_HUGGING_FACE_IMPORT_GQL": ".operations",
     "CREATE_REGISTRY_MEMBERS_GQL": ".operations",
     "DELETE_ALIASES_GQL": ".operations",
     "DELETE_ARTIFACT_COLLECTION_TAGS_GQL": ".operations",
@@ -440,6 +451,7 @@ _LAZY_IMPORTS = {
     "UpsertRegistry": ".upsert_registry",
     "DeleteRegistry": ".delete_registry",
     "RegistryHuggingFaceSource": ".registry_hugging_face_source",
+    "CreateRegistryHuggingFaceImport": ".create_registry_hugging_face_import",
     "RegistryHuggingFaceImport": ".registry_hugging_face_import",
     "RegistryHuggingFaceImportMembership": ".registry_hugging_face_import_membership",
     "RegistryHuggingFaceImports": ".registry_hugging_face_imports",
@@ -455,6 +467,7 @@ _LAZY_IMPORTS = {
     "ArtifactTypeInput": ".input_types",
     "CreateArtifactCollectionTagAssignmentsInput": ".input_types",
     "CreateProjectMembersInput": ".input_types",
+    "CreateRegistryHuggingFaceImportInput": ".input_types",
     "DeleteAliasesInput": ".input_types",
     "DeleteArtifactCollectionTagAssignmentsInput": ".input_types",
     "DeleteArtifactInput": ".input_types",
@@ -463,6 +476,7 @@ _LAZY_IMPORTS = {
     "MoveArtifactSequenceInput": ".input_types",
     "ProjectIconInput": ".input_types",
     "RateLimitsInput": ".input_types",
+    "RegistryHuggingFaceImportRegistryInput": ".input_types",
     "RenameProjectInput": ".input_types",
     "TagInput": ".input_types",
     "UnlinkArtifactInput": ".input_types",
@@ -501,6 +515,7 @@ _LAZY_IMPORTS = {
     "ArtifactCollectionType": ".enums",
     "ArtifactDigestAlgorithm": ".enums",
     "ArtifactState": ".enums",
+    "RegistryHuggingFaceImportRepoType": ".enums",
     "RegistryHuggingFaceImportState": ".enums",
     "RegistryHuggingFaceSourceStatus": ".enums",
 }

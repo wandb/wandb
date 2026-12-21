@@ -60,6 +60,7 @@ def test_resolve_org_entity_name_with_team_org_success(
         variables={"entity": entity},
         data={
             "entity": {
+                "name": entity,
                 "organization": {
                     "name": "org-display",
                     "orgEntity": {"name": "org-entity"},
@@ -85,6 +86,7 @@ def test_resolve_org_entity_name_with_team_org_invalid_org(
         variables={"entity": entity},
         data={
             "entity": {
+                "name": entity,
                 "organization": {
                     "name": "org-display",
                     "orgEntity": {"name": "org-entity"},
@@ -118,6 +120,7 @@ def test_resolve_org_entity_name_with_single_personal_org_success(
         variables={"entity": entity},
         data={
             "entity": {
+                "name": entity,
                 "organization": None,
                 "user": {
                     "organizations": [
@@ -144,6 +147,7 @@ def test_resolve_org_entity_name_with_single_personal_org_invalid_org(
         variables={"entity": entity},
         data={
             "entity": {
+                "name": entity,
                 "organization": None,
                 "user": {
                     "organizations": [
@@ -170,6 +174,7 @@ def test_resolve_org_entity_name_with_multiple_orgs_no_org_specified(
         variables={"entity": entity},
         data={
             "entity": {
+                "name": entity,
                 "organization": None,
                 "user": {
                     "organizations": [
@@ -196,6 +201,7 @@ def test_resolve_org_entity_name_with_multiple_orgs_display_name(
         variables={"entity": entity},
         data={
             "entity": {
+                "name": entity,
                 "organization": None,
                 "user": {
                     "organizations": [
@@ -223,6 +229,7 @@ def test_resolve_org_entity_name_with_multiple_orgs_entity_name(
         variables={"entity": entity},
         data={
             "entity": {
+                "name": entity,
                 "organization": None,
                 "user": {
                     "organizations": [
@@ -250,6 +257,7 @@ def test_resolve_org_entity_name_with_multiple_orgs_invalid_org(
         variables={"entity": entity},
         data={
             "entity": {
+                "name": entity,
                 "organization": None,
                 "user": {
                     "organizations": [
@@ -274,6 +282,7 @@ def test_resolve_org_entity_name_with_nonexistent_entity(
         variables={"entity": entity},
         data={
             "entity": {
+                "name": entity,
                 "organization": None,
                 "user": None,
             }
