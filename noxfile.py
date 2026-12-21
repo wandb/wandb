@@ -587,7 +587,11 @@ def proto_check_go(session: nox.Session) -> None:
     _ensure_no_diff(
         session,
         after=lambda: _generate_proto_go(session),
-        directories=("core/pkg/service_go_proto", "core/internal/filestream/proto"),
+        directories=(
+            "core/pkg/service_go_proto",
+            "core/internal/filestream/proto",
+            "tests/fixtures/wandb_backend_spy",
+        ),
     )
 
 
