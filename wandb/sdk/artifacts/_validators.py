@@ -46,6 +46,8 @@ ARTIFACT_SEP_CHARS: Final[frozenset[str]] = frozenset("/:")
 class LinkArtifactFields:
     """Keep this list updated with fields where linked and source artifacts differ."""
 
+    membership_id: str
+    collection_id: str
     entity_name: str
     project_name: str
     name: str

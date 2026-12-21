@@ -360,7 +360,7 @@ class Table(Media):
         assert isinstance(data, list), "data argument expects a `list` object"
         self.data = []
         self._assert_valid_columns(columns)
-        self.columns = columns
+        self.columns = columns.copy()
         self._make_column_types(dtype, optional)
         for row in data:
             self.add_data(*row)
@@ -377,7 +377,7 @@ class Table(Media):
         )
         self.data = []
         self._assert_valid_columns(columns)
-        self.columns = columns
+        self.columns = columns.copy()
         self._make_column_types(dtype, optional)
         for row in ndarray:
             self.add_data(*row)
