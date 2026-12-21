@@ -137,19 +137,25 @@ func (mh *MetricHandler) UpdateMetrics(
 func (mh *MetricHandler) InsertStepMetrics(
 	history *runhistory.RunHistory,
 ) {
-	history.ForEachKey(func(path pathtree.TreePath) bool {
+	stepMetrics := make(map[string]struct{})
+
+	for path := range history.Keys() {
 		key := strings.Join(path.Labels(), ".")
 		metricDef, ok := mh.definedMetrics[key]
 		if !ok {
-			return true
+			continue
 		}
 
 		// Skip any metrics that do not need to be synced.
 		if metricDef.Step == "" || !metricDef.SyncStep {
-			return true
+			continue
 		}
 
-		stepMetricLabels := strings.Split(metricDef.Step, ".")
+		stepMetrics[metricDef.Step] = struct{}{}
+	}
+
+	for name := range stepMetrics {
+		stepMetricLabels := strings.Split(name, ".")
 		stepMetricPath := pathtree.PathOf(
 			stepMetricLabels[0],
 			stepMetricLabels[1:]...,
@@ -157,16 +163,14 @@ func (mh *MetricHandler) InsertStepMetrics(
 
 		// Skip if the step is already set.
 		if history.Contains(stepMetricPath) {
-			return true
+			continue
 		}
-		latest, ok := mh.latestStep[metricDef.Step]
-		// This should never happen, but we'll skip the metric if it does.
-		if !ok {
-			return true
+
+		if latest, ok := mh.latestStep[name]; ok {
+			// It should always be in the map, but check just in case.
+			history.SetFloat(stepMetricPath, latest)
 		}
-		history.SetFloat(stepMetricPath, latest)
-		return true
-	})
+	}
 }
 
 // createGlobMetrics returns new metric definitions created by matching
@@ -176,17 +180,17 @@ func (mh *MetricHandler) createGlobMetrics(
 ) []*spb.MetricRecord {
 	var newMetrics []*spb.MetricRecord
 
-	history.ForEachKey(func(path pathtree.TreePath) bool {
+	for path := range history.Keys() {
 		key := strings.Join(path.Labels(), ".")
 
 		// Skip metrics prefixed by an underscore, which are internal to W&B.
 		if strings.HasPrefix(key, "_") {
-			return true
+			continue
 		}
 
 		_, isKnown := mh.definedMetrics[key]
 		if isKnown {
-			return true
+			continue
 		}
 
 		metric, ok := mh.matchGlobMetric(key)
@@ -194,9 +198,7 @@ func (mh *MetricHandler) createGlobMetrics(
 			mh.definedMetrics[key] = metric
 			newMetrics = append(newMetrics, metric.ToRecord(key, false))
 		}
-
-		return true
-	})
+	}
 
 	return newMetrics
 }

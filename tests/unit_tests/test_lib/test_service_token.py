@@ -56,8 +56,19 @@ def test_tcp_token(asyncer):
     tcp_listener.listen(1)
     with tcp_listener:
         _, port = tcp_listener.getsockname()
-        token = service_token.TCPServiceToken(parent_pid=123, port=port)
+        token = service_token.TCPServiceToken(parent_pid=123, port=port, secret="abc")
 
-        # Connection should succeed.
+        # Connection should succeed and send the secret first.
         client = token.connect(asyncer=asyncer)
+        server, _ = tcp_listener.accept()
+        with server:
+            assert server.recv(3) == b"abc"
         asyncer.run(client.close)
+
+
+def test_tcp_token_env_string():
+    token = service_token.TCPServiceToken(parent_pid=123, port=456, secret="abc")
+
+    parsed = service_token.TCPServiceToken.from_env_string(token.env_value)
+
+    assert parsed and parsed._port == 456 and parsed._secret == "abc"

@@ -815,6 +815,35 @@ inputs:
         b: [Int!]
       }
 
+  - name: required input fields cannot be deprecated
+    input: |
+      input Point {
+        x: Int! @deprecated
+      }
+    error:
+      message: 'Required input field Point.x cannot be deprecated.'
+      locations: [{line: 2, column: 12}]
+
+  - name: required input fields cannot be deprecated when added by an extension
+    input: |
+      input Point {
+        y: Int
+      }
+      extend input Point {
+        x: Int! @deprecated(reason: "Use y.")
+      }
+    error:
+      message: 'Required input field Point.x cannot be deprecated.'
+      locations: [{line: 5, column: 12}]
+
+  - name: optional input fields can be deprecated
+    input: |
+      input Point {
+        x: Int @deprecated
+        y: Int! = 0 @deprecated
+        z: [Int!] @deprecated
+      }
+
   - name: default values cannot repeat an input field
     input: |
       input Point {
@@ -1012,13 +1041,19 @@ inputs:
       message: 'Bar.value has invalid default value: Int cannot represent non-integer value: "x"'
       locations: [{line: 2, column: 17}]
 
-  - name: Int default must fit in 32 bits
+  - name: Int default may exceed 32 bits
     input: |
       input Bar {
         value: Int = 2147483648
       }
+
+  - name: Int default must fit in 64 bits
+    input: |
+      input Bar {
+        value: Int = 9223372036854775808
+      }
     error:
-      message: 'Bar.value has invalid default value: Int cannot represent non 32-bit signed integer value: 2147483648'
+      message: 'Bar.value has invalid default value: Int cannot represent non 32-bit signed integer value: 9223372036854775808'
       locations: [{line: 2, column: 16}]
 
   - name: Int default cannot be a list
@@ -1298,6 +1333,30 @@ args:
     error:
       message: 'Query.f(c:) has invalid default value: Field "Choice.a" must be non-null.'
       locations: [{line: 6, column: 17}]
+
+  - name: required arguments cannot be deprecated
+    input: |
+      type Query {
+        f(a: Int! @deprecated): Boolean
+      }
+    error:
+      message: 'Required argument Query.f(a:) cannot be deprecated.'
+      locations: [{line: 2, column: 14}]
+
+  - name: required arguments on interface fields cannot be deprecated
+    input: |
+      interface Node {
+        f(a: [Int]! @deprecated(reason: "Unused.")): Boolean
+      }
+    error:
+      message: 'Required argument Node.f(a:) cannot be deprecated.'
+      locations: [{line: 2, column: 16}]
+
+  - name: optional arguments can be deprecated
+    input: |
+      type Query {
+        f(a: Int @deprecated, b: Int! = 0 @deprecated): Boolean
+      }
 
 enums:
   - name: must define one or more unique enum values
@@ -1784,6 +1843,17 @@ directives:
   - name: a directive definition can be deprecated
     input: |
       directive @old @deprecated(reason: "use @new") on FIELD_DEFINITION
+
+  - name: required directive arguments cannot be deprecated
+    input: |
+      directive @foo(a: Int! @deprecated) on FIELD_DEFINITION
+    error:
+      message: 'Required argument @foo(a:) cannot be deprecated.'
+      locations: [{line: 1, column: 25}]
+
+  - name: optional directive arguments can be deprecated
+    input: |
+      directive @foo(a: Int @deprecated, b: Int! = 0 @deprecated) on FIELD_DEFINITION
 
   - name: directives on a directive definition must be declared
     input: |

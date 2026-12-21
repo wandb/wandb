@@ -413,6 +413,26 @@ schema definition:
             AfterDescriptionComment: "# after description comment\n"
             EndOfDefinitionComment: "# after field comment\n"
 
+  - name: without a body errors
+    input: |
+      schema
+      type Query { a: Int }
+    error:
+      message: "Unexpected Name \"type\""
+      locations: [{ line: 2, column: 1 }]
+
+  - name: directives without a body error
+    input: "schema @directive"
+    error:
+      message: "Unexpected <EOF>"
+      locations: [{ line: 1, column: 18 }]
+
+  - name: at end of input errors
+    input: "schema"
+    error:
+      message: "Unexpected <EOF>"
+      locations: [{ line: 1, column: 7 }]
+
 schema extensions:
   - name: simple
     input: |
