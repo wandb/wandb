@@ -184,6 +184,7 @@ jobs:
           session: system_tests
           python: ${{ matrix.python }}
           server-image: ${{ matrix.server == 'current' && env.SERVER_IMAGE || env.MIN_SERVER_IMAGE }}
+          filestream-proto-v1: ${{ matrix.server == 'current' && 'accepted' || 'unsupported' }}
           group-index: ${{ matrix.group }}
           group-count: 8
           artifact-name: system-${{ matrix.python }}-${{ matrix.server }}-${{ matrix.group }}
@@ -205,6 +206,14 @@ jobs:
           - { name: Notebook tests, session: notebook_tests, python: "3.14", coverage: system }
           - { name: Functional tests, session: functional_tests, python: "3.14", coverage: func }
           - { name: Experimental client tests, session: experimental_tests, python: "3.14", coverage: func }
+          - name: Typed history tests
+            session: system_tests
+            python: "3.14"
+            coverage: system
+            artifact: typed-history
+            test-path: tests/system_tests/test_core/test_typed_history.py
+            filestream-proto-v1: advertised
+            server-env: GORILLA_GATE_FILESTREAM_PROTO_V1_FEATURE_USER=true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -218,7 +227,10 @@ jobs:
           session: ${{ matrix.session }}
           python: ${{ matrix.python }}
           server-image: ${{ env.SERVER_IMAGE }}
-          artifact-name: ${{ matrix.coverage }}-${{ matrix.session }}-${{ matrix.python }}
+          server-env: ${{ matrix.server-env || '' }}
+          filestream-proto-v1: ${{ matrix.filestream-proto-v1 || '' }}
+          test-path: ${{ matrix.test-path || '' }}
+          artifact-name: ${{ matrix.coverage }}-${{ matrix.artifact || matrix.session }}-${{ matrix.python }}
 
   coverage:
     name: Upload coverage · ${{ matrix.flags }}
