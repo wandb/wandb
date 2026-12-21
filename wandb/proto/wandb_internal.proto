@@ -62,7 +62,8 @@ message Record {
     UseArtifactRecord use_artifact = 25;
     EnvironmentRecord environment = 26;
     OutputLoggerRecord output_logger = 27;
-    EvalTableRecord eval_table = 28;
+    EventRecord event = 28;
+    EvalTableRecord eval_table = 29;
 
     // request field does not belong here longterm
     Request request = 100;
@@ -713,6 +714,43 @@ message AlertRecord {
 }
 
 message AlertResult {}
+
+enum EventLevel {
+  EVENT_LEVEL_UNSPECIFIED = 0;
+  EVENT_LEVEL_DEBUG = 1;
+  EVENT_LEVEL_INFO = 2;
+  EVENT_LEVEL_WARN = 3;
+  EVENT_LEVEL_ERROR = 4;
+  EVENT_LEVEL_FATAL = 5;
+}
+
+message EventMetricAnchor {
+  string name = 1;
+  double value = 2;
+}
+
+message EventRecord {
+  string event_id = 1;
+  google.protobuf.Timestamp logged_at = 2;
+  string name = 3;
+  optional string message = 4;
+  EventLevel level = 5;
+  oneof anchor {
+    int64 step = 6;
+    EventMetricAnchor metric = 7;
+    google.protobuf.Timestamp time = 8;
+  }
+  map<string, EventAttributeValue> attributes = 9;
+}
+
+message EventAttributeValue {
+  oneof value {
+    string text = 1;
+    int64 integer = 2;
+    double number = 3;
+    bool boolean = 4;
+  }
+}
 
 /************************
  * Requests and Responses
@@ -1790,4 +1828,10 @@ enum ServerFeature {
   // A filestream 404 without that header then likely came from something in
   // front of the server, like a load balancer, rather than from the server.
   RESPONSE_ORIGIN_HEADER = 44;
+
+  // Indicates that the server accepts protobuf filestream requests.
+  FILESTREAM_PROTO_V1 = 45;
+
+  // Indicates that the server accepts run events over filestream.
+  RUN_EVENTS = 46;
 }

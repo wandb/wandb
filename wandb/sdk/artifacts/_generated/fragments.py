@@ -114,10 +114,17 @@ class ArtifactMembershipFragment(GQLResult):
     version_index: int | None = Field(alias="versionIndex")
     created_at: str = Field(alias="createdAt")
     aliases: list[ArtifactAliasFragment] | None = None
-    artifact_collection: CollectionInfoFragment | None = Field(
+    artifact_collection: ArtifactMembershipFragmentArtifactCollection | None = Field(
         alias="artifactCollection"
     )
     artifact: ArtifactFragment | None
+
+
+class ArtifactMembershipFragmentArtifactCollection(CollectionInfoFragment):
+    typename__: Typename[
+        Literal["ArtifactCollection", "ArtifactPortfolio", "ArtifactSequence"]
+    ]
+    id: GQLId
 
 
 class ArtifactPortfolioTypeFields(GQLResult):

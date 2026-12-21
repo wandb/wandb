@@ -543,7 +543,7 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 		modelID, grid := m.modelID, msg.Grid
 		gridCols, gridRows, gridID := m.cols, m.rows, m.kittyID
 		return tea.Sequence(
-			tea.Raw(msg.APC),
+			tea.Raw(synchronizedKittyUpload(msg.APC)),
 			func() tea.Msg {
 				return applyKittyGridMsg{modelID: modelID, cols: gridCols, rows: gridRows, kittyID: gridID, grid: grid}
 			},

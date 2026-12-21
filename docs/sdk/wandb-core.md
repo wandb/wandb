@@ -51,12 +51,12 @@ flowchart TD
     Router --> Sync["handleSync"]
     Router --> API["handleApi"]
     Router --> Sweep["handleSweepScheduler*"]
-    Router --> Other["attach, authenticate, cancel, finish, teardown, ..."]
+    Router --> Other["attach, cancel, finish, teardown, ..."]
     Init --> StreamMux["StreamMux.AddStream"]
     Record --> StreamMux
 ```
 
-The diagram shows the main routes; the full `switch` in `handleIncomingRequests` covers every `ServerRequest` variant, including attach, authenticate, cancel, sync status, and teardown.
+The diagram shows the main routes. The full `switch` in `handleIncomingRequests` covers every `ServerRequest` variant. Authentication goes through `handleApi`, which routes the request to the API instance initialized with the client's credentials.
 
 `server.Server` owns shared process-wide resources:
 

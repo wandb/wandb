@@ -103,14 +103,12 @@ func (c checker) checkValue(typ *ast.Type, def *ast.Definition, value *ast.Value
 
 	case ast.IntValue:
 		// ast.Value.Value converts every integer literal to an int64, and ArgumentMap panics on
-		// one that does not fit, so reject it even for Float and ID. Int is limited to 32 bits.
-		bits := 64
-		if def.Name == "Int" {
-			bits = 32
-		}
+		// one that does not fit, so reject it for Int, Float and ID. Int is not limited to 32
+		// bits, unlike graphql-js: servers such as gqlgen may map Int to a 64-bit type, and
+		// variable values (see validator/vars.go) are accepted up to 64 bits too.
 		if !def.OneOf("Int", "Float", "ID") {
 			c.unexpectedType(typ, def, value)
-		} else if _, err := strconv.ParseInt(value.Raw, 10, bits); err != nil {
+		} else if _, err := strconv.ParseInt(value.Raw, 10, 64); err != nil {
 			c.unexpectedType(typ, def, value)
 		}
 

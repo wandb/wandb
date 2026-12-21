@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/wire"
@@ -38,6 +39,9 @@ var TBHandlerProviders = wire.NewSet(
 // TBHandler saves TensorBoard data with the run.
 type TBHandler struct {
 	mu sync.Mutex
+
+	// finishing is whether Finish has been called.
+	finishing atomic.Bool
 
 	// startWG is done after all streams are started.
 	//
@@ -254,7 +258,15 @@ func (tb *TBHandler) watch(
 	wg.Wait()
 }
 
+// Finish stops processing new data and waits for all current data to finish
+// processing.
+//
+// If Finish has already been called, this returns immediately.
 func (tb *TBHandler) Finish() {
+	if tb.finishing.Swap(true) {
+		return
+	}
+
 	tb.startWG.Wait()
 
 	for _, stream := range tb.streams {
