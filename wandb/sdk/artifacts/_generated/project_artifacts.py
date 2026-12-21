@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from wandb._pydantic import GQLResult, Typename
+from wandb._pydantic import GQLId, GQLResult, Typename
 
 from .fragments import ArtifactFragment, PageInfoFragment
 
@@ -32,6 +32,7 @@ class ProjectArtifactsProjectArtifactTypeArtifactCollection(GQLResult):
     typename__: Typename[
         Literal["ArtifactCollection", "ArtifactPortfolio", "ArtifactSequence"]
     ]
+    id: GQLId
     artifacts: ProjectArtifactsProjectArtifactTypeArtifactCollectionArtifacts | None
 
 

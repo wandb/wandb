@@ -18,6 +18,7 @@ type Object struct {
 	Size   int
 	unlink func() error
 	retire func()
+	check  func() bool
 	done   atomic.Bool
 }
 
@@ -33,8 +34,9 @@ func (o *Object) Unlink() error {
 	return err
 }
 
-// Retire releases a submitted frame once the terminal has consumed it. Browser
-// entries can be removed immediately; native readers get time to drain the tty.
+// Retire releases a submitted frame once the terminal has consumed it. Both
+// browser and native readers drain terminal output asynchronously and get a
+// grace period before abandoned buffers are reaped.
 func (o *Object) Retire() {
 	if o == nil || o.Done() {
 		return
@@ -47,7 +49,15 @@ func (o *Object) Retire() {
 }
 
 // Done reports whether producer-side cleanup has finished.
-func (o *Object) Done() bool { return o == nil || o.done.Load() }
+func (o *Object) Done() bool {
+	if o == nil || o.done.Load() {
+		return true
+	}
+	if o.check != nil && o.check() {
+		return true
+	}
+	return o.done.Load()
+}
 
 func newName() string {
 	var b [10]byte
