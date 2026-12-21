@@ -2,7 +2,6 @@ package filestream
 
 import (
 	"encoding/json"
-	"math"
 	"strings"
 	"testing"
 	"time"
@@ -23,24 +22,21 @@ func TestTypedHistoryReservation(t *testing.T) {
 	for _, requestBytes := range []int{defaultMaxRequestSizeBytes, 15<<20 + 3} {
 		state := &FileStreamState{MaxRequestSizeBytes: requestBytes}
 		buffer := &FileStreamRequest{}
-		state.merge(buffer, typedHistoryUpdate(&metricsbatch.Row{}))
+		buffer.Merge(typedHistoryUpdate(&metricsbatch.Row{}))
 		require.False(t, state.IsAtSizeLimit(buffer))
 
 		// Keep the payload length in the same varint width while sizing
 		// the fixture for the reservation boundary.
 		payloadBytes := requestBytes - 256
-		probe := metricsbatch.NewHistoryAccumulator(math.MaxInt)
+		probe := &metricsbatch.Builder{}
 		probe.Append(historyRow(t, 1, "metric", strings.Repeat("x", payloadBytes)))
-		sizeBytes, _ := probe.SizeHint()
-		payloadBytes += requestBytes - sizeBytes
+		payloadBytes += requestBytes - probe.SizeBytes()
 		for _, delta := range []int{-1, 0} {
 			buffer := &FileStreamRequest{}
-			state.merge(buffer, typedHistoryUpdate(
+			buffer.Merge(typedHistoryUpdate(
 				historyRow(t, 1, "metric", strings.Repeat("x", payloadBytes+delta)),
 			))
-			bytes, ready := buffer.typedHistory.SizeHint()
-			require.Equal(t, requestBytes+delta, bytes)
-			require.Equal(t, delta == 0, ready)
+			require.Equal(t, requestBytes+delta, buffer.TypedHistory.SizeBytes())
 			require.Equal(t, delta == 0, state.IsAtSizeLimit(buffer))
 		}
 	}
@@ -48,9 +44,9 @@ func TestTypedHistoryReservation(t *testing.T) {
 
 func TestTypedHistoryAtRequestLimitDefersOtherData(t *testing.T) {
 	row := historyRow(t, 1, "metric", "value")
-	probe := metricsbatch.NewHistoryAccumulator(math.MaxInt)
+	probe := &metricsbatch.Builder{}
 	probe.Append(row)
-	historyBytes, _ := probe.SizeHint()
+	historyBytes := probe.SizeBytes()
 	state := &FileStreamState{
 		MaxRequestSizeBytes: historyBytes,
 		MaxFileLineSize:     historyBytes,
@@ -59,10 +55,10 @@ func TestTypedHistoryAtRequestLimitDefersOtherData(t *testing.T) {
 	console := &sparselist.SparseList[string]{}
 	console.Put(0, "output")
 	buffer := &FileStreamRequest{
-		EventsLines:  []string{"event"},
+		Events:       []Event{{Line: "event"}},
 		ConsoleLines: console,
 	}
-	state.merge(buffer, typedHistoryUpdate(row))
+	buffer.Merge(typedHistoryUpdate(row))
 
 	first, more := popTypedHistoryForTest(state, buffer)
 	require.True(t, more)
@@ -87,17 +83,17 @@ func TestTypedHistoryPopSharesBudget(t *testing.T) {
 		LastRunSummarySize:  2,
 	}
 	buffer := &FileStreamRequest{Complete: true, ExitCode: 7}
-	state.merge(buffer, typedHistoryUpdate(
+	buffer.Merge(typedHistoryUpdate(
 		&metricsbatch.Row{},
 		historyRow(t, 123, "metric", strings.Repeat("v", 65)),
 	))
 	buffer.ConsoleLines = &sparselist.SparseList[string]{}
 	buffer.ConsoleLines.Put(2, "a")
 	buffer.ConsoleLines.Put(3, "b")
-	historyBytes, historyReady := buffer.typedHistory.SizeHint()
-	require.False(t, historyReady)
+	historyBytes := buffer.TypedHistory.SizeBytes()
+	require.Less(t, historyBytes, state.MaxRequestSizeBytes)
 	event := strings.Repeat("e", state.MaxRequestSizeBytes-historyBytes-3)
-	buffer.EventsLines = []string{event}
+	buffer.Events = []Event{{Line: event}}
 
 	require.True(t, state.IsAtSizeLimit(buffer))
 	first, more := popTypedHistoryForTest(state, buffer)
@@ -138,9 +134,9 @@ func TestTypedHistoryPopOversizedAndSeparateFromJSONL(t *testing.T) {
 	state := &FileStreamState{MaxRequestSizeBytes: 160, HistoryLineNum: 5}
 	buffer := &FileStreamRequest{
 		HistoryLines: []string{"legacy"},
-		EventsLines:  []string{"event"},
+		Events:       []Event{{Line: "event"}},
 	}
-	state.merge(buffer, typedHistoryUpdate(
+	buffer.Merge(typedHistoryUpdate(
 		historyRow(t, 1, "small", "first"),
 		historyRow(t, 2, "large", strings.Repeat("x", state.MaxRequestSizeBytes)),
 	))
@@ -153,7 +149,7 @@ func TestTypedHistoryPopOversizedAndSeparateFromJSONL(t *testing.T) {
 	require.Len(t, first.TypedHistory.Rows, 1)
 	require.Equal(t, []int64{1}, metricsbatch.Build(first.TypedHistory.Rows).Seqs)
 
-	buffer.EventsLines = []string{"after oversized"}
+	buffer.Events = []Event{{Line: "after oversized"}}
 	second, more := popTypedHistoryForTest(state, buffer)
 	require.True(t, more)
 	require.Empty(t, second.Files)
@@ -172,6 +168,28 @@ func TestTypedHistoryPopOversizedAndSeparateFromJSONL(t *testing.T) {
 		third.Files[HistoryFileName])
 	require.Equal(t, []string{"after oversized"}, third.Files[EventsFileName].Content)
 	require.Equal(t, 8, state.HistoryLineNum)
+}
+
+func TestTypedHistoryPopUnaffectedByAppend(t *testing.T) {
+	state := &FileStreamState{MaxRequestSizeBytes: 256}
+	head := historyRow(t, 1, "head", strings.Repeat("a", 128))
+	tail := historyRow(t, 2, "tail", strings.Repeat("b", 128))
+	buffer := typedHistoryUpdate(head, tail)
+
+	first, more := popTypedHistoryForTest(state, buffer)
+	require.True(t, more)
+	require.NotNil(t, first.TypedHistory)
+	before := metricsbatch.Build(first.TypedHistory.Rows)
+
+	added := historyRow(t, 3, "added", "c")
+	buffer.Merge(typedHistoryUpdate(added))
+	rest, more := popTypedHistoryForTest(state, buffer)
+	require.False(t, more)
+	require.NotNil(t, rest.TypedHistory)
+	require.True(t, proto.Equal(metricsbatch.Build([]*metricsbatch.Row{tail, added}),
+		metricsbatch.Build(rest.TypedHistory.Rows)), "remaining history changed")
+	require.True(t, proto.Equal(before, metricsbatch.Build(first.TypedHistory.Rows)),
+		"appending changed popped history")
 }
 
 func TestCollectLoopTypedHistoryFlush(t *testing.T) {
@@ -257,7 +275,9 @@ func historyRow(t *testing.T, step int64, key, value string) *metricsbatch.Row {
 }
 
 func typedHistoryUpdate(rows ...*metricsbatch.Row) *FileStreamRequest {
-	return &FileStreamRequest{typedHistoryRows: rows}
+	b := &metricsbatch.Builder{}
+	b.Append(rows...)
+	return &FileStreamRequest{TypedHistory: b}
 }
 
 func popTypedHistoryForTest(

@@ -45,7 +45,7 @@ func TestState_IsAtSizeLimit_History(t *testing.T) {
 func TestState_IsAtSizeLimit_Events(t *testing.T) {
 	state := &FileStreamState{MaxRequestSizeBytes: 10}
 	request := &FileStreamRequest{}
-	request.EventsLines = []string{"one", "two", "this line is too long"}
+	request.Events = []Event{{Line: "one"}, {Line: "two"}, {Line: "this line is too long"}}
 
 	assert.True(t, state.IsAtSizeLimit(request))
 }
@@ -156,7 +156,7 @@ func TestState_Pop_FullEvents(t *testing.T) {
 		EventsLineNum:       7,
 	}
 	request := &FileStreamRequest{}
-	request.EventsLines = []string{"one", "two", "three"}
+	request.Events = []Event{{Line: "one"}, {Line: "two"}, {Line: "three"}}
 
 	json, hasMore := pop(t, state, request)
 
@@ -164,14 +164,14 @@ func TestState_Pop_FullEvents(t *testing.T) {
 	chunk := json.Files[EventsFileName]
 	assert.Equal(t, []string{"one", "two", "three"}, chunk.Content)
 	assert.Equal(t, 7, chunk.Offset)
-	assert.Empty(t, request.EventsLines)
+	assert.Empty(t, request.Events)
 	assert.Equal(t, 10, state.EventsLineNum)
 }
 
 func TestState_Pop_PartialEvents(t *testing.T) {
 	state := &FileStreamState{EventsLineNum: 7}
 	request := &FileStreamRequest{}
-	request.EventsLines = []string{"one", "two", "three"}
+	request.Events = []Event{{Line: "one"}, {Line: "two"}, {Line: "three"}}
 
 	json, hasMore := pop(t, state, request)
 
@@ -179,7 +179,7 @@ func TestState_Pop_PartialEvents(t *testing.T) {
 	chunk := json.Files[EventsFileName]
 	assert.Equal(t, []string{"one"}, chunk.Content)
 	assert.Equal(t, 7, chunk.Offset)
-	assert.Equal(t, []string{"two", "three"}, request.EventsLines)
+	assert.Equal(t, []Event{{Line: "two"}, {Line: "three"}}, request.Events)
 	assert.Equal(t, 8, state.EventsLineNum)
 }
 
