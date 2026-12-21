@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -89,6 +90,13 @@ func NewRustArrowWrapper() (*RustArrowWrapper, error) {
 	rustLib, err := openLibrary(libPath)
 	if err != nil {
 		return nil, err
+	}
+
+	// Older libraries provide their own HTTP client.
+	if symbol, err := lookupSymbol(rustLib, "register_http_reader"); err == nil {
+		var registerHTTPReader func(uintptr)
+		purego.RegisterFunc(&registerHTTPReader, symbol)
+		registerHTTPReader(httpCallback())
 	}
 
 	var createReader func(
@@ -176,6 +184,13 @@ func CreateRustArrowReader(
 	if readerPtr == nil {
 		errMsg := decodeRustError(outError)
 		rustArrowWrapper.freeString(outError)
+		if strings.HasPrefix(filePath, "https://") || strings.HasPrefix(filePath, "http://") {
+			// Older libraries may include the signed URL in their error text.
+			if strings.Contains(errMsg, "://") {
+				return nil, errors.New("failed to create remote Parquet reader")
+			}
+			return nil, fmt.Errorf("failed to create remote Parquet reader: %s", errMsg)
+		}
 		return nil, fmt.Errorf(
 			"failed to create reader for file: %s: %s",
 			filePath,

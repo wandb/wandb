@@ -1,12 +1,65 @@
 use bytes::Bytes;
 use parquet::errors::Result as ParquetResult;
 use parquet::file::reader::{ChunkReader, Length};
+use std::ffi::{c_char, CStr, CString};
 use std::io::{Error as IoError, ErrorKind, Read, Result as IoResult, Seek, SeekFrom};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
+
+// Matches Go's readHTTPRange. A zero-length buffer requests the file size.
+// Other calls return the number of bytes read. Negative means an error.
+type ReadRange = unsafe extern "C" fn(
+    url: *const c_char,
+    offset: i64,
+    dst: *mut u8,
+    len: usize,
+    error: *mut u8,
+    error_len: usize,
+) -> i64;
+
+static READ_RANGE: OnceLock<ReadRange> = OnceLock::new();
+
+/// Register the host's HTTP implementation before opening remote readers.
+///
+/// # Safety
+///
+/// The callback must remain valid for the process lifetime, be thread-safe,
+/// and access the buffers only during the call, within the supplied bounds.
+#[no_mangle]
+pub unsafe extern "C" fn register_http_reader(callback: ReadRange) {
+    let _ = READ_RANGE.set(callback);
+}
+
+fn request(url: &CStr, offset: i64, buf: &mut [u8]) -> IoResult<i64> {
+    let read = READ_RANGE
+        .get()
+        .ok_or_else(|| IoError::other("HTTP reader not registered"))?;
+    let mut error = [0u8; 512];
+    // SAFETY: The callback borrows the URL and both slices for this call only.
+    let n = unsafe {
+        read(
+            url.as_ptr(),
+            offset,
+            if buf.is_empty() {
+                std::ptr::null_mut()
+            } else {
+                buf.as_mut_ptr()
+            },
+            buf.len(),
+            error.as_mut_ptr(),
+            error.len(),
+        )
+    };
+    if n < 0 {
+        let end = error.iter().position(|&b| b == 0).unwrap_or(error.len());
+        return Err(IoError::other(
+            String::from_utf8_lossy(&error[..end]).into_owned(),
+        ));
+    }
+    Ok(n)
+}
 
 pub struct HttpFileReader {
-    client: Arc<reqwest::blocking::Client>,
-    url: Arc<String>,
+    url: Arc<CString>,
     file_size: i64,
     position: i64,
     // Shared buffer across all readers for the same file
@@ -20,52 +73,10 @@ struct ReadBuffer {
 }
 
 impl HttpFileReader {
-    /// Create a new HTTP file reader
-    /// Makes a one-byte range GET request to get the file size,
-    /// because presigned URLs are signed for GET only and reject HEAD.
     pub fn new(url: String) -> IoResult<Self> {
-        // Configure client for better performance
-        let client = Arc::new(
-            reqwest::blocking::Client::builder()
-                .pool_max_idle_per_host(100)
-                .pool_idle_timeout(std::time::Duration::from_secs(90))
-                .timeout(std::time::Duration::from_secs(30))
-                .tcp_keepalive(std::time::Duration::from_secs(60))
-                .tcp_nodelay(true)
-                .build()
-                .map_err(|e| IoError::new(ErrorKind::Other, e))?,
-        );
-
-        let response = client
-            .get(&url)
-            .header(reqwest::header::RANGE, "bytes=0-0")
-            .send()
-            .map_err(|e| IoError::new(ErrorKind::Other, e))?;
-
-        let headers = response.headers();
-        let size = match response.status() {
-            reqwest::StatusCode::PARTIAL_CONTENT => headers
-                .get(reqwest::header::CONTENT_RANGE)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.rsplit_once('/'))
-                .map(|(_, size)| size),
-            reqwest::StatusCode::OK => headers
-                .get(reqwest::header::CONTENT_LENGTH)
-                .and_then(|v| v.to_str().ok()),
-            status => {
-                return Err(IoError::new(
-                    ErrorKind::Other,
-                    format!("Failed to get file size: status {}", status),
-                ));
-            }
-        };
-
-        let file_size = size.and_then(|s| s.parse::<i64>().ok()).ok_or_else(|| {
-            IoError::new(ErrorKind::Other, "Missing file size in response headers")
-        })?;
-
+        let url = CString::new(url)?;
+        let file_size = request(&url, 0, &mut [])?;
         Ok(HttpFileReader {
-            client,
             url: Arc::new(url),
             file_size,
             position: 0,
@@ -73,14 +84,13 @@ impl HttpFileReader {
         })
     }
 
-    /// Create a new reader with shared client and buffer
+    /// Start a new cursor with the same URL and shared read buffer.
     fn new_with_shared(&self) -> Self {
         HttpFileReader {
-            client: Arc::clone(&self.client),
             url: Arc::clone(&self.url),
             file_size: self.file_size,
             position: 0,
-            read_buffer: Arc::clone(&self.read_buffer), // Share the buffer!
+            read_buffer: Arc::clone(&self.read_buffer),
         }
     }
 
@@ -90,53 +100,19 @@ impl HttpFileReader {
             return Err(IoError::new(ErrorKind::InvalidInput, "negative offset"));
         }
 
-        if buf.is_empty() {
+        if buf.is_empty() || offset >= self.file_size {
             return Ok(0);
         }
 
-        // Calculate range - matches Go implementation
-        let start = offset;
-        let end = std::cmp::min(offset + buf.len() as i64, self.file_size);
-
-        if start >= self.file_size {
-            return Ok(0); // EOF
-        }
-
-        // Make HTTP range request - note: HTTP range is inclusive on both ends
-        // So bytes=0-99 means 100 bytes (0 through 99)
-        let range_header = format!("bytes={}-{}", start, end - 1);
-
-        let response = self
-            .client
-            .get(self.url.as_ref())
-            .header(reqwest::header::RANGE, range_header)
-            .send()
-            .map_err(|e| IoError::new(ErrorKind::Other, e))?;
-
-        let status = response.status();
-        if status == reqwest::StatusCode::OK {
-            if start != 0 {
-                return Err(IoError::new(
-                    ErrorKind::Other,
-                    format!("server ignored range request for offset {}", start),
-                ));
-            }
-        } else if status != reqwest::StatusCode::PARTIAL_CONTENT {
+        let len = (self.file_size - offset).min(buf.len() as i64) as usize;
+        let n = request(&self.url, offset, &mut buf[..len])?;
+        if n != len as i64 {
             return Err(IoError::new(
-                ErrorKind::Other,
-                format!("HTTP error: {}", status),
+                ErrorKind::UnexpectedEof,
+                "incomplete range read",
             ));
         }
-
-        // Read response body directly
-        let bytes = response
-            .bytes()
-            .map_err(|e| IoError::new(ErrorKind::Other, e))?;
-
-        let bytes_read = std::cmp::min(bytes.len(), buf.len());
-        buf[..bytes_read].copy_from_slice(&bytes[..bytes_read]);
-
-        Ok(bytes_read)
+        Ok(len)
     }
 }
 
@@ -164,38 +140,19 @@ impl Read for HttpFileReader {
             }
         } // Release read lock
 
-        // ALWAYS fetch at least BUFFER_SIZE to reduce HTTP requests
-        const BUFFER_SIZE: usize = 1024 * 1024; // Increase to 1MB - fetch more per request
-
-        // Fetch BUFFER_SIZE or remaining file, whichever is smaller
+        // Prefetch up to 1 MiB to amortize range requests for small reads.
+        const BUFFER_SIZE: usize = 1024 * 1024;
         let remaining = (self.file_size - self.position) as usize;
-        let fetch_size = std::cmp::min(BUFFER_SIZE, remaining);
+        let mut data = vec![0u8; BUFFER_SIZE.min(remaining)];
+        let n = self.read_at(&mut data, self.position)?;
+        let to_copy = buf.len().min(n);
+        buf[..to_copy].copy_from_slice(&data[..to_copy]);
 
-        if fetch_size == 0 {
-            return Ok(0); // EOF
-        }
-
-        let mut fetch_buf = vec![0u8; fetch_size];
-        let n = self.read_at(&mut fetch_buf, self.position)?;
-        fetch_buf.truncate(n);
-
-        if n == 0 {
-            return Ok(0); // EOF
-        }
-
-        // ALWAYS store in shared buffer (even for small fetches)
-        // This ensures subsequent reads from ANY reader can use it
-        {
-            let mut buffer_lock = self.read_buffer.write().unwrap();
-            *buffer_lock = Some(ReadBuffer {
-                data: fetch_buf.clone(),
-                start_offset: self.position,
-            });
-        }
-
-        // Copy what the caller requested
-        let to_copy = std::cmp::min(buf.len(), n);
-        buf[..to_copy].copy_from_slice(&fetch_buf[..to_copy]);
+        // Move the buffer into the cache instead of copying the entire range.
+        *self.read_buffer.write().unwrap() = Some(ReadBuffer {
+            data,
+            start_offset: self.position,
+        });
         self.position += to_copy as i64;
 
         Ok(to_copy)
