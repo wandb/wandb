@@ -19,6 +19,7 @@ import (
 	"github.com/wandb/wandb/core/internal/runhandle"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/sharedmode"
+	"github.com/wandb/wandb/core/internal/systemmetrics"
 	"github.com/wandb/wandb/core/internal/tensorboard"
 	"github.com/wandb/wandb/core/internal/watcher"
 	"github.com/wandb/wandb/core/internal/wboperation"
@@ -28,7 +29,7 @@ import (
 // Injectors from streaminject.go:
 
 // InjectStream returns a new Stream.
-func InjectStream(commit GitCommitHash, symonResourceManager *monitor.SymonResourceManager, debugCorePath DebugCorePath, logLevel slog.Level, settings2 *settings.Settings) *Stream {
+func InjectStream(commit GitCommitHash, symonResourceManager *monitor.SymonResourceManager, debugCorePath DebugCorePath, logLevel slog.Level, settings2 *settings.Settings, filter systemmetrics.Filter) *Stream {
 	streamStreamLoggerFile := openStreamLoggerFile(settings2)
 	openTelemetryProxy := streamOTelProxy(settings2)
 	coreLogger := streamLogger(streamStreamLoggerFile, openTelemetryProxy, settings2, logLevel)
@@ -54,6 +55,7 @@ func InjectStream(commit GitCommitHash, symonResourceManager *monitor.SymonResou
 		SymonResourceManager: symonResourceManager,
 		GraphqlClient:        client,
 		WriterID:             clientID,
+		Filter:               filter,
 	}
 	printer := providePrinter()
 	handlerFactory := &HandlerFactory{
