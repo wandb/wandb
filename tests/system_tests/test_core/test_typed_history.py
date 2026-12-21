@@ -168,7 +168,7 @@ def _log_sequence(
         if step is None:
             run.log(data)
         else:
-            run.log(data, step=step)
+            run.log(data, step=step, commit=True)
         if split_after is not None and idx + 1 == split_after and spy is not None:
             _wait_for_history_upload(spy, run.id, typed=typed)
 
@@ -324,7 +324,7 @@ def test_typed_history_wire_format_and_stored_parity(
     with wandb.init(
         settings=wandb.Settings(
             x_file_stream_history_encoding="jsonl",
-            x_file_stream_transmit_interval=0.1,
+            x_file_stream_transmit_interval=1,
         ),
     ) as jsonl_run:
         _log_sequence(
@@ -338,7 +338,7 @@ def test_typed_history_wire_format_and_stored_parity(
     with wandb.init(
         settings=wandb.Settings(
             x_file_stream_history_encoding="proto+v1",
-            x_file_stream_transmit_interval=0.1,
+            x_file_stream_transmit_interval=1,
         ),
     ) as typed_run:
         _log_sequence(
