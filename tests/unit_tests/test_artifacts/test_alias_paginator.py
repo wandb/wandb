@@ -9,6 +9,7 @@ def _page_response(aliases, *, has_next_page, end_cursor=None):
         {
             "project": {
                 "artifactCollectionMembership": {
+                    "id": "membership-1",
                     "aliasesConnection": {
                         "pageInfo": {
                             "hasNextPage": has_next_page,
@@ -17,7 +18,7 @@ def _page_response(aliases, *, has_next_page, end_cursor=None):
                         "edges": [
                             {"node": {"id": f"alias-{a}", "alias": a}} for a in aliases
                         ],
-                    }
+                    },
                 }
             }
         }
@@ -35,6 +36,7 @@ def test_membership_aliases_paginator_iterates_multiple_pages():
         entity="test-entity",
         project="test-project",
         name="test-collection:v0",
+        membership_id="membership-1",
     )
 
     assert list(paginator) == ["alias-1", "alias-2"]
@@ -53,6 +55,7 @@ def test_membership_aliases_paginator_resumes_from_start_cursor():
         entity="test-entity",
         project="test-project",
         name="test-collection:v0",
+        membership_id="membership-1",
         start="cursor-1",
     )
 
@@ -69,6 +72,7 @@ def test_membership_aliases_paginator_drops_null_nodes():
         {
             "project": {
                 "artifactCollectionMembership": {
+                    "id": "membership-1",
                     "aliasesConnection": {
                         "pageInfo": {"hasNextPage": False, "endCursor": None},
                         "edges": [
@@ -76,7 +80,7 @@ def test_membership_aliases_paginator_drops_null_nodes():
                             {"node": None},
                             {"node": {"id": "alias-2", "alias": "alias-2"}},
                         ],
-                    }
+                    },
                 }
             }
         }
@@ -88,6 +92,7 @@ def test_membership_aliases_paginator_drops_null_nodes():
         entity="test-entity",
         project="test-project",
         name="test-collection:v0",
+        membership_id="membership-1",
     )
 
     assert list(paginator) == ["alias-1", "alias-2"]
@@ -105,6 +110,7 @@ def test_membership_aliases_paginator_continues_past_empty_page():
         entity="test-entity",
         project="test-project",
         name="test-collection:v0",
+        membership_id="membership-1",
     )
 
     assert list(paginator) == ["alias-2"]
