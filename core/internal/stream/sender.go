@@ -401,6 +401,16 @@ func (s *Sender) sendRecord(record *spb.Record, request *runwork.Request) {
 		s.sendExit(x.Exit, request)
 	case *spb.Record_Alert:
 		s.sendAlert(record, x.Alert)
+	case *spb.Record_Event:
+		if s.receivedExit() || s.fileStream == nil {
+			return
+		}
+		event, err := fs.NewRunEventUpdate(x.Event)
+		if err != nil {
+			s.logger.CaptureError("stream", err)
+			return
+		}
+		s.fileStream.StreamUpdate(event)
 	case *spb.Record_Metric:
 		s.sendMetric(record, x.Metric)
 	case *spb.Record_Files:
@@ -739,9 +749,6 @@ func (s *Sender) finishRunSync(
 		s.fileTransferManager.Close()
 	}
 
-	// Report the run's telemetry metrics.
-	s.stats.RecordRun(context.Background())
-
 	// Mark the run finished, after the FileStream has started.
 	s.fileStreamStart.Wait()
 	if s.fileStream != nil {
@@ -752,6 +759,7 @@ func (s *Sender) finishRunSync(
 		}
 	}
 	s.stats.RecordFinish(context.Background())
+	s.stats.RecordRun(context.Background())
 
 	// Indicate that `run.finish()` is done.
 	//

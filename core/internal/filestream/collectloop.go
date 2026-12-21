@@ -39,7 +39,7 @@ func (cl CollectLoop) Start(
 		hasMore := true
 
 		for request := range requests {
-			state.merge(buffer, request)
+			buffer.Merge(request)
 
 			for {
 				cl.waitForRateLimit(state, buffer, requests)
@@ -93,7 +93,7 @@ func (cl CollectLoop) waitForRateLimit(
 				return
 			}
 
-			state.merge(buffer, request)
+			buffer.Merge(request)
 
 			if cl.shouldSendASAP(state, buffer) {
 				return
@@ -134,7 +134,7 @@ func (cl CollectLoop) transmit(
 				return hasMore
 			}
 
-			state.merge(buffer, request)
+			buffer.Merge(request)
 		}
 	}
 }

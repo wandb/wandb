@@ -253,20 +253,20 @@ class OnLinkArtifact(_BaseMutationEventInput):
 
     Examples:
     Define an event that triggers when an artifact is linked to the
-    collection "my-collection" with the alias "prod":
+    collection "my-collection":
 
     ```python
     from wandb import Api
-    from wandb.automations import OnLinkArtifact, ArtifactEvent
+    from wandb.automations import OnLinkArtifact
 
     api = Api()
     collection = api.artifact_collection(name="my-collection", type_name="model")
 
-    event = OnLinkArtifact(
-        scope=collection,
-        filter=ArtifactEvent.alias.eq("prod"),
-    )
+    event = OnLinkArtifact(scope=collection)
     ```
+
+    To trigger when an alias is assigned, use `OnAddArtifactAlias` with
+    a filter such as `ArtifactEvent.alias.eq("prod")`.
     """
 
     event_type: Literal[EventType.LINK_ARTIFACT] = EventType.LINK_ARTIFACT
