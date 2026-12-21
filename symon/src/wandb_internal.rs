@@ -1516,18 +1516,16 @@ pub struct UploadEvalTableRequest {
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UploadEvalTableResponse {
     #[prost(string, tag = "1")]
-    pub evaluation_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
     pub evaluation_version_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "3")]
+    #[prost(string, tag = "2")]
     pub dataset_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
+    #[prost(string, tag = "3")]
     pub dataset_version_id: ::prost::alloc::string::String,
     /// Set if the upload failed, in which case the IDs are unset.
     ///
     /// The code is USAGE if the request's table is invalid, and UNSUPPORTED
     /// in offline mode.
-    #[prost(message, optional, tag = "5")]
+    #[prost(message, optional, tag = "4")]
     pub error: ::core::option::Option<ErrorInfo>,
 }
 #[allow(clippy::all)]

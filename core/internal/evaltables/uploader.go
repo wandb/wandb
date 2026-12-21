@@ -113,6 +113,9 @@ type EncodedTable struct {
 
 	nrows int
 
+	// evaluationVersionID is the ID that the table's first version gets.
+	evaluationVersionID string
+
 	// cesRows is the CES JSON of the table's inline rows.
 	cesRows [][]byte
 
@@ -145,7 +148,8 @@ func (t *EncodedTable) Close() error {
 	return removeCESRowsFile(t.cesRowsPath)
 }
 
-// Encode validates an EvalTable of the run at runPath and encodes its rows.
+// Encode validates an EvalTable of the run at runPath, encodes its rows,
+// and picks the ID of its first version.
 //
 // It encodes every row, so that an invalid table fails before Upload
 // writes anything to CES. The caller must Close the returned table.
@@ -167,10 +171,16 @@ func Encode(
 		return nil, usageError{err}
 	}
 
+	evaluationVersionID, err := newEvaluationVersionID()
+	if err != nil {
+		return nil, err
+	}
+
 	table := &EncodedTable{
-		name:    data.GetName(),
-		runPath: runPath,
-		columns: columns,
+		name:                data.GetName(),
+		runPath:             runPath,
+		columns:             columns,
+		evaluationVersionID: evaluationVersionID,
 	}
 
 	if wandbRowsPath != "" {
@@ -370,7 +380,7 @@ func (u *Uploader) Upload(
 	upload := &tableUpload{
 		evalTables: evalTables,
 		scopeID:    scopeID,
-		keys:       newIdempotencyKeys(),
+		keys:       newIdempotencyKeys(table.evaluationVersionID),
 	}
 
 	created, err := upload.create(ctx, table)
@@ -380,13 +390,12 @@ func (u *Uploader) Upload(
 	if err := upload.addRows(ctx, table, u.newProgress(ctx)); err != nil {
 		return nil, err
 	}
-	version, err := upload.cutVersion(ctx)
+	version, err := upload.cutVersion(ctx, table)
 	if err != nil {
 		return nil, err
 	}
 
 	return &spb.UploadEvalTableResponse{
-		EvaluationId:        created.EvaluationID,
 		EvaluationVersionId: version.EvaluationVersionID,
 		DatasetId:           created.DatasetID,
 		DatasetVersionId:    version.DatasetVersionID,
@@ -420,7 +429,11 @@ func (t *tableUpload) create(
 ) (*ces.EvalTableNewResponse, error) {
 	created, err := t.evalTables.New(
 		ctx,
-		ces.EvalTableNewParams{ScopeID: ces.F(t.scopeID), Name: ces.F(table.name)},
+		ces.EvalTableNewParams{
+			ScopeID:             ces.F(t.scopeID),
+			Name:                ces.F(table.name),
+			EvaluationVersionID: ces.F(table.evaluationVersionID),
+		},
 		t.keys.option("create"),
 	)
 	if err != nil {
@@ -475,8 +488,11 @@ func (t *tableUpload) addRows(
 	return nil
 }
 
+// cutVersion cuts the table's first version, which CES must name with the
+// table's evaluation version ID.
 func (t *tableUpload) cutVersion(
 	ctx context.Context,
+	table *EncodedTable,
 ) (*ces.EvalTableVersionNewResponse, error) {
 	version, err := t.evalTables.Versions.New(
 		ctx,
@@ -486,6 +502,14 @@ func (t *tableUpload) cutVersion(
 	)
 	if err != nil {
 		return nil, fmt.Errorf("evaltables: failed to cut version: %v", err)
+	}
+	// The table's marker references the version by this ID.
+	if version.EvaluationVersionID != table.evaluationVersionID {
+		return nil, fmt.Errorf(
+			"evaltables: CES named the version %q instead of %q",
+			version.EvaluationVersionID,
+			table.evaluationVersionID,
+		)
 	}
 	return version, nil
 }
@@ -612,26 +636,39 @@ func (b *rowBatchBuilder) take() rowBatch {
 	return batch
 }
 
+// newEvaluationVersionID returns an ID for an EvalTable's first version, so
+// that the ID a marker references doesn't depend on CES's response.
+func newEvaluationVersionID() (string, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return "", fmt.Errorf("evaltables: failed to generate evaluation version ID: %v", err)
+	}
+	return id.String(), nil
+}
+
 type idempotencyKeys struct {
 	prefix string
 }
 
-// newIdempotencyKeys derives CES idempotency keys for one EvalTable upload.
+// newIdempotencyKeys derives CES idempotency keys for uploading the
+// EvalTable whose first version is named evaluationVersionID.
 //
-// The keys share a random ID, so that retries within the upload reuse the
-// CES resources it already created, and separate uploads never collide.
+// Keying on the version's random ID makes retries within the upload reuse
+// the CES resources it already created, while separate tables never
+// collide. A retry must send the ID under the same key: CES rejects a
+// known ID under a new key, rather than returning the existing table.
 // Uploads can't key on where the table is logged: in shared mode, writers
 // to the same run can log the same key at the same step.
 //
 // CES replays a create, row append, or version request with the same key,
 // and rejects one with the same key but a different body. Repeating an
 // identical column declaration is a no-op.
-func newIdempotencyKeys() idempotencyKeys {
+func newIdempotencyKeys(evaluationVersionID string) idempotencyKeys {
 	return idempotencyKeys{
 		prefix: fmt.Sprintf(
 			"wandb-eval-table-%s-%s",
 			idempotencyKeyVersion,
-			uuid.Must(uuid.NewV7()),
+			evaluationVersionID,
 		),
 	}
 }
