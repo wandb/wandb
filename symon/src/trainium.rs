@@ -173,12 +173,7 @@ impl Collector for Trainium {
             .map(Vec::as_slice)
             .unwrap_or_default();
         for scope in scopes {
-            let entry = entries.iter().find(|entry| {
-                entry["pid"]
-                    .as_f64()
-                    .is_some_and(|pid| pid == scope.pid as f64 || local_rank.is_some())
-            });
-            let Some(entry) = entry else {
+            let Some(entry) = runtime_entry(entries, scope.pid, local_rank.as_deref()) else {
                 continue;
             };
             let record = record(entry, scope.pid, local_rank.as_deref());
@@ -224,6 +219,29 @@ impl Collector for Trainium {
         // The child was spawned with kill_on_drop.
         *self.monitor.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
+}
+
+/// Prefer the subscriber's process. When the runtime reports PIDs from a
+/// different namespace, use the entry that reports this rank's NeuronCore.
+fn runtime_entry<'a>(
+    entries: &'a [Value],
+    pid: u32,
+    local_rank: Option<&str>,
+) -> Option<&'a Value> {
+    if let Some(entry) = entries
+        .iter()
+        .find(|entry| entry["pid"].as_f64() == Some(f64::from(pid)))
+    {
+        return Some(entry);
+    }
+    let rank = local_rank?;
+    entries.iter().find(|entry| {
+        let report = &entry["report"];
+        let counters = &report["neuroncore_counters"]["neuroncores_in_use"];
+        let used = &report["memory_used"]["neuron_runtime_used_bytes"]["usage_breakdown"];
+        entry["pid"].is_number()
+            && (counters.get(rank).is_some() || used["neuroncore_memory_usage"].get(rank).is_some())
+    })
 }
 
 /// Reads NeuronCores and host memory from a `neuron_runtime_data` entry.
@@ -323,6 +341,21 @@ mod tests {
         };
         collector.start(&[Scope::default()]).unwrap();
         assert!(collector.latest().is_none());
+    }
+
+    #[test]
+    fn a_local_rank_does_not_select_the_first_process() {
+        let entry = |pid: u32, rank: &str| {
+            serde_json::json!({
+                "pid": pid,
+                "report": {"neuroncore_counters": {"neuroncores_in_use": {(rank): {}}}},
+            })
+        };
+        let entries = [entry(10, "0"), entry(20, "1")];
+        assert_eq!(runtime_entry(&entries, 20, Some("0")), Some(&entries[1]));
+        assert_eq!(runtime_entry(&entries, 20, Some("1")), Some(&entries[1]));
+        assert_eq!(runtime_entry(&entries, 99, Some("1")), Some(&entries[1]));
+        assert_eq!(runtime_entry(&entries, 99, Some("2")), None);
     }
 
     #[test]
