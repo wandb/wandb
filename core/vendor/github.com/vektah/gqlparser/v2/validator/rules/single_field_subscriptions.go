@@ -17,7 +17,12 @@ var SingleFieldSubscriptionsRule = Rule{
 				return
 			}
 
-			fields := retrieveTopFieldNames(operation.SelectionSet)
+			// One field per response name: fields that share one are merged into a single
+			// field of the response.
+			var fields []*ast.Field
+			for _, group := range collectFieldGroups([]ast.SelectionSet{operation.SelectionSet}) {
+				fields = append(fields, group[0])
+			}
 
 			name := "Anonymous Subscription"
 			if operation.Name != "" {
@@ -27,71 +32,18 @@ var SingleFieldSubscriptionsRule = Rule{
 			if len(fields) > 1 {
 				addError(
 					Message(`%s must select only one top level field.`, name),
-					At(fields[1].position),
+					At(fields[1].Position),
 				)
 			}
 
 			for _, field := range fields {
-				if strings.HasPrefix(field.name, "__") {
+				if strings.HasPrefix(field.Name, "__") {
 					addError(
 						Message(`%s must not select an introspection top level field.`, name),
-						At(field.position),
+						At(field.Position),
 					)
 				}
 			}
 		})
 	},
-}
-
-type topField struct {
-	name        string
-	responseKey string
-	position    *ast.Position
-}
-
-func retrieveTopFieldNames(selectionSet ast.SelectionSet) []*topField {
-	fields := []*topField{}
-	inFragmentRecursive := map[string]bool{}
-	var walk func(selectionSet ast.SelectionSet)
-	walk = func(selectionSet ast.SelectionSet) {
-		for _, selection := range selectionSet {
-			switch selection := selection.(type) {
-			case *ast.Field:
-				// The response key is the alias when there is one, and the
-				// field name otherwise.  The subscription rule counts the
-				// response keys, not the field names.
-				responseKey := selection.Name
-				if selection.Alias != "" {
-					responseKey = selection.Alias
-				}
-				fields = append(fields, &topField{
-					name:        selection.Name,
-					responseKey: responseKey,
-					position:    selection.GetPosition(),
-				})
-			case *ast.InlineFragment:
-				walk(selection.SelectionSet)
-			case *ast.FragmentSpread:
-				if selection.Definition == nil {
-					return
-				}
-				fragment := selection.Definition.Name
-				if !inFragmentRecursive[fragment] {
-					inFragmentRecursive[fragment] = true
-					walk(selection.Definition.SelectionSet)
-				}
-			}
-		}
-	}
-	walk(selectionSet)
-
-	seen := make(map[string]bool, len(fields))
-	uniquedFields := make([]*topField, 0, len(fields))
-	for _, field := range fields {
-		if !seen[field.responseKey] {
-			uniquedFields = append(uniquedFields, field)
-		}
-		seen[field.responseKey] = true
-	}
-	return uniquedFields
 }
