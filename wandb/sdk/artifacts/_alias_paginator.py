@@ -44,6 +44,7 @@ class MembershipAliasesPaginator(RelayPaginator["ArtifactAliasFragment", str]):
         entity: str,
         project: str,
         name: str,
+        membership_id: str | None,
         per_page: int = DEFAULT_PAGE_SIZE,
         start: str | None = None,
     ):
@@ -52,6 +53,7 @@ class MembershipAliasesPaginator(RelayPaginator["ArtifactAliasFragment", str]):
 
             type(self).QUERY = ARTIFACT_MEMBERSHIP_ALIASES_GQL
 
+        self._membership_id = membership_id
         args = _MembershipAliasesVars(
             entity=entity, project=project, name=name, per_page=per_page
         )
@@ -76,6 +78,14 @@ class MembershipAliasesPaginator(RelayPaginator["ArtifactAliasFragment", str]):
             and (membership := project.artifact_collection_membership)
         ):
             raise ValueError(f"Unable to parse {nameof(type(self))!r} response data")
+
+        # A collection can be renamed and its old name reused between pages.
+        if self._membership_id is None:
+            self._membership_id = membership.id
+        elif membership.id != self._membership_id:
+            raise ValueError(
+                "Artifact membership changed while loading aliases. Fetch the artifact again."
+            )
 
         # `ArtifactAliasConnection`'s edges require a non-null `node`, unlike
         # the generated type above (which allows one, per the schema) --

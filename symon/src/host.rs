@@ -725,6 +725,7 @@ fn processes(system: &System) -> Vec<ProcessStats> {
         .filter(|process| process.memory() > 0)
         .map(|process| ProcessStats {
             pid: process.pid().as_u32() as i32,
+            parent_pid: process.parent().map_or(0, |pid| pid.as_u32() as i32),
             name: process.name().to_string_lossy().into_owned(),
             cpu_percent: f64::from(process.cpu_usage()),
             rss_bytes: process.memory(),

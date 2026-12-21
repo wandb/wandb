@@ -30,7 +30,6 @@ def mock_artifact_fragment_data(
     project_gql_id: str, project_internal_gql_id: str
 ) -> dict[str, Any]:
     fragment = ArtifactFragment(
-        name="test-collection",  # NOTE: relevant
         version_index=0,  # NOTE: relevant
         artifact_type={"name": "model"},
         artifact_sequence={
@@ -71,6 +70,7 @@ def mock_membership_fragment_data(
         artifact=mock_artifact_fragment_data,
         artifactCollection={
             "__typename": "ArtifactPortfolio",
+            "id": "portfolio-id",
             "name": "test-collection",  # NOTE: relevant
             "project": {
                 "id": project_gql_id,
