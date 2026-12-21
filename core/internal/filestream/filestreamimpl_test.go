@@ -682,6 +682,73 @@ func TestDowngradeAtHistoryChunkBoundary(t *testing.T) {
 	}
 }
 
+type syncUpdate chan struct{}
+
+func (s syncUpdate) Apply(ctx UpdateContext) error {
+	ctx.MakeRequest(&FileStreamRequest{})
+	close(s)
+	return nil
+}
+
+func TestDowngradeFlushesMixedHistoryWhileOpen(t *testing.T) {
+	const startOffset = 7
+	fs, server, _, _ := newDowngradeTestStream(t, rejectProto(http.StatusUnsupportedMediaType), 0)
+	fs.typedHistoryNegotiated = true
+	fs.path = "files/entity/project/run/file_stream"
+	state := &FileStreamState{
+		MaxRequestSizeBytes: fs.requestSizeLimit(),
+		HistoryLineNum:      startOffset,
+	}
+
+	updates := make(chan Update)
+	defer close(updates)
+	requests := CollectLoop{
+		Logger:            fs.logger,
+		Printer:           fs.printer,
+		TransmitRateLimit: fs.transmitRateLimit,
+	}.Start(state, fs.startProcessingUpdates(updates))
+	defer requests.IgnoreFutureRequests()
+
+	syncCollectLoop := func() {
+		done := make(syncUpdate)
+		updates <- done
+		<-done
+	}
+
+	// Pop row 0 as typed history before queuing later rows.
+	updates <- historyUpdate(0, "metric", "v0")
+	req0, ok := requests.NextRequest(time.After(5 * time.Second))
+	require.True(t, ok)
+	require.NotNil(t, req0.TypedHistory)
+
+	// Queue row 1 as typed history in CollectLoop's buffer, then downgrade on row 0.
+	updates <- historyUpdate(1, "metric", "v1")
+	syncCollectLoop()
+	feedback := make(chan map[string]any, 4)
+	require.NoError(t, fs.send(req0, feedback))
+
+	// Queue row 2 as JSONL into the same buffer and leave input open.
+	updates <- historyUpdate(2, "metric", "v2")
+	syncCollectLoop()
+
+	req1, ok := requests.NextRequest(time.After(5 * time.Second))
+	require.True(t, ok)
+	require.NotNil(t, req1.TypedHistory)
+	require.Empty(t, req1.Files)
+	require.NoError(t, fs.send(req1, feedback))
+
+	// Without another update or closing input, the buffered JSONL row must go out next.
+	req2, ok := requests.NextRequest(time.After(5 * time.Second))
+	require.True(t, ok)
+	require.Nil(t, req2.TypedHistory)
+	require.Equal(t, startOffset+2, req2.Files[HistoryFileName].Offset)
+	require.NoError(t, fs.send(req2, feedback))
+
+	require.Equal(t, state.HistoryLineNum, checkDowngradeOffsets(
+		t, server.Requests(), startOffset, 3, 0,
+	))
+}
+
 func rejectTypedRequestAt(rejectAt int) http.HandlerFunc {
 	protoAttempts := 0
 	return func(w http.ResponseWriter, r *http.Request) {
