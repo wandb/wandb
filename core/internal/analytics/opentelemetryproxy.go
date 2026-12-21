@@ -110,6 +110,10 @@ type LowCardinalityAttributes struct {
 	// proto_v1. May change mid-run due to a downgrade.
 	WireEncoding string
 
+	WireEncodingRequested string
+	WireEncodingOutcome   string
+	RejectionStatus       string
+
 	// ContentEncoding is the request body encoding, raw or gzip.
 	ContentEncoding string
 
@@ -158,6 +162,9 @@ func (attrs *LowCardinalityAttributes) merge(
 	merged.Segment = cmp.Or(other.Segment, merged.Segment)
 	merged.ValueEncoding = cmp.Or(other.ValueEncoding, merged.ValueEncoding)
 	merged.WireEncoding = cmp.Or(other.WireEncoding, merged.WireEncoding)
+	merged.WireEncodingRequested = cmp.Or(other.WireEncodingRequested, merged.WireEncodingRequested)
+	merged.WireEncodingOutcome = cmp.Or(other.WireEncodingOutcome, merged.WireEncodingOutcome)
+	merged.RejectionStatus = cmp.Or(other.RejectionStatus, merged.RejectionStatus)
 	merged.ContentEncoding = cmp.Or(other.ContentEncoding, merged.ContentEncoding)
 	merged.ValueReadSource = cmp.Or(other.ValueReadSource, merged.ValueReadSource)
 	merged.ValueKind = cmp.Or(other.ValueKind, merged.ValueKind)
@@ -191,6 +198,10 @@ func (attrs *LowCardinalityAttributes) toMap() map[string]string {
 		"value_kind":             attrs.ValueKind,
 		"finish_filestream_size": attrs.FinishFilestreamSize,
 		"request_result":         attrs.RequestResult,
+
+		"wire_encoding_requested": attrs.WireEncodingRequested,
+		"wire_encoding_outcome":   attrs.WireEncodingOutcome,
+		"rejection_status":        attrs.RejectionStatus,
 	}
 	maps.DeleteFunc(out, func(_ string, value string) bool {
 		return value == ""

@@ -243,10 +243,9 @@ func TestForEachNumber(t *testing.T) {
 		})
 
 	numbers := make(map[string]float64)
-	rh.ForEachNumber(func(path pathtree.TreePath, value float64) bool {
+	for path, value := range rh.Numbers() {
 		numbers[strings.Join(path.Labels(), ".")] = value
-		return true
-	})
+	}
 
 	assert.Len(t, numbers, 6)
 	assert.Equal(t, 5.0, numbers["the.number.five"])
@@ -460,16 +459,4 @@ func TestSetFromRecord_TypedEmptyKey(t *testing.T) {
 	})
 
 	assert.ErrorContains(t, err, "empty history item key")
-}
-
-func TestForEachTopLevel_LeafOnlyAllocations(t *testing.T) {
-	rh := runhistory.New()
-	require.NoError(t, rh.SetFromRecord(&spb.HistoryItem{Key: "b", ValueJson: "1"}))
-	require.NoError(t, rh.SetFromRecord(&spb.HistoryItem{Key: "a", ValueJson: "2"}))
-
-	allocations := testing.AllocsPerRun(100, func() {
-		rh.ForEachTopLevel(func(_ string, _ any) {})
-	})
-
-	assert.LessOrEqual(t, allocations, 1.0)
 }

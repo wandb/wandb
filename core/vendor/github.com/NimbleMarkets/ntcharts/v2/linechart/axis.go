@@ -120,6 +120,30 @@ func (m *Model) SetY2Axis(a Axis) {
 	if a.LabelFormatter == nil {
 		a.LabelFormatter = DefaultLabelFormatter()
 	}
+	m.y2Raw = rawBounds{}
+	m.y2 = &a
+	m.UpdateGraphSizes()
+}
+
+// SetNiceY2Range sets the un-widened right Y range (when the chart has a right
+// axis) and widens it to whole ticks with NiceRangeWithFormat when nice Y
+// ticks are enabled on a linear right axis. Resize, SetNiceTicks and SetYStep
+// re-apply the widening from min..max; SetY2Axis and ClearY2Axis replace or
+// clear it.
+func (m *Model) SetNiceY2Range(min, max float64) {
+	if m.y2 == nil {
+		return
+	}
+	a := *m.y2
+	min, max = a.Scale.sanitize(min, max)
+	if !(min < max) {
+		min, max = 0, 1
+		if a.Scale == ScaleLog {
+			min, max = 1, 10
+		}
+	}
+	m.y2Raw = rawBounds{min: min, max: max, set: true}
+	a.Min, a.Max = m.fitNiceY2(min, max)
 	m.y2 = &a
 	m.UpdateGraphSizes()
 }
@@ -127,6 +151,7 @@ func (m *Model) SetY2Axis(a Axis) {
 // ClearY2Axis removes the right Y axis. The chart then renders as if it
 // never had one.
 func (m *Model) ClearY2Axis() {
+	m.y2Raw = rawBounds{}
 	m.y2 = nil
 	m.UpdateGraphSizes()
 }
@@ -242,6 +267,9 @@ func (m *Model) y2Ticks(graphHeight int) []tick {
 	if m.y2.Scale == ScaleLog {
 		return yTicks(lo, hi, graphHeight, m.yStep, m.y2.LabelFormatter)
 	}
+	if m.yNice {
+		return niceAxis{min: lo, max: hi, size: graphHeight, last: graphHeight, step: m.yStep, format: m.y2.LabelFormatter}.ticks()
+	}
 	return linearYTicks(lo, hi, graphHeight, m.yStep, m.y2.LabelFormatter)
 }
 
@@ -286,6 +314,14 @@ func (m *Model) AutoAdjustY2Range(f canvas.Float64Point) (b bool) {
 	}
 	b = m.autoAdjustX(f.X)
 	a := *m.y2 // copy: Model copies share m.y2
+	if m.y2Raw.set {
+		if a.AutoMin && f.Y < m.y2Raw.min {
+			m.y2Raw.min = f.Y
+		}
+		if a.AutoMax && f.Y > m.y2Raw.max {
+			m.y2Raw.max = f.Y
+		}
+	}
 	changed := false
 	if a.AutoMin && f.Y < a.Min {
 		a.Min, changed = f.Y, true
@@ -295,6 +331,9 @@ func (m *Model) AutoAdjustY2Range(f canvas.Float64Point) (b bool) {
 	}
 	if changed {
 		m.y2 = &a
+		if m.y2Raw.set {
+			m.refitNiceYRanges()
+		}
 		b = true
 	}
 	if b {

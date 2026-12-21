@@ -256,6 +256,7 @@ class WandbBackendSpy:
         with self._lock:
             run = self._runs.setdefault(entity, project, run_id, _RunData())
             run._file_stream_headers.append(request_headers)
+            run._run_events.extend(request.get("run_events", []))
 
             run._was_ever_preempting |= request.get("preempting", False)
             run._uploaded_files |= set(request.get("uploaded", []))
@@ -348,6 +349,12 @@ class WandbBackendSnapshot:
         for offset, line in history_file.items():
             history_parsed[offset] = json.loads(line)
         return history_parsed
+
+    def run_events(self, *, run_id: str) -> list[dict[str, Any]]:
+        """Returns structured events uploaded via FileStream in request order."""
+        spy = self._assert_valid()
+        run = spy._runs.get(run_id)
+        return [json.loads(event) for event in run._run_events]
 
     def gql_request_headers(self) -> list[tuple[str, Headers]]:
         """Returns the operation names and headers of all GraphQL requests."""
@@ -641,6 +648,7 @@ class _RunData:
         self._uploaded_files: set[str] = set()
         self._file_stream_files: dict[str, dict[int, str]] = {}
         self._file_stream_headers: list[Headers] = []
+        self._run_events: list[str] = []
         self._config_json_string: str | None = None
         self._job_type: str | None = None
         self._tags: list[str] = []

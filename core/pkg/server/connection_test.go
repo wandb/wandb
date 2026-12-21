@@ -98,3 +98,16 @@ func TestConnection_InformInitRejectsDisabledHistoryEncodings(t *testing.T) {
 	require.Equal(t, "invalid-settings", response.RequestId)
 	require.Contains(t, response.GetErrorResponse().GetMessage(), "at least one")
 }
+
+func TestConnection_InformInitRejectsUnknownMetric(t *testing.T) {
+	conn := &Connection{
+		connLifetimeCtx: context.Background(),
+		outChan:         make(chan *spb.ServerResponse, 1),
+	}
+	conn.handleInformInit("bad-selector", &spb.ServerInformInitRequest{
+		Settings: &spb.Settings{
+			XStatsDrop: &spb.ListStringValue{Value: []string{"host.netwrok"}},
+		},
+	})
+	require.Contains(t, (<-conn.outChan).GetErrorResponse().GetMessage(), "host.netwrok")
+}
