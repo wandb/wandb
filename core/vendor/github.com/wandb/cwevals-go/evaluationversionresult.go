@@ -52,8 +52,9 @@ func NewEvaluationVersionResultService(opts ...option.RequestOption) (r *Evaluat
 // The cursor tracks target position. The version fixes score visibility, so later
 // pages use the same snapshot. The last page has no `next_cursor`.
 //
-// **Trajectory targets:** The response is an empty page until the trajectory
-// resource is implemented.
+// **Trajectory targets:** Pages contain trajectory targets and their selected
+// scores. Membership is frozen at the dataset version cutoff, and scores at the
+// evaluation version cutoff.
 func (r *EvaluationVersionResultService) List(
 	ctx context.Context,
 	evaluationVersionID string,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numbers
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from typing_extensions import override
@@ -26,6 +27,9 @@ if TYPE_CHECKING:
 EVAL_TABLE_ROW_INDEX_KEY = "row"
 UnsupportedMediaMode = Literal["stub", "raise"]
 _UNSUPPORTED_MEDIA_MODES = get_args(UnsupportedMediaMode)
+# CES's limit on example keys, in characters (`rules.ExampleKey` in the
+# Evaluations service).
+_MAX_EXAMPLE_KEY_LENGTH = 2048
 
 
 def validate_unsupported_media_mode(mode: str) -> None:
@@ -63,6 +67,7 @@ class EvalTable(Table):
         input_columns: list[str] | None = None,
         output_columns: list[str] | None = None,
         score_columns: list[str] | None = None,
+        key_column: str | None = None,
         backend: Backend | None = None,
         unsupported_media_mode: UnsupportedMediaMode = "stub",
     ) -> None:
@@ -77,24 +82,35 @@ class EvalTable(Table):
 
         Args:
             columns: Names of the columns in the table.
-                If unset, but input_columns, output_columns, or score_columns are set,
-                then we'll just set columns to the union of those, in that order.
+                If unset, but input_columns, output_columns, score_columns, or
+                key_column are set, then we'll just set columns to the union of those,
+                in that order.
             log_mode: Controls how the table is logged when the same EvalTable
                 is passed to `run.log()` more than once.
                 - "IMMUTABLE" (default): full table logged on first `run.log()`;
                   subsequent `run.log()` calls are no-ops.
                 - "MUTABLE" and "INCREMENTAL": not currently supported for EvalTable.
             input_columns: Names of the input columns.
-                If set, designates these columns as inputs. Eval comparisons will match
-                rows based on matching values from input columns. If unset,
-                comparisons will match rows by their 1-indexed row position. The Weave
-                backend shows that position as an injected "row" input column.
+                If set, designates these columns as inputs. Unless `key_column` is set,
+                eval comparisons will match rows based on matching values from input
+                columns, or if this is unset, by their 1-indexed row position. The
+                Weave backend shows that position as an injected "row" input column.
             output_columns: Names of the output columns.
                 These represents the values to be compared. Any columns not designated
-                as input, output, or score will default to being output columns.
+                as input, output, or score, other than the key column, will default to
+                being output columns.
             score_columns: Names of the score columns.
                 These represent derived scores for the outputs. By default, we will
                 auto-summarize any numeric and boolean scores.
+            key_column: Name of a column that identifies each row's example.
+                Requires the CES backend. If set, eval comparisons match rows by
+                this column's values instead of by their inputs or row position.
+                Values must be integers or non-empty strings of at most 2048
+                characters. Integers are compared as strings, so `7` and `"7"` are
+                the same key. Keys need not be unique, and how comparisons match
+                repeated keys may change. The column may also be an input or output
+                column, but not a score column. If it's neither, it isn't logged as
+                an input or output.
             backend: Optional storage-backend override. The CoreWeave Evaluation
                 Service ("ces") is the default. Pass "weave" to use the Weave backend
                 from the private preview phase, which will be removed soon.
@@ -113,8 +129,8 @@ class EvalTable(Table):
             )
             run.log({"my_eval_1": et1})
             # If you don't specify columns or dataframe, but specify input, output,
-            # and score columns, we will infer the list of columns from the input,
-            # output, and score columns, in that order.
+            # or score columns or a key column, we will infer the list of columns
+            # from them, in that order.
 
             et2 = wandb.EvalTable(
                 columns=["image", "prediction", "score"],
@@ -135,12 +151,23 @@ class EvalTable(Table):
             # If you don't assign any input columns, comparisons will match by row
             # index, and the Weave backend will auto-inject a numeric "row" index
             # as the input column. All columns will be treated as outputs.
+
+            et4 = wandb.EvalTable(
+                columns=["id", "question", "answer"],
+                input_columns=["question"],
+                key_column="id",
+                data=[["q1", "2+2", "4"]],
+            )
+            run.log({"my_eval_4": et4})
+            # Comparisons will match rows by "id", which is logged only as the key.
         """
         if log_mode != "IMMUTABLE":
             raise UsageError("EvalTable currently only supports log_mode='IMMUTABLE'.")
 
         validate_unsupported_media_mode(unsupported_media_mode)
         self._backend: Backend = backend if backend is not None else "ces"
+        if key_column is not None and self._backend != "ces":
+            raise UsageError("EvalTable key_column requires backend='ces'.")
         self._writer: EvalTableWriter = create_writer(
             self._backend,
             allow_mixed_types=allow_mixed_types,
@@ -150,6 +177,7 @@ class EvalTable(Table):
         self._input_columns = list(input_columns or [])
         self._output_columns = list(output_columns or [])
         self._score_columns = list(score_columns or [])
+        self._key_column = key_column
         self._immutable_write_result: WriteResult | None = None
         self._run_log_key: str | None = None
 
@@ -161,13 +189,20 @@ class EvalTable(Table):
         if (
             columns is None
             and dataframe is None
-            and (self._input_columns or self._output_columns or self._score_columns)
+            and (
+                self._input_columns
+                or self._output_columns
+                or self._score_columns
+                or key_column is not None
+            )
         ):
             table_columns = [
                 *self._input_columns,
                 *self._output_columns,
                 *self._score_columns,
             ]
+            if key_column is not None and key_column not in table_columns:
+                table_columns.append(key_column)
 
         super().__init__(
             columns=table_columns,
@@ -290,9 +325,29 @@ class EvalTable(Table):
 
         unknown = all_assigned - table_cols
         if unknown:
-            raise ValueError(
+            raise UsageError(
                 f"Column(s) {sorted(unknown)} listed in input/output/score_columns "
                 "do not exist in the table."
+            )
+        key_col = self._key_column
+        if key_col is not None and key_col not in table_cols:
+            raise UsageError(
+                f"EvalTable key column {key_col!r} does not exist in the table."
+            )
+        if key_col is not None and key_col in score_cols:
+            raise UsageError(
+                f"EvalTable key column {key_col!r} cannot be a score column."
+            )
+        if (
+            key_col is not None
+            and table_cols == {key_col}
+            and key_col not in all_assigned
+        ):
+            # CES requires at least one input, output, or score column.
+            raise UsageError(
+                f"EvalTable key column {key_col!r} is its only column. Add an "
+                "input, output, or score column, or also list the key column "
+                "in input_columns or output_columns."
             )
 
         # Warn about columns listed in more than one role
@@ -334,13 +389,15 @@ class EvalTable(Table):
             self._score_columns,
         )
 
-        # Any column not listed in a role defaults to an output column.
+        # Any column not listed in a role or as the key defaults to an output
+        # column.
         str_columns = self._string_columns()
         columns_by_name = dict(zip(str_columns, self.columns, strict=True))
         assigned = (
             set(self._input_columns)
             | set(self._output_columns)
             | set(self._score_columns)
+            | ({self._key_column} if self._key_column is not None else set())
         )
         output_cols = self._output_columns + [
             col for col in str_columns if col not in assigned
@@ -372,7 +429,21 @@ class EvalTable(Table):
                 output = None
 
             scores = {columns_by_name[col]: values[col] for col in self._score_columns}
-            rows.append(WriteRow(inputs=inputs, output=output, scores=scores))
+            example_key = (
+                None
+                if self._key_column is None
+                else _example_key(
+                    values[self._key_column], column=self._key_column, row=row_idx
+                )
+            )
+            rows.append(
+                WriteRow(
+                    inputs=inputs,
+                    output=output,
+                    scores=scores,
+                    example_key=example_key,
+                )
+            )
 
         return self._writer.write(
             name=self._run_log_key,
@@ -380,3 +451,28 @@ class EvalTable(Table):
             ncols=len(self.columns),
             log_mode=self.log_mode,
         )
+
+
+def _example_key(value: Any, *, column: str, row: int) -> str:
+    """Return a row's example key from the value in its key column."""
+    if isinstance(value, str):
+        key = value
+    elif isinstance(value, numbers.Integral) and not isinstance(value, bool):
+        key = str(int(value))
+    else:
+        raise UsageError(
+            f"EvalTable key column {column!r} must contain strings or integers, "
+            f"but row {row} has a {type(value).__name__}."
+        )
+    if not key:
+        raise UsageError(
+            f"EvalTable key column {column!r} has an empty string in row {row}, "
+            "but keys must be non-empty."
+        )
+    if len(key) > _MAX_EXAMPLE_KEY_LENGTH:
+        raise UsageError(
+            f"EvalTable key column {column!r} values must have at most "
+            f"{_MAX_EXAMPLE_KEY_LENGTH} characters, but row {row} has "
+            f"{len(key)}."
+        )
+    return key
