@@ -2,6 +2,15 @@
 
 // Package linechart implements a canvas that displays
 // (X,Y) Cartesian coordinates as a line chart.
+//
+// New takes width, height, minX, maxX, minY, maxY. Draw optional axes first,
+// then use DrawBrailleLine for fine detail, DrawLine for box-drawing runes,
+// or DrawRune for scatter points. Import canvas from github.com/NimbleMarkets/ntcharts/v2/canvas.
+//
+//	m := linechart.New(16, 6, 0, 10, 0, 4)
+//	m.DrawXYAxisAndLabel()
+//	m.DrawBrailleLine(canvas.Float64Point{X: 0, Y: 1}, canvas.Float64Point{X: 10, Y: 4})
+//	fmt.Println(m.View())
 package linechart
 
 import (
