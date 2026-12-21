@@ -1,5 +1,6 @@
 __all__ = [
     "HuggingFaceImport",
+    "HuggingFaceImportError",
     "HuggingFaceImportEvent",
     "HuggingFaceImports",  # doc:exclude
     "HuggingFaceImportState",
@@ -12,6 +13,7 @@ __all__ = [
 
 from .huggingface import (
     HuggingFaceImport,
+    HuggingFaceImportError,
     HuggingFaceImportEvent,
     HuggingFaceImports,
     HuggingFaceImportState,
