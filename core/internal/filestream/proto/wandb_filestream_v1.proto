@@ -49,6 +49,9 @@ message FileStreamUpload {
   // "wandb-events.jsonl", the server rejects the request with a bad request
   // (400) error.
   SystemMetricsChunk system_metrics = 8;
+
+  // Each string is one JSON-encoded run event, in recording order.
+  repeated string run_events = 9;
 }
 
 // A range of system metrics samples.

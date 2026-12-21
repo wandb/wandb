@@ -99,6 +99,9 @@ type Handler struct {
 	// when not running in shared mode.
 	partialHistoryStep int64
 
+	// lastHistoryStep is nil until a committed step is known.
+	lastHistoryStep *int64
+
 	// pollExitLogRateLimit limits log messages when handling PollExit requests
 	pollExitLogRateLimit *rate.Limiter
 
@@ -241,14 +244,23 @@ func (h *Handler) fwdRecord(record *spb.Record, request *runwork.Request) {
 }
 
 //gocyclo:ignore
-func (h *Handler) handleRecord(record *spb.Record, request *runwork.Request) {
+func (h *Handler) handleRecord(
+	record *spb.Record,
+	request *runwork.Request,
+) bool {
 	switch x := record.RecordType.(type) {
+	// Deleted but kept here to avoid the panic in the default case.
+	//
+	// Can likely remove, since the Handler can no longer be used when syncing
+	// and therefore is only gets records produced by the current SDK version.
 	case *spb.Record_Final:
+		return false
 	case *spb.Record_Footer:
+		return false
 	case *spb.Record_NoopLinkArtifact:
-		// The above have been deleted but are kept here to avoid
-		// the panic in the default case.
+		return false
 
+	// No-ops in the Handler.
 	case *spb.Record_Alert:
 	case *spb.Record_Artifact:
 	case *spb.Record_Config:
@@ -262,18 +274,33 @@ func (h *Handler) handleRecord(record *spb.Record, request *runwork.Request) {
 	case *spb.Record_Telemetry:
 	case *spb.Record_UseArtifact:
 	case *spb.Record_Environment:
-	// The above are no-ops in the handler.
 
+	case *spb.Record_Request:
+		h.handleRequest(record, request)
+
+		// Requests are not forwarded, but may generate additional work.
+		return false
+
+	case *spb.Record_Event:
+		if x.Event != nil && x.Event.Anchor == nil && !h.settings.IsSharedMode() {
+			if h.partialHistory == nil {
+				h.initializePartialHistory()
+			}
+			if h.lastHistoryStep != nil {
+				x.Event.Anchor = &spb.EventRecord_Step{Step: *h.lastHistoryStep}
+			}
+		}
 	case *spb.Record_Exit:
-		h.handleExit(record, x.Exit, request)
+		// This may reject an Exit record.
+		return h.handleExit(record, x.Exit, request)
+
 	case *spb.Record_Header:
 		h.handleHeader(record)
 	case *spb.Record_Metric:
 		h.handleMetric(x.Metric)
-	case *spb.Record_Request:
-		h.handleRequest(record, request)
 	case *spb.Record_Summary:
 		h.handleSummary(x.Summary)
+
 	case nil:
 		h.logger.CaptureFatalAndPanic(
 			"stream",
@@ -285,6 +312,9 @@ func (h *Handler) handleRecord(record *spb.Record, request *runwork.Request) {
 			fmt.Errorf("handler: handleRecord: unknown record type %T", x),
 		)
 	}
+
+	// By default, forward every record.
+	return true
 }
 
 //gocyclo:ignore
@@ -512,7 +542,6 @@ func (h *Handler) handleHeader(record *spb.Record) {
 		Producer:    versionString,
 		MinConsumer: version.MinServerVersion,
 	}
-	h.fwdRecord(record, nil)
 }
 
 func (h *Handler) handleRequestProbeSystemInfo(record *spb.Record) {
@@ -734,12 +763,12 @@ func (h *Handler) handleExit(
 	record *spb.Record,
 	exit *spb.RunExitRecord,
 	request *runwork.Request,
-) {
+) bool {
 	select {
 	case <-h.receivedExitCh:
-		h.logger.CaptureError("stream", errors.New("handler: already got exit"))
+		h.logger.Warn("handler: already got exit, ignoring subsequent exit")
 		request.WillNotRespond()
-		return
+		return false
 	default:
 	}
 
@@ -760,6 +789,8 @@ func (h *Handler) handleExit(
 	} else {
 		h.flushPartialHistory(true, h.partialHistoryStep+1)
 	}
+
+	return true
 }
 
 func (h *Handler) handleRequestGetSummary(
@@ -1026,24 +1057,7 @@ func (h *Handler) handlePartialHistoryAsync(request *spb.PartialHistoryRequest) 
 // for setting step numbers.
 func (h *Handler) handlePartialHistorySync(request *spb.PartialHistoryRequest) {
 	if h.partialHistory == nil {
-		h.partialHistory = runhistory.New()
-
-		// TODO: Remove this when we don't need steps in the transaction log.
-		//
-		// This sets up the initial step for resumed/forked/rewound runs.
-		// It assumes that no records are sent until the initial RunRecord
-		// gets a response. This is true for now, but will be false when
-		// `wandb.init()` becomes async.
-		upserter, err := h.runHandle.Upserter()
-		if err != nil {
-			h.logger.CaptureError(
-				"stream",
-				fmt.Errorf("handler: got history before run initialized"),
-			)
-			h.partialHistoryStep = 0
-		} else {
-			h.partialHistoryStep = upserter.StartingStep()
-		}
+		h.initializePartialHistory()
 	}
 
 	if request.GetStep() != nil {
@@ -1108,6 +1122,28 @@ func (h *Handler) handlePartialHistorySync(request *spb.PartialHistoryRequest) {
 	}
 
 	h.flushPartialHistory(true, h.partialHistoryStep+1)
+}
+
+func (h *Handler) initializePartialHistory() {
+	h.partialHistory = runhistory.New()
+
+	// TODO: Remove this when we don't need steps in the transaction log.
+	//
+	// This sets up the initial step for resumed/forked/rewound runs.
+	// It assumes that no records are sent until the initial RunRecord
+	// gets a response. This is true for now, but will be false when
+	// `wandb.init()` becomes async.
+	upserter, err := h.runHandle.Upserter()
+	if err != nil {
+		h.logger.CaptureError("stream", errors.New("handler: got history before run initialized"))
+		h.partialHistoryStep = 0
+		return
+	}
+	h.partialHistoryStep = upserter.StartingStep()
+	if h.partialHistoryStep > 0 {
+		lastStep := h.partialHistoryStep - 1
+		h.lastHistoryStep = &lastStep
+	}
 }
 
 // flushPartialHistory finalizes and resets the accumulated run history.
@@ -1193,6 +1229,7 @@ func (h *Handler) flushPartialHistory(useStep bool, nextStep int64) {
 	}
 	if useStep {
 		historyRecord.Step = &spb.HistoryStep{Num: currentStep}
+		h.lastHistoryStep = &currentStep
 	}
 	h.fwdRecord(&spb.Record{
 		RecordType: &spb.Record_History{
