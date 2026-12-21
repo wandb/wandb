@@ -21,5 +21,6 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Added
 
+- Offline runs can log `EvalTable`s backed by the CoreWeave Evaluation Service, and `wandb sync` uploads them if the server supports them. Weave-backed `EvalTable`s still fail in offline runs (@kelu-wandb in https://github.com/wandb/wandb/pull/13405)
 - `EvalTable` accepts a `key_column` that identifies each row's example, so evaluation comparisons match rows by that column's values instead of by their inputs or position. See: https://docs.wandb.ai/models/evaltables (@kelu-wandb in https://github.com/wandb/wandb/pull/13382)
 - `Run.log_event()` records structured events for chart overlays (experimental; requires a W&B server that accepts run events) (@kr-igor in https://github.com/wandb/wandb/pull/13396)

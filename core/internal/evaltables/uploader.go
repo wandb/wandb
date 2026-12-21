@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 
 	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/evaltables/media"
+	"github.com/wandb/wandb/core/internal/featurechecker"
 	"github.com/wandb/wandb/core/internal/gql"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runbranch"
@@ -46,6 +48,13 @@ const (
 	rowBatchPrefix = `{"rows":[`
 	rowBatchSuffix = `]}`
 
+	// idempotencyKeyVersion is part of every idempotency key.
+	//
+	// Changing it, or how requests are encoded (including where row batches
+	// split), breaks syncing an offline run that an older client partly
+	// uploaded: CES rejects the table's version ID under a new key with 409
+	// already_exists, and a changed body under the same key with 409
+	// idempotency_key_reuse.
 	idempotencyKeyVersion = "v3"
 
 	// createTimeout bounds creating a table for a request, retries
@@ -55,13 +64,15 @@ const (
 
 type Uploader struct {
 	extraWork     runwork.ExtraWork
+	features      *featurechecker.FeatureProvider
 	graphqlClient graphql.Client
 	logger        *observability.CoreLogger
 	operations    *wboperation.WandbOperations
 	printer       *observability.Printer
 	runfiles      runfiles.Uploader
+	settings      *settings.Settings
 
-	// wg tracks the uploads that HandleRequest started.
+	// wg tracks the uploads that HandleRequest and HandleRecord started.
 	wg sync.WaitGroup
 
 	// evalTables returns the CES client, creating it on first use.
@@ -77,6 +88,7 @@ type Uploader struct {
 type UploaderParams struct {
 	CredentialProvider api.CredentialProvider
 	ExtraWork          runwork.ExtraWork
+	FeatureProvider    *featurechecker.FeatureProvider
 	GraphqlClient      graphql.Client
 	Logger             *observability.CoreLogger
 	Operations         *wboperation.WandbOperations
@@ -88,11 +100,13 @@ type UploaderParams struct {
 func NewUploader(params UploaderParams) *Uploader {
 	return &Uploader{
 		extraWork:     params.ExtraWork,
+		features:      params.FeatureProvider,
 		graphqlClient: params.GraphqlClient,
 		logger:        params.Logger,
 		operations:    params.Operations,
 		printer:       params.Printer,
 		runfiles:      params.RunfilesUploader,
+		settings:      params.Settings,
 		evalTables: sync.OnceValues(func() (*ces.EvalTableService, error) {
 			return NewEvalTableService(
 				params.CredentialProvider,
@@ -169,17 +183,21 @@ func Encode(
 	data *spb.EvalTableData,
 	runPath runbranch.RunPath,
 ) (*EncodedTable, error) {
-	wandbRowsPath := data.GetWandbRowsFilePath()
-	if len(data.GetRows()) > 0 && wandbRowsPath != "" {
-		return nil, errors.New("evaltables: request has both rows and a W&B rows file")
-	}
-
-	columns, encoder, err := encodeColumns(data, runPath)
-	if err != nil {
-		return nil, usageError{err}
-	}
-
 	evaluationVersionID, err := newEvaluationVersionID()
+	if err != nil {
+		return nil, err
+	}
+	return encode(ctx, data, runPath, evaluationVersionID)
+}
+
+// encode is Encode with the ID of the table's first version.
+func encode(
+	ctx context.Context,
+	data *spb.EvalTableData,
+	runPath runbranch.RunPath,
+	evaluationVersionID string,
+) (*EncodedTable, error) {
+	columns, rows, err := encodeTable(ctx, data, runPath)
 	if err != nil {
 		return nil, err
 	}
@@ -191,16 +209,16 @@ func Encode(
 		evaluationVersionID: evaluationVersionID,
 	}
 
-	if wandbRowsPath != "" {
+	if wandbRowsPath := data.GetWandbRowsFilePath(); wandbRowsPath != "" {
 		table.cesRowsPath, table.nrows, err =
-			writeCESRowsFile(ctx, encoder, wandbRowsPath)
+			writeCESRowsFile(filepath.Dir(wandbRowsPath), rows)
 		if err != nil {
 			return nil, err
 		}
 		return table, nil
 	}
 
-	for rowJSON, err := range encoder.encodeRows(inlineRows(data.GetRows())) {
+	for rowJSON, err := range rows {
 		if err != nil {
 			return nil, err
 		}
@@ -208,6 +226,49 @@ func Encode(
 	}
 	table.nrows = len(table.cesRows)
 	return table, nil
+}
+
+// validate checks a table like Encode, but discards its encoded rows
+// instead of keeping them in memory or a CES rows file.
+func validate(
+	ctx context.Context,
+	data *spb.EvalTableData,
+	runPath runbranch.RunPath,
+) error {
+	_, rows, err := encodeTable(ctx, data, runPath)
+	if err != nil {
+		return err
+	}
+	for _, err := range rows {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// encodeTable returns the CES request declaring the table's columns, and
+// an iterator that encodes its rows, from its W&B rows file if it has one.
+func encodeTable(
+	ctx context.Context,
+	data *spb.EvalTableData,
+	runPath runbranch.RunPath,
+) (ces.EvalTableColumnNewParams, iter.Seq2[[]byte, error], error) {
+	wandbRowsPath := data.GetWandbRowsFilePath()
+	if len(data.GetRows()) > 0 && wandbRowsPath != "" {
+		return ces.EvalTableColumnNewParams{}, nil,
+			errors.New("evaltables: request has both rows and a W&B rows file")
+	}
+
+	columns, encoder, err := encodeColumns(data, runPath)
+	if err != nil {
+		return ces.EvalTableColumnNewParams{}, nil, usageError{err}
+	}
+
+	if wandbRowsPath != "" {
+		return columns, encoder.encodeRows(wandbRowsFromFile(ctx, wandbRowsPath)), nil
+	}
+	return columns, encoder.encodeRows(inlineRows(data.GetRows())), nil
 }
 
 // inlineRows returns rows as an iterator for rowEncoder.encodeRows.
@@ -676,12 +737,13 @@ type idempotencyKeys struct {
 // newIdempotencyKeys derives CES idempotency keys for uploading the
 // EvalTable whose first version is named evaluationVersionID.
 //
-// Keying on the version's random ID makes retries within the upload reuse
-// the CES resources it already created, while separate tables never
-// collide. A retry must send the ID under the same key: CES rejects a
-// known ID under a new key, rather than returning the existing table.
-// Uploads can't key on where the table is logged: in shared mode, writers
-// to the same run can log the same key at the same step.
+// Keying on the version's random ID makes retries within the upload, and a
+// repeated `wandb sync` of an offline run, reuse the CES resources already
+// created, while separate tables never collide. A retry must send the ID
+// under the same key: CES rejects a known ID under a new key, rather than
+// returning the existing table. Uploads can't key on where the table is
+// logged: in shared mode, writers to the same run can log the same key at
+// the same step.
 //
 // CES replays a create, row append, or version request with the same key,
 // and rejects one with the same key but a different body. Repeating an

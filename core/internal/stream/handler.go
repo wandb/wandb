@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/wire"
 
+	"github.com/wandb/wandb/core/internal/evaltables"
 	"github.com/wandb/wandb/core/internal/filestreamstats"
 	"github.com/wandb/wandb/core/internal/filetransfer"
 	"github.com/wandb/wandb/core/internal/fileutil"
@@ -273,6 +274,7 @@ func (h *Handler) handleRecord(
 	case *spb.Record_Stats:
 	case *spb.Record_Telemetry:
 	case *spb.Record_UseArtifact:
+	case *spb.Record_EvalTable:
 	case *spb.Record_Environment:
 
 	case *spb.Record_Request:
@@ -373,7 +375,7 @@ func (h *Handler) handleRequest(
 	case *spb.Request_DownloadArtifact:
 		h.handleRequestDownloadArtifact(record, request)
 	case *spb.Request_UploadEvalTable:
-		h.fwdRecord(record, request)
+		h.handleRequestUploadEvalTable(record, x.UploadEvalTable, request)
 	case *spb.Request_Attach:
 		h.handleRequestAttach(record, request)
 	case *spb.Request_Pause:
@@ -544,6 +546,46 @@ func (h *Handler) handleHeader(record *spb.Record) {
 		Producer:    versionString,
 		MinConsumer: version.MinServerVersion,
 	}
+}
+
+// handleRequestUploadEvalTable forwards an EvalTable for the Sender to
+// upload, or in offline mode, records it for `wandb sync` to upload.
+func (h *Handler) handleRequestUploadEvalTable(
+	record *spb.Record,
+	msg *spb.UploadEvalTableRequest,
+	request *runwork.Request,
+) {
+	if !h.settings.IsOffline() {
+		h.fwdRecord(record, request)
+		return
+	}
+
+	upserter, err := h.runHandle.Upserter()
+	if err != nil {
+		request.WillNotRespond()
+		h.logger.CaptureError("stream",
+			fmt.Errorf("handler: handleRequestUploadEvalTable: %v", err))
+		return
+	}
+
+	evalTable, response := evaltables.HandleOfflineRequest(
+		msg,
+		upserter.RunPath(),
+		h.settings.GetSyncDir(),
+		h.logger,
+	)
+	if evalTable != nil {
+		h.fwdRecord(
+			&spb.Record{RecordType: &spb.Record_EvalTable{EvalTable: evalTable}},
+			nil,
+		)
+	}
+
+	h.respond(request, &spb.Response{
+		ResponseType: &spb.Response_UploadEvalTableResponse{
+			UploadEvalTableResponse: response,
+		},
+	})
 }
 
 func (h *Handler) handleRequestProbeSystemInfo(record *spb.Record) {

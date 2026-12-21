@@ -39,6 +39,16 @@ class UploadEvalTableResponse(_message.Message):
     error: _wandb_base_pb2.ErrorInfo
     def __init__(self, evaluation_version_id: _Optional[str] = ..., dataset_id: _Optional[str] = ..., error: _Optional[_Union[_wandb_base_pb2.ErrorInfo, _Mapping]] = ...) -> None: ...
 
+class EvalTableRecord(_message.Message):
+    __slots__ = ("table", "evaluation_version_id", "wandb_rows_file")
+    TABLE_FIELD_NUMBER: _ClassVar[int]
+    EVALUATION_VERSION_ID_FIELD_NUMBER: _ClassVar[int]
+    WANDB_ROWS_FILE_FIELD_NUMBER: _ClassVar[int]
+    table: EvalTableData
+    evaluation_version_id: str
+    wandb_rows_file: str
+    def __init__(self, table: _Optional[_Union[EvalTableData, _Mapping]] = ..., evaluation_version_id: _Optional[str] = ..., wandb_rows_file: _Optional[str] = ...) -> None: ...
+
 class EvalTableData(_message.Message):
     __slots__ = ("name", "dataset_fields", "scorers", "rows", "wandb_rows_file_path", "upload_media_paths")
     NAME_FIELD_NUMBER: _ClassVar[int]

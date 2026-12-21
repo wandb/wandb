@@ -41,7 +41,8 @@ func (u *Uploader) HandleRequest(
 		defer cancel()
 		created, err := u.encodeAndCreate(createCtx, msg, runPath)
 		if err != nil {
-			respond(request, u.errorResponse(requestCtx, err))
+			u.captureError(requestCtx, err)
+			respond(request, errorResponse(err))
 			return
 		}
 		defer created.close()
@@ -57,9 +58,62 @@ func (u *Uploader) HandleRequest(
 	})
 }
 
-// Finish waits for the uploads that HandleRequest started.
+// HandleRecord uploads an EvalTable that an offline run recorded, in the
+// background.
+//
+// It skips the upload if the server doesn't support CES EvalTables.
+func (u *Uploader) HandleRecord(
+	msg *spb.EvalTableRecord,
+	runPath runbranch.RunPath,
+) {
+	name := msg.GetTable().GetName()
+	op := u.operations.New(fmt.Sprintf("uploading eval table %s", name))
+
+	u.wg.Go(func() {
+		defer op.Finish()
+
+		ctx := op.Context(u.extraWork.BeforeEndCtx())
+		if !u.features.Enabled(ctx, spb.ServerFeature_EVAL_TABLES_CES) {
+			u.printer.Warnf(
+				"Skipped uploading EvalTable %q because the server doesn't"+
+					" support CES EvalTables.",
+				name,
+			)
+			return
+		}
+
+		if err := u.uploadRecord(ctx, msg, runPath); err != nil && ctx.Err() == nil {
+			u.printer.Errorf("Failed to upload EvalTable %q: %v", name, err)
+			u.captureError(ctx, err,
+				"evaluationVersionID", msg.GetEvaluationVersionId())
+		}
+	})
+}
+
+// Finish waits for the uploads that HandleRequest and HandleRecord started.
 func (u *Uploader) Finish() {
 	u.wg.Wait()
+}
+
+func (u *Uploader) uploadRecord(
+	ctx context.Context,
+	msg *spb.EvalTableRecord,
+	runPath runbranch.RunPath,
+) error {
+	table, err := EncodeRecord(ctx, msg, runPath, u.settings.GetSyncDir())
+	if err != nil {
+		return err
+	}
+	defer u.closeTable(table)
+
+	if err := u.uploadMedia(msg.GetTable().GetUploadMediaPaths()); err != nil {
+		return err
+	}
+	created, err := u.Create(ctx, table)
+	if err != nil {
+		return err
+	}
+	return created.Finish(ctx)
 }
 
 // encodeAndCreate validates and encodes the request's table, uploads the
@@ -90,36 +144,29 @@ func (u *Uploader) encodeAndCreate(
 }
 
 // errorResponse returns the response to a request whose table failed to
-// be created.
-func (u *Uploader) errorResponse(
-	ctx context.Context,
-	err error,
-) *spb.UploadEvalTableResponse {
+// be created or recorded.
+func errorResponse(err error) *spb.UploadEvalTableResponse {
+	code := spb.ErrorInfo_UNKNOWN
 	if IsUsageError(err) {
-		return &spb.UploadEvalTableResponse{
-			Error: &spb.ErrorInfo{
-				Code:    spb.ErrorInfo_USAGE,
-				Message: err.Error(),
-			},
-		}
+		code = spb.ErrorInfo_USAGE
 	}
-
-	u.captureError(ctx, err)
 	return &spb.UploadEvalTableResponse{
-		Error: &spb.ErrorInfo{Message: err.Error()},
+		Error: &spb.ErrorInfo{Code: code, Message: err.Error()},
 	}
 }
 
 // captureError reports an unexpected upload error.
 //
-// It skips uploads stopped by the client or the run ending.
-func (u *Uploader) captureError(ctx context.Context, err error) {
-	if ctx.Err() != nil {
+// It skips usage errors, and uploads stopped by the client or the run
+// ending.
+func (u *Uploader) captureError(ctx context.Context, err error, args ...any) {
+	if IsUsageError(err) || ctx.Err() != nil {
 		return
 	}
 	u.logger.CaptureError(
 		"evaltables",
 		fmt.Errorf("evaltables: failed to upload EvalTable: %v", err),
+		args...,
 	)
 }
 

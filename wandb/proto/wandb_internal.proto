@@ -63,6 +63,7 @@ message Record {
     EnvironmentRecord environment = 26;
     OutputLoggerRecord output_logger = 27;
     EventRecord event = 28;
+    EvalTableRecord eval_table = 29;
 
     // request field does not belong here longterm
     Request request = 100;

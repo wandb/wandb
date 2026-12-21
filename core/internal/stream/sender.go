@@ -282,6 +282,7 @@ func (f *SenderFactory) NewWithFileStream(
 		s.evalTableUploader = evaltables.NewUploader(evaltables.UploaderParams{
 			CredentialProvider: f.CredentialProvider,
 			ExtraWork:          runWork,
+			FeatureProvider:    f.FeatureProvider,
 			GraphqlClient:      f.GraphqlClient,
 			Logger:             f.Logger,
 			Operations:         f.Operations,
@@ -442,6 +443,8 @@ func (s *Sender) sendRecord(record *spb.Record, request *runwork.Request) {
 		s.sendUseArtifact(record)
 	case *spb.Record_Artifact:
 		s.sendArtifact(record, x.Artifact)
+	case *spb.Record_EvalTable:
+		s.sendEvalTable(x.EvalTable)
 	case nil:
 		s.logger.CaptureFatalAndPanic(
 			"stream",
@@ -1409,21 +1412,6 @@ func (s *Sender) sendRequestUploadEvalTable(
 	msg *spb.UploadEvalTableRequest,
 	request *runwork.Request,
 ) {
-	if s.evalTableUploader == nil {
-		s.respond(request,
-			&spb.Response{
-				ResponseType: &spb.Response_UploadEvalTableResponse{
-					UploadEvalTableResponse: &spb.UploadEvalTableResponse{
-						Error: &spb.ErrorInfo{
-							Code:    spb.ErrorInfo_UNSUPPORTED,
-							Message: "cannot log an EvalTable in offline mode",
-						},
-					},
-				},
-			})
-		return
-	}
-
 	upserter, ok := s.mustInitialize("sendRequestUploadEvalTable")
 	if !ok {
 		request.WillNotRespond()
@@ -1431,6 +1419,22 @@ func (s *Sender) sendRequestUploadEvalTable(
 	}
 
 	s.evalTableUploader.HandleRequest(msg, upserter.RunPath(), request)
+}
+
+// sendEvalTable uploads an EvalTable that an offline run recorded.
+//
+// It does nothing in offline mode, so that `wandb sync` uploads the table.
+func (s *Sender) sendEvalTable(msg *spb.EvalTableRecord) {
+	if s.evalTableUploader == nil {
+		return
+	}
+
+	upserter, ok := s.mustInitialize("sendEvalTable")
+	if !ok {
+		return
+	}
+
+	s.evalTableUploader.HandleRecord(msg, upserter.RunPath())
 }
 
 func (s *Sender) sendRequestDownloadArtifact(
