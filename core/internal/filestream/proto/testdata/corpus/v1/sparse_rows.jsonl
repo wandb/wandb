@@ -1,0 +1,4 @@
+{"_step":0,"epoch":0,"loss":1.5}
+{"_step":1,"acc":0.75}
+{"_step":2,"loss":0.5,"note":"lr drop"}
+{"_step":3,"acc":0.9,"epoch":1}
