@@ -459,10 +459,14 @@ func (b *bucket) ErrorCode(err error) gcerrors.ErrorCode {
 	switch {
 	case code == "NoSuchBucket" || code == "NoSuchKey" || code == "NotFound" || code == "ObjectNotInActiveTierError":
 		return gcerrors.NotFound
-	case code == "PreconditionFailed":
+	// S3 answers a conditional write that races another in-flight
+	// conditional write on the same key with 409 ConditionalRequestConflict.
+	case code == "PreconditionFailed" || code == "ConditionalRequestConflict":
 		return gcerrors.FailedPrecondition
 	case code == "AccessDenied" || code == "Forbidden":
 		return gcerrors.PermissionDenied
+	case code == "SlowDown":
+		return gcerrors.ResourceExhausted
 	default:
 		return gcerrors.Unknown
 	}

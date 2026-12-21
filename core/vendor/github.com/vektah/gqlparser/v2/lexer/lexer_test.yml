@@ -69,6 +69,17 @@ simple tokens:
         end: 6
         value: 'foo'
 
+  - name: carriage return at end of input
+    input: "query\r"
+    tokens:
+      -
+        kind: NAME
+        start: 0
+        end: 5
+        line: 1
+        column: 1
+        value: 'query'
+
   - name: lexes name continue boundary characters
     input: "_09AZaz"
     tokens:
@@ -172,6 +183,15 @@ lexes strings:
         start: 0
         end: 15
         value: ' white space '
+
+  - name: empty string at end of input
+    input: '""'
+    tokens:
+      -
+        kind: STRING
+        start: 0
+        end: 2
+        value: ''
 
   - name: quote
     input: '"quote \""'
