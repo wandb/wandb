@@ -14,6 +14,10 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ## Unreleased
 
+### Changed
+
+- `EvalTable`s backed by the CoreWeave Evaluation Service can now have up to 100,000 rows instead of 10,000 (@kelu-wandb in https://github.com/wandb/wandb/pull/13415)
+
 ### Added
 
 - `EvalTable` accepts a `key_column` that identifies each row's example, so evaluation comparisons match rows by that column's values instead of by their inputs or position. See: https://docs.wandb.ai/models/evaltables (@kelu-wandb in https://github.com/wandb/wandb/pull/13382)
