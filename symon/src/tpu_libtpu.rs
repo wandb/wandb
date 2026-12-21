@@ -7,7 +7,7 @@
 //! If the SDK is unavailable or a metric fails, the gRPC fallback
 //! connects to the TPU runtime service on localhost:8431.
 
-use crate::metrics::{MetricValue, Sample, Scope};
+use crate::metrics::{Sample, Scope};
 use crate::monitors::Collector;
 use crate::tpu_runtime as proto;
 use crate::wandb_internal::{
@@ -159,10 +159,7 @@ impl Collector for TpuMonitor {
         })
     }
 
-    async fn collect_metadata(
-        &self,
-        _samples: &HashMap<String, &MetricValue>,
-    ) -> EnvironmentRecord {
+    async fn collect_metadata(&self) -> EnvironmentRecord {
         EnvironmentRecord {
             tpu: Some(TpuInfo {
                 name: self.chip.name.clone(),

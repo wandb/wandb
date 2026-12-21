@@ -26,15 +26,13 @@ SOFTWARE.
 use crate::gpu_apple_sources::{
     IOHIDSensors, IOReport, SMC, SocInfo, cfio_get_residencies, cfio_watts, libc_ram, libc_swap,
 };
-use crate::metrics::MetricValue;
 use crate::wandb_internal::{
-    AcceleratorMetrics, AcceleratorType, AppleHostMetrics, AppleInfo, CpuMetrics,
-    EnvironmentRecord, HostMetrics, SwapMetrics, SystemMetricsSample,
+    AcceleratorMetrics, AcceleratorType, AppleHostMetrics, AppleInfo, CpuMetrics, HostMetrics,
+    SwapMetrics, SystemMetricsSample,
 };
 use core_foundation::dictionary::CFDictionaryRef;
 use log::warn;
 use serde::Serialize;
-use std::collections::HashMap;
 
 type WithError<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -277,7 +275,7 @@ impl Sampler {
         }
     }
 
-    fn get_mem(&mut self) -> WithError<MemMetrics> {
+    fn get_mem(&self) -> WithError<MemMetrics> {
         let (ram_usage, ram_total) = libc_ram()?;
         let (swap_usage, swap_total) = libc_swap()?;
         Ok(MemMetrics {
@@ -357,9 +355,18 @@ impl Sampler {
         Ok(rs)
     }
 
-    /// Getter for the `soc` field
-    pub fn get_soc_info(&self) -> &SocInfo {
-        &self.soc
+    fn metadata(&self) -> AppleInfo {
+        let memory = self.get_mem().unwrap_or_default();
+        AppleInfo {
+            name: self.soc.chip_name.clone(),
+            mac_model: self.soc.mac_model.clone(),
+            ecpu_cores: self.soc.ecpu_cores.into(),
+            pcpu_cores: self.soc.pcpu_cores.into(),
+            gpu_cores: self.soc.gpu_cores.into(),
+            memory_gb: self.soc.memory_gb.into(),
+            ram_total_bytes: memory.ram_total,
+            swap_total_bytes: memory.swap_total,
+        }
     }
 }
 
@@ -381,7 +388,7 @@ impl std::error::Error for SamplerError {}
 /// Commands that can be sent to the sampler thread via the command channel.
 enum SamplerCommand {
     GetMetrics(oneshot::Sender<Result<Metrics, SamplerError>>),
-    GetSockInfo(oneshot::Sender<SocInfo>),
+    GetMetadata(oneshot::Sender<AppleInfo>),
     Shutdown,
 }
 
@@ -420,65 +427,11 @@ impl ThreadSafeSampler {
             .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)
     }
 
-    /// Get the soc info from the sampler.
-    ///
-    /// Works by sending a command to the sampler thread and waiting for the response.
-    pub async fn get_soc_info(&self) -> Result<SocInfo, Box<dyn std::error::Error>> {
-        let (response_sender, response_receiver) = oneshot::channel();
-        self.command_sender
-            .send(SamplerCommand::GetSockInfo(response_sender))
-            .map_err(|e| Box::new(SamplerError(e.to_string())) as Box<dyn std::error::Error>)?;
-
-        response_receiver
-            .await
-            .map_err(|e| Box::new(SamplerError(e.to_string())) as Box<dyn std::error::Error>)
-    }
-
-    /// The static facts of a sample, under `_` keys for the metadata.
-    pub fn metadata_metrics(
-        &self,
-        metrics: Metrics,
-        soc_info: SocInfo,
-    ) -> Vec<(String, MetricValue)> {
-        let mut result = Vec::new();
-
-        // Static metadata.
-        result.push((
-            "_apple.mac_model".to_string(),
-            MetricValue::String(soc_info.mac_model),
-        ));
-        result.push((
-            "_apple.chip_name".to_string(),
-            MetricValue::String(soc_info.chip_name),
-        ));
-        result.push((
-            "_apple.ecpu_cores".to_string(),
-            MetricValue::Int(soc_info.ecpu_cores as i64),
-        ));
-        result.push((
-            "_apple.pcpu_cores".to_string(),
-            MetricValue::Int(soc_info.pcpu_cores as i64),
-        ));
-        result.push((
-            "_apple.gpu_cores".to_string(),
-            MetricValue::Int(soc_info.gpu_cores as i64),
-        ));
-        result.push((
-            "_apple.memory_gb".to_string(),
-            MetricValue::Int(soc_info.memory_gb as i64),
-        ));
-
-        result.push((
-            "_swap.total".to_string(),
-            MetricValue::Int(metrics.memory.swap_total as i64),
-        ));
-
-        result.push((
-            "_ram.total".to_string(),
-            MetricValue::Int(metrics.memory.ram_total as i64),
-        ));
-
-        result
+    /// Read the SoC and memory totals without advancing the sampling interval.
+    pub async fn get_metadata(&self) -> WithError<AppleInfo> {
+        let (tx, rx) = oneshot::channel();
+        self.command_sender.send(SamplerCommand::GetMetadata(tx))?;
+        Ok(rx.await?)
     }
 
     /// The readings of a sample as typed record fields. A reading that is not
@@ -534,52 +487,6 @@ impl ThreadSafeSampler {
             ..Default::default()
         }
     }
-
-    pub fn get_metadata(&self, samples: &HashMap<String, &MetricValue>) -> EnvironmentRecord {
-        let mut gpu_apple = AppleInfo {
-            ..Default::default()
-        };
-        if let Some(&MetricValue::String(s)) = samples.get("_apple.chip_name") {
-            gpu_apple.name = s.clone();
-        }
-        if let Some(&MetricValue::String(s)) = samples.get("_apple.mac_model") {
-            gpu_apple.mac_model = s.clone();
-        }
-        if let Some(&value) = samples.get("_apple.ecpu_cores") {
-            if let MetricValue::Int(ecpu_cores) = value {
-                gpu_apple.ecpu_cores = *ecpu_cores as u32;
-            }
-        }
-        if let Some(&value) = samples.get("_apple.pcpu_cores") {
-            if let MetricValue::Int(pcpu_cores) = value {
-                gpu_apple.pcpu_cores = *pcpu_cores as u32;
-            }
-        }
-        if let Some(&value) = samples.get("_apple.gpu_cores") {
-            if let MetricValue::Int(gpu_cores) = value {
-                gpu_apple.gpu_cores = *gpu_cores as u32;
-            }
-        }
-        if let Some(&value) = samples.get("_apple.memory_gb") {
-            if let MetricValue::Int(memory_gb) = value {
-                gpu_apple.memory_gb = *memory_gb as u32;
-            }
-        }
-        if let Some(&value) = samples.get("_swap.total") {
-            if let MetricValue::Int(swap_total) = value {
-                gpu_apple.swap_total_bytes = *swap_total as u64;
-            }
-        }
-        if let Some(&value) = samples.get("_ram.total") {
-            if let MetricValue::Int(ram_total) = value {
-                gpu_apple.ram_total_bytes = *ram_total as u64;
-            }
-        }
-        EnvironmentRecord {
-            apple: Some(gpu_apple),
-            ..Default::default()
-        }
-    }
 }
 
 impl Drop for ThreadSafeSampler {
@@ -617,9 +524,8 @@ fn sampler_thread(receiver: Receiver<SamplerCommand>) {
                 };
                 let _ = response.send(result);
             }
-            SamplerCommand::GetSockInfo(response) => {
-                let result = sampler.get_soc_info().clone();
-                let _ = response.send(result);
+            SamplerCommand::GetMetadata(response) => {
+                let _ = response.send(sampler.metadata());
             }
             SamplerCommand::Shutdown => break,
         }
