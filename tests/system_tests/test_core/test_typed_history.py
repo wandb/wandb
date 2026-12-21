@@ -92,7 +92,7 @@ def _assert_values_equal(expected: Any, actual: Any, path: str) -> None:
         assert len(actual) == len(expected), (
             f"length mismatch at {path}: expected {len(expected)}, got {len(actual)}"
         )
-        for idx, (exp_item, act_item) in enumerate(zip(expected, actual)):
+        for idx, (exp_item, act_item) in enumerate(zip(expected, actual, strict=True)):
             _assert_values_equal(exp_item, act_item, f"{path}[{idx}]")
         return
     assert actual == expected, f"value mismatch at {path}: {expected!r} != {actual!r}"
@@ -105,7 +105,9 @@ def _assert_history_equal(
     assert len(actual_rows) == len(expected_rows), (
         f"row count mismatch: expected {len(expected_rows)}, got {len(actual_rows)}"
     )
-    for idx, (exp_row, act_row) in enumerate(zip(expected_rows, actual_rows)):
+    for idx, (exp_row, act_row) in enumerate(
+        zip(expected_rows, actual_rows, strict=True)
+    ):
         exp_filtered = {k: v for k, v in exp_row.items() if k not in _IGNORED_KEYS}
         act_filtered = {k: v for k, v in act_row.items() if k not in _IGNORED_KEYS}
         _assert_values_equal(exp_filtered, act_filtered, f"row[{idx}]")
@@ -275,8 +277,7 @@ def test_wire_format_jsonl_when_proto_advertised(
 
     with wandb_backend_spy.freeze() as snapshot:
         content_types = {
-            _media_type(ct)
-            for ct in snapshot.file_stream_content_types(run_id=run.id)
+            _media_type(ct) for ct in snapshot.file_stream_content_types(run_id=run.id)
         }
         assert content_types == {"application/json"}
         assert snapshot.typed_history_chunks(run_id=run.id) == []
@@ -301,8 +302,7 @@ def test_wire_format_proto_setting_when_server_off(
 
     with wandb_backend_spy.freeze() as snapshot:
         content_types = {
-            _media_type(ct)
-            for ct in snapshot.file_stream_content_types(run_id=run.id)
+            _media_type(ct) for ct in snapshot.file_stream_content_types(run_id=run.id)
         }
         assert content_types == {"application/json"}
         assert snapshot.typed_history_chunks(run_id=run.id) == []
@@ -391,8 +391,7 @@ def test_wire_format_with_typed_system_metrics(
 
     with wandb_backend_spy.freeze() as snapshot:
         content_types = {
-            _media_type(ct)
-            for ct in snapshot.file_stream_content_types(run_id=run.id)
+            _media_type(ct) for ct in snapshot.file_stream_content_types(run_id=run.id)
         }
         assert content_types == {_FILESTREAM_PROTO_CONTENT_TYPE}
 
@@ -429,8 +428,7 @@ def test_resume_across_encodings(
 
     with wandb_backend_spy.freeze() as snap1:
         seg1_cts = [
-            _media_type(ct)
-            for ct in snap1.file_stream_content_types(run_id=run_id)
+            _media_type(ct) for ct in snap1.file_stream_content_types(run_id=run_id)
         ]
         seg1_chunks = snap1.typed_history_chunks(run_id=run_id)
         seg1_jsonl = snap1.history(run_id=run_id)
@@ -475,7 +473,9 @@ def test_resume_across_encodings(
         assert seg2_chunks == []
         assert len(seg2_jsonl) == len(second_half)
 
-    ref_rows, _ = _read_stored_history(user, ref_run.entity, ref_run.project, ref_run.id)
+    ref_rows, _ = _read_stored_history(
+        user, ref_run.entity, ref_run.project, ref_run.id
+    )
     resumed_rows, resumed_count = _read_stored_history(user, entity, project, run_id)
     assert resumed_count == len(_TEST_SEQUENCE)
     _assert_history_equal(ref_rows, resumed_rows)
@@ -503,8 +503,7 @@ def test_resume_across_capability_toggle(
 
     with wandb_backend_spy.freeze() as snap1:
         seg1_cts = [
-            _media_type(ct)
-            for ct in snap1.file_stream_content_types(run_id=run_id)
+            _media_type(ct) for ct in snap1.file_stream_content_types(run_id=run_id)
         ]
         assert set(seg1_cts) == {"application/json"}
         assert snap1.typed_history_chunks(run_id=run_id) == []
@@ -563,12 +562,13 @@ def test_offline_sync_typed_history(
         text=True,
         check=False,
     )
-    assert result.returncode == 0, f"wandb sync failed:\n{result.stdout}\n{result.stderr}"
+    assert result.returncode == 0, (
+        f"wandb sync failed:\n{result.stdout}\n{result.stderr}"
+    )
 
     with wandb_backend_spy.freeze() as snapshot:
         content_types = {
-            _media_type(ct)
-            for ct in snapshot.file_stream_content_types(run_id=run_id)
+            _media_type(ct) for ct in snapshot.file_stream_content_types(run_id=run_id)
         }
         assert content_types == {_FILESTREAM_PROTO_CONTENT_TYPE}
         assert snapshot.history(run_id=run_id) == {}
@@ -605,14 +605,15 @@ def test_forced_415_downgrades_to_jsonl(
 
     with wandb_backend_spy.freeze() as snapshot:
         content_types = {
-            _media_type(ct)
-            for ct in snapshot.file_stream_content_types(run_id=run.id)
+            _media_type(ct) for ct in snapshot.file_stream_content_types(run_id=run.id)
         }
         assert content_types == {"application/json"}
         assert snapshot.typed_history_chunks(run_id=run.id) == []
         assert len(snapshot.history(run_id=run.id)) == len(_TEST_SEQUENCE)
 
-    ref_rows, _ = _read_stored_history(user, ref_run.entity, ref_run.project, ref_run.id)
+    ref_rows, _ = _read_stored_history(
+        user, ref_run.entity, ref_run.project, ref_run.id
+    )
     actual_rows, actual_count = _read_stored_history(
         user, run.entity, run.project, run.id
     )
