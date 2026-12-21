@@ -123,6 +123,11 @@ func (fp *FeatureProvider) lockedLoadFeatures(ctx context.Context) {
 	}
 }
 
+// eventResponseOriginHeaderUnverified counts servers that list
+// RESPONSE_ORIGIN_HEADER but whose features response lacked the header, which
+// means something like a proxy strips it.
+const eventResponseOriginHeaderUnverified = "featurechecker_response_origin_header_unverified"
+
 // verifyResponseOriginHeader returns false for RESPONSE_ORIGIN_HEADER if the
 // server says it marks every response, but the features response itself
 // arrived without the mark.
@@ -143,6 +148,7 @@ func (fp *FeatureProvider) verifyResponseOriginHeader(
 			" response lacked the header; treating the feature as off",
 		"header", api.ServerHeader,
 	)
+	fp.logger.RecordTelemetry(eventResponseOriginHeaderUnverified, nil)
 	return false
 }
 
