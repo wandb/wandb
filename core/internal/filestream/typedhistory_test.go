@@ -15,6 +15,7 @@ import (
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/runhistory"
+	"github.com/wandb/wandb/core/internal/runsummary"
 	"github.com/wandb/wandb/core/internal/sparselist"
 )
 
@@ -171,7 +172,12 @@ func TestTypedHistoryPopOversizedAndSeparateFromJSONL(t *testing.T) {
 }
 
 func TestTypedHistoryPopUnaffectedByAppend(t *testing.T) {
-	state := &FileStreamState{MaxRequestSizeBytes: 256}
+	state := &FileStreamState{
+		MaxRequestSizeBytes:  280,
+		MaxFileLineSize:      99,
+		IncrementalSummaries: true,
+		UnsentSummary:        `{"score":9}`,
+	}
 	head := historyRow(t, 1, "head", strings.Repeat("a", 128))
 	tail := historyRow(t, 2, "tail", strings.Repeat("b", 128))
 	buffer := typedHistoryUpdate(head, tail)
@@ -179,6 +185,7 @@ func TestTypedHistoryPopUnaffectedByAppend(t *testing.T) {
 	first, more := popTypedHistoryForTest(state, buffer)
 	require.True(t, more)
 	require.NotNil(t, first.TypedHistory)
+	require.NotContains(t, first.Files, SummaryFileName)
 	before := metricsbatch.Build(first.TypedHistory.Rows)
 
 	added := historyRow(t, 3, "added", "c")
@@ -186,6 +193,8 @@ func TestTypedHistoryPopUnaffectedByAppend(t *testing.T) {
 	rest, more := popTypedHistoryForTest(state, buffer)
 	require.False(t, more)
 	require.NotNil(t, rest.TypedHistory)
+	require.Equal(t, []string{`{"score":9}`}, rest.Files[SummaryFileName].Content)
+	require.True(t, rest.SummaryDelta)
 	require.True(t, proto.Equal(metricsbatch.Build([]*metricsbatch.Row{tail, added}),
 		metricsbatch.Build(rest.TypedHistory.Rows)), "remaining history changed")
 	require.True(t, proto.Equal(before, metricsbatch.Build(first.TypedHistory.Rows)),
@@ -246,9 +255,14 @@ func TestCollectLoopSendsJSONLHistoryAfterTypedHistory(t *testing.T) {
 	requests := make(chan *FileStreamRequest, 1)
 	defer close(requests)
 	mixed := typedHistoryUpdate(historyRow(t, 1, "small", "first"))
-	mixed.HistoryLines = []string{"legacy"}
+	mixed.HistoryLines = []string{`{"score":1}`}
+	mixed.SummaryUpdates = runsummary.NoUpdates().Set(pathtree.PathOf("score"), 9)
 	requests <- mixed
-	output := loop.Start(&FileStreamState{MaxRequestSizeBytes: 99999}, requests)
+	output := loop.Start(&FileStreamState{
+		MaxRequestSizeBytes:  99999,
+		MaxFileLineSize:      99,
+		IncrementalSummaries: true,
+	}, requests)
 	defer output.IgnoreFutureRequests()
 
 	first, ok := output.NextRequest(time.After(5 * time.Second))
@@ -260,8 +274,10 @@ func TestCollectLoopSendsJSONLHistoryAfterTypedHistory(t *testing.T) {
 	second, ok := output.NextRequest(time.After(5 * time.Second))
 	require.True(t, ok)
 	require.Nil(t, second.TypedHistory)
-	require.Equal(t, OffsetAndContent{Offset: 1, Content: []string{"legacy"}},
+	require.Equal(t, OffsetAndContent{Offset: 1, Content: []string{`{"score":1}`}},
 		second.Files[HistoryFileName])
+	require.Equal(t, []string{`{"score":9}`}, second.Files[SummaryFileName].Content)
+	require.True(t, second.SummaryDelta)
 }
 
 func historyRow(t *testing.T, step int64, key, value string) *metricsbatch.Row {
