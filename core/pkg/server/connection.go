@@ -8,22 +8,16 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/url"
 	"sync"
 	"time"
 
-	"github.com/Khan/genqlient/graphql"
-
-	"github.com/wandb/wandb/core/internal/api"
-	"github.com/wandb/wandb/core/internal/clients"
-	"github.com/wandb/wandb/core/internal/gql"
 	"github.com/wandb/wandb/core/internal/monitor"
-	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runsync"
 	"github.com/wandb/wandb/core/internal/runwork"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/stream"
 	"github.com/wandb/wandb/core/internal/sweeps/scheduler"
+	"github.com/wandb/wandb/core/internal/systemmetrics"
 	"github.com/wandb/wandb/core/internal/wbapi"
 
 	"google.golang.org/protobuf/proto"
@@ -347,8 +341,6 @@ func (nc *Connection) handleIncomingRequests() {
 		switch x := msg.ServerRequestType.(type) {
 		case *spb.ServerRequest_Cancel:
 			nc.handleCancel(x.Cancel)
-		case *spb.ServerRequest_Authenticate:
-			nc.handleAuthenticate(msg.RequestId, x.Authenticate)
 		case *spb.ServerRequest_InformInit:
 			nc.handleInformInit(msg.RequestId, x.InformInit)
 		case *spb.ServerRequest_InformAttach:
@@ -417,7 +409,8 @@ func (nc *Connection) handleInformInit(
 	msg *spb.ServerInformInitRequest,
 ) {
 	s := settings.From(msg.GetSettings())
-	if err := s.ValidateHistoryValueEncoding(); err != nil {
+	filter, err := systemmetrics.NewFilter(s.GetStatsKeep(), s.GetStatsDrop())
+	if err := errors.Join(s.ValidateHistoryValueEncoding(), err); err != nil {
 		nc.Respond(&spb.ServerResponse{
 			RequestId: requestID,
 			ServerResponseType: &spb.ServerResponse_ErrorResponse{
@@ -436,6 +429,7 @@ func (nc *Connection) handleInformInit(
 		stream.DebugCorePath(nc.loggerPath),
 		nc.logLevel,
 		s,
+		filter,
 	)
 
 	if err := nc.streamMux.AddStream(streamId, strm); err != nil {
@@ -495,88 +489,6 @@ func (nc *Connection) handleInformAttach(
 			},
 		}
 		nc.Respond(resp)
-	}
-}
-
-// handleAuthenticate processes client authentication messages.
-//
-// It validates client credentials and responds with the default entity
-// associated with the provided API key. This lightweight authentication
-// method avoids the overhead of starting a new stream while still
-// leveraging wandb-core's features.
-//
-// An alternative approach would be implementing a GraphQL Viewer query
-// on the client side for each supported language.
-//
-// Note: This function will be deprecated once the Public API workflow
-// in wandb-core is implemented.
-func (nc *Connection) handleAuthenticate(
-	id string,
-	msg *spb.ServerAuthenticateRequest,
-) {
-	slog.Debug("handleAuthenticate: received", "id", nc.id)
-
-	ctx, cancel := nc.requestCanceller.Context(id)
-	defer cancel()
-
-	response := nc.handleAuthenticateImpl(ctx, msg)
-	response.XInfo = msg.XInfo
-
-	nc.Respond(&spb.ServerResponse{
-		ServerResponseType: &spb.ServerResponse_AuthenticateResponse{
-			AuthenticateResponse: response,
-		},
-	})
-}
-
-func (nc *Connection) handleAuthenticateImpl(
-	ctx context.Context,
-	msg *spb.ServerAuthenticateRequest,
-) *spb.ServerAuthenticateResponse {
-	baseURL, err := url.Parse(msg.BaseUrl)
-	if err != nil {
-		return &spb.ServerAuthenticateResponse{
-			ErrorStatus: fmt.Sprintf("Invalid URL: %v", err),
-		}
-	}
-
-	logger := observability.NewNoOpLogger() // TODO: use a real logger
-	credentialProvider := api.NewAPIKeyCredentialProvider(msg.ApiKey)
-
-	apiClient := api.NewClient(api.ClientOptions{
-		RetryPolicy: clients.CheckRetry,
-
-		RetryMax:        api.DefaultRetryMax,
-		RetryWaitMin:    api.DefaultRetryWaitMin,
-		RetryWaitMax:    api.DefaultRetryWaitMax,
-		NonRetryTimeout: api.DefaultNonRetryTimeout,
-
-		Logger: logger.Logger,
-
-		PreRetryLayers: credentialProvider,
-	})
-
-	graphqlClient := graphql.NewClient(
-		baseURL.JoinPath("graphql").String(),
-		api.AsStandardClient(apiClient),
-	)
-
-	data, err := gql.Viewer(ctx, graphqlClient)
-
-	// Field-level GraphQL errors (like a failing resolver for one of the
-	// requested fields) do not invalidate the credentials, so partial data
-	// is accepted as long as the viewer and its entity were resolved.
-	if data == nil || data.GetViewer() == nil || data.GetViewer().GetEntity() == nil {
-		if err != nil {
-			slog.Debug("handleAuthenticate: viewer query failed", "error", err)
-		}
-		return &spb.ServerAuthenticateResponse{
-			ErrorStatus: "Invalid credentials",
-		}
-	}
-
-	return &spb.ServerAuthenticateResponse{
-		DefaultEntity: *data.GetViewer().GetEntity(),
 	}
 }
 

@@ -12,7 +12,7 @@ fi
 dotnet build src/Wandb/Wandb.csproj --configuration Release
 
 # Run tests
-dotnet test src/Wandb.Tests/Wandb.Tests.csproj
+dotnet test tests/Wandb.Tests/Wandb.Tests.csproj
 
 # Create NuGet package
 dotnet pack src/Wandb/Wandb.csproj --configuration Release
