@@ -12,6 +12,7 @@ with Backend() as server:
     wandb.login(key="a" * 40, host=server.url)
     with wandb.init(project="demo", dir="/tmp/rofl") as run:
         run.config["lr"] = 0.01
+        run.define_metric("loss", summary="min,mean")
         run.log({"loss": 0.125}, commit=False)
         run.log({"accuracy": 0.98})
         run.summary["best"] = 0.98
@@ -19,6 +20,8 @@ with Backend() as server:
 ```
 
 Each synchronous run snapshots arguments and orders work on one background event loop, with backpressure at 128 queued operations. The default batch holds 16 rows. Reading step or summary drains the queue. Use `run.flush()` to send committed rows, and finish explicitly or use the context manager to surface background failures. There is no global current run. The synchronous API writes a v0 transaction log under `dir` (default `WANDB_DIR` or the working directory). Async users can opt in by passing `dir`. The log records committed history, explicit and final summaries, config and exit. An exit record is local evidence of a requested finish, independent of server acknowledgement.
+
+[Metric definitions](metrics/README.md) support learned scalar summaries and step synchronization. Declare metrics before logging. The client does not restore reducer accumulators on resume.
 
 [Compare real runs and transaction logs](LIVE.md) with the same training script for both clients.
 
@@ -126,6 +129,6 @@ run_reference experimental.wire_sdk.bench --sdk
 
 ## Limits
 
-This is a scalar and JSON run experiment. It has no offline sync engine, retries, crash recovery, artifacts, media, custom metric definitions, console capture, writer labels or system metrics. A failed send closes the run. The loopback server simulates GraphQL responses and shared writers. The live comparison covers one account and two processes on one host. Multi-host behavior and recovery remain unverified.
+This is a scalar and JSON run experiment. It has no offline sync engine, retries, crash recovery, artifacts, media, console capture, writer labels or system metrics. A failed send closes the run. The loopback server simulates GraphQL responses and shared writers. The live comparison covers one account and two processes on one host. Multi-host behavior and recovery remain unverified.
 
 Outside the demo, the client sends real writes. The default origin is `https://api.forge.coreweave.com`. The client checks `WANDB_API_KEY` and netrc only for that origin and `https://api.wandb.ai`. A custom endpoint, including one from `WANDB_BASE_URL`, requires an explicit key. Login never persists credentials.

@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .build import RUNTIME
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SKIP = re.compile(
@@ -78,7 +80,7 @@ def measure() -> dict:
             counts[p] = sloc(ROOT / p)
     lifecycle = [n for p, n in counts.items() if LIFECYCLE.match(p)]
     direct = sum(sloc(ROOT / p, names) for p, names in DIRECT.items())
-    names = ["__init__.py", "transport.py", "policy.py", "sync.py", "journal.py"]
+    names = [n for n in RUNTIME if n.endswith(".py")]
     runtime = {n: sloc(HERE / n) for n in names if (HERE / n).exists()}
     model = HERE / "model.json"
     return {
