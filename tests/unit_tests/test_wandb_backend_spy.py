@@ -8,8 +8,8 @@ from starlette.datastructures import Headers
 from tests.fixtures.wandb_backend_spy.spy import (
     _FILESTREAM_PROTO_CONTENT_TYPE,
     WandbBackendSpy,
-    _filestream_upload_cls,
 )
+from tests.system_tests.proto import wandb_filestream_v1_pb2
 
 
 def test_post_file_stream_json_and_proto_fill_same_stores():
@@ -33,7 +33,7 @@ def test_post_file_stream_json_and_proto_fill_same_stores():
         run_id="run1",
     )
 
-    upload = _filestream_upload_cls()()
+    upload = wandb_filestream_v1_pb2.FileStreamUpload()
     out_chunk = upload.files.add()
     out_chunk.name = "output.log"
     out_chunk.offset = 0
@@ -73,7 +73,7 @@ def test_post_file_stream_json_and_proto_fill_same_stores():
 
 def test_post_file_stream_proto_gzip_and_history_chunk():
     spy = WandbBackendSpy()
-    upload = _filestream_upload_cls()()
+    upload = wandb_filestream_v1_pb2.FileStreamUpload()
     upload.history.offset = 5
     upload.history.row_count = 3
 

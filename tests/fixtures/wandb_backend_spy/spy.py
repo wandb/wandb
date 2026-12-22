@@ -2,34 +2,20 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import functools
 import gzip
 import json
-import pathlib
 import threading
 from collections.abc import Generator
 from typing import Any
 
 import fastapi
-from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
 from starlette.datastructures import Headers
+from tests.system_tests.proto import wandb_filestream_v1_pb2
 from typing_extensions import NamedTuple
 
 from . import gql_match
 
 _FILESTREAM_PROTO_CONTENT_TYPE = "application/vnd.wandb.filestream.proto+v1"
-
-
-@functools.lru_cache(maxsize=1)
-def _filestream_upload_cls() -> type[Any]:
-    binpb = pathlib.Path(__file__).with_name("wandb_filestream_v1.binpb")
-    fds = descriptor_pb2.FileDescriptorSet()
-    fds.ParseFromString(binpb.read_bytes())
-    pool = descriptor_pool.DescriptorPool()
-    for file_proto in fds.file:
-        pool.AddSerializedFile(file_proto.SerializeToString())
-    desc = pool.FindMessageTypeByName("wandb.filestream.v1.FileStreamUpload")
-    return message_factory.GetMessageClass(desc)
 
 
 def _is_filestream_proto(request_headers: Headers) -> bool:
@@ -275,7 +261,7 @@ class WandbBackendSpy:
             request_raw = gzip.decompress(request_raw)
 
         if _is_filestream_proto(request_headers):
-            upload = _filestream_upload_cls()()
+            upload = wandb_filestream_v1_pb2.FileStreamUpload()
             upload.ParseFromString(request_raw)
             with self._lock:
                 run = self._runs.setdefault(entity, project, run_id, _RunData())

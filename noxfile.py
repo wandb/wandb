@@ -569,6 +569,11 @@ def _ensure_no_diff(
 @nox.parametrize("pb", [5, 6, 7])
 def proto_check_python(session: nox.Session, pb: int) -> None:
     """Regenerates Python protobuf files and ensures nothing changed."""
+    directories = (
+        (f"wandb/proto/v{pb}", "tests/system_tests/proto")
+        if pb == 6
+        else (f"wandb/proto/v{pb}",)
+    )
     _ensure_no_diff(
         session,
         after=lambda: session.run(
@@ -577,7 +582,7 @@ def proto_check_python(session: nox.Session, pb: int) -> None:
             f"wandb/proto/v{pb}",
             external=True,
         ),
-        directories=(f"wandb/proto/v{pb}",),
+        directories=directories,
     )
 
 
@@ -587,11 +592,7 @@ def proto_check_go(session: nox.Session) -> None:
     _ensure_no_diff(
         session,
         after=lambda: _generate_proto_go(session),
-        directories=(
-            "core/pkg/service_go_proto",
-            "core/internal/filestream/proto",
-            "tests/fixtures/wandb_backend_spy",
-        ),
+        directories=("core/pkg/service_go_proto", "core/internal/filestream/proto"),
     )
 
 
