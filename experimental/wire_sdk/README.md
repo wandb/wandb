@@ -68,6 +68,10 @@ For multiple writers, pass `mode="shared"` and the same entity, project and ID t
 
 The client also supports `await wandb.init(...)`, `resume="never"`, `run.update(name=..., notes=..., tags=...)`, `run.mark_preempting()`, `run.flush()` and `run.finish(exit_code=...)`. Await each operation. The context manager finishes with code 1 on exceptions. The default batch size is one committed row. Larger batches stay in memory until a send, flush or finish. Flushing leaves partial rows open.
 
+## Call other named GraphQL operations
+
+The [operation catalog](operations/README.md) exposes exact selectors, including a source suffix for ambiguous names. Use `operations.payload("Viewer", {})` to build a request locally. An authenticated async client can also execute it with `await client.graphql("Viewer", {})`. Mutations take effect immediately. The catalog does not infer which operation to send from a high-level API call.
+
 ## What the 64 bytes do
 
 1. [Capture](capture.py) runs selected system-test functions from this checkout with the Python SDK, wandb-core and a loopback server standing in for the backend fixtures. It records resolved init arguments, log calls and HTTP effects. During training only, each log carries a unique field. Its first appearance in the summary and position in the final history tell us which calls were dropped, buffered, merged or emitted together.

@@ -12,6 +12,8 @@ RUNTIME = (
     "journal.py",
     "metrics/__init__.py",
     "metrics/policy.py",
+    "operations/__init__.py",
+    "operations/catalog.json",
 )
 
 
