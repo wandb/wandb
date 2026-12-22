@@ -51,13 +51,22 @@ class DefaultCommandGroup(click.Group):
 
 
 class ScriptCommand(click.Command):
-    """A click Command whose usage errors are one line of JSON on stderr."""
+    """A click Command that prints nothing but JSON.
+
+    wandb's terminal output is silenced and a usage error is one line of
+    JSON on stderr. On a non-zero exit, the last line of stderr is the
+    leet.error/1 object.
+    """
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         try:
             return super().parse_args(ctx, args)
         except click.UsageError as e:
             _fatal_json("bad_request", e.format_message())
+
+    def invoke(self, ctx: click.Context) -> Any:
+        os.environ["WANDB_SILENT"] = "true"
+        return super().invoke(ctx)
 
 
 @click.group(
