@@ -22,6 +22,15 @@ inputs:
       us-central1-docker.pkg.dev/wandb-production/images/local-testcontainer:main.
       No server is started when empty.
     default: ""
+  server-env:
+    description: Optional newline-separated KEY=VALUE environment variables for the server container.
+    default: ""
+  filestream-proto-v1:
+    description: Declared server support for FILESTREAM_PROTO_V1 (unsupported, accepted, or advertised).
+    default: ""
+  test-path:
+    description: Optional pytest path to pass as a positional argument to the nox session.
+    default: ""
   artifact-name:
     description: Name for the test result artifact.
     required: true
@@ -35,11 +44,17 @@ runs:
       shell: bash
       env:
         SERVER_IMAGE: ${{ inputs.server-image }}
+        SERVER_ENV: ${{ inputs.server-env }}
       run: |
         gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+        extra_env=()
+        while IFS= read -r line; do
+          [[ -n "$line" ]] && extra_env+=(--env "$line")
+        done <<< "$SERVER_ENV"
         docker run --detach --name wandb-server \
           --env CI=1 \
           --env WANDB_ENABLE_TEST_CONTAINER=true \
+          "${extra_env[@]}" \
           --publish 8080:8080 \
           --publish 9015:9015 \
           "$SERVER_IMAGE"
@@ -98,7 +113,14 @@ runs:
         PYTHON_VERSION: ${{ inputs.python }}
         WANDB_TEST_GROUP_INDEX: ${{ inputs.group-index }}
         WANDB_TEST_GROUP_COUNT: ${{ inputs.group-count }}
-      run: WANDB_TEST_WHEEL=$(ls dist/*.whl) uvx nox -s "$NOX_SESSION" --python "$PYTHON_VERSION" --verbose
+        WANDB_TEST_FILESTREAM_PROTO_V1: ${{ inputs.filestream-proto-v1 }}
+        TEST_PATH: ${{ inputs.test-path }}
+      run: |
+        extra_args=()
+        if [[ -n "$TEST_PATH" ]]; then
+          extra_args=(-- "$TEST_PATH")
+        fi
+        WANDB_TEST_WHEEL=$(ls dist/*.whl) uvx nox -s "$NOX_SESSION" --python "$PYTHON_VERSION" --verbose "${extra_args[@]}"
 
     # Report the results whether the tests passed or failed.
     - name: Summarize test results
