@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import math
 import os
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -24,6 +26,8 @@ query ServerFeaturesQuery {
   }
 }
 """
+
+_IGNORED_KEYS = frozenset({"_timestamp", "_runtime"})
 
 _TEST_SEQUENCE: list[tuple[dict[str, Any], int | None]] = [
     ({"i": 42, "f": 3.5, "b": True, "s": "hello", "n": None}, None),
@@ -67,15 +71,104 @@ def _media_type(content_type: str) -> str:
     return content_type.split(";", 1)[0].strip().lower()
 
 
+def _assert_values_equal(expected: Any, actual: Any, path: str) -> None:
+    assert type(actual) is type(expected), (
+        f"type mismatch at {path}: expected {type(expected).__name__} ({expected!r}), "
+        f"got {type(actual).__name__} ({actual!r})"
+    )
+    if isinstance(expected, float) and math.isnan(expected):
+        assert math.isnan(actual), f"expected NaN at {path}, got {actual!r}"
+        return
+    if isinstance(expected, dict):
+        assert set(actual.keys()) == set(expected.keys()), (
+            f"key mismatch at {path}: expected {sorted(expected)}, got {sorted(actual)}"
+        )
+        for key in expected:
+            _assert_values_equal(expected[key], actual[key], f"{path}.{key}")
+        return
+    if isinstance(expected, list):
+        assert len(actual) == len(expected), (
+            f"length mismatch at {path}: expected {len(expected)}, got {len(actual)}"
+        )
+        for idx, (exp_item, act_item) in enumerate(zip(expected, actual, strict=True)):
+            _assert_values_equal(exp_item, act_item, f"{path}[{idx}]")
+        return
+    assert actual == expected, f"value mismatch at {path}: {expected!r} != {actual!r}"
+
+
+def _assert_history_equal(
+    expected_rows: list[dict[str, Any]],
+    actual_rows: list[dict[str, Any]],
+) -> None:
+    assert len(actual_rows) == len(expected_rows), (
+        f"row count mismatch: expected {len(expected_rows)}, got {len(actual_rows)}"
+    )
+    for idx, (exp_row, act_row) in enumerate(
+        zip(expected_rows, actual_rows, strict=True)
+    ):
+        exp_filtered = {k: v for k, v in exp_row.items() if k not in _IGNORED_KEYS}
+        act_filtered = {k: v for k, v in act_row.items() if k not in _IGNORED_KEYS}
+        _assert_values_equal(exp_filtered, act_filtered, f"row[{idx}]")
+
+
+def _assert_typed_history_chunks(
+    chunks: list[tuple[int, int]],
+    *,
+    expected_rows: int,
+    start_offset: int = 0,
+    min_chunks: int = 1,
+) -> None:
+    assert len(chunks) >= min_chunks, (
+        f"expected at least {min_chunks} typed history chunk(s), got {chunks}"
+    )
+    next_offset = start_offset
+    for offset, row_count in chunks:
+        assert offset == next_offset, (
+            f"non-contiguous typed history chunk offset: expected {next_offset}, got {chunks}"
+        )
+        assert row_count > 0, f"expected positive row_count in {chunks}"
+        next_offset += row_count
+    assert next_offset - start_offset == expected_rows, (
+        f"typed history row count mismatch: expected {expected_rows}, got {chunks}"
+    )
+
+
+def _wait_for_history_upload(
+    spy: WandbBackendSpy,
+    run_id: str,
+    *,
+    typed: bool,
+    timeout: float = 10.0,
+) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with spy.freeze() as snapshot:
+            if run_id in snapshot.run_ids():
+                if typed and snapshot.typed_history_chunks(run_id=run_id):
+                    return
+                if not typed and snapshot.history(run_id=run_id):
+                    return
+        time.sleep(0.05)
+    raise AssertionError(
+        f"Timed out waiting for first {'typed' if typed else 'jsonl'} history chunk"
+    )
+
+
 def _log_sequence(
     run: wandb.Run,
     rows: list[tuple[dict[str, Any], int | None]],
+    *,
+    spy: WandbBackendSpy | None = None,
+    typed: bool = False,
+    split_after: int | None = None,
 ) -> None:
-    for data, step in rows:
+    for idx, (data, step) in enumerate(rows):
         if step is None:
             run.log(data)
         else:
             run.log(data, step=step, commit=True)
+        if split_after is not None and idx + 1 == split_after and spy is not None:
+            _wait_for_history_upload(spy, run.id, typed=typed)
 
 
 def _read_stored_history(
@@ -144,6 +237,17 @@ def _require_proto_support(mode: str) -> None:
         pytest.skip("Server does not support FILESTREAM_PROTO_V1")
 
 
+def _configure_proto_v1_on(
+    mode: str,
+    stub_server_features: Callable[[dict[str, bool]], None],
+) -> None:
+    _require_proto_support(mode)
+    if mode == "accepted":
+        stub_server_features(
+            {"FILESTREAM_PROTO_V1": True, "TYPED_SYSTEM_METRICS": False}
+        )
+
+
 def test_server_feature_guard(local_wandb_backend, user: str):
     declared = os.environ.get(_ENV_VAR, "").strip()
     if not declared:
@@ -184,6 +288,66 @@ def test_wire_format_proto_setting_when_server_off(
     rows, line_count = _read_stored_history(user, run.entity, run.project, run.id)
     assert len(rows) == len(_TEST_SEQUENCE)
     assert line_count == len(_TEST_SEQUENCE)
+
+
+def test_typed_history_wire_format_and_stored_parity(
+    user: str,
+    wandb_backend_spy: WandbBackendSpy,
+    filestream_proto_v1_mode: str,
+    stub_server_features: Callable[[dict[str, bool]], None],
+):
+    _configure_proto_v1_on(filestream_proto_v1_mode, stub_server_features)
+
+    with wandb.init(
+        settings=wandb.Settings(
+            x_file_stream_history_encoding="jsonl",
+            x_file_stream_transmit_interval=1,
+        ),
+    ) as jsonl_run:
+        _log_sequence(
+            jsonl_run,
+            _TEST_SEQUENCE,
+            spy=wandb_backend_spy,
+            typed=False,
+            split_after=3,
+        )
+
+    with wandb.init(
+        settings=wandb.Settings(
+            x_file_stream_history_encoding="proto+v1",
+            x_file_stream_transmit_interval=1,
+        ),
+    ) as typed_run:
+        _log_sequence(
+            typed_run,
+            _TEST_SEQUENCE,
+            spy=wandb_backend_spy,
+            typed=True,
+            split_after=3,
+        )
+
+    with wandb_backend_spy.freeze() as snapshot:
+        typed_cts = {
+            _media_type(ct)
+            for ct in snapshot.file_stream_content_types(run_id=typed_run.id)
+        }
+        assert typed_cts == {_FILESTREAM_PROTO_CONTENT_TYPE}
+        assert snapshot.history(run_id=typed_run.id) == {}
+        _assert_typed_history_chunks(
+            snapshot.typed_history_chunks(run_id=typed_run.id),
+            expected_rows=len(_TEST_SEQUENCE),
+            min_chunks=2,
+        )
+
+    jsonl_rows, jsonl_count = _read_stored_history(
+        user, jsonl_run.entity, jsonl_run.project, jsonl_run.id
+    )
+    typed_rows, typed_count = _read_stored_history(
+        user, typed_run.entity, typed_run.project, typed_run.id
+    )
+    assert jsonl_count == len(_TEST_SEQUENCE)
+    assert typed_count == len(_TEST_SEQUENCE)
+    _assert_history_equal(jsonl_rows, typed_rows)
 
 
 @pytest.mark.skip(reason="Waiting for wandb/core#63336")
