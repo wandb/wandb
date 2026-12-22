@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import math
 import os
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 from typing import Any
@@ -261,6 +263,27 @@ def test_server_feature_guard(local_wandb_backend, user: str):
     )
 
 
+def test_wire_format_jsonl_when_proto_advertised(
+    wandb_backend_spy: WandbBackendSpy,
+    filestream_proto_v1_mode: str,
+    stub_server_features: Callable[[dict[str, bool]], None],
+):
+    _configure_proto_v1_on(filestream_proto_v1_mode, stub_server_features)
+
+    with wandb.init(
+        settings=wandb.Settings(x_file_stream_history_encoding="jsonl"),
+    ) as run:
+        _log_sequence(run, _TEST_SEQUENCE)
+
+    with wandb_backend_spy.freeze() as snapshot:
+        content_types = {
+            _media_type(ct) for ct in snapshot.file_stream_content_types(run_id=run.id)
+        }
+        assert content_types == {"application/json"}
+        assert snapshot.typed_history_chunks(run_id=run.id) == []
+        assert len(snapshot.history(run_id=run.id)) == len(_TEST_SEQUENCE)
+
+
 def test_wire_format_proto_setting_when_server_off(
     user: str,
     wandb_backend_spy: WandbBackendSpy,
@@ -371,3 +394,228 @@ def test_wire_format_with_typed_system_metrics(
             _media_type(ct) for ct in snapshot.file_stream_content_types(run_id=run.id)
         }
         assert content_types == {_FILESTREAM_PROTO_CONTENT_TYPE}
+
+
+@pytest.mark.parametrize(
+    ("first_encoding", "second_encoding"),
+    [("jsonl", "proto+v1"), ("proto+v1", "jsonl")],
+)
+def test_resume_across_encodings(
+    first_encoding: str,
+    second_encoding: str,
+    user: str,
+    wandb_backend_spy: WandbBackendSpy,
+    filestream_proto_v1_mode: str,
+    stub_server_features: Callable[[dict[str, bool]], None],
+):
+    _configure_proto_v1_on(filestream_proto_v1_mode, stub_server_features)
+
+    with wandb.init(
+        settings=wandb.Settings(x_file_stream_history_encoding="jsonl"),
+    ) as ref_run:
+        _log_sequence(ref_run, _TEST_SEQUENCE)
+
+    first_half = _TEST_SEQUENCE[:3]
+    second_half = _TEST_SEQUENCE[3:]
+
+    with wandb.init(
+        settings=wandb.Settings(x_file_stream_history_encoding=first_encoding),
+    ) as run1:
+        run_id = run1.id
+        entity = run1.entity
+        project = run1.project
+        _log_sequence(run1, first_half)
+
+    with wandb_backend_spy.freeze() as snap1:
+        seg1_cts = [
+            _media_type(ct) for ct in snap1.file_stream_content_types(run_id=run_id)
+        ]
+        seg1_chunks = snap1.typed_history_chunks(run_id=run_id)
+        seg1_jsonl = snap1.history(run_id=run_id)
+
+    if first_encoding == "proto+v1":
+        assert set(seg1_cts) == {_FILESTREAM_PROTO_CONTENT_TYPE}
+        assert seg1_jsonl == {}
+        _assert_typed_history_chunks(
+            seg1_chunks, expected_rows=len(first_half), start_offset=0
+        )
+    else:
+        assert set(seg1_cts) == {"application/json"}
+        assert seg1_chunks == []
+        assert len(seg1_jsonl) == len(first_half)
+
+    with wandb.init(
+        id=run_id,
+        project=project,
+        resume="must",
+        settings=wandb.Settings(x_file_stream_history_encoding=second_encoding),
+    ) as run2:
+        _log_sequence(run2, second_half)
+
+    with wandb_backend_spy.freeze() as snap2:
+        seg2_cts = [
+            _media_type(ct)
+            for ct in snap2.file_stream_content_types(run_id=run_id)[len(seg1_cts) :]
+        ]
+        seg2_chunks = snap2.typed_history_chunks(run_id=run_id)[len(seg1_chunks) :]
+        seg2_jsonl = snap2.history(run_id=run_id)
+
+    if second_encoding == "proto+v1":
+        assert set(seg2_cts) == {_FILESTREAM_PROTO_CONTENT_TYPE}
+        assert len(seg2_jsonl) == len(seg1_jsonl)
+        _assert_typed_history_chunks(
+            seg2_chunks,
+            expected_rows=len(second_half),
+            start_offset=len(first_half),
+        )
+    else:
+        assert set(seg2_cts) == {"application/json"}
+        assert seg2_chunks == []
+        assert len(seg2_jsonl) == len(second_half)
+
+    ref_rows, _ = _read_stored_history(
+        user, ref_run.entity, ref_run.project, ref_run.id
+    )
+    resumed_rows, resumed_count = _read_stored_history(user, entity, project, run_id)
+    assert resumed_count == len(_TEST_SEQUENCE)
+    _assert_history_equal(ref_rows, resumed_rows)
+
+
+def test_resume_across_capability_toggle(
+    user: str,
+    wandb_backend_spy: WandbBackendSpy,
+    filestream_proto_v1_mode: str,
+    stub_server_features: Callable[[dict[str, bool]], None],
+):
+    _require_proto_support(filestream_proto_v1_mode)
+
+    first_half = _TEST_SEQUENCE[:3]
+    second_half = _TEST_SEQUENCE[3:]
+
+    stub_server_features({"FILESTREAM_PROTO_V1": False, "TYPED_SYSTEM_METRICS": False})
+    with wandb.init(
+        settings=wandb.Settings(x_file_stream_history_encoding="proto+v1"),
+    ) as run1:
+        run_id = run1.id
+        entity = run1.entity
+        project = run1.project
+        _log_sequence(run1, first_half)
+
+    with wandb_backend_spy.freeze() as snap1:
+        seg1_cts = [
+            _media_type(ct) for ct in snap1.file_stream_content_types(run_id=run_id)
+        ]
+        assert set(seg1_cts) == {"application/json"}
+        assert snap1.typed_history_chunks(run_id=run_id) == []
+
+    stub_server_features({"FILESTREAM_PROTO_V1": True, "TYPED_SYSTEM_METRICS": False})
+    with wandb.init(
+        id=run_id,
+        project=project,
+        resume="must",
+        settings=wandb.Settings(x_file_stream_history_encoding="proto+v1"),
+    ) as run2:
+        _log_sequence(run2, second_half)
+
+    with wandb_backend_spy.freeze() as snap2:
+        seg2_cts = [
+            _media_type(ct)
+            for ct in snap2.file_stream_content_types(run_id=run_id)[len(seg1_cts) :]
+        ]
+        assert set(seg2_cts) == {_FILESTREAM_PROTO_CONTENT_TYPE}
+        _assert_typed_history_chunks(
+            snap2.typed_history_chunks(run_id=run_id),
+            expected_rows=len(second_half),
+            start_offset=len(first_half),
+        )
+
+    rows, line_count = _read_stored_history(user, entity, project, run_id)
+    assert len(rows) == len(_TEST_SEQUENCE)
+    assert line_count == len(_TEST_SEQUENCE)
+
+
+def test_offline_sync_typed_history(
+    user: str,
+    wandb_backend_spy: WandbBackendSpy,
+    filestream_proto_v1_mode: str,
+    stub_server_features: Callable[[dict[str, bool]], None],
+):
+    _configure_proto_v1_on(filestream_proto_v1_mode, stub_server_features)
+
+    project = "typed-history-offline-sync"
+    with wandb.init(
+        project=project,
+        settings=wandb.Settings(x_file_stream_history_encoding="jsonl"),
+    ) as ref_run:
+        _log_sequence(ref_run, _TEST_SEQUENCE)
+
+    with wandb.init(project=project, mode="offline") as offline_run:
+        run_id = offline_run.id
+        sync_dir = offline_run.settings.sync_dir
+        _log_sequence(offline_run, _TEST_SEQUENCE)
+
+    env = {**os.environ, "WANDB_X_FILE_STREAM_HISTORY_ENCODING": "proto+v1"}
+    result = subprocess.run(
+        [sys.executable, "-m", "wandb", "sync", sync_dir],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, (
+        f"wandb sync failed:\n{result.stdout}\n{result.stderr}"
+    )
+
+    with wandb_backend_spy.freeze() as snapshot:
+        content_types = {
+            _media_type(ct) for ct in snapshot.file_stream_content_types(run_id=run_id)
+        }
+        assert content_types == {_FILESTREAM_PROTO_CONTENT_TYPE}
+        assert snapshot.history(run_id=run_id) == {}
+        _assert_typed_history_chunks(
+            snapshot.typed_history_chunks(run_id=run_id),
+            expected_rows=len(_TEST_SEQUENCE),
+        )
+
+    ref_rows, _ = _read_stored_history(user, ref_run.entity, project, ref_run.id)
+    synced_rows, synced_count = _read_stored_history(user, user, project, run_id)
+    assert synced_count == len(_TEST_SEQUENCE)
+    _assert_history_equal(ref_rows, synced_rows)
+
+
+def test_forced_415_downgrades_to_jsonl(
+    user: str,
+    wandb_backend_spy: WandbBackendSpy,
+    filestream_proto_v1_mode: str,
+    stub_server_features: Callable[[dict[str, bool]], None],
+):
+    _configure_proto_v1_on(filestream_proto_v1_mode, stub_server_features)
+
+    with wandb.init(
+        settings=wandb.Settings(x_file_stream_history_encoding="jsonl"),
+    ) as ref_run:
+        _log_sequence(ref_run, _TEST_SEQUENCE)
+
+    wandb_backend_spy.stub_filestream("unsupported media type", status=415, n_times=1)
+
+    with wandb.init(
+        settings=wandb.Settings(x_file_stream_history_encoding="proto+v1"),
+    ) as run:
+        _log_sequence(run, _TEST_SEQUENCE)
+
+    with wandb_backend_spy.freeze() as snapshot:
+        content_types = {
+            _media_type(ct) for ct in snapshot.file_stream_content_types(run_id=run.id)
+        }
+        assert content_types == {"application/json"}
+        assert snapshot.typed_history_chunks(run_id=run.id) == []
+        assert len(snapshot.history(run_id=run.id)) == len(_TEST_SEQUENCE)
+
+    ref_rows, _ = _read_stored_history(
+        user, ref_run.entity, ref_run.project, ref_run.id
+    )
+    actual_rows, actual_count = _read_stored_history(
+        user, run.entity, run.project, run.id
+    )
+    assert actual_count == len(_TEST_SEQUENCE)
+    _assert_history_equal(ref_rows, actual_rows)
