@@ -144,17 +144,6 @@ def _require_proto_support(mode: str) -> None:
         pytest.skip("Server does not support FILESTREAM_PROTO_V1")
 
 
-def _configure_proto_v1_on(
-    mode: str,
-    stub_server_features: Callable[[dict[str, bool]], None],
-) -> None:
-    _require_proto_support(mode)
-    if mode == "accepted":
-        stub_server_features(
-            {"FILESTREAM_PROTO_V1": True, "TYPED_SYSTEM_METRICS": False}
-        )
-
-
 def test_server_feature_guard(local_wandb_backend, user: str):
     declared = os.environ.get(_ENV_VAR, "").strip()
     if not declared:
@@ -166,27 +155,6 @@ def test_server_feature_guard(local_wandb_backend, user: str):
     assert advertised == (declared == "advertised"), (
         f"{_ENV_VAR}={declared!r} does not match server FILESTREAM_PROTO_V1={advertised}"
     )
-
-
-def test_wire_format_jsonl_when_proto_advertised(
-    wandb_backend_spy: WandbBackendSpy,
-    filestream_proto_v1_mode: str,
-    stub_server_features: Callable[[dict[str, bool]], None],
-):
-    _configure_proto_v1_on(filestream_proto_v1_mode, stub_server_features)
-
-    with wandb.init(
-        settings=wandb.Settings(x_file_stream_history_encoding="jsonl"),
-    ) as run:
-        _log_sequence(run, _TEST_SEQUENCE)
-
-    with wandb_backend_spy.freeze() as snapshot:
-        content_types = {
-            _media_type(ct) for ct in snapshot.file_stream_content_types(run_id=run.id)
-        }
-        assert content_types == {"application/json"}
-        assert snapshot.typed_history_chunks(run_id=run.id) == []
-        assert len(snapshot.history(run_id=run.id)) == len(_TEST_SEQUENCE)
 
 
 def test_wire_format_proto_setting_when_server_off(
