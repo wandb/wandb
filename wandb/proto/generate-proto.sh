@@ -25,17 +25,37 @@ PROTOC_CACHE="$REPO_ROOT/.protoc"
 PROTOC="$PROTOC_CACHE/$PROTOC_VER/bin/protoc"
 
 PROTO_FILES=(
-    wandb_base.proto
-    wandb_internal.proto
-    wandb_system_metrics.proto
-    wandb_settings.proto
-    wandb_telemetry.proto
-    wandb_otel.proto
-    wandb_server.proto
-    wandb_sweep_scheduler.proto
-    wandb_sync.proto
-    wandb_api.proto
+    wandb/proto/wandb_base.proto
+    wandb/proto/wandb_internal.proto
+    wandb/proto/wandb_system_metrics.proto
+    wandb/proto/wandb_settings.proto
+    wandb/proto/wandb_telemetry.proto
+    wandb/proto/wandb_otel.proto
+    wandb/proto/wandb_server.proto
+    wandb/proto/wandb_sweep_scheduler.proto
+    wandb/proto/wandb_sync.proto
+    wandb/proto/wandb_api.proto
 )
+
+# Only protobuf v6 (pinned in uv.lock for CI) needs test-only filestream bindings.
+if [ "$OUT_DIR" = "wandb/proto/v6" ]; then
+    PROTO_FILES+=(core/internal/filestream/proto/wandb_filestream_v1.proto)
+fi
+
+output_dir_for() {
+    case "$1" in
+        wandb/proto/*)
+            echo "$OUT_DIR"
+            ;;
+        core/internal/filestream/proto/*)
+            echo "$REPO_ROOT/tests/system_tests/proto"
+            ;;
+        *)
+            echo "Unknown output directory for proto: $1" >&2
+            return 1
+            ;;
+    esac
+}
 
 # ---------------------------------------------------------------------------
 # Ensure protoc is cached
@@ -70,16 +90,21 @@ fi
 
 echo "[INFO] $("$PROTOC" --version) → $OUT_DIR"
 
-mkdir -p "$OUT_DIR"
+for proto_file in "${PROTO_FILES[@]}"; do
+    target_dir="$(output_dir_for "$proto_file")"
+    proto_dir="${proto_file%/*}"
+    top_dir="${proto_file%%/*}"
 
-"$PROTOC" \
-    -I "$REPO_ROOT" \
-    "--python_out=$OUT_DIR" \
-    "--pyi_out=$OUT_DIR" \
-    "${PROTO_FILES[@]/#/$REPO_ROOT/wandb/proto/}"
+    mkdir -p "$target_dir"
+    "$PROTOC" \
+        -I "$REPO_ROOT" \
+        "--python_out=$target_dir" \
+        "--pyi_out=$target_dir" \
+        "$REPO_ROOT/$proto_file"
 
-# protoc mirrors the import path inside OUT_DIR; move files up.
-if [ -d "$OUT_DIR/wandb/proto" ]; then
-    mv -f "$OUT_DIR/wandb/proto/"*pb2* "$OUT_DIR/"
-    rm -rf "$OUT_DIR/wandb"
-fi
+    # protoc mirrors the import path inside target_dir; move files up.
+    if [ -d "$target_dir/$proto_dir" ]; then
+        mv -f "$target_dir/$proto_dir/"*pb2* "$target_dir/"
+        rm -rf "$target_dir/$top_dir"
+    fi
+done
