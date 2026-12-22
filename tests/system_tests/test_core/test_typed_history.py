@@ -237,6 +237,17 @@ def _require_proto_support(mode: str) -> None:
         pytest.skip("Server does not support FILESTREAM_PROTO_V1")
 
 
+def _configure_proto_v1_on(
+    mode: str,
+    stub_server_features: Callable[[dict[str, bool]], None],
+) -> None:
+    _require_proto_support(mode)
+    if mode == "accepted":
+        stub_server_features(
+            {"FILESTREAM_PROTO_V1": True, "TYPED_SYSTEM_METRICS": False}
+        )
+
+
 def test_server_feature_guard(local_wandb_backend, user: str):
     declared = os.environ.get(_ENV_VAR, "").strip()
     if not declared:
