@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use log::{debug, warn};
 use regex_lite::Regex;
-use reqwest::{Client, IntoUrl, Url};
+use reqwest::{Client, IntoUrl, Url, redirect::Policy};
 use serde::Deserialize;
 
 use crate::metrics::{self, Filter, Sample, Scope};
@@ -428,6 +428,7 @@ fn group_by<K: PartialEq>(
 
 pub struct Scraper {
     client: Client,
+    same_origin_client: Client,
     /// The state of every endpoint ever asked for; a handful per process.
     endpoints: Mutex<HashMap<Endpoint, EndpointState>>,
     /// The URLs whose last request failed, each logged once.
@@ -436,16 +437,41 @@ pub struct Scraper {
 
 impl Scraper {
     pub fn new() -> Option<Self> {
-        let client = Client::builder()
-            .timeout(TIMEOUT)
-            .build()
-            .map_err(|e| warn!("HTTP scraping disabled: {e}"))
-            .ok()?;
+        let build = |policy| {
+            Client::builder()
+                .timeout(TIMEOUT)
+                .redirect(policy)
+                .build()
+                .map_err(|e| warn!("HTTP scraping disabled: {e}"))
+                .ok()
+        };
+        // reqwest strips Authorization on cross-origin redirects, but custom
+        // headers such as X-API-Key would reach the new origin.
+        let same_origin = Policy::custom(|attempt| {
+            if attempt
+                .previous()
+                .first()
+                .is_some_and(|url| url.origin() == attempt.url().origin())
+            {
+                Policy::default().redirect(attempt)
+            } else {
+                attempt.error("cross-origin redirect with custom scrape headers")
+            }
+        });
         Some(Self {
-            client,
+            client: build(Policy::default())?,
+            same_origin_client: build(same_origin)?,
             endpoints: Mutex::new(HashMap::new()),
             failing: Mutex::new(HashSet::new()),
         })
+    }
+
+    fn client_for(&self, headers: &Headers) -> &Client {
+        if headers.is_empty() {
+            &self.client
+        } else {
+            &self.same_origin_client
+        }
     }
 
     /// Unwraps a request's result, logging a failure once until the URL
@@ -506,7 +532,7 @@ impl Collector for Scraper {
         let scrapes: Vec<_> = endpoints
             .iter()
             .map(|(endpoint, _)| {
-                let client = self.client.clone();
+                let client = self.client_for(&endpoint.headers).clone();
                 let url = endpoint.url.clone();
                 let headers = endpoint.headers.clone();
                 tokio::spawn(async move {
@@ -521,7 +547,7 @@ impl Collector for Scraper {
         let queries: Vec<_> = exporters
             .iter()
             .map(|((exporter, headers), _)| {
-                let client = self.client.clone();
+                let client = self.client_for(headers).clone();
                 let exporter = exporter.clone();
                 let headers = headers.clone();
                 tokio::spawn(async move { query_dcgm(&client, &exporter, &headers).await })
@@ -593,7 +619,7 @@ impl Collector for Scraper {
             .iter()
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
-        let result = query_dcgm(&self.client, &request.dcgm_exporter, &headers).await;
+        let result = query_dcgm(self.client_for(&headers), &request.dcgm_exporter, &headers).await;
         if let Some(samples) = self.check(&request.dcgm_exporter, result) {
             record_dcgm_gpus(metadata, &samples);
         }
@@ -715,6 +741,46 @@ untyped_metric 3
         let labels = parse_labels(r#"a="x,y", b="say \"hi\"""#).unwrap();
         assert_eq!(labels["a"], "x,y");
         assert_eq!(labels["b"], "say \"hi\"");
+    }
+
+    #[tokio::test]
+    async fn scrape_headers_stay_on_the_original_origin() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let scraper = Scraper::new().unwrap();
+        let source = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/start", source.local_addr().unwrap());
+        let other = format!("http://{}/metrics", target.local_addr().unwrap());
+        let scopes = [Scope {
+            open_metrics_endpoints: [("node".into(), url)].into(),
+            open_metrics_http_headers: [("x-api-key".into(), "secret".into())].into(),
+            ..Default::default()
+        }];
+
+        let redirects = async {
+            for location in ["/next", &other] {
+                let (mut socket, _) = source.accept().await.unwrap();
+                let mut request = String::new();
+                let mut reader = BufReader::new(&mut socket);
+                while !request.ends_with("\r\n\r\n") {
+                    assert_ne!(reader.read_line(&mut request).await.unwrap(), 0);
+                }
+                assert!(request.contains("x-api-key: secret"));
+                let response = format!(
+                    "HTTP/1.1 302 Found\r\nLocation: {location}\r\nConnection: close\r\n\r\n"
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        };
+        let scrape = scraper.collect_metrics(&scopes);
+        tokio::select! {
+            _ = target.accept() => panic!("followed a cross-origin redirect"),
+            (_, result) = async { tokio::join!(redirects, scrape) } => { result.unwrap(); }
+            _ = tokio::time::sleep(TIMEOUT) => panic!("did not follow the same-origin redirect"),
+        }
     }
 
     #[test]
