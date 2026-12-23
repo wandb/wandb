@@ -1,5 +1,6 @@
 import glob
 import io
+import json
 import os
 import platform
 from pathlib import Path
@@ -489,6 +490,51 @@ def test_image_bounding_boxes_with_pytorch_tensors():
     ]
 
     wandb.Image(image, boxes={"predictions": {"box_data": boxes}})
+
+
+@pytest.mark.parametrize(
+    ("coord", "score"),
+    [
+        (np.float16(0.5), np.float16(0.75)),
+        (np.float32(0.1), np.float32(0.95)),
+        (np.float64(0.2), np.float64(0.85)),
+        (np.int32(2), np.int32(1)),
+        (np.int64(3), np.int64(1)),
+    ],
+)
+def test_image_bounding_boxes_with_numpy_scalars_in_table(coord, score):
+    image = np.zeros((10, 10, 3), dtype=np.uint8)
+    boxes = [
+        {
+            "position": {
+                "minX": coord,
+                "maxX": coord,
+                "minY": coord,
+                "maxY": coord,
+            },
+            "class_id": 0,
+            "scores": {"acc": score},
+        },
+        {
+            "position": {
+                "middle": [coord, coord],
+                "width": coord,
+                "height": coord,
+            },
+            "domain": "pixel",
+            "class_id": 1,
+        },
+    ]
+
+    img = wandb.Image(image, boxes={"predictions": {"box_data": boxes}})
+    artifact = wandb.Artifact("test-boxes", type="dataset")
+
+    assert img._boxes is not None
+    boxes_json = img._boxes["predictions"].to_json(artifact)
+    assert json.loads(json.dumps(boxes_json)) == boxes_json
+
+    table = wandb.Table(columns=["image"], data=[[img]])
+    artifact.add(table, "table")
 
 
 def test_image_masks_with_pytorch_tensors():

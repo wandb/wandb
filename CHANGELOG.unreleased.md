@@ -21,3 +21,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Fixed
 
 - `wandb.Table.add_column()` no longer changes the original list of column names or other tables created from it (@dmitryduev in https://github.com/wandb/wandb/pull/13750)
+- Fixed `TypeError` when logging `wandb.Image` with `BoundingBoxes2D` containing NumPy scalar values inside a `wandb.Table` or `wandb.Artifact` (@mutombithomas in https://github.com/wandb/wandb/pull/13766)
