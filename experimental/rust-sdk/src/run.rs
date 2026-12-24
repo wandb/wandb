@@ -31,7 +31,7 @@ pub struct Run {
     settings: RunSettings,
     connection: Connection,
     // Keep core alive until our connection has closed.
-    _session: Arc<SessionInner>,
+    session: Arc<SessionInner>,
     finished: bool,
 }
 
@@ -116,7 +116,7 @@ impl Run {
         let mut run = Self {
             settings,
             connection,
-            _session: session,
+            session,
             finished: false,
         };
         run.start(config)?;
@@ -161,16 +161,6 @@ impl Run {
         }
 
         Ok(())
-    }
-
-    /// Tells wandb-core that no more messages will be sent for this run,
-    /// closing its stream.
-    fn inform_finish(&self) -> Result<()> {
-        self.publish_server_request(pb::server_request::ServerRequestType::InformFinish(
-            pb::ServerInformFinishRequest {
-                info: Some(self.record_info()),
-            },
-        ))
     }
 
     /// Logs metrics to the run's history.
@@ -277,7 +267,23 @@ impl Run {
         // Even if the response is lost, never enqueue a second exit.
         self.finished = true;
         let result = self.deliver(exit_record(exit_code), timeout);
-        let close = self.inform_finish();
+        // Core processes requests in order on each socket. After acknowledging
+        // Exit, it must remove this stream before the session sends Teardown.
+        // Keep both notifications on the control connection. If Exit timed
+        // out, keep Finish behind it on the original stream instead.
+        let connection = if result.is_ok() {
+            &self.session.connection
+        } else {
+            &self.connection
+        };
+        let close = connection.notify(&pb::ServerRequest {
+            server_request_type: Some(pb::server_request::ServerRequestType::InformFinish(
+                pb::ServerInformFinishRequest {
+                    info: Some(self.record_info()),
+                },
+            )),
+            ..Default::default()
+        });
         check_exit(&result?)?;
         close
     }
@@ -304,17 +310,10 @@ impl Run {
 
     /// Sends a record for this run without waiting for a response.
     fn publish(&self, record_type: pb::record::RecordType) -> Result<()> {
-        self.publish_server_request(pb::server_request::ServerRequestType::RecordPublish(
-            self.record(record_type),
-        ))
-    }
-
-    fn publish_server_request(
-        &self,
-        request_type: pb::server_request::ServerRequestType,
-    ) -> Result<()> {
         self.connection.notify(&pb::ServerRequest {
-            server_request_type: Some(request_type),
+            server_request_type: Some(pb::server_request::ServerRequestType::RecordPublish(
+                self.record(record_type),
+            )),
             ..Default::default()
         })
     }
