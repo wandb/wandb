@@ -10,7 +10,7 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use crate::credential_file;
 use crate::netrc::parse_netrc;
 use crate::run::{FINISH_TIMEOUT, INIT_TIMEOUT};
-use crate::{Error, Result, wandb_internal as pb};
+use crate::{Error, Fields, Result, wandb_internal as pb};
 
 /// The default W&B server URL.
 pub const DEFAULT_BASE_URL: &str = "https://api.forge.coreweave.com";
@@ -47,10 +47,9 @@ impl std::str::FromStr for Mode {
 /// `WANDB_*` environment variable when available, then to a default.
 ///
 /// ```no_run
-/// let settings = wandb::Settings {
-///     project: Some("my-project".to_string()),
-///     ..Default::default()
-/// };
+/// let settings = wandb::Settings::for_project("my-project")
+///     .with_mode(wandb::Mode::Offline)
+///     .with_config(("batch_size", 64));
 /// ```
 #[derive(Clone, Default)]
 pub struct Settings {
@@ -128,6 +127,21 @@ impl Settings {
             project: Some(project.into()),
             ..Self::default()
         }
+    }
+
+    /// Sets the run mode, overriding `WANDB_MODE`.
+    #[must_use]
+    pub fn with_mode(mut self, mode: Mode) -> Self {
+        self.mode = Some(mode);
+        self
+    }
+
+    /// Replaces the initial configuration. See [`crate::Run::update_config`]
+    /// to update individual fields after starting the run.
+    #[must_use]
+    pub fn with_config(mut self, config: impl Into<Fields>) -> Self {
+        self.config = Some(config.into().0);
+        self
     }
 
     /// The resolved W&B server URL, without a trailing slash.

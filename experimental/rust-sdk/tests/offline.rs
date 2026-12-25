@@ -15,7 +15,7 @@ fn offline(root: &Path, id: &str) -> Settings {
 }
 
 #[test]
-#[ignore = "requires wandb-core on PATH or WANDB_CORE_PATH"]
+#[ignore = "set WANDB_CORE_PATH to a compatible wandb-core executable"]
 fn runs_are_independent_and_outlive_the_session_handle() -> wandb::Result<()> {
     let dir = tempfile::tempdir()?;
     let session = Session::new()?;
@@ -28,13 +28,23 @@ fn runs_are_independent_and_outlive_the_session_handle() -> wandb::Result<()> {
     assert_eq!(first.url(), None);
     assert_ne!(first.sync_dir(), second.sync_dir());
     let log = first.sync_dir().join("run-one.wandb");
-    first.log(json!({"loss": 0.8}))?;
+    first.log([("loss", 0.8), ("accuracy", 0.7)])?;
     second.log(json!({"loss": 0.4}))?;
-    first.log(json!({"loss": 0.5, "_timestamp": 1234.5}))?;
-    first.update_config(json!({"seed": 123}))?;
+    let epoch = 2;
+    wandb::log!(
+        first,
+        epoch,
+        loss = 1.0 / f64::from(epoch),
+        "val/accuracy" = 0.9,
+        _timestamp = 1234.5
+    )?;
+    first.update_config(("seed", 123))?;
     first.update_summary(json!({"eval": {"score": 0.75}}))?;
     let summary = first.summary()?;
     assert_eq!(summary["loss"], 0.5);
+    assert_eq!(summary["accuracy"], 0.7);
+    assert_eq!(summary["val/accuracy"], 0.9);
+    assert_eq!(summary["epoch"], epoch);
     assert_eq!(summary["_step"], 1);
     assert_eq!(summary["_timestamp"], 1234.5);
     assert_eq!(summary["eval"]["score"], 0.75);
@@ -52,7 +62,7 @@ fn runs_are_independent_and_outlive_the_session_handle() -> wandb::Result<()> {
 }
 
 #[test]
-#[ignore = "requires wandb-core on PATH or WANDB_CORE_PATH"]
+#[ignore = "set WANDB_CORE_PATH to a compatible wandb-core executable"]
 fn rejected_inputs_and_abandoned_runs_leave_session_usable() -> wandb::Result<()> {
     let dir = tempfile::tempdir()?;
     let session = Session::new()?;
@@ -82,7 +92,7 @@ fn rejected_inputs_and_abandoned_runs_leave_session_usable() -> wandb::Result<()
     ));
     let path = run.sync_dir().join("run-abandoned.wandb");
     for step in 0..100 {
-        run.log(json!({"step": step}))?;
+        wandb::log!(run, step)?;
     }
     drop(run);
 
@@ -110,7 +120,7 @@ fn rejected_inputs_and_abandoned_runs_leave_session_usable() -> wandb::Result<()
     assert_eq!(history["rows"][99]["step"], 99);
 
     let run = session.init_run(offline(dir.path(), "after"))?;
-    run.log(json!({"epoch": 1}))?;
+    run.log((String::from("epoch"), 1))?;
     assert_eq!(run.summary()?["epoch"], 1);
     run.finish()
 }

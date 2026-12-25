@@ -6,6 +6,7 @@ mod browser_login;
 mod connection;
 mod credential_file;
 mod error;
+mod fields;
 mod launcher;
 mod login;
 mod netrc;
@@ -20,6 +21,7 @@ mod wandb_internal;
 #[cfg(feature = "browser-login")]
 pub use browser_login::login_with_browser;
 pub use error::{Error, Result};
+pub use fields::Fields;
 pub use login::{LoginOptions, LoginPrompt, login};
 pub use run::Run;
 pub use serde_json::{Value, json};
