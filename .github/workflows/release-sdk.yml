@@ -448,15 +448,20 @@ jobs:
           password: ${{ secrets.PYPI_TOKEN }}
 
   crates-publish-core:
-    name: Publish wandb-core for ${{ matrix.os }} ${{ matrix.arch }}
+    name: Publish wandb-symon and wandb-core for ${{ matrix.os }} ${{ matrix.arch }}
     if: ${{ inputs.mode == 'release' && vars.WANDB_PUBLISH_RUST == 'true' }}
     needs: [prepare-release, pypi-publish]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [linux, macos, windows]
-        arch: [x86_64, aarch64]
+        include:
+          - { os: linux, arch: aarch64, wheel: linux-aarch64-manylinux }
+          - { os: linux, arch: x86_64, wheel: linux-x86_64-manylinux }
+          - { os: macos, arch: aarch64, wheel: macos-latest-xlarge-arm64 }
+          - { os: macos, arch: x86_64, wheel: macos-latest-xlarge-x86_64 }
+          - { os: windows, arch: aarch64, wheel: windows-11-arm-ARM64 }
+          - { os: windows, arch: x86_64, wheel: windows-2022-AMD64 }
     environment:
       name: release
       url: https://crates.io/crates/wandb-core-${{ matrix.os }}-${{ matrix.arch }}
@@ -464,6 +469,7 @@ jobs:
       contents: read
       id-token: write # trusted publishing
     env:
+      MONITOR: experimental/rust-sdk/target/wandb-symon-${{ matrix.os }}-${{ matrix.arch }}/Cargo.toml
       MANIFEST: experimental/rust-sdk/target/wandb-core-${{ matrix.os }}-${{ matrix.arch }}/Cargo.toml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -480,20 +486,29 @@ jobs:
           go-version-file: core/go.mod
           cache-dependency-path: core/go.sum
 
-      - name: Package the target service
+      - name: Get the matching monitor from the release wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: wandb-sdk-distribution-${{ matrix.wheel }}
+          path: wheel
+
+      - name: Package the target executables
         run: |
-          python3 -m experimental.rust-sdk.tools.package_core "${{ matrix.os }}" "${{ matrix.arch }}"
-          cargo generate-lockfile --manifest-path "$MANIFEST"
-          cargo package --locked --manifest-path "$MANIFEST"
+          python3 -m experimental.rust-sdk.tools.package_core "${{ matrix.os }}" "${{ matrix.arch }}" wheel/*.whl
+          cargo generate-lockfile --manifest-path "$MONITOR"
+          cargo package --locked --manifest-path "$MONITOR"
 
       - name: Authenticate with crates.io
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
-      - name: Publish service
+      - name: Publish monitor before the service that depends on it
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        run: cargo publish --locked --manifest-path "$MANIFEST"
+        run: |
+          cargo publish --locked --manifest-path "$MONITOR"
+          cargo generate-lockfile --manifest-path "$MANIFEST"
+          cargo publish --locked --manifest-path "$MANIFEST"
 
   crates-publish:
     name: Publish Rust SDK to crates.io
@@ -526,7 +541,7 @@ jobs:
           cargo metadata --locked --no-deps --format-version 1 |
             jq -e --arg v "$VERSION" 'any(.packages[]; .name == "wandb" and .version == $v)'
           cargo test --locked --no-default-features
-          # Verify the packaged SDK against the six published crates.
+          # Verify the packaged SDK against the published platform crates.
           cargo package --locked -p wandb
           cd "target/package/wandb-$VERSION"
           cargo test --locked --all-features

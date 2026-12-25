@@ -41,19 +41,21 @@ fn service_directory() -> std::io::Result<tempfile::TempDir> {
     builder.prefix("wandb-rs-").tempdir()
 }
 
-fn service_program(directory: &Path) -> Result<PathBuf> {
-    use std::io::Write;
-
-    if let Some(path) = std::env::var_os("WANDB_CORE_PATH").filter(|p| !p.is_empty()) {
-        return Ok(path.into());
-    }
-
-    let binary = BUNDLED_CORE.ok_or_else(|| {
+fn unpack_services(directory: &Path) -> Result<PathBuf> {
+    let (core, symon) = BUNDLED_SERVICES.ok_or_else(|| {
         Error::Service(
             "this build has no bundled wandb-core. Set WANDB_CORE_PATH to the executable".into(),
         )
     })?;
-    let path = directory.join(format!("wandb-core{}", std::env::consts::EXE_SUFFIX));
+    // Core locates its monitor relative to its own executable.
+    write_executable(directory, "wandb-symon", symon)?;
+    write_executable(directory, "wandb-core", core)
+}
+
+fn write_executable(directory: &Path, name: &str, binary: &[u8]) -> Result<PathBuf> {
+    use std::io::Write;
+
+    let path = directory.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     let mut options = std::fs::File::options();
     #[cfg(unix)]
     {
@@ -75,9 +77,10 @@ cfg_if::cfg_if! {
         any(target_arch = "x86_64", target_arch = "aarch64"),
         any(target_os = "macos", target_os = "windows", all(target_os = "linux", target_env = "gnu"))
     ))] {
-        const BUNDLED_CORE: Option<&[u8]> = Some(wandb_core::BINARY);
+        const BUNDLED_SERVICES: Option<(&[u8], &[u8])> =
+            Some((wandb_core::BINARY, wandb_core::SYMON));
     } else {
-        const BUNDLED_CORE: Option<&[u8]> = None;
+        const BUNDLED_SERVICES: Option<(&[u8], &[u8])> = None;
     }
 }
 
@@ -87,7 +90,10 @@ impl CoreProcess {
     /// A nonempty `WANDB_CORE_PATH` overrides the bundled executable.
     pub fn launch() -> Result<CoreProcess> {
         let directory = service_directory()?;
-        let program = service_program(directory.path())?;
+        let program = match crate::settings::env_path("WANDB_CORE_PATH") {
+            Some(path) => path,
+            None => unpack_services(directory.path())?,
+        };
         let pid = std::process::id();
         let port_file = directory.path().join("port.txt");
 
@@ -194,6 +200,20 @@ fn parse_port_file(contents: &str) -> Option<Transport> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundled_core_has_an_executable_monitor_beside_it() -> Result<()> {
+        if BUNDLED_SERVICES.is_none() {
+            return Ok(());
+        }
+        let directory = service_directory()?;
+        let core = unpack_services(directory.path())?;
+        let monitor = core.with_file_name(format!("wandb-symon{}", std::env::consts::EXE_SUFFIX));
+        let version = Command::new(monitor).arg("--version").output()?;
+        assert!(version.status.success());
+        assert!(version.stdout.starts_with(b"wandb-symon "));
+        Ok(())
+    }
 
     #[test]
     fn parse_port_file_incomplete() {
