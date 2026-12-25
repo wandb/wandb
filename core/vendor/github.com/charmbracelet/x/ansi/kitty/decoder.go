@@ -75,7 +75,8 @@ func (d *Decoder) decodeRGBA(r io.Reader, alpha bool) (image.Image, error) {
 				return nil, fmt.Errorf("failed to read pixel data: %w", err)
 			}
 			if alpha {
-				m.SetRGBA(x, y, color.RGBA{buf[0], buf[1], buf[2], buf[3]})
+				// The data is not premultiplied, unlike [image.RGBA].
+				m.Set(x, y, color.NRGBA{buf[0], buf[1], buf[2], buf[3]})
 			} else {
 				m.SetRGBA(x, y, color.RGBA{buf[0], buf[1], buf[2], 0xff})
 			}

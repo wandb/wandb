@@ -6,25 +6,26 @@ import (
 	"time"
 )
 
-// Cause values reported by RetryError.Cause. Match them with errors.Is.
+// Cause values reported by [RetryError.Cause]. Match them with [errors.Is].
 var (
-	// ErrPermanent is the cause when the operation returned a Permanent error.
+	// ErrPermanent is the cause when the operation returned a [Permanent] error.
 	ErrPermanent = errors.New("backoff: permanent error")
 
-	// ErrExhausted is the cause when retrying stops because WithMaxTries was
-	// reached or the backoff policy returned Stop.
+	// ErrExhausted is the cause when retrying stops because [WithMaxTries] was
+	// reached or the backoff policy returned [Stop].
 	ErrExhausted = errors.New("backoff: retries exhausted")
 
 	// ErrMaxElapsedTime is the cause when retrying stops because
-	// WithMaxElapsedTime was reached.
+	// [WithMaxElapsedTime] was reached.
 	ErrMaxElapsedTime = errors.New("backoff: maximum elapsed time exceeded")
 )
 
-// RetryError is the error returned by Retry for every failure. It records the
+// RetryError is the error returned by [Retry] for every failure. It records the
 // last error returned by the operation (LastErr) together with the reason
 // retrying stopped (Cause), so callers never lose either piece of information.
 //
-// Inspect it with errors.Is, errors.As, or AsRetryError:
+// Inspect it with [errors.Is], [errors.As], or [AsRetryError], or use
+// [LastError] to get only the operation's error:
 //
 //	result, err := backoff.Retry(ctx, op)
 //	switch {
@@ -42,14 +43,14 @@ var (
 //		log.Printf("gave up after last error: %v", re.LastErr)
 //	}
 //
-// Because RetryError implements Unwrap() []error, errors.Unwrap (the single
-// error form) returns nil for it; use errors.Is, errors.As, or AsRetryError.
+// Because RetryError implements Unwrap() []error, [errors.Unwrap] (the single
+// error form) returns nil for it; use [errors.Is], [errors.As], or [AsRetryError].
 type RetryError struct {
 	// LastErr is the error returned by the final operation attempt. For a
-	// permanent failure it is the error passed to Permanent.
+	// permanent failure it is the error passed to [Permanent].
 	LastErr error
-	// Cause reports why retrying stopped: ErrPermanent, ErrExhausted,
-	// ErrMaxElapsedTime, or a context cancellation cause (see context.Cause).
+	// Cause reports why retrying stopped: [ErrPermanent], [ErrExhausted],
+	// [ErrMaxElapsedTime], or a context cancellation cause (see [context.Cause]).
 	Cause error
 }
 
@@ -59,32 +60,51 @@ func (e *RetryError) Error() string {
 }
 
 // Unwrap returns the cause and the last operation error so both can be
-// matched with errors.Is and errors.As.
+// matched with [errors.Is] and [errors.As].
 func (e *RetryError) Unwrap() []error {
 	return []error{e.Cause, e.LastErr}
 }
 
-// AsRetryError returns the *RetryError in err's chain, or nil if there is none
-// (including when err is nil). It is a convenience wrapper around errors.As.
+// AsRetryError returns the [*RetryError] in err's chain, or nil if there is none
+// (including when err is nil). It is a convenience wrapper around [errors.As].
 func AsRetryError(err error) *RetryError {
 	var re *RetryError
 	errors.As(err, &re)
 	return re
 }
 
+// LastError returns the last operation error when err is a [*RetryError],
+// and err otherwise (including nil). Use it to report the operation's own
+// error, as Retry did before v6, when the reason retrying stopped does not
+// matter. It does not search err's chain: an error that wraps a RetryError is
+// returned unchanged, so its added context is kept.
+func LastError(err error) error {
+	if re, ok := err.(*RetryError); ok && re.LastErr != nil {
+		return re.LastErr
+	}
+	return err
+}
+
 // permanent marks an operation error as non-retriable. It is an internal
-// transport produced by Permanent and consumed by Retry, which converts it
-// into a RetryError with Cause ErrPermanent. It is never returned to callers.
+// transport produced by [Permanent] and consumed by [Retry], which converts it
+// into a [RetryError] with Cause [ErrPermanent]. It is never returned to callers.
 type permanent struct {
 	err error
 }
 
-// Permanent wraps err to signal that Retry should stop immediately instead of
-// retrying. Retry then returns a *RetryError with Cause ErrPermanent and
-// LastErr set to err. Permanent(nil) returns nil.
+// Permanent wraps err to signal that [Retry] should stop immediately instead of
+// retrying. [Retry] then returns a [*RetryError] with Cause [ErrPermanent] and
+// LastErr set to err. Permanent(nil) returns nil. If err is already permanent
+// (directly or wrapped), Permanent returns it unchanged.
 func Permanent(err error) error {
 	if err == nil {
 		return nil
+	}
+	// Avoid nesting the internal *permanent marker: Retry only peels one
+	// layer, so a second wrapper would leak *permanent into RetryError.LastErr.
+	var perm *permanent
+	if errors.As(err, &perm) {
+		return err
 	}
 	return &permanent{err: err}
 }
@@ -95,32 +115,32 @@ func (e *permanent) Error() string { return e.err.Error() }
 // Unwrap returns the wrapped error.
 func (e *permanent) Unwrap() error { return e.err }
 
-// Is reports a match against ErrPermanent so a Permanent error can be detected
-// with errors.Is even before Retry converts it into a RetryError.
+// Is reports a match against [ErrPermanent] so a [Permanent] error can be detected
+// with [errors.Is] even before [Retry] converts it into a [RetryError].
 func (e *permanent) Is(target error) bool { return target == ErrPermanent }
 
 // RetryAfterError signals that the operation should be retried after the given
-// duration. When an operation returns one (directly or wrapped), Retry waits
+// duration. When an operation returns one (directly or wrapped), [Retry] waits
 // that duration before the next attempt and resets the backoff policy, so the
 // backoff sequence restarts afterward.
 //
 // The backoff policy still decides whether to retry at all.
-// If its NextBackOff returns Stop, Retry stops with ErrExhausted and the requested delay is ignored.
-// Limits set with WithMaxTries and WithMaxElapsedTime apply as usual.
+// If its [BackOff.NextBackOff] returns [Stop], [Retry] stops with [ErrExhausted] and the requested delay is ignored.
+// Limits set with [WithMaxTries] and [WithMaxElapsedTime] apply as usual.
 //
-// The error that triggered the wait (passed to RetryAfter) is available via
-// Unwrap, so errors.Is and errors.As see through the RetryAfterError. If
-// retrying later stops because a limit is reached or the context ends, Retry
-// reports that error as RetryError.LastErr instead of the RetryAfterError
+// The error that triggered the wait (passed to [RetryAfter]) is available via
+// Unwrap, so [errors.Is] and [errors.As] see through the RetryAfterError. If
+// retrying later stops because a limit is reached or the context ends, [Retry]
+// reports that error as [RetryError.LastErr] instead of the RetryAfterError
 // itself, so the underlying cause is not lost.
 type RetryAfterError struct {
 	Duration time.Duration
 	err      error
 }
 
-// RetryAfter returns a RetryAfterError that tells Retry to wait the given
+// RetryAfter returns a [RetryAfterError] that tells [Retry] to wait the given
 // duration before the next attempt. cause is the error that triggered the
-// wait; it is preserved as RetryError.LastErr if retrying stops. Pass a non-nil
+// wait; it is preserved as [RetryError.LastErr] if retrying stops. Pass a non-nil
 // cause so the failure reason is not lost; nil is allowed but discouraged.
 func RetryAfter(d time.Duration, cause error) error {
 	return &RetryAfterError{

@@ -199,7 +199,7 @@ github.com/apache/arrow-go/v18/internal/hashing
 github.com/apache/arrow-go/v18/internal/json
 github.com/apache/arrow-go/v18/internal/utils
 github.com/apache/arrow-go/v18/internal/utils/maphash
-# github.com/aws/aws-sdk-go-v2 v1.51.1
+# github.com/aws/aws-sdk-go-v2 v1.51.2
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/aws
 github.com/aws/aws-sdk-go-v2/aws/arn
@@ -226,14 +226,14 @@ github.com/aws/aws-sdk-go-v2/internal/strings
 github.com/aws/aws-sdk-go-v2/internal/sync/singleflight
 github.com/aws/aws-sdk-go-v2/internal/timeconv
 github.com/aws/aws-sdk-go-v2/internal/timeouts
-# github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.1
+# github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.2
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream
-# github.com/aws/aws-sdk-go-v2/config v1.34.2
+# github.com/aws/aws-sdk-go-v2/config v1.34.3
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/config
 github.com/aws/aws-sdk-go-v2/config/internal/ini
-# github.com/aws/aws-sdk-go-v2/credentials v1.22.2
+# github.com/aws/aws-sdk-go-v2/credentials v1.22.3
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/credentials
 github.com/aws/aws-sdk-go-v2/credentials/ec2rolecreds
@@ -243,41 +243,41 @@ github.com/aws/aws-sdk-go-v2/credentials/logincreds
 github.com/aws/aws-sdk-go-v2/credentials/processcreds
 github.com/aws/aws-sdk-go-v2/credentials/ssocreds
 github.com/aws/aws-sdk-go-v2/credentials/stscreds
-# github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.16
+# github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.17
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds/internal/config
-# github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.6.9
+# github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.6.10
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager
 github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager/internal/io
 github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager/types
-# github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.19
+# github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.20
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/internal/configsources
-# github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.19
+# github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2
-# github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.19
+# github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/internal/v4a
 github.com/aws/aws-sdk-go-v2/internal/v4a/internal/crypto
 github.com/aws/aws-sdk-go-v2/internal/v4a/internal/v4
-# github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.31
+# github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.32
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding
-# github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.20
+# github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.21
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/service/internal/checksum
-# github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.19
+# github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.20
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/service/internal/presigned-url
-# github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.1
+# github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.21.2
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/service/internal/s3shared
 github.com/aws/aws-sdk-go-v2/service/internal/s3shared/arn
 github.com/aws/aws-sdk-go-v2/service/internal/s3shared/config
-# github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
+# github.com/aws/aws-sdk-go-v2/service/s3 v1.119.3
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/service/s3
 github.com/aws/aws-sdk-go-v2/service/s3/internal/arn
@@ -285,31 +285,31 @@ github.com/aws/aws-sdk-go-v2/service/s3/internal/customizations
 github.com/aws/aws-sdk-go-v2/service/s3/internal/endpoints
 github.com/aws/aws-sdk-go-v2/service/s3/schemas
 github.com/aws/aws-sdk-go-v2/service/s3/types
-# github.com/aws/aws-sdk-go-v2/service/signin v1.16.2
+# github.com/aws/aws-sdk-go-v2/service/signin v1.16.3
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/service/signin
 github.com/aws/aws-sdk-go-v2/service/signin/internal/endpoints
 github.com/aws/aws-sdk-go-v2/service/signin/schemas
 github.com/aws/aws-sdk-go-v2/service/signin/types
-# github.com/aws/aws-sdk-go-v2/service/sso v1.41.2
+# github.com/aws/aws-sdk-go-v2/service/sso v1.41.3
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/service/sso
 github.com/aws/aws-sdk-go-v2/service/sso/internal/endpoints
 github.com/aws/aws-sdk-go-v2/service/sso/schemas
 github.com/aws/aws-sdk-go-v2/service/sso/types
-# github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.2
+# github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.3
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/service/ssooidc
 github.com/aws/aws-sdk-go-v2/service/ssooidc/internal/endpoints
 github.com/aws/aws-sdk-go-v2/service/ssooidc/schemas
 github.com/aws/aws-sdk-go-v2/service/ssooidc/types
-# github.com/aws/aws-sdk-go-v2/service/sts v1.57.2
+# github.com/aws/aws-sdk-go-v2/service/sts v1.57.3
 ## explicit; go 1.25
 github.com/aws/aws-sdk-go-v2/service/sts
 github.com/aws/aws-sdk-go-v2/service/sts/internal/endpoints
 github.com/aws/aws-sdk-go-v2/service/sts/schemas
 github.com/aws/aws-sdk-go-v2/service/sts/types
-# github.com/aws/smithy-go v1.31.2
+# github.com/aws/smithy-go v1.32.1
 ## explicit; go 1.25
 github.com/aws/smithy-go
 github.com/aws/smithy-go/auth
@@ -359,13 +359,13 @@ github.com/aws/smithy-go/waiter
 ## explicit; go 1.24
 github.com/aymanbagabas/go-udiff
 github.com/aymanbagabas/go-udiff/lcs
-# github.com/bits-and-blooms/bitset v1.30.1
+# github.com/bits-and-blooms/bitset v1.30.2
 ## explicit; go 1.16
 github.com/bits-and-blooms/bitset
 # github.com/bmatcuk/doublestar/v4 v4.10.7
 ## explicit; go 1.16
 github.com/bmatcuk/doublestar/v4
-# github.com/cenkalti/backoff/v7 v7.0.3
+# github.com/cenkalti/backoff/v7 v7.1.2
 ## explicit; go 1.23
 github.com/cenkalti/backoff/v7
 # github.com/cespare/xxhash/v2 v2.3.0
@@ -377,8 +377,8 @@ github.com/charmbracelet/colorprofile
 # github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
 ## explicit; go 1.26.0
 github.com/charmbracelet/ultraviolet
-# github.com/charmbracelet/x/ansi v0.12.1
-## explicit; go 1.24.2
+# github.com/charmbracelet/x/ansi v0.12.2
+## explicit; go 1.26.0
 github.com/charmbracelet/x/ansi
 github.com/charmbracelet/x/ansi/iterm2
 github.com/charmbracelet/x/ansi/kitty
@@ -387,7 +387,7 @@ github.com/charmbracelet/x/ansi/sixel
 # github.com/charmbracelet/x/exp/golden v0.1.0
 ## explicit; go 1.24.0
 github.com/charmbracelet/x/exp/golden
-# github.com/charmbracelet/x/exp/teatest/v2 v2.0.0-20261220002019-573528d801cf
+# github.com/charmbracelet/x/exp/teatest/v2 v2.0.0-20261222085323-fa93e2400dd6
 ## explicit; go 1.24.2
 github.com/charmbracelet/x/exp/teatest/v2
 # github.com/charmbracelet/x/term v0.2.2
@@ -599,7 +599,7 @@ github.com/kylelemons/godebug/pretty
 # github.com/lrstanley/bubblezone/v2 v2.0.1
 ## explicit; go 1.26.0
 github.com/lrstanley/bubblezone/v2
-# github.com/lucasb-eyer/go-colorful v1.4.1
+# github.com/lucasb-eyer/go-colorful v1.5.0
 ## explicit; go 1.12
 github.com/lucasb-eyer/go-colorful
 # github.com/mattn/go-colorable v0.1.15
@@ -607,7 +607,7 @@ github.com/lucasb-eyer/go-colorful
 # github.com/mattn/go-isatty v0.0.24
 ## explicit; go 1.20
 github.com/mattn/go-isatty
-# github.com/mattn/go-runewidth v0.0.33
+# github.com/mattn/go-runewidth v0.0.34
 ## explicit; go 1.23
 github.com/mattn/go-runewidth
 # github.com/muesli/cancelreader v0.2.2
@@ -838,7 +838,7 @@ golang.org/x/crypto/internal/alias
 golang.org/x/crypto/internal/poly1305
 golang.org/x/crypto/pkcs12
 golang.org/x/crypto/pkcs12/internal/rc2
-# golang.org/x/exp v0.0.0-20261218190411-d2ce13eaf1d9
+# golang.org/x/exp v0.0.0-20261221221335-b60be12c2001
 ## explicit; go 1.26.0
 golang.org/x/exp/constraints
 # golang.org/x/image v0.49.0
@@ -942,13 +942,13 @@ google.golang.org/api/storage/v1
 google.golang.org/api/transport
 google.golang.org/api/transport/grpc
 google.golang.org/api/transport/http
-# google.golang.org/genproto v0.0.0-20261214173527-5f09e1c32006
+# google.golang.org/genproto v0.0.0-20261221170044-6871568f69e5
 ## explicit; go 1.26.0
 google.golang.org/genproto/googleapis/type/calendarperiod
 google.golang.org/genproto/googleapis/type/date
 google.golang.org/genproto/googleapis/type/expr
 google.golang.org/genproto/googleapis/type/timeofday
-# google.golang.org/genproto/googleapis/api v0.0.0-20261214173527-5f09e1c32006
+# google.golang.org/genproto/googleapis/api v0.0.0-20261221170044-6871568f69e5
 ## explicit; go 1.26.0
 google.golang.org/genproto/googleapis/api
 google.golang.org/genproto/googleapis/api/annotations
@@ -958,7 +958,7 @@ google.golang.org/genproto/googleapis/api/httpbody
 google.golang.org/genproto/googleapis/api/label
 google.golang.org/genproto/googleapis/api/metric
 google.golang.org/genproto/googleapis/api/monitoredres
-# google.golang.org/genproto/googleapis/rpc v0.0.0-20261214173527-5f09e1c32006
+# google.golang.org/genproto/googleapis/rpc v0.0.0-20261221170044-6871568f69e5
 ## explicit; go 1.26.0
 google.golang.org/genproto/googleapis/rpc/code
 google.golang.org/genproto/googleapis/rpc/errdetails
