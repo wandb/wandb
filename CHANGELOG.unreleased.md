@@ -16,7 +16,7 @@ Section headings should be at level 3 (e.g. `### Added`).
 
 ### Added
 
-- The experimental Rust SDK can sign in to W&B and log metrics, config and summaries for online and offline runs through `wandb-core` (@dmitryduev in https://github.com/wandb/wandb/pull/12166, https://github.com/wandb/wandb/pull/13682, https://github.com/wandb/wandb/pull/13683, https://github.com/wandb/wandb/pull/13684, https://github.com/wandb/wandb/pull/13685, https://github.com/wandb/wandb/pull/13686)
+- The experimental Rust SDK bundles `wandb-core` on macOS, glibc Linux and Windows for x86-64 and ARM64. It supports sign-in and logging metrics, config and summaries online or offline (@dmitryduev in https://github.com/wandb/wandb/pull/12166, https://github.com/wandb/wandb/pull/13682, https://github.com/wandb/wandb/pull/13683, https://github.com/wandb/wandb/pull/13684, https://github.com/wandb/wandb/pull/13685, https://github.com/wandb/wandb/pull/13686, https://github.com/wandb/wandb/pull/13770, https://github.com/wandb/wandb/pull/13771)
 - `Run.log_event()` records structured events for chart overlays (experimental; requires a W&B server that accepts run events) (@kr-igor in https://github.com/wandb/wandb/pull/13396)
 
 ### Fixed

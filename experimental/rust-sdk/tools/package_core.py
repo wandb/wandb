@@ -57,7 +57,9 @@ def prepare(target: str, arch: str) -> None:
         text=True,
     )
     version = json.loads(metadata)["packages"][0]["version"]
-    (dest / "Cargo.toml").write_text(f"""[package]
+    (dest / "Cargo.toml").write_text(f"""[workspace]
+
+[package]
 name = "{name}"
 version = "{version}"
 edition = "2024"

@@ -1,0 +1,10 @@
+[package]
+name = "wandb-core-windows-aarch64"
+version.workspace = true
+edition = "2024"
+publish = false
+build = "../checkout.rs"
+
+[lib]
+name = "wandb_core"
+path = "../lib.rs"
