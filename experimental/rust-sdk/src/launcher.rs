@@ -26,22 +26,70 @@ pub(crate) enum Transport {
 #[derive(Debug)]
 pub(crate) struct CoreProcess {
     child: Child,
+    // Windows keeps a running executable open until the child exits.
+    _directory: tempfile::TempDir,
     pub transport: Transport,
+}
+
+fn service_directory() -> std::io::Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    builder.prefix("wandb-rs-").tempdir()
+}
+
+fn service_program(directory: &Path) -> Result<PathBuf> {
+    use std::io::Write;
+
+    if let Some(path) = std::env::var_os("WANDB_CORE_PATH").filter(|p| !p.is_empty()) {
+        return Ok(path.into());
+    }
+
+    let binary = BUNDLED_CORE.ok_or_else(|| {
+        Error::Service(
+            "this build has no bundled wandb-core. Set WANDB_CORE_PATH to the executable".into(),
+        )
+    })?;
+    let path = directory.join(format!("wandb-core{}", std::env::consts::EXE_SUFFIX));
+    let mut options = std::fs::File::options();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o700);
+    }
+    options
+        .write(true)
+        .create_new(true)
+        .open(&path)?
+        .write_all(binary)?;
+    Ok(path)
+}
+
+// Only the selected target's dependency provides the wandb_core library.
+cfg_if::cfg_if! {
+    if #[cfg(all(
+        feature = "bundled-core",
+        any(target_arch = "x86_64", target_arch = "aarch64"),
+        any(target_os = "macos", target_os = "windows", all(target_os = "linux", target_env = "gnu"))
+    ))] {
+        const BUNDLED_CORE: Option<&[u8]> = Some(wandb_core::BINARY);
+    } else {
+        const BUNDLED_CORE: Option<&[u8]> = None;
+    }
 }
 
 impl CoreProcess {
     /// Starts wandb-core and waits for it to announce its address.
     ///
-    /// The binary is taken from the `WANDB_CORE_PATH` environment variable
-    /// if set, otherwise `wandb-core` is looked up on `PATH`.
+    /// A nonempty `WANDB_CORE_PATH` overrides the bundled executable.
     pub fn launch() -> Result<CoreProcess> {
-        let program = std::env::var_os("WANDB_CORE_PATH")
-            .filter(|p| !p.is_empty())
-            .unwrap_or_else(|| "wandb-core".into());
-
+        let directory = service_directory()?;
+        let program = service_program(directory.path())?;
         let pid = std::process::id();
-        let port_dir = tempfile::Builder::new().prefix("wandb-rs-").tempdir()?;
-        let port_file = port_dir.path().join("port.txt");
+        let port_file = directory.path().join("port.txt");
 
         let mut command = Command::new(&program);
         command
@@ -58,11 +106,15 @@ impl CoreProcess {
         let mut child = command.spawn().map_err(|e| {
             Error::Service(format!(
                 "failed to start {}: {e}. Set WANDB_CORE_PATH to the wandb-core executable",
-                Path::new(&program).display()
+                program.display()
             ))
         })?;
         match wait_for_port_file(&mut child, &port_file) {
-            Ok(transport) => Ok(CoreProcess { child, transport }),
+            Ok(transport) => Ok(CoreProcess {
+                child,
+                transport,
+                _directory: directory,
+            }),
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();

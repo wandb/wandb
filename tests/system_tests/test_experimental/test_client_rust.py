@@ -11,7 +11,16 @@ _CRATE = Path(__file__).resolve().parents[3] / "experimental" / "rust-sdk"
 @pytest.mark.timeout(300)
 def test_rust_offline():
     subprocess.run(
-        ["cargo", "test", "--locked", "--test", "offline", "--", "--ignored"],
+        [
+            "cargo",
+            "test",
+            "--locked",
+            "--no-default-features",
+            "--test",
+            "offline",
+            "--",
+            "--ignored",
+        ],
         cwd=_CRATE,
         env={**os.environ, "WANDB_CORE_PATH": get_core_path()},
         check=True,
@@ -21,7 +30,7 @@ def test_rust_offline():
 @pytest.mark.timeout(300)
 def test_client_rust(wandb_backend_spy, tmp_path):
     subprocess.run(
-        ["cargo", "run", "--locked", "--example", "basic"],
+        ["cargo", "run", "--locked", "--no-default-features", "--example", "basic"],
         cwd=_CRATE,
         env={
             **os.environ,

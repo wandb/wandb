@@ -103,6 +103,10 @@ jobs:
         run: |
           cargo test --verbose
           cargo check --features build-proto --bin build_proto
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
       - name: Test Rust SDK version bumps
         run: python3 -m doctest .github/scripts/set_rust_version.py
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -116,7 +120,15 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked --all-features
-          cargo package --locked
+          WANDB_MODE=offline env -u WANDB_CORE_PATH cargo run --locked --example basic
+          # A development version has no published service packages yet.
+          # Verify Cargo's normalized manifest against this checkout instead.
+          patches="$RUNNER_TEMP/core-patches.toml"
+          echo '[patch.crates-io]' > "$patches"
+          for target_dir in tools/core/*-*/; do
+            echo "wandb-core-$(basename "$target_dir") = { path = \"$PWD/$target_dir\" }" >> "$patches"
+          done
+          cargo --config "$patches" package --locked -p wandb
 
   code-check:
     name: Code checks
