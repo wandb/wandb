@@ -1,7 +1,7 @@
 //! Session and run settings, including credential resolution.
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fmt, fs};
 
 use http::Uri;
@@ -103,6 +103,15 @@ pub struct Settings {
     /// server-generated name.
     pub run_name: Option<String>,
 
+    /// Collect CPU, memory, disk, network and available accelerator metrics.
+    /// Defaults to true. Set `WANDB_X_DISABLE_STATS=true` to opt out.
+    /// `WANDB_X_DISABLE_MACHINE_INFO=true` disables monitoring for all runs.
+    pub system_metrics: Option<bool>,
+
+    /// Time between system samples. Defaults to 15 seconds. The minimum
+    /// interval is 100 ms. `WANDB_X_STATS_SAMPLING_INTERVAL` uses seconds.
+    pub system_metrics_interval: Option<Duration>,
+
     /// Tags for the run. Falls back to `WANDB_TAGS` (comma-separated).
     pub run_tags: Option<Vec<String>>,
 }
@@ -142,6 +151,55 @@ impl Settings {
     pub fn with_config(mut self, config: impl Into<Fields>) -> Self {
         self.config = Some(config.into().0);
         self
+    }
+
+    /// Enables or disables automatic system monitoring for this run.
+    #[must_use]
+    pub fn with_system_metrics(mut self, enabled: bool) -> Self {
+        self.system_metrics = Some(enabled);
+        self
+    }
+
+    /// Sets the interval between system samples. See [`Self::system_metrics_interval`].
+    #[must_use]
+    pub fn with_system_metrics_interval(mut self, interval: Duration) -> Self {
+        self.system_metrics_interval = Some(interval);
+        self
+    }
+
+    fn sampling_interval(&self) -> Result<Option<Duration>> {
+        let enabled = match self.system_metrics {
+            Some(enabled) => enabled,
+            None => !disabled_by_env("STATS")?,
+        };
+        if !enabled || disabled_by_env("MACHINE_INFO")? {
+            return Ok(None);
+        }
+        let interval = if let Some(interval) = self.system_metrics_interval {
+            interval
+        } else if let Some(value) = env_text("WANDB_X_STATS_SAMPLING_INTERVAL")?
+            .or(env_text("WANDB__STATS_SAMPLING_INTERVAL")?)
+        {
+            value
+                .parse()
+                .ok()
+                .and_then(|v| Duration::try_from_secs_f64(v).ok())
+                .ok_or_else(|| Error::InvalidInput("invalid system metrics interval".into()))?
+        } else {
+            Duration::from_secs(15)
+        };
+        // Core converts floating-point seconds to signed 64-bit nanoseconds.
+        if interval < Duration::from_millis(100) {
+            return Err(Error::InvalidInput(
+                "system metrics interval must be at least 100 ms".into(),
+            ));
+        }
+        if interval.as_secs_f64() >= Duration::from_nanos(i64::MAX.unsigned_abs()).as_secs_f64() {
+            return Err(Error::InvalidInput(
+                "system metrics interval is too large".into(),
+            ));
+        }
+        Ok(Some(interval))
     }
 
     /// The resolved W&B server URL, without a trailing slash.
@@ -473,6 +531,7 @@ pub(crate) struct RunSettings {
     pub run_tags: Vec<String>,
     pub start_time: SystemTime,
     pub timespec: String,
+    sampling_interval: Option<Duration>,
     pub wandb_dir: PathBuf,
 }
 
@@ -497,6 +556,7 @@ impl RunSettings {
             run_name: settings.run_name(),
             run_tags: settings.run_tags(),
             start_time,
+            sampling_interval: settings.sampling_interval()?,
             timespec: chrono::DateTime::<chrono::Local>::from(start_time)
                 .format("%Y%m%d_%H%M%S")
                 .to_string(),
@@ -607,10 +667,10 @@ impl RunSettings {
             log_dir: path(self.log_dir())?,
             log_internal: path(self.log_dir().join("debug-internal.log"))?,
             log_user: path(self.log_dir().join("debug.log"))?,
-            // Own the run's files without starting the system monitor.
+            // Collect samples without requesting a machine metadata snapshot.
             x_primary: Some(true),
-            x_disable_stats: Some(true),
-            x_disable_machine_info: Some(true),
+            x_disable_stats: Some(self.sampling_interval.is_none()),
+            x_disable_machine_info: Some(self.sampling_interval.is_none()),
             x_disable_meta: Some(true),
             // Features that require client-side support we don't implement:
             // console capture, code/git/requirements saving, W&B Launch jobs.
@@ -622,10 +682,38 @@ impl RunSettings {
             x_save_requirements: Some(false),
             ..Default::default()
         };
+        if let Some(interval) = self.sampling_interval {
+            proto.x_stats_pid = Some(
+                i32::try_from(std::process::id())
+                    .map_err(|_| Error::InvalidInput("process ID does not fit in i32".into()))?,
+            );
+            proto.x_stats_sampling_interval = Some(interval.as_secs_f64());
+            proto.x_stats_typed = Some(true);
+            proto.x_stats_disk_paths = Some(pb::ListStringValue {
+                value: vec!["/".into()],
+            });
+        }
         if let Some(credentials) = &self.credentials {
             credentials.apply(&mut proto)?;
         }
         Ok(proto)
+    }
+}
+
+// Python accepts both the current X_ and legacy _ prefixes.
+fn disabled_by_env(setting: &str) -> Result<bool> {
+    let name = format!("WANDB_X_DISABLE_{setting}");
+    let value = env_text(&name)?.or(env_text(&format!("WANDB__DISABLE_{setting}"))?);
+    match value
+        .as_deref()
+        .unwrap_or("false")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "true" | "yes" | "on" | "1" | "t" | "y" => Ok(true),
+        "false" | "no" | "off" | "0" | "f" | "n" => Ok(false),
+        _ => Err(Error::InvalidInput(format!("invalid boolean for {name}"))),
     }
 }
 
@@ -934,6 +1022,7 @@ mod tests {
             run_name: String::new(),
             run_tags: vec![],
             start_time: UNIX_EPOCH,
+            sampling_interval: None,
             timespec: "20260101_120000".to_string(),
             wandb_dir: PathBuf::from("/tmp/wandb"),
         };
@@ -1049,6 +1138,33 @@ mod tests {
     }
 
     #[test]
+    fn monitor_tracks_the_client_without_collecting_machine_metadata() -> Result<()> {
+        let settings = Settings {
+            base_url: Some(DEFAULT_BASE_URL.into()),
+            run_id: Some("monitor".into()),
+            ..Settings::default()
+                .with_mode(Mode::Offline)
+                .with_system_metrics(true)
+                .with_system_metrics_interval(Duration::from_millis(250))
+        };
+        let proto = RunSettings::resolve(&settings)?.to_proto()?;
+        assert_eq!(proto.x_disable_stats, Some(false));
+        assert_eq!(proto.x_disable_machine_info, Some(false));
+        assert_eq!(proto.x_disable_meta, Some(true));
+        assert_eq!(proto.x_stats_pid, i32::try_from(std::process::id()).ok());
+        assert_eq!(proto.x_stats_sampling_interval, Some(0.25));
+        assert_eq!(proto.x_stats_typed, Some(true));
+        for interval in [Duration::from_millis(99), Duration::MAX] {
+            let invalid = settings.clone().with_system_metrics_interval(interval);
+            assert!(matches!(
+                RunSettings::resolve(&invalid),
+                Err(Error::InvalidInput(_))
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn offline_runs_omit_credentials_and_never_reuse_a_log() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let cache = dir.path().join("cache/credentials.json");
@@ -1059,6 +1175,7 @@ mod tests {
             identity_token_file: Some("token.jwt".into()),
             credentials_file: Some(cache.clone()),
             run_id: Some("two".into()),
+            system_metrics: Some(false),
             root_dir: Some(dir.path().into()),
             ..Settings::default()
         })?;

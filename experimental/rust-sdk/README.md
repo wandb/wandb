@@ -8,21 +8,22 @@ Track a training run from Rust with [Weights & Biases](https://wandb.ai). This *
 | Named metrics, one history row per call | Custom steps, partial rows, structured run events, images, tables and other media |
 | Initial config, config updates, summary updates and readback | Artifacts, sweeps and queries for past runs |
 | API keys, identity federation, saved sessions and opt-in browser login | Notebook prompts and process-wide login state |
-| Run IDs, names, tags, links and exit codes | Automatic system metrics, console capture and code snapshots |
+| Automatic host, process and available accelerator metrics | Machine metadata snapshots and custom collector configuration |
+| Run IDs, names, tags, links and exit codes | Console capture and code snapshots |
 
 ## Install
 
-Use Rust 1.88 or newer. On **macOS, Linux with glibc and Windows** (x86-64 or ARM64), Cargo selects the matching `wandb-core` package automatically. Your application embeds the service executable and protocol bindings. The crates.io packages need no Python, Go, `protoc` or separate service installation. Building from a Git checkout uses Go to compile the service from source.
+Use Rust 1.88 or newer. On **macOS 13+, Linux with glibc 2.28+ and Windows** (x86-64 or ARM64), Cargo selects the matching `wandb-core` and `wandb-symon` packages. Your application embeds both executables and the protocol bindings. The crates.io packages need no Python, Go, `protoc` or separate service installation. A Git checkout builds the service with Go and the monitor with Rust.
 
 ```sh
 cargo new wandb-demo
 cd wandb-demo
-cargo add wandb@=0.32.1-dev.2
+cargo add wandb@=0.32.1-dev.3
 ```
 
-Each session writes its bundled executable to a private temporary directory, starts it locally and removes the directory when the service exits. The application can run offline without downloading anything. On systems that prohibit executing files in the temporary directory, set `TMPDIR` on Unix or `TMP` on Windows to a suitable directory before starting the application.
+Each session writes both executables to a private temporary directory, starts the service locally and cleans up on normal shutdown. On Windows, abrupt service termination can leave the monitor running. The application can run offline without downloading anything. On systems that prohibit executing files in the temporary directory, set `TMPDIR` on Unix or `TMP` on Windows to a suitable directory before starting the application.
 
-To use a custom service, set `WANDB_CORE_PATH` to the executable. It takes precedence over the bundle. You can omit the embedded binary with `default-features = false`. Other targets, including musl Linux, need a compatible service at `WANDB_CORE_PATH`. See the [contributor guide](https://github.com/wandb/wandb/blob/c1a53f23024bddf23605369433960a7605601d63/experimental/rust-sdk/DEVELOPMENT.md) for build instructions.
+To use a custom service, set `WANDB_CORE_PATH` to its executable. For system metrics, put a compatible `wandb-symon` (`wandb-symon.exe` on Windows) beside that executable. This overrides the whole bundle. Set `default-features = false` to omit both binaries. Other targets, including musl Linux, require this external setup.
 
 ## Log a run offline
 
@@ -63,6 +64,22 @@ Runs are stored under `WANDB_DIR/wandb` (default `./wandb`). To upload an offlin
 | Log several values of one type | `run.log([("loss", loss), ("accuracy", accuracy)])?;` |
 
 For a variable number of metrics, collect an iterator of pairs into `wandb::Fields`. The methods `log`, `with_config`, `update_config` and `update_summary` accept pairs, arrays of pairs, `Fields` and existing JSON objects. Use finite numbers. NaN and infinities become JSON null.
+
+## System metrics
+
+Runs collect system metrics by default, including offline. The service starts one `wandb-symon` process for the monitored runs in a session. It samples the Rust process and host, including CPU, memory, disk and network usage. Accelerator metrics depend on the hardware, drivers and permissions. System samples appear separately from training history and do not advance the step.
+
+The default interval is 15 seconds. Short runs may finish before the first sample arrives. To sample more often, set an interval of at least 100 milliseconds.
+
+```no_run
+use std::time::Duration;
+use wandb::Settings;
+
+let settings = Settings::for_project("rust-demo")
+    .with_system_metrics_interval(Duration::from_secs(2));
+```
+
+Use `.with_system_metrics(false)` to disable monitoring for one run. For a whole job, set `WANDB_X_DISABLE_STATS=true` or set `WANDB_X_STATS_SAMPLING_INTERVAL` in seconds. Explicit settings take precedence over those two variables. `WANDB_X_DISABLE_MACHINE_INFO=true` disables sampling for every run, even if explicitly enabled. If the monitor cannot start, training metrics still work. Check `logs/debug-internal.log` in the run directory for details.
 
 ## Connect to W&B
 
