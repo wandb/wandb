@@ -29,7 +29,6 @@ from wandb.sdk.lib.wbauth import browser_login
 from wandb.sdk.lib.wbauth.browser_login import browser as browser_mod
 from wandb.sdk.lib.wbauth.browser_login import callback_server
 from wandb.sdk.lib.wbauth.browser_login.login import (
-    _REQUEST_TIMEOUT_SECONDS,
     CLI_CLIENT_ID,
     _authorize_url,
     _exchange_code,
@@ -198,7 +197,7 @@ class FakeBrowser:
 @pytest.fixture
 def browser(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeBrowser]:
     fake = FakeBrowser()
-    monkeypatch.setattr(browser_mod, "_open_browser", fake.open)
+    monkeypatch.setattr(browser_mod, "open_browser", fake.open)
 
     yield fake
 
@@ -224,7 +223,7 @@ def exchange_code(host: HostUrl, verify: bool | str = True) -> browser_login.Tok
     )
 
 
-def _unused_exchange(params: dict[str, list[str]]) -> browser_login.TokenSet:
+def _unused_exchange(params: dict[str, str]) -> browser_login.TokenSet:
     raise AssertionError("no login ran")
 
 
@@ -313,12 +312,7 @@ def test_login_pages_are_served_from_the_host_root(
     authorize_url = _authorize_url(
         host, redirect_uri="http://127.0.0.1/callback", state="s", challenge="c"
     )
-    with callback_server._CallbackServer(
-        host,
-        "s",
-        _unused_exchange,
-        request_timeout=_REQUEST_TIMEOUT_SECONDS,
-    ) as server:
+    with callback_server.CallbackServer(host, "s", _unused_exchange) as server:
         assert server.success_url == f"{root}/cli-login-success"
         assert server.cancelled_url == f"{root}/cli-login-cancelled"
     assert authorize_url.startswith(f"{consent}?")
@@ -332,12 +326,7 @@ def test_callback_server_does_not_look_up_its_hostname(
 
     monkeypatch.setattr(socket, "getfqdn", getfqdn)
 
-    with callback_server._CallbackServer(
-        HOST,
-        "s",
-        _unused_exchange,
-        request_timeout=_REQUEST_TIMEOUT_SECONDS,
-    ) as server:
+    with callback_server.CallbackServer(HOST, "s", _unused_exchange) as server:
         assert server.redirect_uri.startswith("http://127.0.0.1:")
 
 
@@ -374,13 +363,30 @@ def test_login_ignores_a_callback_with_the_wrong_state(
     assert [request["code"] for request in oauth_server.received] == ["auth-code"]
 
 
-def test_callback_server_is_not_stalled_by_an_idle_connection():
-    def exchange(params: dict[str, list[str]]) -> browser_login.TokenSet:
+@pytest.mark.parametrize(
+    "query",
+    [
+        "state=s&state=s&code=c",
+        "state=s&code=c&error=e&error=e",
+    ],
+)
+def test_callback_server_ignores_a_repeated_parameter(query: str):
+    with callback_server.CallbackServer(HOST, "s", _unused_exchange) as server:
+        location = server.handle_callback(query)
+
+    assert location is None
+
+
+@pytest.mark.timeout(10)
+def test_callback_server_is_not_stalled_by_an_idle_connection(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(callback_server, "_REQUEST_TIMEOUT_SECONDS", 0.1)
+
+    def exchange(params: dict[str, str]) -> browser_login.TokenSet:
         return make_token_set()
 
-    with callback_server._CallbackServer(
-        HOST, "s", exchange, request_timeout=0.1
-    ) as server:
+    with callback_server.CallbackServer(HOST, "s", exchange) as server:
         with (
             socket.create_connection(server.server_address),
             contextlib.closing(
@@ -390,7 +396,7 @@ def test_callback_server_is_not_stalled_by_an_idle_connection():
                 )
             ),
         ):
-            tokens = callback_server._wait_for_login(server, timeout=10)
+            tokens = server.wait(timeout=10)
 
     assert tokens == make_token_set()
 
@@ -398,17 +404,19 @@ def test_callback_server_is_not_stalled_by_an_idle_connection():
 # The idle connection would hold the login past this test's timeout
 # if the login's deadline did not bound it.
 @pytest.mark.timeout(10)
-def test_login_deadline_bounds_an_idle_connection():
-    with callback_server._CallbackServer(
-        HOST, "s", _unused_exchange, request_timeout=600
-    ) as server:
+def test_login_deadline_bounds_an_idle_connection(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(callback_server, "_REQUEST_TIMEOUT_SECONDS", 600)
+
+    with callback_server.CallbackServer(HOST, "s", _unused_exchange) as server:
         with socket.create_connection(server.server_address):
             with pytest.raises(TimeoutError):
-                callback_server._wait_for_login(server, timeout=0.3)
+                server.wait(timeout=0.3)
 
 
 def test_login_times_out_waiting_for_the_browser(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(browser_mod, "_open_browser", lambda url: True)
+    monkeypatch.setattr(browser_mod, "open_browser", lambda url: True)
 
     with pytest.raises(TimeoutError):
         browser_login.login(host=HOST, timeout=0.1)

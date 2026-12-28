@@ -50,7 +50,8 @@ def _is_tty(stream: IO[str] | None) -> bool:
         return False
 
 
-def _open_browser(url: str) -> bool:
+def open_browser(url: str) -> bool:
+    """Opens the URL in a browser and returns whether one was launched."""
     try:
         return webbrowser.open(url)
     except webbrowser.Error:

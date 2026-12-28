@@ -12,7 +12,7 @@ from wandb.errors import AuthenticationError, term
 
 from ..host_url import HostUrl
 from . import browser
-from .callback_server import _CallbackServer, _first, _page_url, _wait_for_login
+from .callback_server import CallbackServer, page_url
 from .credentials import TokenSet
 
 # Must match CLIClientID in wandb-core.
@@ -20,7 +20,6 @@ CLI_CLIENT_ID = "wandb-cli"
 
 LOGIN_TIMEOUT_SECONDS = 300.0
 _EXCHANGE_TIMEOUT_SECONDS = 30.0
-_REQUEST_TIMEOUT_SECONDS = 5.0
 
 _CONSENT_PATH = "/cli-login"
 
@@ -49,7 +48,7 @@ def login(
     verifier, challenge = _pkce_pair()
     state = secrets.token_urlsafe(24)
 
-    def exchange(params: dict[str, list[str]]) -> TokenSet:
+    def exchange(params: dict[str, str]) -> TokenSet:
         return _exchange_code(
             host,
             code=_authorization_code(params),
@@ -60,9 +59,7 @@ def login(
             verify=verify,
         )
 
-    with _CallbackServer(
-        host, state, exchange, request_timeout=_REQUEST_TIMEOUT_SECONDS
-    ) as server:
+    with CallbackServer(host, state, exchange) as server:
         authorize_url = _authorize_url(
             host,
             redirect_uri=server.redirect_uri,
@@ -70,12 +67,12 @@ def login(
             challenge=challenge,
         )
 
-        if browser._open_browser(authorize_url):
+        if browser.open_browser(authorize_url):
             term.termlog(f"Opened {authorize_url} in your browser.")
         else:
             term.termlog(f"Open this URL to log in:\n{authorize_url}")
 
-        return _wait_for_login(server, timeout=timeout)
+        return server.wait(timeout=timeout)
 
 
 def revoke(
@@ -143,15 +140,15 @@ def _authorize_url(
         "code_challenge_method": "S256",
     }
 
-    return f"{_page_url(host, _CONSENT_PATH)}?{urllib.parse.urlencode(query)}"
+    return f"{page_url(host, _CONSENT_PATH)}?{urllib.parse.urlencode(query)}"
 
 
-def _authorization_code(params: dict[str, list[str]]) -> str:
-    if error := _first(params, "error"):
-        description = _first(params, "error_description")
+def _authorization_code(params: dict[str, str]) -> str:
+    if error := params.get("error"):
+        description = params.get("error_description")
         raise AuthenticationError(f"Login was not completed: {description or error}")
 
-    if not (code := _first(params, "code")):
+    if not (code := params.get("code")):
         raise AuthenticationError(
             "Login response did not include an authorization code."
         )
