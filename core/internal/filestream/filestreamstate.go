@@ -266,6 +266,11 @@ func (s *FileStreamState) popSummary(
 	logger *observability.CoreLogger,
 	printer *observability.Printer,
 ) {
+	// A buffered history row sent later could overwrite a newer summary value.
+	if request.TypedHistory.HasMore() || len(request.HistoryLines) > 0 {
+		return
+	}
+
 	if !request.SummaryUpdates.IsEmpty() {
 		s.applySummaryUpdates(request.SummaryUpdates, logger)
 		request.SummaryUpdates = nil
