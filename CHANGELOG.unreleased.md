@@ -21,3 +21,4 @@ Section headings should be at level 3 (e.g. `### Added`).
 ### Fixed
 
 - `wandb.Table.add_column()` no longer changes the original list of column names or other tables created from it (@dmitryduev in https://github.com/wandb/wandb/pull/13750)
+- `run.log_artifact()` and `wandb.Table` logging no longer fail with `AuthenticationError` when the run's internal API key check hits a transient network error. This was a regression in 0.27.1 (@joseph-shih-wandb in https://github.com/wandb/wandb/pull/13421)
