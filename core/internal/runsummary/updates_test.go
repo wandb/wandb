@@ -140,7 +140,7 @@ func TestUpdates_ToProto_Error(t *testing.T) {
 
 	assert.ErrorContains(t, err, "bad.key")
 	assert.Len(t, record.Update, 1)
-	assert.Equal(t, record.Update[0].NestedKey, []string{"good"})
+	assert.Equal(t, record.Update[0].Key, "good")
 	assert.Equal(t, record.Update[0].ValueJson, "1")
 }
 

@@ -672,7 +672,6 @@ def test_fetch_registry_artifact(
     wandb_backend_spy.stub_gql(match=op_matcher, respond=mock_org_entity_info_responder)
 
     mock_artifact_fragment_data = ArtifactFragment(
-        name="test-collection",  # NOTE: relevant
         version_index=0,  # NOTE: relevant
         # ------------------------------------------------------------------------------
         # NOTE: Remaining artifact fields are placeholders and not as relevant to the test
@@ -708,6 +707,7 @@ def test_fetch_registry_artifact(
         artifact=mock_artifact_fragment_data,
         artifact_collection={
             "__typename": "ArtifactPortfolio",
+            "id": "portfolio-id",
             "name": "test-collection",
             "project": {
                 "id": project_gql_id,
@@ -811,7 +811,6 @@ def test_fetch_artifact_paginates_membership_aliases(
     )
 
     mock_artifact_fragment_data = ArtifactFragment(
-        name="test-collection",
         version_index=0,
         artifact_type={"name": "model"},
         artifact_sequence={
@@ -844,6 +843,7 @@ def test_fetch_artifact_paginates_membership_aliases(
         artifact=mock_artifact_fragment_data,
         artifact_collection={
             "__typename": "ArtifactPortfolio",
+            "id": "portfolio-id",
             "name": "test-collection",
             "project": {
                 "id": project_gql_id,
@@ -876,10 +876,11 @@ def test_fetch_artifact_paginates_membership_aliases(
             "data": {
                 "project": {
                     "artifactCollectionMembership": {
+                        "id": mock_membership_fragment_data["id"],
                         "aliasesConnection": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
                             "edges": [{"node": {"id": "PLACEHOLDER", "alias": "best"}}],
-                        }
+                        },
                     }
                 }
             }

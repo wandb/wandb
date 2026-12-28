@@ -24,17 +24,6 @@ type Updates struct {
 	remove *pathtree.PathTree[struct{}]
 }
 
-type metricValue struct {
-	// Value is a value that can be marshaled with simplejsonext.
-	Value any
-
-	// FromHistory is whether Value is simply the metric's latest history value.
-	//
-	// This is false when a metric is set explicitly or when it uses a
-	// special format configured by `define_metric()`.
-	FromHistory bool
-}
-
 // IsEmpty returns whether the Updates instance contains any changes.
 //
 // Returns true given nil.
@@ -86,24 +75,10 @@ func FromProto(record *spb.SummaryRecord) (*Updates, error) {
 //
 // A partial success if possible if some values cannot be marshaled to JSON.
 func (u *Updates) ToProto() (*spb.SummaryRecord, error) {
-	var errs []error
 	record := &spb.SummaryRecord{}
 
-	for path, value := range pathtree.Leaves(u.update.Iter()) {
-		valueJSON, err := simplejsonext.MarshalToString(value.Value)
-
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %v", toDottedPath(path), err))
-			continue
-		}
-
-		record.Update = append(record.Update,
-			&spb.SummaryItem{
-				NestedKey:         path.Labels(),
-				ValueJson:         valueJSON,
-				LatestFromHistory: value.FromHistory,
-			})
-	}
+	var err error
+	record.Update, err = toSummaryItems(u.update.Iter())
 
 	for path := range pathtree.Leaves(u.remove.Iter()) {
 		record.Remove = append(record.Remove,
@@ -112,7 +87,7 @@ func (u *Updates) ToProto() (*spb.SummaryRecord, error) {
 			})
 	}
 
-	return record, errors.Join(errs...)
+	return record, err
 }
 
 // Ignore makes this instance neither remove nor update a path.

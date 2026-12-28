@@ -587,6 +587,18 @@ func validateDefinition(schema *Schema, def *Definition) *gqlerror.Error {
 					)
 				}
 			}
+			// A required input field must always be set, so it can't be deprecated.
+			// https://spec.graphql.org/September2025/#sec--deprecated
+			if field.Type.NonNull && field.DefaultValue == nil {
+				if dir := field.Directives.ForName("deprecated"); dir != nil {
+					return gqlerror.ErrorPosf(
+						dir.Position,
+						"Required input field %s.%s cannot be deprecated.",
+						def.Name,
+						field.Name,
+					)
+				}
+			}
 		}
 		// A oneOf value sets exactly one field, so no field can be required or defaulted.
 		// https://spec.graphql.org/September2025/#sec-Input-Objects.Type-Validation
@@ -754,6 +766,17 @@ func validateArgs(
 			true,
 		); err != nil {
 			return err
+		}
+		// A required argument must always be passed, so it can't be deprecated.
+		// https://spec.graphql.org/September2025/#sec--deprecated
+		if arg.Type.NonNull && arg.DefaultValue == nil {
+			if dir := arg.Directives.ForName("deprecated"); dir != nil {
+				return gqlerror.ErrorPosf(
+					dir.Position,
+					"Required argument %s cannot be deprecated.",
+					argOwner,
+				)
+			}
 		}
 	}
 	return nil

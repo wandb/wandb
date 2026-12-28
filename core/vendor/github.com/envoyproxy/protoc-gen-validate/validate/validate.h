@@ -106,12 +106,24 @@ static inline bool NotContains(const string& search_in, const string& to_find) {
   return !Contains(search_in, to_find);
 }
 
+// inet_pton reads a C string, so a value with an embedded NUL would be
+// judged only by the part before the NUL. Such a value is never an address.
+static inline bool HasNul(const string& to_validate) {
+  return to_validate.find('\0') != string::npos;
+}
+
 static inline bool IsIpv4(const string& to_validate) {
+  if (HasNul(to_validate)) {
+    return false;
+  }
   struct sockaddr_in sa;
   return !(inet_pton(AF_INET, to_validate.c_str(), &sa.sin_addr) < 1);
 }
 
 static inline bool IsIpv6(const string& to_validate) {
+  if (HasNul(to_validate)) {
+    return false;
+  }
   struct sockaddr_in6 sa_six;
   return !(inet_pton(AF_INET6, to_validate.c_str(), &sa_six.sin6_addr) < 1);
 }
@@ -156,10 +168,20 @@ inline int OneCharLen(const char* src) {
   return "\1\1\1\1\1\1\1\1\1\1\1\1\2\2\3\4"[(*src & 0xFF) >> 4];
 }
 
-inline int UTF8FirstLetterNumBytes(const char *utf8_str, int str_len) {
+inline int UTF8FirstLetterNumBytes(const char *utf8_str, ptrdiff_t str_len) {
   if (str_len == 0)
     return 0;
-  return OneCharLen(utf8_str);
+  int char_len = OneCharLen(utf8_str);
+  // Clamp to remaining bytes: a truncated multi-byte sequence
+  // counts as a single (invalid) character.
+  if (char_len > str_len)
+    return 1;
+  // Validate continuation bytes (must have 10xxxxxx pattern).
+  for (int i = 1; i < char_len; i++) {
+    if ((static_cast<unsigned char>(utf8_str[i]) & 0xC0) != 0x80)
+      return 1;  // Invalid continuation: count leader as single char.
+  }
+  return char_len;
 }
 
 inline size_t Utf8Len(const string& narrow_string) {

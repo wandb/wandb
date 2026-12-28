@@ -5,7 +5,7 @@ fetched only when requested, through the paginated connection, mirroring the
 `ArtifactMembershipByName` pagination covered in
 `tests/unit_tests/test_artifacts/test_artifact_from_name.py`. This test uses
 the real create/commit/save flow against the local test backend and stubs
-only `ServerFeaturesQuery` and the `UpdateArtifact` mutation.
+the feature flags, update response and alias operations.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 PORTFOLIO_PROJECT = "portfolio-project"
 PORTFOLIO_COLLECTION = "portfolio-collection"
+PORTFOLIO_MEMBERSHIP_ID = f"membership-{PORTFOLIO_PROJECT}-{PORTFOLIO_COLLECTION}"
 
 
 def _project_dict(*, entity: str, project: str) -> dict[str, Any]:
@@ -68,7 +69,10 @@ def _membership_dict(
         "versionIndex": version_index,
         "createdAt": "2026-01-01T00:00:00Z",
         "artifactCollection": {
-            "__typename": "ArtifactSequence",
+            "__typename": "ArtifactPortfolio"
+            if project == PORTFOLIO_PROJECT
+            else "ArtifactSequence",
+            "id": f"collection-{project}-{collection}",
             "name": collection,
             "project": _project_dict(entity=artifact.entity, project=project),
         },
@@ -106,7 +110,9 @@ def _stub_update(
     )
 
 
-def _stub_alias_page(spy: WandbBackendSpy, aliases: list[str]) -> Constant:
+def _stub_alias_page(
+    spy: WandbBackendSpy, aliases: list[str], *, membership_id: str
+) -> Constant:
     connection = {
         "pageInfo": {"hasNextPage": False, "endCursor": None},
         "edges": [{"node": {"id": f"alias-{a}", "alias": a}} for a in aliases],
@@ -116,7 +122,10 @@ def _stub_alias_page(spy: WandbBackendSpy, aliases: list[str]) -> Constant:
         "ArtifactMembershipAliases",
         {
             "project": {
-                "artifactCollectionMembership": {"aliasesConnection": connection}
+                "artifactCollectionMembership": {
+                    "id": membership_id,
+                    "aliasesConnection": connection,
+                }
             }
         },
     )
@@ -191,10 +200,11 @@ def test_update_defers_membership_aliases(
     logged_artifact: Artifact, wandb_backend_spy: WandbBackendSpy
 ):
     artifact = logged_artifact
-    update_response = _stub_update(
-        wandb_backend_spy, artifact, _source_membership_dict(artifact, version_index=5)
+    membership = _source_membership_dict(artifact, version_index=5)
+    update_response = _stub_update(wandb_backend_spy, artifact, membership)
+    aliases_response = _stub_alias_page(
+        wandb_backend_spy, ["first", "second"], membership_id=membership["id"]
     )
-    aliases_response = _stub_alias_page(wandb_backend_spy, ["first", "second"])
     # As if fetched from a paginated membership whose aliases were never read.
     artifact._aliases = artifact._saved_aliases = None
 
@@ -217,13 +227,13 @@ def test_update_keeps_loaded_aliases(
     returns_membership: bool,
 ):
     artifact = logged_artifact
-    membership = (
-        _source_membership_dict(artifact, version_index=0)
-        if returns_membership
-        else None
+    membership = _source_membership_dict(artifact, version_index=0)
+    update_response = _stub_update(
+        wandb_backend_spy, artifact, membership if returns_membership else None
     )
-    update_response = _stub_update(wandb_backend_spy, artifact, membership)
-    aliases_response = _stub_alias_page(wandb_backend_spy, ["from-server"])
+    aliases_response = _stub_alias_page(
+        wandb_backend_spy, ["from-server"], membership_id=membership["id"]
+    )
     artifact._aliases = ["known"]
     artifact._saved_aliases = ["known"]
 
@@ -251,7 +261,11 @@ def test_linked_save_keeps_portfolio_version_and_aliases(
         logged_artifact,
         _source_membership_dict(logged_artifact, version_index=0),
     )
-    aliases_response = _stub_alias_page(wandb_backend_spy, ["v7", "portfolio-only"])
+    aliases_response = _stub_alias_page(
+        wandb_backend_spy,
+        ["v7", "portfolio-only"],
+        membership_id=PORTFOLIO_MEMBERSHIP_ID,
+    )
 
     linked.description = "updated source description"
     linked.save()
@@ -282,7 +296,29 @@ def test_linked_alias_edit_targets_portfolio(
         logged_artifact,
         _source_membership_dict(logged_artifact, version_index=0),
     )
-    _stub_alias_page(wandb_backend_spy, ["v7", "portfolio-only"])
+    _stub_alias_page(
+        wandb_backend_spy,
+        ["v7", "portfolio-only"],
+        membership_id=PORTFOLIO_MEMBERSHIP_ID,
+    )
+    membership = _membership_dict(
+        logged_artifact,
+        project=PORTFOLIO_PROJECT,
+        collection=PORTFOLIO_COLLECTION,
+        version_index=7,
+    )
+    target_response = _stub(
+        wandb_backend_spy,
+        "ArtifactAliasTarget",
+        {
+            "project": {
+                "artifactCollection": {
+                    **membership["artifactCollection"],
+                    "artifactMembership": membership,
+                }
+            }
+        },
+    )
     success = {"result": {"success": True}}
     add_response = _stub(wandb_backend_spy, "AddAliases", success)
     delete_response = _stub(wandb_backend_spy, "DeleteAliases", success)
@@ -293,6 +329,14 @@ def test_linked_alias_edit_targets_portfolio(
     assert linked.version == "v7"
     assert linked.aliases == ["prod"]
     assert linked._saved_aliases == ["prod"]
+    assert target_response.total_calls == 2
+    for request in target_response.requests:
+        assert request.variables == {
+            "entity": logged_artifact.entity,
+            "project": PORTFOLIO_PROJECT,
+            "collection": PORTFOLIO_COLLECTION,
+            "version": "v7",
+        }
     assert add_response.total_calls == 1
     assert delete_response.total_calls == 1
     for response, alias_name in (
