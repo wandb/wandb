@@ -1,24 +1,22 @@
 """Browser login credentials stored in the credentials file.
 
-Tokens are saved under ``user_credentials`` in the credentials file, apart from
-the identity token exchanges wandb-core keeps under ``credentials``. Only
+Tokens are saved under `user_credentials` in the credentials file, apart from
+the identity token exchanges wandb-core keeps under `credentials`. Only
 wandb-core refreshes them, so a refresh token is never rotated from two places.
 """
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import datetime
 import json
-import os
 import pathlib
-import tempfile
 from typing import Any
 
 from typing_extensions import final
 
 from wandb.errors import AuthenticationError
+from wandb.sdk.lib import filesystem
 
 from ..host_url import HostUrl
 
@@ -38,8 +36,11 @@ class TokenSet:
     expires_at: datetime.datetime
 
     def to_json(self) -> dict[str, str]:
+        expires_at = self.expires_at
+        if expires_at.tzinfo is not None:
+            expires_at = expires_at.astimezone(datetime.timezone.utc)
         return {
-            "expires_at": self.expires_at.strftime(_EXPIRES_AT_FORMAT),
+            "expires_at": expires_at.strftime(_EXPIRES_AT_FORMAT),
             "access_token": self.access_token,
             "refresh_token": self.refresh_token,
         }
@@ -56,32 +57,7 @@ def load_credentials(
         host: The W&B server the login is for.
     """
     contents = _read_file(credentials_file)
-    entry = _user_credentials(contents).get(host.url)
-    if not isinstance(entry, dict):
-        return None
-
-    refresh_token = entry.get("refresh_token")
-    if not isinstance(refresh_token, str) or not refresh_token:
-        return None
-
-    # An unusable access token is replaced on the next refresh.
-    access_token = entry.get("access_token")
-    if not isinstance(access_token, str):
-        access_token = ""
-
-    try:
-        expires_at = datetime.datetime.strptime(
-            entry.get("expires_at", ""), _EXPIRES_AT_FORMAT
-        ).replace(tzinfo=datetime.timezone.utc)
-    except (TypeError, ValueError):
-        # Treat an unreadable timestamp as expired; the refresh token still works.
-        expires_at = datetime.datetime.now(datetime.timezone.utc)
-
-    return TokenSet(
-        access_token=access_token,
-        refresh_token=refresh_token,
-        expires_at=expires_at,
-    )
+    return _parse_token_set(_user_credentials(contents).get(host.url))
 
 
 def save_credentials(
@@ -114,10 +90,39 @@ def clear_credentials(
         host: The W&B server the login is for.
     """
     contents = _read_file(credentials_file, strict=True)
-    existing = load_credentials(credentials_file, host)
-    if _user_credentials(contents).pop(host.url, None) is not None:
-        _write_file(credentials_file, contents)
-    return existing
+    removed = _user_credentials(contents).pop(host.url, None)
+    if removed is None:
+        return None
+    _write_file(credentials_file, contents)
+    return _parse_token_set(removed)
+
+
+def _parse_token_set(entry: object) -> TokenSet | None:
+    if not isinstance(entry, dict):
+        return None
+
+    refresh_token = entry.get("refresh_token")
+    if not isinstance(refresh_token, str) or not refresh_token:
+        return None
+
+    # An unusable access token is replaced on the next refresh.
+    access_token = entry.get("access_token")
+    if not isinstance(access_token, str):
+        access_token = ""
+
+    try:
+        expires_at = datetime.datetime.strptime(
+            entry.get("expires_at", ""), _EXPIRES_AT_FORMAT
+        ).replace(tzinfo=datetime.timezone.utc)
+    except (TypeError, ValueError):
+        # Treat an unreadable timestamp as expired; the refresh token still works.
+        expires_at = datetime.datetime.now(datetime.timezone.utc)
+
+    return TokenSet(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_at=expires_at,
+    )
 
 
 def _read_file(path: pathlib.Path, *, strict: bool = False) -> dict[str, Any]:
@@ -133,7 +138,7 @@ def _read_file(path: pathlib.Path, *, strict: bool = False) -> dict[str, Any]:
     """
     contents: Any = {}
     try:
-        contents = json.loads(path.read_text())
+        contents = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         pass
     except (OSError, ValueError) as e:
@@ -165,34 +170,19 @@ def _user_credentials(contents: dict[str, Any]) -> dict[str, Any]:
 
 
 def _write_file(path: pathlib.Path, contents: dict[str, Any]) -> None:
-    """Replaces the credentials file atomically.
+    """Replaces the credentials file atomically with owner-only permissions.
 
     A partial write would lose a refresh token that cannot be recovered.
 
     Raises:
         AuthenticationError: If the file can't be written.
     """
-    temp_path = None
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        handle, temp_name = tempfile.mkstemp(
-            dir=path.parent,
-            prefix=".credentials-",
-            suffix=".json",
-        )
-        temp_path = pathlib.Path(temp_name)
-        with os.fdopen(handle, "w") as file:
+        with filesystem.safe_open(
+            path, "w", encoding="utf-8", permissions=0o600
+        ) as file:
             json.dump(contents, file, indent=2)
-            file.flush()
-            os.fsync(file.fileno())
-        temp_path.chmod(0o600)
-        temp_path.replace(path)
     except OSError as e:
         raise AuthenticationError(
             f"Could not write the credentials file {path}: {e}"
         ) from e
-    finally:
-        # Gone already after a successful replace.
-        if temp_path:
-            with contextlib.suppress(OSError):
-                temp_path.unlink(missing_ok=True)

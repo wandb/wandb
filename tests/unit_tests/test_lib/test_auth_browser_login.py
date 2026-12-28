@@ -543,13 +543,14 @@ def test_saving_reports_a_file_that_cannot_be_written(
         raise PermissionError("denied")
 
     monkeypatch.setattr(pathlib.Path, "replace", deny)
+    target_dir = tmp_path / "creds"
 
     with pytest.raises(AuthenticationError, match="Could not write"):
         browser_login.save_credentials(
-            tmp_path / "credentials.json", HOST, make_token_set()
+            target_dir / "credentials.json", HOST, make_token_set()
         )
 
-    assert not [p for p in tmp_path.iterdir() if p.name.startswith(".credentials-")]
+    assert list(target_dir.iterdir()) == []
 
 
 @pytest.mark.skipif(
