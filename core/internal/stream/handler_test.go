@@ -4,12 +4,20 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/wandb/wandb/core/internal/runupserter"
+	"github.com/wandb/wandb/core/internal/runupsertertest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/wandb/wandb/core/internal/filestreamstats"
+	"github.com/wandb/wandb/core/internal/gqlmock"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 	"github.com/wandb/wandb/core/internal/runhandle"
@@ -742,6 +750,85 @@ func TestHandlePartialHistory(t *testing.T) {
 			}
 		},
 		)
+	}
+}
+
+func TestHandleEventAnchor(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		shared       bool
+		startingStep int64
+		history      []data
+		anchor       *spb.EventRecord
+		want         *spb.EventRecord
+	}{
+		{name: "before first commit", anchor: &spb.EventRecord{}, want: &spb.EventRecord{}},
+		{name: "last committed step", history: []data{{step: 7, flush: true}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 7}}},
+		{name: "shared", shared: true, history: []data{{step: 7, flush: true}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{}},
+		{name: "resumed", startingStep: 20, anchor: &spb.EventRecord{}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 19}}},
+		{name: "skipped uncommitted step", history: []data{{step: 0, flush: true}, {step: 10}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 0}}},
+		{name: "first high uncommitted step", history: []data{{step: 10}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{}},
+		{name: "resumed uncommitted step", startingStep: 20, history: []data{{step: 30}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 19}}},
+		{name: "consecutive commits", history: []data{{stepNil: true, flush: true}, {stepNil: true, flush: true}}, anchor: &spb.EventRecord{}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 1}}},
+		{name: "explicit zero", history: []data{{step: 7, flush: true}}, anchor: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 0}}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 0}}},
+		{name: "explicit step", anchor: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 12000}}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Step{Step: 12000}}},
+		{name: "metric", history: []data{{step: 7, flush: true}}, anchor: &spb.EventRecord{Anchor: &spb.EventRecord_Metric{Metric: &spb.EventMetricAnchor{Name: "tokens", Value: 42}}}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Metric{Metric: &spb.EventMetricAnchor{Name: "tokens", Value: 42}}}},
+		{name: "time", history: []data{{step: 7, flush: true}}, anchor: &spb.EventRecord{Anchor: &spb.EventRecord_Time{Time: timestamppb.New(time.UnixMilli(1234))}}, want: &spb.EventRecord{Anchor: &spb.EventRecord_Time{Time: timestamppb.New(time.UnixMilli(1234))}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := make(chan runwork.Work, stream.BufferSize)
+			testSettings := settings.From(
+				&spb.Settings{
+					XShared: wrapperspb.Bool(tc.shared),
+				},
+			)
+			params := runupserter.RunUpserterParams{Settings: testSettings}
+			if tc.startingStep > 0 {
+				testSettings.Proto.Resume = wrapperspb.String("allow")
+				client := gqlmock.NewMockClient()
+				runupsertertest.StubRunResumeStatusWithStep(t, client, tc.startingStep-1)
+				runupsertertest.StubUpsertBucket(t, client)
+				params.GraphqlClientOrNil = client
+			}
+			upserter := runupsertertest.NewTestUpserterFromRun(t, &spb.RunRecord{
+				Entity:  "entity",
+				Project: "project",
+				RunId:   "run",
+			}, params)
+			defer upserter.Finish()
+			handle := runhandle.New()
+			finishInit := handle.WillInit()
+			defer finishInit()
+			require.NoError(t, handle.Init(upserter))
+			printer := observability.NewPrinter(0)
+			defer printer.Close()
+			handler := (&stream.HandlerFactory{Logger: observabilitytest.NewTestLogger(t), Settings: testSettings, TerminalPrinter: printer, RunHandle: handle}).New(
+				runworktest.New(),
+			)
+			go handler.Do(in)
+			defer func() {
+				close(in)
+				for range handler.OutChan() {
+				}
+			}()
+			for _, history := range tc.history {
+				history.items = map[string]string{"metric": "1.0"}
+				in <- runwork.NoRequest(runwork.WorkRecord{Record: makePartialHistoryRecord(history)})
+			}
+			in <- runwork.NoRequest(runwork.WorkRecord{Record: &spb.Record{RecordType: &spb.Record_Event{Event: tc.anchor}}})
+			record := (<-handler.OutChan()).WorkImpl.(runwork.WorkRecord).Record
+			for record.GetEvent() == nil {
+				record = (<-handler.OutChan()).WorkImpl.(runwork.WorkRecord).Record
+			}
+			assert.True(
+				t,
+				proto.Equal(tc.want, record.GetEvent()),
+				"want %v, got %v",
+				tc.want,
+				record.GetEvent(),
+			)
+			assert.False(t, record.GetControl().GetLocal())
+		})
 	}
 }
 

@@ -1,7 +1,11 @@
 // ntcharts - Copyright (c) 2024 Neomantra Corp.
 
 // Package canvas implements an abstract 2D area used to plot
-// arbitary runes that can be displayed using the bubbletea framework.
+// arbitrary runes that can be displayed using the bubbletea framework.
+//
+//	m := canvas.New(5, 2)
+//	m.SetLines([]string{"hello", "world"})
+//	fmt.Println(m.View())
 package canvas
 
 // File contains a Model using the bubbletea framework

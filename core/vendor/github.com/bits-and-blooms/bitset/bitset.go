@@ -1369,6 +1369,49 @@ func (b *BitSet) WriteTo(stream io.Writer) (int64, error) {
 	return int64(b.BinaryStorageSize()), nil
 }
 
+// errLengthOutOfRange is returned when a serialized length would make
+// the backing array larger than Go can allocate.
+var errLengthOutOfRange = errors.New("unmarshalling error: length out of range")
+
+// maxBackingBytes is the largest word-slice allocation ReadFrom will
+// request on common 64-bit ports. make panics ("makeslice: len out of
+// range") when the product of length and element size exceeds the
+// runtime maxAlloc, which is 1<<48 bytes there. Ports with a smaller
+// maxAlloc (ios/arm64 is 1<<40) are handled by allocWords. 32-bit
+// ports never reach this: wordsNeeded tops out near 512 MiB.
+const maxBackingBytes = uint64(1) << 48
+
+// allocWords allocates the backing array. On ports whose maxAlloc is
+// below maxBackingBytes, make panics instead of returning; that panic
+// becomes errLengthOutOfRange so ReadFrom does not crash the caller.
+func allocWords(nWords int) (s []uint64, err error) {
+	defer func() {
+		if recover() != nil {
+			s = nil
+			err = errLengthOutOfRange
+		}
+	}()
+	s = make([]uint64, nWords)
+	return s, nil
+}
+
+// bytesRemaining reports how many unread bytes r still holds, when r
+// exposes that the way bytes.Buffer, bytes.Reader and strings.Reader do.
+func bytesRemaining(r io.Reader) (int, bool) {
+	type remaining interface {
+		Len() int
+	}
+	lr, ok := r.(remaining)
+	if !ok {
+		return 0, false
+	}
+	n := lr.Len()
+	if n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
 // ReadFrom reads a BitSet from a stream written using WriteTo
 // The format is:
 // 1. uint64 length
@@ -1378,7 +1421,8 @@ func (b *BitSet) WriteTo(stream io.Writer) (int64, error) {
 // If the current BitSet is not large enough to hold the data,
 // it is extended. In case of error, the BitSet is either
 // left unchanged or made empty if the error occurs too late
-// to preserve the content.
+// to preserve the content. A length too large to allocate
+// returns an error and leaves the BitSet unchanged.
 //
 // Performance: if this function is used to read from a disk or network
 // connection, it might be beneficial to wrap the stream in a bufio.Reader.
@@ -1400,11 +1444,32 @@ func (b *BitSet) ReadFrom(stream io.Reader) (int64, error) {
 	if uint64(newlength) != length {
 		return 0, errors.New("unmarshalling error: type mismatch")
 	}
-	nWords := wordsNeeded(uint(newlength))
-	if cap(b.set) >= nWords {
-		b.set = b.set[:nWords]
+	nWords := wordsNeeded(newlength)
+	if nWords < 0 || uint64(nWords) > maxBackingBytes/wordBytes {
+		return 0, errLengthOutOfRange
+	}
+	// The payload is not in the buffer. Fail before allocating.
+	// Drain what remains so the reader ends up where a failed
+	// payload read would have left it.
+	if rem, ok := bytesRemaining(stream); ok && rem < nWords*wordBytes {
+		if rem > 0 {
+			_, _ = io.CopyN(io.Discard, stream, int64(rem))
+		}
+		b.set = b.set[:0]
+		b.length = 0
+		return 0, io.ErrUnexpectedEOF
+	}
+
+	fresh := cap(b.set) < nWords
+	if fresh {
+		var words []uint64
+		words, err = allocWords(nWords)
+		if err != nil {
+			return 0, err
+		}
+		b.set = words
 	} else {
-		b.set = make([]uint64, nWords)
+		b.set = b.set[:nWords]
 	}
 
 	b.length = newlength
@@ -1415,8 +1480,13 @@ func (b *BitSet) ReadFrom(stream io.Reader) (int64, error) {
 			err = io.ErrUnexpectedEOF
 		}
 		// We do not want to leave the BitSet partially filled as
-		// it is error prone.
-		b.set = b.set[:0]
+		// it is error prone. Drop a slice we just allocated so a
+		// failed read does not pin it.
+		if fresh {
+			b.set = nil
+		} else {
+			b.set = b.set[:0]
+		}
 		b.length = 0
 		return 0, err
 	}

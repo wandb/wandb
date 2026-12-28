@@ -1,8 +1,6 @@
 package runsummary
 
 import (
-	"errors"
-
 	"github.com/wandb/simplejsonext"
 
 	"github.com/wandb/wandb/core/internal/pathtree"
@@ -85,37 +83,20 @@ func (rs *RunSummary) ConfigureMetric(
 // It may return a non-empty list even on error, in which case some
 // values may be missing.
 func (rs *RunSummary) ToRecords() ([]*spb.SummaryItem, error) {
-	var records []*spb.SummaryItem
-	var errs []error
-
-	for path, summary := range pathtree.Leaves(rs.summaries.Iter()) {
-		encoded, err := summary.ToExtendedJSON()
-
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if encoded == "" {
-			continue
-		}
-
-		item := &spb.SummaryItem{ValueJson: encoded}
-		if path.Len() == 1 {
-			item.Key = path.End()
-		} else {
-			item.NestedKey = path.Labels()
-		}
-		records = append(records, item)
-	}
-
-	return records, errors.Join(errs...)
+	return toSummaryItems(pathtree.Map(rs.valueTree(),
+		func(value any) metricValue {
+			return metricValue{
+				Value:       value,
+				FromHistory: false,
+			}
+		}))
 }
 
-func (rs *RunSummary) marshaledTree() pathtree.Iter[any] {
+func (rs *RunSummary) valueTree() pathtree.Iter[any] {
 	return pathtree.FilterMap(rs.summaries.Iter(),
 		func(summary *metricSummary) (any, bool) {
-			jsonSummary := summary.ToMarshallableValue()
-			return jsonSummary, jsonSummary != nil
+			value := summary.ToMarshallableValue()
+			return value, value != nil
 		})
 }
 
@@ -123,12 +104,12 @@ func (rs *RunSummary) marshaledTree() pathtree.Iter[any] {
 //
 // All values are JSON-marshallable types.
 func (rs *RunSummary) ToNestedMaps() map[string]any {
-	return pathtree.ToNestedMaps(rs.marshaledTree())
+	return pathtree.ToNestedMaps(rs.valueTree())
 }
 
 // IsEmpty returns whether no metric has a summary.
 func (rs *RunSummary) IsEmpty() bool {
-	return pathtree.IsEmpty(rs.marshaledTree())
+	return pathtree.IsEmpty(rs.valueTree())
 }
 
 // Serializes the object to send to the backend.

@@ -17,6 +17,7 @@ import (
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/stream"
 	"github.com/wandb/wandb/core/internal/sweeps/scheduler"
+	"github.com/wandb/wandb/core/internal/systemmetrics"
 	"github.com/wandb/wandb/core/internal/wbapi"
 
 	"google.golang.org/protobuf/proto"
@@ -408,7 +409,8 @@ func (nc *Connection) handleInformInit(
 	msg *spb.ServerInformInitRequest,
 ) {
 	s := settings.From(msg.GetSettings())
-	if err := s.ValidateHistoryValueEncoding(); err != nil {
+	filter, err := systemmetrics.NewFilter(s.GetStatsKeep(), s.GetStatsDrop())
+	if err := errors.Join(s.ValidateHistoryValueEncoding(), err); err != nil {
 		nc.Respond(&spb.ServerResponse{
 			RequestId: requestID,
 			ServerResponseType: &spb.ServerResponse_ErrorResponse{
@@ -427,6 +429,7 @@ func (nc *Connection) handleInformInit(
 		stream.DebugCorePath(nc.loggerPath),
 		nc.logLevel,
 		s,
+		filter,
 	)
 
 	if err := nc.streamMux.AddStream(streamId, strm); err != nil {

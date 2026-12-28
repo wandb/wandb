@@ -32,6 +32,7 @@ def _project_dict(*, entity: str, project: str) -> dict[str, Any]:
 def _collection_dict(*, entity: str, project: str, collection: str) -> dict[str, Any]:
     return {
         "__typename": "ArtifactSequence",
+        "id": "collection-id",
         "name": collection,
         "project": _project_dict(entity=entity, project=project),
     }

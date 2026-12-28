@@ -50,7 +50,7 @@ message RunMoment {
 //
 // Some fields such as `run_id` only make sense at the run level.
 //
-// Next ID: 218
+// Next ID: 220
 message Settings {
   reserved 3, 6, 8, 9, 12, 19, 36, 43, 44, 45, 50, 51, 54, 70, 91, 94, 100, 124, 136, 137, 173, 176, 180, 189, 190, 211;
 
@@ -398,6 +398,13 @@ message Settings {
   // Whether to store the typed form of each system metrics sample in the
   // transaction log, next to the legacy items.
   google.protobuf.BoolValue x_stats_typed = 214;
+
+  // System metric selectors to record. Absent selects everything ("*"),
+  // while an explicitly empty list selects nothing.
+  ListStringValue x_stats_keep = 218;
+
+  // System metric selectors to remove after applying x_stats_keep.
+  ListStringValue x_stats_drop = 219;
 
   // Label to assign to system metrics and console logs collected for the run
   // to group by on the frontend. Can be used to distinguish data from different

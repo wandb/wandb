@@ -92,6 +92,9 @@ type SystemMonitor struct {
 	// x_stats_typed is on.
 	writer *spb.WriterInfo
 
+	// The run's selection, applied before rendering or storing a sample.
+	filter systemmetrics.Filter
+
 	// sequence numbers the writer's samples, counting the ones symon dropped.
 	// It lives here because pausing and resuming the monitor starts a new
 	// subscription for the same writer.
@@ -117,6 +120,9 @@ type SystemMonitorFactory struct {
 
 	// Unique identifier of the writer to the run.
 	WriterID sharedmode.ClientID
+
+	// The validated selection of system metrics for this writer.
+	Filter systemmetrics.Filter
 }
 
 // New initializes and returns a new SystemMonitor instance.
@@ -135,6 +141,7 @@ func (f *SystemMonitorFactory) New(extraWork runwork.ExtraWork) *SystemMonitor {
 		samplingInterval: defaultSamplingInterval,
 		graphqlClient:    f.GraphqlClient,
 		writerID:         f.WriterID,
+		filter:           f.Filter,
 	}
 
 	if sm.settings.IsDisableStats() || sm.settings.IsDisableMachineInfo() {
@@ -465,9 +472,24 @@ func (sm *SystemMonitor) lockedUpdateSubscription() {
 //
 // It may block until ctx is done.
 func (sm *SystemMonitor) publish(ctx context.Context, response *spb.SubscribeResponse) {
-	stats := systemmetrics.StatsRecord(response.GetSample())
-	if len(stats.GetItem()) == 0 {
-		return // nothing to do
+	sample := response.GetSample()
+	if !sm.filter.Apply(sample) {
+		// A filtered-out delivery still advances the writer's sampling window.
+		if sm.writer != nil && sample != nil {
+			sm.sequence.Add(uint64(sample.GetDroppedSamples()) + 1)
+		}
+		return
+	}
+	stats := systemmetrics.StatsRecord(sample)
+	if stats == nil {
+		if sm.filter == nil || sm.writer == nil {
+			return
+		}
+		// A selected reading such as process.cpu_limit has no legacy key.
+		stats = &spb.StatsRecord{
+			StatsType: spb.StatsRecord_SYSTEM,
+			Timestamp: sample.GetTimestamp(),
+		}
 	}
 
 	// Push metrics to the in-memory buffer when enabled.
@@ -482,7 +504,7 @@ func (sm *SystemMonitor) publish(ctx context.Context, response *spb.SubscribeRes
 		}
 	}
 
-	if sample := response.GetSample(); sm.writer != nil && sample != nil {
+	if sm.writer != nil {
 		sample.Writer = sm.writer
 		sample.Sequence = sm.sequence.Add(uint64(sample.GetDroppedSamples()) + 1)
 		stats.Sample = sample

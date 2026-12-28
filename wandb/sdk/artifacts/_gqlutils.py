@@ -204,6 +204,18 @@ def omit_artifact_fields(service_api: ServiceApi) -> set[str]:
     return omit_fields
 
 
+def membership_gql_options(service_api: ServiceApi) -> tuple[set[str], set[str] | None]:
+    """Defer unbounded membership aliases on servers that support pagination."""
+    omit_fields = omit_artifact_fields(service_api)
+    if service_api.feature_enabled(
+        ServerFeature.ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION
+    ):
+        omit_fields.add("aliases")
+        # The variable only guards the nested artifact's aliases.
+        return omit_fields, {"includeAliases"}
+    return omit_fields, None
+
+
 def link_artifact_gql_options(
     service_api: ServiceApi, gql_vars: dict[str, Any]
 ) -> tuple[set[str], set[str]]:

@@ -123,6 +123,8 @@ type FileStreamUpload struct {
 	// "wandb-events.jsonl", the server rejects the request with a bad request
 	// (400) error.
 	SystemMetrics *SystemMetricsChunk `protobuf:"bytes,8,opt,name=system_metrics,json=systemMetrics,proto3" json:"system_metrics,omitempty"`
+	// Each string is one JSON-encoded run event, in recording order.
+	RunEvents     []string `protobuf:"bytes,9,rep,name=run_events,json=runEvents,proto3" json:"run_events,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -209,6 +211,13 @@ func (x *FileStreamUpload) GetSummaryDelta() bool {
 func (x *FileStreamUpload) GetSystemMetrics() *SystemMetricsChunk {
 	if x != nil {
 		return x.SystemMetrics
+	}
+	return nil
+}
+
+func (x *FileStreamUpload) GetRunEvents() []string {
+	if x != nil {
+		return x.RunEvents
 	}
 	return nil
 }
@@ -631,7 +640,7 @@ var File_core_internal_filestream_proto_wandb_filestream_v1_proto protoreflect.F
 
 const file_core_internal_filestream_proto_wandb_filestream_v1_proto_rawDesc = "" +
 	"\n" +
-	"8core/internal/filestream/proto/wandb_filestream_v1.proto\x12\x13wandb.filestream.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a&wandb/proto/wandb_system_metrics.proto\"\xca\x03\n" +
+	"8core/internal/filestream/proto/wandb_filestream_v1.proto\x12\x13wandb.filestream.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a&wandb/proto/wandb_system_metrics.proto\"\xe9\x03\n" +
 	"\x10FileStreamUpload\x12:\n" +
 	"\x05files\x18\x01 \x03(\v2$.wandb.filestream.v1.FileStreamChunkR\x05files\x12@\n" +
 	"\ahistory\x18\x02 \x01(\v2&.wandb.filestream.v1.MetricsBatchChunkR\ahistory\x12\x1a\n" +
@@ -642,7 +651,9 @@ const file_core_internal_filestream_proto_wandb_filestream_v1_proto_rawDesc = ""
 	"\bcomplete\x18\x05 \x01(\bH\x01R\bcomplete\x88\x01\x01\x12 \n" +
 	"\texit_code\x18\x06 \x01(\x05H\x02R\bexitCode\x88\x01\x01\x12(\n" +
 	"\rsummary_delta\x18\a \x01(\bH\x03R\fsummaryDelta\x88\x01\x01\x12N\n" +
-	"\x0esystem_metrics\x18\b \x01(\v2'.wandb.filestream.v1.SystemMetricsChunkR\rsystemMetricsB\r\n" +
+	"\x0esystem_metrics\x18\b \x01(\v2'.wandb.filestream.v1.SystemMetricsChunkR\rsystemMetrics\x12\x1d\n" +
+	"\n" +
+	"run_events\x18\t \x03(\tR\trunEventsB\r\n" +
 	"\v_preemptingB\v\n" +
 	"\t_completeB\f\n" +
 	"\n" +

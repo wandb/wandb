@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/wandb/wandb/core/internal/analytics"
 	"github.com/wandb/wandb/core/internal/analyticstest"
+	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/apitest"
 	"github.com/wandb/wandb/core/internal/clients"
 	"github.com/wandb/wandb/core/internal/featurechecker"
@@ -38,6 +40,7 @@ import (
 	"github.com/wandb/wandb/core/internal/runhistory"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/sparselist"
+	"github.com/wandb/wandb/core/internal/wboperation"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -767,6 +770,36 @@ func TestDowngradeSplitResend(t *testing.T) {
 	}
 }
 
+func TestDowngradeTailCountsRunEvents(t *testing.T) {
+	const budget = 400
+	fs, _, _, _ := newDowngradeTestStream(t, rejectProto(http.StatusUnsupportedMediaType), budget)
+
+	request := typedHistoryUpdate()
+	for i := range 3 {
+		request.TypedHistory.Append(historyRow(t, int64(i), strings.Repeat("m", 64), "x"))
+	}
+	state := FileStreamState{MaxRequestSizeBytes: budget, MaxFileLineSize: budget}
+	data, more := popTypedHistoryForTest(&state, request)
+	require.False(t, more)
+	event := `{"id":"e1","name":"` + strings.Repeat("e", 200) + `"}`
+	data.RunEvents = []string{event}
+
+	var emitted []*FileStreamRequestJSON
+	require.NoError(t, fs.forEachDowngradedJSONL(data, func(r *FileStreamRequestJSON) error {
+		emitted = append(emitted, r)
+		return nil
+	}))
+
+	require.Len(t, emitted, 2)
+	assert.Empty(t, emitted[0].RunEvents)
+	last := emitted[len(emitted)-1]
+	assert.Equal(t, []string{event}, last.RunEvents)
+	assert.NotContains(t, last.Files, HistoryFileName)
+	body, err := json.Marshal(last)
+	require.NoError(t, err)
+	assert.LessOrEqual(t, len(body), budget)
+}
+
 func TestDowngradeSecondFailureStopsStream(t *testing.T) {
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Content-Type") == protoContentType {
@@ -787,4 +820,163 @@ func TestDowngradeSecondFailureStopsStream(t *testing.T) {
 	require.Len(t, reqs, 2)
 	assert.Equal(t, protoContentType, reqs[0].Header.Get("Content-Type"))
 	assert.Equal(t, "application/json", reqs[1].Header.Get("Content-Type"))
+}
+
+func TestPrepareRequest_RunEvents(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+		skipLog bool
+		warning string
+	}{
+		{"unsupported with log", false, false, "Run events will not be uploaded to this W&B server; they remain in the run's transaction log (local run files)."},
+		{"unsupported without log", false, true, "Run events will not be uploaded to this W&B server."},
+		{"supported with log", true, false, ""},
+		{"supported without log", true, true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			printer := observability.NewPrinter(10)
+			fs := &fileStream{
+				beforeRunEndCtx: t.Context(),
+				baseURL:         &url.URL{Scheme: "https", Host: "example.com"},
+				settings: settings.From(
+					&spb.Settings{
+						XFileStreamNoGzip:   wrapperspb.Bool(true),
+						XSkipTransactionLog: wrapperspb.Bool(tc.skipLog),
+					},
+				),
+				logger:           observabilitytest.NewTestLogger(t),
+				printer:          printer,
+				runEventsEnabled: tc.enabled,
+			}
+			prepare := func(
+				metrics *filestreamv1.SystemMetricsChunk,
+			) (body []byte, contentType, encoding string) {
+				t.Helper()
+				complete, preempting, exitCode := true, true, int32(42)
+				data := &FileStreamRequestJSON{
+					RunEvents: []string{`{"event_id":"first"}`},
+					Files: map[string]OffsetAndContent{
+						HistoryFileName: {Offset: 5, Content: []string{`{"loss":1}`}},
+					},
+					Uploaded:      []string{"model.pt"},
+					Preempting:    &preempting,
+					SummaryDelta:  true,
+					Complete:      &complete,
+					ExitCode:      &exitCode,
+					SystemMetrics: metrics,
+				}
+				var report filestreamstats.RequestReport
+				req, err := fs.prepareRequest(t.Context(), data, &report)
+				require.NoError(t, err)
+				raw, err := req.BodyBytes()
+				require.NoError(t, err)
+				return raw, req.Header.Get("Content-Type"), report.WireEncoding
+			}
+
+			jsonBody, jsonType, jsonEncoding := prepare(nil)
+			t.Run("JSON", func(t *testing.T) {
+				assert.Equal(t, "application/json", jsonType)
+				assert.Equal(t, filestreamstats.WireEncodingJSONL, jsonEncoding)
+				var body map[string]json.RawMessage
+				require.NoError(t, json.Unmarshal(jsonBody, &body))
+				if tc.enabled {
+					assert.JSONEq(t, `["{\"event_id\":\"first\"}"]`, string(body["run_events"]))
+				} else {
+					assert.NotContains(t, body, "run_events")
+				}
+				delete(body, "run_events")
+				rest, err := json.Marshal(body)
+				require.NoError(t, err)
+				assert.JSONEq(t, `{
+					"files":{"wandb-history.jsonl":{"offset":5,"content":["{\"loss\":1}"]}},
+					"uploaded":["model.pt"],"preempting":true,"summary_delta":true,
+					"complete":true,"exitcode":42
+				}`, string(rest))
+			})
+
+			protoBody, protoType, protoEncoding := prepare(&filestreamv1.SystemMetricsChunk{
+				Records: []*spb.SystemMetricsSample{{Sequence: 1}},
+			})
+			t.Run("protobuf", func(t *testing.T) {
+				assert.Equal(t, protoContentType, protoType)
+				assert.Equal(t, filestreamstats.WireEncodingProtoV1, protoEncoding)
+				var upload filestreamv1.FileStreamUpload
+				require.NoError(t, proto.Unmarshal(protoBody, &upload))
+				require.Len(t, upload.GetSystemMetrics().GetRecords(), 1)
+				if tc.enabled {
+					assert.Equal(t, []string{`{"event_id":"first"}`}, upload.GetRunEvents())
+				} else {
+					assert.Empty(t, upload.GetRunEvents())
+				}
+			})
+
+			warnings := printer.Read()
+			if tc.enabled {
+				assert.Empty(t, warnings)
+			} else {
+				require.Len(t, warnings, 1)
+				assert.Equal(t, observability.Warning, warnings[0].Severity)
+				assert.Equal(t, tc.warning, warnings[0].Content)
+			}
+		})
+	}
+}
+
+func TestSend_RunEventsOmittedOnFeatureLookupFailure(t *testing.T) {
+	requests := make(chan []byte, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		requests <- body
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer server.Close()
+	baseURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	client := gqlmock.NewMockClient()
+	client.StubMatchWithError(gqlmock.WithOpName("ServerFeaturesQuery"), errors.New("down"))
+	logger := observabilitytest.NewTestLogger(t)
+	fs := &fileStream{
+		beforeRunEndCtx: t.Context(),
+		baseURL:         baseURL,
+		settings:        settings.From(&spb.Settings{XFileStreamNoGzip: wrapperspb.Bool(true)}),
+		logger:          logger,
+		printer:         observability.NewPrinter(10),
+		featureProvider: featurechecker.New(client, logger),
+		apiClient:       api.NewClient(api.ClientOptions{NonRetryTimeout: time.Second}),
+		operations:      wboperation.NewOperations(),
+	}
+	fs.fetchInitialState("entity", "project", nil)
+	data := &FileStreamRequestJSON{
+		RunEvents: []string{`{"event_id":"omitted"}`},
+		Files: map[string]OffsetAndContent{
+			HistoryFileName: {Offset: 5, Content: []string{`{"loss":1}`}},
+		},
+	}
+
+	require.NoError(t, fs.send(data, make(chan map[string]any, 1)))
+
+	var body map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(<-requests, &body))
+	assert.NotContains(t, body, "run_events")
+	assert.JSONEq(
+		t,
+		`{"wandb-history.jsonl":{"offset":5,"content":["{\"loss\":1}"]}}`,
+		string(body["files"]),
+	)
+	assert.Len(t, client.AllRequests(), 1)
+	assert.True(t, client.AllStubsUsed())
+}
+
+func TestPrepareRequest_WithoutEventsDoesNotWarn(t *testing.T) {
+	fs := &fileStream{
+		baseURL:  &url.URL{Scheme: "https", Host: "example.com"},
+		settings: settings.From(&spb.Settings{XFileStreamNoGzip: wrapperspb.Bool(true)}),
+		printer:  observability.NewPrinter(10),
+	}
+	var report filestreamstats.RequestReport
+	_, err := fs.prepareRequest(t.Context(), &FileStreamRequestJSON{}, &report)
+	require.NoError(t, err)
+	assert.Empty(t, fs.printer.Read())
 }

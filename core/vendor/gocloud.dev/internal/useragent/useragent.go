@@ -27,7 +27,7 @@ import (
 
 const (
 	prefix  = "go-cloud"
-	version = "0.50.0"
+	version = "0.51.0"
 )
 
 // ClientOption returns an option.ClientOption that sets a Go CDK User-Agent.

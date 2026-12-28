@@ -750,6 +750,24 @@ def test_reads_system_settings(
     )
 
 
+def test_system_metric_selectors(tmp_path: pathlib.Path):
+    config = tmp_path / "wandb" / "settings"
+    config.parent.mkdir()
+    config.write_text("[default]\nx_stats_drop = host.network\n")
+    settings = Settings(root_dir=str(tmp_path))
+    settings.update_from_system_settings()
+    settings.update_from_env_vars({"WANDB_X_STATS_KEEP": "com.nvidia.*, hw.gpu.*"})
+    proto = settings.to_proto()
+    assert list(proto.x_stats_keep.value) == ["com.nvidia.*", "hw.gpu.*"]
+    assert list(proto.x_stats_drop.value) == ["host.network"]
+
+    # An omitted keep setting means '*'. An explicit empty list must survive the wire.
+    settings.update_from_settings(Settings(x_stats_keep=[]))
+    proto = settings.to_proto()
+    assert proto.HasField("x_stats_keep")
+    assert not proto.x_stats_keep.value
+
+
 def test_invalid_system_settings_not_applied(tmp_path: pathlib.Path):
     root_dir = tmp_path / "system-settings-test-root"
     wandb_dir = root_dir / "wandb"
@@ -778,6 +796,7 @@ def test_invalid_system_settings_not_applied(tmp_path: pathlib.Path):
     (
         ("project", "initial-project", "slashes/not/allowed"),
         ("base_url", "https://initial-url", "invalid-url"),
+        ("x_stats_drop", ("host.network",), "host.netwrok"),
     ),
 )
 def test_reports_invalid_system_settings(

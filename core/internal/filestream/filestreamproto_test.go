@@ -33,7 +33,9 @@ func TestProtobufBody(t *testing.T) {
 		Update: []*spb.SummaryItem{{Key: "loss", ValueJson: "2"}},
 	})
 	require.NoError(t, err)
+	events := []string{`{"event_id":"first"}`, `{"event_id":"second"}`}
 	request := &FileStreamRequest{
+		RunEvents:      events,
 		HistoryLines:   []string{`{"loss":1}`, `{"loss":2}`},
 		ConsoleLines:   console,
 		SummaryUpdates: summary,
@@ -78,6 +80,7 @@ func TestProtobufBody(t *testing.T) {
 	assert.True(t, upload.GetComplete())
 	assert.Equal(t, int32(3), upload.GetExitCode())
 	assert.Len(t, upload.GetSystemMetrics().GetRecords(), 1)
+	assert.Equal(t, events, upload.GetRunEvents())
 }
 
 func TestProtobufBodyWithTypedHistoryAndSystemMetrics(t *testing.T) {
