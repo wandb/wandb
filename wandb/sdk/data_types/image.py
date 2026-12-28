@@ -358,7 +358,7 @@ class Image(BatchableMedia):
         """
         classes: Classes | None = None
         if json_obj.get("classes") is not None:
-            value = source_artifact.get(json_obj["classes"]["path"])
+            value = source_artifact._get_non_model(json_obj["classes"]["path"])
             assert isinstance(value, (type(None), Classes))
             classes = value
 

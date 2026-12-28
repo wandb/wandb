@@ -57,6 +57,12 @@ func TestDefaultRetryPolicy(t *testing.T) {
 			"the resource you requested could not be found. (Error 404: Not Found)",
 		},
 		{
+			"UnsupportedMediaType",
+			http.StatusUnsupportedMediaType,
+			false,
+			"the server responded with an error. (Error 415: Unsupported Media Type)",
+		},
+		{
 			"Other4xxError",
 			http.StatusTeapot,
 			true,

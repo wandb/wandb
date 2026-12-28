@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ntpath
 import os
 import platform
 from functools import wraps
@@ -29,6 +30,8 @@ def validate_relpath(path: StrPath) -> LogicalPath:
         or posix_path.anchor
         or (".." in posix_path.parts)
         or windows_path.anchor
+        # Dropping a leading "./" can expose a drive prefix when joining to root.
+        or ntpath.splitdrive(logical_path)[0]
         or (".." in windows_path.parts)
     ):
         raise ValueError(f"Invalid path: {path!r}")

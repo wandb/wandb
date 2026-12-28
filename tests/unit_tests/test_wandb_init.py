@@ -145,3 +145,23 @@ def test_temp_dir_cleanup_on_exit(tmp_path, monkeypatch):
     assert len(new_items) == 0, (
         f"New items detected in temp directory after run.finish() and wandb.teardown(): {[f['path'] for f in new_items]}."
     )
+
+
+def test_attach_inherits_history_value_encoding(tmp_path, monkeypatch):
+    (tmp_path / "settings").write_text(
+        "[default]\nx_history_value_encoding_json = false\n"
+    )
+    monkeypatch.setenv("WANDB_CONFIG_DIR", str(tmp_path))
+    wandb.teardown()
+    try:
+        with wandb.init(
+            mode="offline",
+            dir=str(tmp_path),
+            settings={"x_history_value_encoding_typed": True},
+        ) as run:
+            attached = wandb._attach(attach_id=run.id)
+            assert attached is not None
+            assert attached.settings.x_history_value_encoding_json is False
+            assert attached.settings.x_history_value_encoding_typed is True
+    finally:
+        wandb.teardown()

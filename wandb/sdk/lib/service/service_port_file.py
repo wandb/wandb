@@ -69,7 +69,7 @@ def poll_for_token(
 
 
 _UNIX_NAME_RE = re.compile(r"unix=(.+)")
-_TCP_PORT_RE = re.compile(r"sock=(\d+)")
+_TCP_PORT_SECRET_RE = re.compile(r"sock=(\d+) secret=(.+)")
 
 
 def _poll_once(file: pathlib.Path) -> service_token.ServiceToken | None:
@@ -97,10 +97,11 @@ def _poll_once(file: pathlib.Path) -> service_token.ServiceToken | None:
                 parent_pid=os.getpid(),
                 path=match.group(1),
             )
-        elif match := _TCP_PORT_RE.fullmatch(line):
+        elif match := _TCP_PORT_SECRET_RE.fullmatch(line):
             return service_token.TCPServiceToken(
                 parent_pid=os.getpid(),
                 port=int(match.group(1)),
+                secret=match.group(2),
             )
 
     raise ServicePollForTokenError(

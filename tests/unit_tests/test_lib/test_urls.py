@@ -36,6 +36,7 @@ def test_validate_url_requires_string():
         "https://forge.coreweave.com/wandb",
         "http://forge.coreweave.com/api/wandb",
         "https://forge.coreweave.com:443/api/wandb",
+        "http://api.forge.coreweave.com",
     ],
 )
 def test_normalize_forge_base_url_rejects_other_forge_urls(url: str):

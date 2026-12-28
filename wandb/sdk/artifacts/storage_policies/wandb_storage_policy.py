@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import logging
-from typing import TYPE_CHECKING, Any
+from collections.abc import Iterator
+from typing import IO, TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from typing_extensions import assert_never
 
 from wandb.proto import wandb_internal_pb2 as pb
+from wandb.sdk.artifacts._generated import ArtifactDigestAlgorithm
 from wandb.sdk.artifacts._models.storage import StoragePolicyConfig
 from wandb.sdk.artifacts.artifact_file_cache import (
     ArtifactFileCache,
+    Opener,
     get_artifact_file_cache,
 )
 from wandb.sdk.artifacts.storage_handlers.multi_handler import MultiHandler
@@ -21,7 +25,14 @@ from wandb.sdk.artifacts.storage_layout import StorageLayout
 from wandb.sdk.artifacts.storage_policies._multipart import KiB, multipart_download
 from wandb.sdk.artifacts.storage_policies.register import WANDB_STORAGE_POLICY
 from wandb.sdk.artifacts.storage_policy import StoragePolicy
-from wandb.sdk.lib.hashutil import b64_to_hex_id
+from wandb.sdk.lib.hashutil import (
+    Hasher,
+    _b64_from_hasher,
+    _file_hasher,
+    _md5,
+    _xxh128,
+    b64_to_hex_id,
+)
 from wandb.sdk.lib.paths import FilePathStr, URIStr
 
 from ._factories import make_http_session, make_storage_handlers
@@ -100,16 +111,17 @@ class WandbStoragePolicy(StoragePolicy):
         """
         from requests import HTTPError
 
-        if dest_path is not None:
-            self._cache._override_cache_path = dest_path
-
         path, hit, cache_open = self._cache.check_digest_obj_path(
             manifest_entry.digest,
             size=manifest_entry.size or 0,
             algorithm=manifest_entry.digest_algorithm(),
+            dest_path=dest_path,
         )
         if hit:
             return path
+
+        # Check downloaded bytes against the manifest before they replace `path`.
+        hasher = _new_hasher(manifest_entry)
 
         if url := manifest_entry._download_url:
             # Use multipart parallel download for large file
@@ -134,7 +146,7 @@ class WandbStoragePolicy(StoragePolicy):
                     executor,
                     self._session,
                     size,
-                    cache_open,
+                    _verified_opener(cache_open, manifest_entry, hasher),
                     initial_url=url,
                     fetch_fn=fetch_fresh_url,
                 )
@@ -169,6 +181,8 @@ class WandbStoragePolicy(StoragePolicy):
         with cache_open(mode="wb") as file:
             for data in response.iter_content(chunk_size=16 * KiB):
                 file.write(data)
+                hasher.update(data)
+            _check_digest(manifest_entry, hasher)
         return path
 
     def store_reference(
@@ -189,11 +203,7 @@ class WandbStoragePolicy(StoragePolicy):
         local: bool = False,
         dest_path: str | None = None,
     ) -> FilePathStr | URIStr:
-        assert manifest_entry.ref is not None
-        used_handler = self._handler._get_handler(manifest_entry.ref)
-        if hasattr(used_handler, "_cache") and (dest_path is not None):
-            used_handler._cache._override_cache_path = dest_path
-        return self._handler.load_path(manifest_entry, local)
+        return self._handler.load_path(manifest_entry, local, dest_path=dest_path)
 
     def _file_url(self, artifact: Artifact, entry: ArtifactManifestEntry) -> str:
         service_api = artifact._get_service_api()
@@ -222,3 +232,36 @@ class WandbStoragePolicy(StoragePolicy):
             return f"{base_url}/artifactsV2/{region}/{quote(entity)}/{quote(project)}/{quote(collection)}/{quote(birth_artifact_id)}/{hexhash}/{entry.path.name}"
 
         assert_never(layout)
+
+
+def _new_hasher(entry: ArtifactManifestEntry) -> Hasher:
+    if entry.digest_algorithm() is ArtifactDigestAlgorithm.MANIFEST_XXH128:
+        return _xxh128()
+    return _md5()
+
+
+def _verified_opener(
+    cache_open: Opener, entry: ArtifactManifestEntry, hasher: Hasher
+) -> Opener:
+    """Wrap `cache_open` to check the finished file against the entry's digest.
+
+    Multipart downloads write parts out of order, so the file is hashed once
+    it is complete.
+    """
+
+    @contextlib.contextmanager
+    def verified_open(mode: str = "wb") -> Iterator[IO]:
+        with cache_open(mode) as f:
+            yield f
+            f.flush()
+            _check_digest(entry, _file_hasher(hasher, f.name))
+
+    return verified_open
+
+
+def _check_digest(entry: ArtifactManifestEntry, hasher: Hasher) -> None:
+    if (digest := _b64_from_hasher(hasher)) != entry.digest:
+        raise ValueError(
+            f"Digest mismatch for downloaded file {entry.path!r}:"
+            f" expected {entry.digest!r} but found {digest!r}"
+        )

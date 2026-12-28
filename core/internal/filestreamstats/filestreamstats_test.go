@@ -2,6 +2,7 @@ package filestreamstats_test
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -65,6 +66,11 @@ func TestRecordRun_TotalEqualsSumOfSegments(t *testing.T) {
 	)
 	require.True(t, ok, "expected a per-run total")
 	assert.InDelta(t, want.Microseconds(), total.HistogramSum, 0.0001)
+	assert.NotContains(t, total.Attributes, "wire_encoding_outcome")
+	run, ok := proxy.FindMetric(filestreamstats.MetricRunCount)
+	require.True(t, ok)
+	assert.NotContains(t, run.Attributes, "wire_encoding_requested")
+	assert.NotContains(t, run.Attributes, "wire_encoding_outcome")
 
 	var summed float64
 	for segment := range durations {
@@ -86,12 +92,14 @@ func TestRecordRequest_ReportsBothBodySizes(t *testing.T) {
 		UncompressedBytes: 8192,
 		CompressedBytes:   1024,
 		Compressed:        true,
+		WireEncoding:      filestreamstats.WireEncodingJSONL,
+		Result:            filestreamstats.RequestResultOK,
 	})
 	require.NoError(t, proxy.Shutdown(context.Background()))
 
 	count, ok := proxy.FindMetricWith(
 		filestreamstats.MetricRequestCount,
-		map[string]string{},
+		map[string]string{"request_result": filestreamstats.RequestResultOK},
 	)
 	require.True(t, ok)
 	assert.Equal(t, int64(1), count.Value)
@@ -111,6 +119,30 @@ func TestRecordRequest_ReportsBothBodySizes(t *testing.T) {
 	assert.InDelta(t, 8192.0, raw.HistogramSum, 1)
 }
 
+func TestRecordRequest_FailureIsCountedWithoutSize(t *testing.T) {
+	stats, proxy := newStats(t)
+
+	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
+		UncompressedBytes: 8192,
+		CompressedBytes:   1024,
+		Compressed:        true,
+		WireEncoding:      filestreamstats.WireEncodingProtoV1,
+		Result:            filestreamstats.RequestResultError,
+	})
+	require.NoError(t, proxy.Shutdown(context.Background()))
+
+	count, ok := proxy.FindMetricWith(
+		filestreamstats.MetricRequestCount,
+		map[string]string{
+			"request_result": filestreamstats.RequestResultError,
+			"wire_encoding":  filestreamstats.WireEncodingProtoV1,
+		},
+	)
+	require.True(t, ok)
+	assert.Equal(t, int64(1), count.Value)
+	assert.Empty(t, proxy.FindMetrics(filestreamstats.MetricRequestSize))
+}
+
 func TestRecordRun_NoDataReportsNothing(t *testing.T) {
 	stats, proxy := newStats(t)
 
@@ -118,6 +150,47 @@ func TestRecordRun_NoDataReportsNothing(t *testing.T) {
 	require.NoError(t, proxy.Shutdown(context.Background()))
 
 	assert.Empty(t, proxy.FindMetrics(filestreamstats.MetricRunCount))
+}
+
+func TestRecordRun_StartedWithoutDataReportsEncoding(t *testing.T) {
+	stats, proxy := newStats(t)
+	stats.SetWireEncodingRequested(filestreamstats.WireEncodingJSONL)
+
+	stats.RecordRun(t.Context())
+	require.NoError(t, proxy.Shutdown(context.Background()))
+
+	run, ok := proxy.FindMetricWith(filestreamstats.MetricRunCount, map[string]string{
+		"wire_encoding":           "jsonl",
+		"wire_encoding_requested": "jsonl",
+		"wire_encoding_outcome":   "jsonl",
+	})
+	require.True(t, ok)
+	assert.Equal(t, int64(1), run.Value)
+	assert.Empty(t, proxy.FindMetrics(filestreamstats.MetricCellCount))
+}
+
+func TestRecordDowngrade_RejectionStatus(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		status     int
+		wantStatus string
+	}{
+		{name: "bad request", status: http.StatusBadRequest, wantStatus: "400"},
+		{name: "too large", status: http.StatusRequestEntityTooLarge, wantStatus: "413"},
+		{name: "unsupported media type", status: http.StatusUnsupportedMediaType, wantStatus: "415"},
+		{name: "unrecognized", status: http.StatusBadGateway, wantStatus: "other"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			stats, proxy := newStats(t)
+			stats.RecordDowngrade(t.Context(), tt.status)
+			require.NoError(t, proxy.Shutdown(context.Background()))
+
+			count, ok := proxy.FindMetric(filestreamstats.MetricDowngradeCount)
+			require.True(t, ok)
+			assert.Equal(t, int64(1), count.Value)
+			assert.Equal(t, tt.wantStatus, count.Attributes["rejection_status"])
+		})
+	}
 }
 
 func TestRecordRun_SegmentTimeOnlyIsReported(t *testing.T) {
@@ -145,10 +218,20 @@ func TestRecordFinish_TagsBytesSentAfterExit(t *testing.T) {
 
 	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
 		CompressedBytes: 512 << 20,
+		WireEncoding:    filestreamstats.WireEncodingJSONL,
+		Result:          filestreamstats.RequestResultOK,
 	})
 	stats.StartFinish()
 	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
 		CompressedBytes: 2 << 20,
+		WireEncoding:    filestreamstats.WireEncodingJSONL,
+		Result:          filestreamstats.RequestResultOK,
+	})
+	// Rejected requests don't count toward the bytes uploaded.
+	stats.RecordRequest(t.Context(), filestreamstats.RequestReport{
+		CompressedBytes: 64 << 20,
+		WireEncoding:    filestreamstats.WireEncodingProtoV1,
+		Result:          filestreamstats.RequestResultError,
 	})
 	stats.RecordFinish(t.Context())
 	require.NoError(t, proxy.Shutdown(context.Background()))
@@ -177,6 +260,8 @@ func TestNilStats_IsNoop(t *testing.T) {
 		stats.StartFinish()
 		stats.RecordFinish(context.Background())
 		stats.SetWireEncoding(filestreamstats.WireEncodingJSONL)
+		stats.SetWireEncodingRequested(filestreamstats.WireEncodingJSONL)
+		stats.RecordDowngrade(context.Background(), http.StatusBadRequest)
 	})
 	assert.Empty(t, stats.WireEncoding())
 }

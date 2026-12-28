@@ -6,6 +6,7 @@ import platform
 import re
 import shutil
 import subprocess
+import tempfile
 import textwrap
 import time
 from collections.abc import Callable
@@ -552,14 +553,16 @@ def proto_python(session: nox.Session) -> None:
 def _ensure_no_diff(
     session: nox.Session,
     after: Callable[[], None],
-    in_directory: str,
+    directories: tuple[str, ...],
 ) -> None:
-    """Fails if the callable modifies the directory."""
-    saved = session.create_tmp()
-    session.run("cp", "-r", in_directory, saved, external=True)
-    after()
-    session.run("diff", "-r", in_directory, saved, external=True)
-    session.run("rm", "-rf", saved, external=True)
+    """Snapshot every output before running a generator that may update them all."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for directory in directories:
+            shutil.copytree(directory, pathlib.Path(tmp) / directory)
+        after()
+        for directory in directories:
+            saved = pathlib.Path(tmp) / directory
+            session.run("diff", "-r", directory, str(saved), external=True)
 
 
 @nox.session(python=False, name="proto-check-python", tags=["proto-check"])
@@ -574,22 +577,18 @@ def proto_check_python(session: nox.Session, pb: int) -> None:
             f"wandb/proto/v{pb}",
             external=True,
         ),
-        in_directory=f"wandb/proto/v{pb}/.",
+        directories=(f"wandb/proto/v{pb}",),
     )
 
 
 @nox.session(name="proto-check-go", tags=["proto-check"])
 def proto_check_go(session: nox.Session) -> None:
     """Regenerates Go protobuf files and ensures nothing changed."""
-    for directory in (
-        "core/pkg/service_go_proto/.",
-        "core/internal/filestream/proto/.",
-    ):
-        _ensure_no_diff(
-            session,
-            after=lambda: _generate_proto_go(session),
-            in_directory=directory,
-        )
+    _ensure_no_diff(
+        session,
+        after=lambda: _generate_proto_go(session),
+        directories=("core/pkg/service_go_proto", "core/internal/filestream/proto"),
+    )
 
 
 def python_coverage_env(session: nox.Session) -> dict[str, str]:

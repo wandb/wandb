@@ -143,16 +143,26 @@ func TestRepeatedResultEndsSessionWithFatalDone(t *testing.T) {
 			Return(generationTask()),
 	)
 	machine := newTestStateMachine(t, resolver)
-	first := machine.NextTask(context.Background(), nil)
-	machine.NextTask(context.Background(), resultForSeq(first.TaskSeq))
+	first := machine.NextTask(t.Context(), nil)
+	result := resultForSeq(first.TaskSeq)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
 
-	// Reporting the same result twice would double-apply it.
-	response := machine.NextTask(context.Background(), resultForSeq(first.TaskSeq))
+	// An abandoned delivery leaves the result available for a retry.
+	require.Nil(t, machine.NextTask(cancelled, result))
+	require.NotNil(t, machine.NextTask(t.Context(), result).GetGeneration())
 
-	done := response.GetDone()
-	require.NotNil(t, done)
+	// An abandoned duplicate is harmless. A live duplicate would apply
+	// the result twice, so it ends the session.
+	require.Nil(t, machine.NextTask(cancelled, result))
+	fatal := machine.NextTask(t.Context(), result)
+	require.NotNil(t, fatal.GetDone())
 	assert.Equal(t,
-		spb.SweepSchedulerServerDoneTask_REASON_FATAL_ERROR, done.Reason)
+		spb.SweepSchedulerServerDoneTask_REASON_FATAL_ERROR, fatal.GetDone().Reason)
+
+	// Even a cancelled poll receives the cached terminal response.
+	assert.Same(t, fatal, machine.NextTask(cancelled, result))
+	assert.Same(t, fatal, machine.NextTask(t.Context(), result))
 }
 
 func TestFatalDoneIsCachedForLaterPolls(t *testing.T) {

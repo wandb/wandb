@@ -184,3 +184,28 @@ func TestSymon_ProcessFilterAndFocus(t *testing.T) {
 	_, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	require.Equal(t, leet.FocusSystemChart, sym.TestFocusState().Type)
 }
+
+func TestSymon_RunsPane(t *testing.T) {
+	logger := observability.NewNoOpLogger()
+	cfg := leet.NewConfigManager(filepath.Join(t.TempDir(), "config.json"), logger)
+	m := leet.NewSymon(leet.SymonParams{Config: cfg, Logger: logger})
+	defer m.Cleanup()
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 160, Height: 45})
+	_, _ = m.Update(leet.SymonSampleMsg{
+		StatsMsg: leet.StatsMsg{Timestamp: 100, Metrics: map[string]float64{"memory_percent": 50}},
+		Runs: []leet.SymonRun{{
+			Path:    "/tmp/proj/wandb/run-20260928_150000-abc123/run-abc123.wandb",
+			TreePID: 10, CPUPercent: 355, RSS: 3 << 30,
+		}},
+	})
+
+	view := stripANSI(m.View().Content)
+	require.Contains(t, view, "run-20260928_150000-abc123")
+	require.Regexp(t, `CPU\s+355%`, view)
+	require.Contains(t, view, "3GiB")
+	_, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	require.Contains(t, stripANSI(m.View().Content), "run-abc123.wandb")
+
+	_, _ = m.Update(tea.KeyPressMsg{Code: '1', Text: "1"})
+	require.NotContains(t, stripANSI(m.View().Content), "abc123")
+}

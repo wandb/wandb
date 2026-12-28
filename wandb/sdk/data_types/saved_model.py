@@ -313,19 +313,19 @@ class _PicklingSavedModel(_SavedModel[SavedModelObjType]):
     @classmethod
     def from_json(cls, json_obj: dict, source_artifact: Artifact) -> Self:
         backup_path = [p for p in sys.path]
-        if (
-            "dep_py_files_path" in json_obj
-            and json_obj["dep_py_files_path"] is not None
-        ):
-            dl_path = _load_dir_from_artifact(
-                source_artifact, json_obj["dep_py_files_path"]
-            )
-            assert dl_path is not None
-            sys.path.append(dl_path)
-        inst = super().from_json(json_obj, source_artifact)  # type: ignore
-        sys.path = backup_path
-
-        return inst  # type: ignore
+        try:
+            if (
+                "dep_py_files_path" in json_obj
+                and json_obj["dep_py_files_path"] is not None
+            ):
+                dl_path = _load_dir_from_artifact(
+                    source_artifact, json_obj["dep_py_files_path"]
+                )
+                assert dl_path is not None
+                sys.path.append(dl_path)
+            return super().from_json(json_obj, source_artifact)  # type: ignore
+        finally:
+            sys.path = backup_path
 
     def to_json(self, run_or_artifact: wandb.Run | Artifact) -> dict:
         json_obj = super().to_json(run_or_artifact)

@@ -97,8 +97,7 @@ message OpenMetricsFilter {
 }
 
 message SubscribeResponse {
-  // System metrics that are not in `sample` yet, as a legacy StatsRecord.
-  Record record = 1;
+  reserved 1;
 
   // System metrics.
   SystemMetricsSample sample = 3;
@@ -113,6 +112,8 @@ message ProcessStats {
   // CPU use since the previous sample in percent of one core.
   double cpu_percent = 3;
   uint64 rss_bytes = 4;
+  // Parent process ID, or zero when unavailable.
+  int32 parent_pid = 5;
 }
 
 message GetMetadataRequest {

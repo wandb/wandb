@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +22,14 @@ const (
 	// summaryConsoleLines is how many of the last console lines
 	// PrintSummary shows.
 	summaryConsoleLines = 20
+
+	// summaryQueryConsoleLines is how many of the last console lines
+	// QuerySummary returns.
+	summaryQueryConsoleLines = 50
+
+	// summaryMaxKeys is how many keys QuerySummary reports unless the
+	// query selects keys.
+	summaryMaxKeys = 100
 
 	// summaryKeyWidth caps the key column width in PrintSummary's text
 	// output, so one long key does not push every value off screen.
@@ -51,6 +62,37 @@ func PrintSummary(runFile, wandbDir string, w io.Writer, asJSON bool) error {
 	return digest.writeText(w)
 }
 
+// SummaryQuery selects what QuerySummary reports about a run.
+type SummaryQuery struct {
+	Keys []string `json:"keys"`
+}
+
+// QuerySummary writes an overview of a run as one JSON object with the
+// schema leet.summary/1: what PrintSummary writes as JSON, the keys the
+// run logged to its history with how often, the last value and the last
+// step of each, and the last console lines in the shape of QueryConsole.
+// q.Keys, keys or globs, select the summary values and history keys;
+// without them a run with more than summaryMaxKeys keys reports the first
+// summaryMaxKeys, sets truncated and warns. The object has no paging:
+// next_cursor is always null and has_more false.
+//
+// The run is runFile when given, else the run in wandbDir that run names,
+// else the newest run in wandbDir, as resolveQueryRun decides.
+func QuerySummary(wandbDir, runFile, run string, q SummaryQuery, w io.Writer) error {
+	path, err := resolveQueryRun(wandbDir, runFile, run)
+	if err != nil {
+		return err
+	}
+	if path, err = filepath.Abs(path); err != nil {
+		return err
+	}
+	digest, err := readRunDigest(path)
+	if err != nil {
+		return err
+	}
+	return digest.writeQueryJSON(w, q.Keys)
+}
+
 // runDigest is what PrintSummary reports about a run.
 type runDigest struct {
 	path      string
@@ -62,6 +104,22 @@ type runDigest struct {
 	exit     *spb.RunExitRecord
 
 	// lastStep is the highest history step, or -1 without history.
+	lastStep int64
+
+	// historyKeys holds every key logged to the history by name.
+	historyKeys map[string]*historyKey
+
+	// warnings notes the corrupt data the read skipped.
+	warnings []string
+}
+
+// historyKey is what the history of a run holds for one key.
+type historyKey struct {
+	// count is how many history records held the key.
+	count int
+	// last is the key's item in the last of them.
+	last *spb.HistoryItem
+	// lastStep is the step of the last record that held the key.
 	lastStep int64
 }
 
@@ -78,11 +136,12 @@ func readRunDigest(path string) (*runDigest, error) {
 	defer reader.Close()
 
 	d := &runDigest{
-		path:      path,
-		lastWrite: stat.ModTime(),
-		overview:  NewRunOverview(),
-		console:   NewRunConsoleLogs(),
-		lastStep:  -1,
+		path:        path,
+		lastWrite:   stat.ModTime(),
+		overview:    NewRunOverview(),
+		console:     NewRunConsoleLogs(),
+		lastStep:    -1,
+		historyKeys: make(map[string]*historyKey),
 	}
 	for {
 		record, err := readRecord(reader)
@@ -90,6 +149,7 @@ func readRunDigest(path string) (*runDigest, error) {
 		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 			return d, nil
 		case errors.Is(err, errCorruptSkipped):
+			d.warnings = append(d.warnings, err.Error())
 			continue
 		case err != nil:
 			return nil, err
@@ -108,12 +168,30 @@ func (d *runDigest) apply(record *spb.Record) {
 	case *spb.Record_Summary:
 		d.overview.ProcessSummaryMsg([]*spb.SummaryRecord{rec.Summary})
 	case *spb.Record_History:
-		if step, ok := historyStep(rec.History); ok {
-			d.lastStep = max(d.lastStep, step)
+		step, ok := historyStep(rec.History)
+		if !ok {
+			return
 		}
-	case *spb.Record_OutputRaw:
-		msg := parseOutputRaw(d.path, rec.OutputRaw).(ConsoleLogMsg)
-		d.console.ProcessRaw(msg.Text, msg.IsStderr, msg.Time)
+		d.lastStep = max(d.lastStep, step)
+		media := historyMediaKeys(rec.History)
+		for _, item := range rec.History.GetItem() {
+			if _, _, ok := historyMediaField(item, media); ok {
+				continue
+			}
+			key := historyItemKey(item)
+			if key == "" {
+				continue
+			}
+			hk := d.historyKeys[key]
+			if hk == nil {
+				hk = &historyKey{}
+				d.historyKeys[key] = hk
+			}
+			hk.count++
+			hk.last, hk.lastStep = item, step
+		}
+	case *spb.Record_OutputRaw, *spb.Record_OutputLogger:
+		d.console.Process(consoleLogMsg(d.path, record))
 	case *spb.Record_Exit:
 		d.exit = rec.Exit
 	}
@@ -124,29 +202,54 @@ func (d *runDigest) apply(record *spb.Record) {
 // Without an exit record, a run is presumed crashed once its file has not
 // changed for RunCrashTimeout, as in the TUI.
 func (d *runDigest) state() (string, string) {
-	age := time.Since(d.lastWrite).Round(time.Second)
-	var detail string
-	switch {
-	case d.exit != nil:
-		d.overview.SetRunState(runStateForExitCode(d.exit.GetExitCode()))
-		detail = fmt.Sprintf("exit code %d", d.exit.GetExitCode())
-	case d.run.ID == "":
-		d.overview.SetRunState(RunStateUnknown)
-		detail = "no run record yet"
-	case age > RunCrashTimeout:
-		d.overview.SetRunState(RunStateCrashed)
-		detail = fmt.Sprintf("no exit record, last write %v ago", age)
-	default:
-		d.overview.SetRunState(RunStateRunning)
-		detail = fmt.Sprintf("last write %v ago", age)
-	}
-	return strings.ToLower(d.overview.StateString()), detail
+	state, detail := runStateDetail(d.exit, d.run.ID != "", d.lastWrite)
+	d.overview.SetRunState(state)
+	return strings.ToLower(state.String()), detail
 }
 
-// consoleTail returns the last console lines and the total line count.
-func (d *runDigest) consoleTail() ([]ConsoleLogLine, int) {
+// runStateDetail returns the state of a run read from its file, as
+// runState decides, and a short explanation of it.
+func runStateDetail(
+	exit *spb.RunExitRecord,
+	haveRun bool,
+	lastWrite time.Time,
+) (RunState, string) {
+	state := runState(exit, haveRun, lastWrite)
+	age := time.Since(lastWrite).Round(time.Second)
+	var detail string
+	switch {
+	case exit != nil:
+		detail = fmt.Sprintf("exit code %d", exit.GetExitCode())
+	case state == RunStateUnknown:
+		detail = "no run record yet"
+	case state == RunStateCrashed:
+		detail = fmt.Sprintf("no exit record, last write %v ago", age)
+	default:
+		detail = fmt.Sprintf("last write %v ago", age)
+	}
+	return state, detail
+}
+
+// runState returns the state of a run read from its file: from its exit
+// record, else unknown without a run record, else crashed once the file
+// has gone RunCrashTimeout without a write, else running.
+func runState(exit *spb.RunExitRecord, haveRun bool, lastWrite time.Time) RunState {
+	switch {
+	case exit != nil:
+		return runStateForExitCode(exit.GetExitCode())
+	case !haveRun:
+		return RunStateUnknown
+	case time.Since(lastWrite) > RunCrashTimeout:
+		return RunStateCrashed
+	default:
+		return RunStateRunning
+	}
+}
+
+// consoleTail returns the last n console lines and the total line count.
+func (d *runDigest) consoleTail(n int) ([]ConsoleLogLine, int) {
 	lines := d.console.lines
-	return lines[max(len(lines)-summaryConsoleLines, 0):], len(lines)
+	return lines[max(len(lines)-n, 0):], len(lines)
 }
 
 func (d *runDigest) writeText(w io.Writer) error {
@@ -177,7 +280,7 @@ func (d *runDigest) writeText(w io.Writer) error {
 	writeTextSection(&b, "summary", d.overview.runSummary.ToNestedMaps())
 	writeTextSection(&b, "config", d.overview.runConfig.CloneTree())
 
-	tail, total := d.consoleTail()
+	tail, total := d.consoleTail(summaryConsoleLines)
 	if total > 0 {
 		fmt.Fprintf(&b, "\nconsole (last %d of %d lines)\n", len(tail), total)
 	}
@@ -220,14 +323,9 @@ func writeTextSection(b *strings.Builder, title string, tree map[string]any) {
 }
 
 func (d *runDigest) writeJSON(w io.Writer) error {
-	state, _ := d.state()
+	out, _ := d.jsonFields()
 
-	summary := d.overview.runSummary.ToNestedMaps()
-	delete(summary, "_wandb")
-	config := d.overview.runConfig.CloneTree()
-	delete(config, "_wandb")
-
-	tail, total := d.consoleTail()
+	tail, total := d.consoleTail(summaryConsoleLines)
 	console := make([]map[string]any, 0, len(tail))
 	for _, line := range tail {
 		stream := "stdout"
@@ -240,24 +338,142 @@ func (d *runDigest) writeJSON(w io.Writer) error {
 			"line":   line.Content,
 		})
 	}
+	out["console"] = console
+	out["console_lines"] = total
+
+	return encodeJSON(w, out, "  ")
+}
+
+// writeQueryJSON writes the leet.summary/1 object of QuerySummary, with
+// the summary values and history keys that keys select, or all of them
+// when keys is empty, and a warning for each pattern that selects nothing.
+func (d *runDigest) writeQueryJSON(w io.Writer, keys []string) error {
+	out, detail := d.jsonFields()
+
+	matched := make([]bool, len(keys))
+	selected := func(key string) bool {
+		hit := len(keys) == 0
+		for i, p := range keys {
+			if matchKey(p, key) {
+				matched[i], hit = true, true
+			}
+		}
+		return hit
+	}
+	summary := out["summary"].(map[string]any)
+	warnings := []string{}
+	if len(keys) == 0 {
+		names := slices.Collect(maps.Keys(summary))
+		names = slices.AppendSeq(names, maps.Keys(d.historyKeys))
+		slices.Sort(names)
+		if names = slices.Compact(names); len(names) > summaryMaxKeys {
+			shown := names[:summaryMaxKeys]
+			selected = func(key string) bool {
+				_, ok := slices.BinarySearch(shown, key)
+				return ok
+			}
+			warnings = append(warnings, fmt.Sprintf(
+				"showing %d of %d keys: select others with keys such as train/*, or all with *",
+				summaryMaxKeys, len(names)))
+		}
+	}
+	truncated := len(warnings) > 0
+	out["summary"] = selectTree(summary, "", selected)
+	historyKeys, err := d.historyKeysJSON(selected)
+	if err != nil {
+		return err
+	}
+	for i, pattern := range keys {
+		if !matched[i] {
+			warnings = append(warnings, fmt.Sprintf("no key matches %q", pattern))
+		}
+	}
+
+	tail, total := d.consoleTail(summaryQueryConsoleLines)
+	console := make([]any, 0, len(tail))
+	for i, line := range tail {
+		console = append(console, consoleLineJSON(total-len(tail)+i, line))
+	}
+
+	out["schema"] = "leet.summary/1"
+	out["source"] = querySource(d.path, d.run.Entity, d.run.Project, d.run.ID)
+	out["state_detail"] = detail
+	out["history_keys"] = historyKeys
+	out["console"] = console
+	out["console_lines"] = total
+	out["warnings"] = append(warnings, d.warnings...)
+	out["truncated"] = truncated
+	out["has_more"] = false
+	out["next_cursor"] = nil
+
+	return encodeJSON(w, out, "")
+}
+
+// historyKeysJSON returns the count, last value and last step of every
+// history key that selected accepts.
+func (d *runDigest) historyKeysJSON(selected func(string) bool) (map[string]any, error) {
+	out := make(map[string]any, len(d.historyKeys))
+	for key, hk := range d.historyKeys {
+		if !selected(key) {
+			continue
+		}
+		last, err := historyItemValue(hk.last)
+		if err != nil {
+			return nil, fmt.Errorf("history key %q: %w", key, err)
+		}
+		out[key] = map[string]any{
+			"count":     hk.count,
+			"last":      last,
+			"last_step": hk.lastStep,
+		}
+	}
+	return out, nil
+}
+
+// selectTree returns the entries of tree, a nested map whose dotted paths
+// start with prefix, that selected keeps: a value whose path it selects,
+// or a map holding one.
+func selectTree(tree map[string]any, prefix string, selected func(string) bool) map[string]any {
+	out := make(map[string]any, len(tree))
+	for key, v := range tree {
+		path := prefix + key
+		if selected(path) {
+			out[key] = v
+		} else if sub, ok := v.(map[string]any); ok {
+			if sub = selectTree(sub, path+".", selected); len(sub) > 0 {
+				out[key] = sub
+			}
+		}
+	}
+	return out
+}
+
+// jsonFields returns the run's identity, state, summary and config as
+// writeJSON reports them, without the console, and the explanation of
+// the run's state.
+func (d *runDigest) jsonFields() (map[string]any, string) {
+	state, detail := d.state()
+
+	summary := d.overview.runSummary.ToNestedMaps()
+	delete(summary, "_wandb")
+	config := d.overview.runConfig.CloneTree()
+	delete(config, "_wandb")
 
 	out := map[string]any{
-		"file":          d.path,
-		"run_id":        d.run.ID,
-		"name":          d.run.DisplayName,
-		"entity":        d.run.Entity,
-		"project":       d.run.Project,
-		"notes":         d.run.Notes,
-		"tags":          append([]string{}, d.run.Tags...),
-		"state":         state,
-		"last_write":    d.lastWrite.UTC(),
-		"summary":       summary,
-		"config":        config,
-		"console":       console,
-		"console_lines": total,
-		"start_time":    nil,
-		"exit_code":     nil,
-		"step":          nil,
+		"file":       d.path,
+		"run_id":     d.run.ID,
+		"name":       d.run.DisplayName,
+		"entity":     d.run.Entity,
+		"project":    d.run.Project,
+		"notes":      d.run.Notes,
+		"tags":       append([]string{}, d.run.Tags...),
+		"state":      state,
+		"last_write": d.lastWrite.UTC(),
+		"summary":    summary,
+		"config":     config,
+		"start_time": nil,
+		"exit_code":  nil,
+		"step":       nil,
 	}
 	if !d.run.StartTime.IsZero() {
 		out["start_time"] = d.run.StartTime.UTC()
@@ -268,8 +484,7 @@ func (d *runDigest) writeJSON(w io.Writer) error {
 	if d.lastStep >= 0 {
 		out["step"] = d.lastStep
 	}
-
-	return encodeJSON(w, out, "  ")
+	return out, detail
 }
 
 // compactValue replaces each W&B data type such as a histogram or an image,

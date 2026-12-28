@@ -327,7 +327,7 @@ def test_create_build_context_stages_adjacent_dockerfile(mock_git_project):
     app.mkdir()
     (app / "entrypoint.py").write_text("import wandb")
     (mock_git_project.project_dir / "Dockerfile").write_text("FROM shared")
-    (app / "Dockerfile.wandb").symlink_to("../Dockerfile")
+    (app / "Dockerfile.wandb").symlink_to(pathlib.Path("..", "Dockerfile"))
 
     path, image_tag = BuildContextManager(mock_git_project).create_build_context(
         "docker"

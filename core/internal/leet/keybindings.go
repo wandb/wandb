@@ -520,17 +520,22 @@ func SymonKeyBindings() []BindingCategory[Symon] {
 					Handler:     (*Symon).handleToggleSidebar,
 				},
 				{
+					Keys:        []string{"1"},
+					Description: "Toggle the live runs pane",
+					Handler:     (*Symon).handleToggleRunsPane,
+				},
+				{
 					Keys:        []string{"t"},
 					Description: "Sort the processes by CPU or by memory",
 					Handler:     (*Symon).handleToggleProcessSort,
 				},
 				{
 					Keys:        []string{"drag border"},
-					Description: "Resize the sidebar with the mouse",
+					Description: "Resize the sidebar or runs pane with the mouse",
 				},
 				{
 					Keys:        []string{"0"},
-					Description: "Reset the sidebar width to the default",
+					Description: "Reset the pane sizes to their defaults",
 					Handler:     (*Symon).handleResetLayout,
 				},
 				{
@@ -550,7 +555,7 @@ func SymonKeyBindings() []BindingCategory[Symon] {
 			Bindings: []KeyBinding[Symon]{
 				{
 					Keys:        []string{"tab", "shift+tab"},
-					Description: "Cycle focus: processes ↔ charts",
+					Description: "Cycle focus: processes ↔ charts ↔ runs",
 					Handler:     (*Symon).handleTab,
 				},
 				{
@@ -558,17 +563,17 @@ func SymonKeyBindings() []BindingCategory[Symon] {
 						NavKeysFor(NavIntentUp), NavKeysFor(NavIntentDown),
 						NavKeysFor(NavIntentLeft), NavKeysFor(NavIntentRight),
 					),
-					Description: "Move the chart focus, or the process cursor when the list has focus",
+					Description: "Move the chart focus, or the cursor of the focused list",
 					Handler:     (*Symon).handleGridNav,
 				},
 				{
 					Keys:        NavKeysFor(NavIntentPageUp),
-					Description: "Previous page of charts or processes",
+					Description: "Previous page of charts, processes or runs",
 					Handler:     (*Symon).handlePrevPage,
 				},
 				{
 					Keys:        NavKeysFor(NavIntentPageDown),
-					Description: "Next page of charts or processes",
+					Description: "Next page of charts, processes or runs",
 					Handler:     (*Symon).handleNextPage,
 				},
 				{

@@ -93,28 +93,6 @@ def restricted_viewer_role_enabled(api: Api, org: str) -> bool:
 
 
 @fixture
-def models_viewer_registry_write_supported(api: Api) -> bool:
-    """Whether a Models-Viewer registry member can perform registry writes.
-
-    Server v0.75.0 stopped gating registry writes on a full Models seat. No
-    ServerFeature was added in that exact release, so we use
-    TOTAL_COUNT_IN_FILE_CONNECTION as a stand-in for "server v0.75.0 or newer".
-    It is unrelated to file counts and first appears in v0.76.0, so the check is
-    slightly conservative:
-
-    - Present means v0.76.0 or newer, so registry writes work and the test runs.
-    - Absent means older than v0.76.0, so the test skips.
-
-    The backend change is in PR #34565.
-
-    Remove this guard once the min-server test image is v0.75.0 or newer, where
-    registry writes always work. Between v0.75.0 and v0.76.0 the proxy skips even
-    though the behavior exists, so do not rely on it there.
-    """
-    return server_supports(api._service_api, pb.TOTAL_COUNT_IN_FILE_CONNECTION)
-
-
-@fixture
 def registry(
     org: str,
     make_registry,
@@ -123,34 +101,24 @@ def registry(
     return make_registry(name="model", visibility="organization", organization=org)
 
 
-def _remove_from_team(api: Api, team: str, username: str) -> None:
-    team_obj = api.team(team)
-    team_obj.load(force=True)
-    matches = (m for m in team_obj.members if m.username == username)
-    if member := next(matches, None):
-        member.delete()
-
-
 @fixture
 def add_org_user_with_registry_access(
     request: FixtureRequest,
     backend_fixture_factory: BackendFixtureFactory,
     api: Api,
 ) -> Callable[..., tuple[str, User]]:
-    """Create an org user with registry membership and optional source-team access.
+    """Create an org user with registry membership.
 
-    Uses the public API for steps that the fixture service does not support
-    (registry project_members, team invites). Registers per-test finalizers to
-    remove those rows before session teardown deletes the user.
+    Uses the public API for registry project_members, which the fixture service
+    does not support. Registers a per-test finalizer to remove that row before
+    session teardown deletes the user.
     """
 
     def _add(
         *,
         org: str,
-        org_role: Literal["admin", "member", "viewer"],
+        org_role: Literal["admin", "member"],
         registry: Registry,
-        team: str,
-        invite_to_source_team: bool,
         registry_role: Literal[
             "admin", "member", "viewer", "restricted_viewer"
         ] = "member",
@@ -161,12 +129,6 @@ def add_org_user_with_registry_access(
 
         registry.add_members(user).update_member(user, role=registry_role)
         request.addfinalizer(lambda: registry.remove_members(user))
-
-        if invite_to_source_team:
-            assert api.team(team).invite(username)
-            request.addfinalizer(
-                lambda: _remove_from_team(api, team, username),
-            )
 
         return username, user
 

@@ -1,5 +1,6 @@
 import hashlib
 import json
+import platform
 import re
 from unittest.mock import MagicMock
 
@@ -401,6 +402,10 @@ def test_get_docker_user_returns_validated_user_id():
     assert userid == 1234
 
 
+@pytest.mark.skipif(
+    platform.system() == "Windows",
+    reason="os.geteuid is not available on Windows",
+)
 def test_get_docker_user_falls_back_to_agent_uid_for_none(monkeypatch):
     launch_project = MagicMock()
     launch_project.docker_image = None

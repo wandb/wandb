@@ -6,6 +6,9 @@ import (
 	"slices"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
 	"github.com/wandb/wandb/core/internal/nullify"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/runsummary"
@@ -36,10 +39,17 @@ type FileStreamState struct {
 	// to properly resume such a run we must update the last line.
 	SummaryLineNum int
 
-	// RunSummary is the run's full summary.
+	// RunSummary is the run summary for the next request.
 	//
-	// It may be nil if the run has no summary.
+	// With IncrementalSummaries, this is the changes to the run's summary
+	// that have not been sent. Otherwise, it is the run's full summary.
+	//
+	// It may be nil.
 	RunSummary *runsummary.RunSummary
+
+	// IncrementalSummaries is whether summaries in requests contain only
+	// the values that changed, leaving out latest history values.
+	IncrementalSummaries bool
 
 	// UnsentSummary is the serialized RunSummary if it did not fit in
 	// a previous request.
@@ -58,10 +68,13 @@ type FileStreamState struct {
 	ConsoleLineOffset int
 }
 
-// IsAtSizeLimit returns true if the next JSON chunk of the request could
+// IsAtSizeLimit returns true if the next chunk of the request could
 // contain more than around maxBytes of data.
 func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
-	approxSize := 0
+	approxSize := request.TypedHistory.SizeBytes()
+	if approxSize >= s.MaxRequestSizeBytes {
+		return true
+	}
 
 	for _, line := range request.HistoryLines {
 		approxSize += len(line)
@@ -70,8 +83,8 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 		}
 	}
 
-	for _, line := range request.EventsLines {
-		approxSize += len(line)
+	for i := range request.Events {
+		approxSize += request.Events[i].size()
 		if approxSize >= s.MaxRequestSizeBytes {
 			return true
 		}
@@ -80,7 +93,8 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 	// Use the last summary size to approximate the next.
 	// It is too expensive to serialize the summary every time and too complex
 	// to track its size incrementally.
-	if !request.SummaryUpdates.IsEmpty() || s.UnsentSummary != "" {
+	switch {
+	case !request.SummaryUpdates.IsEmpty(), s.UnsentSummary != "":
 		approxSize += s.LastRunSummarySize
 		if approxSize >= s.MaxRequestSizeBytes {
 			return true
@@ -94,10 +108,24 @@ func (s *FileStreamState) IsAtSizeLimit(request *FileStreamRequest) bool {
 		}
 	}
 
+	return s.runEventsReachSizeLimit(request, approxSize)
+}
+
+func (s *FileStreamState) runEventsReachSizeLimit(
+	request *FileStreamRequest,
+	approxSize int,
+) bool {
+	for _, event := range request.RunEvents {
+		approxSize += len(event)
+		if approxSize >= s.MaxRequestSizeBytes {
+			return true
+		}
+	}
+
 	return false
 }
 
-// Pop extracts a chunk of data from the request, limiting its JSON
+// Pop extracts a chunk of data from the request, limiting its wire
 // representation to approximately the maximum size.
 //
 // The second return value is true if there remains unsent data in the request.
@@ -109,8 +137,14 @@ func (s *FileStreamState) Pop(
 	builder := &requestJSONBuilder{}
 	builder.MaxSizeBytes = s.MaxRequestSizeBytes
 
-	s.popHistory(builder, request)
+	if request.TypedHistory.HasMore() {
+		s.popTypedHistory(builder, request)
+	} else {
+		s.popHistory(builder, request)
+	}
 	s.popEvents(builder, request)
+	s.popRunEvents(builder, request)
+
 	s.popSummary(builder, request, logger, printer)
 	s.popConsoleLines(builder, request)
 
@@ -123,6 +157,22 @@ func (s *FileStreamState) Pop(
 	}
 
 	return builder.Build(), builder.HasMore
+}
+
+func (s *FileStreamState) popTypedHistory(
+	builder *requestJSONBuilder,
+	request *FileStreamRequest,
+) {
+	history := request.TypedHistory
+	rows, sizeBytes := history.Pop(s.MaxRequestSizeBytes)
+	builder.TypedHistory = &TypedHistoryChunk{
+		Offset: int64(s.HistoryLineNum),
+		Rows:   rows,
+	}
+	// History goes first, so an oversized singleton still makes progress.
+	builder.ApproxSizeBytes = sizeBytes
+	builder.HasMore = history.HasMore() || len(request.HistoryLines) > 0
+	s.HistoryLineNum += len(rows)
 }
 
 func (s *FileStreamState) popHistory(
@@ -158,28 +208,55 @@ func (s *FileStreamState) popEvents(
 	builder *requestJSONBuilder,
 	request *FileStreamRequest,
 ) {
-	poppedLines := false
-	defer func() {
-		if poppedLines {
-			// Free unused memory.
-			request.EventsLines = slices.Clone(request.EventsLines)
-		}
-	}()
+	if len(request.Events) == 0 {
+		return
+	}
 
+	// Each upload can carry one representation and one run start time.
+	first := request.Events[0]
+	typed := first.sample != nil
 	builder.EventsChunk.Offset = s.EventsLineNum
-
-	for len(request.EventsLines) > 0 {
-		line := request.EventsLines[0]
-
-		if !builder.TryAddSize(len(line)) {
+	for len(request.Events) > 0 {
+		event := request.Events[0]
+		if (event.sample != nil) != typed ||
+			(typed && !event.startTime.Equal(first.startTime)) ||
+			!builder.TryAddSize(event.size()) {
 			builder.HasMore = true
 			return
 		}
 
-		poppedLines = true
-		builder.EventsChunk.Content = append(builder.EventsChunk.Content, line)
-		request.EventsLines = request.EventsLines[1:]
+		if typed {
+			if builder.SystemMetrics == nil {
+				builder.SystemMetrics = &filestreamv1.SystemMetricsChunk{
+					Offset:       int64(s.EventsLineNum),
+					RunStartedAt: timestamppb.New(first.startTime),
+				}
+			}
+			builder.SystemMetrics.Records = append(builder.SystemMetrics.Records, event.sample)
+		} else {
+			builder.EventsChunk.Content = append(builder.EventsChunk.Content, event.Line)
+		}
+		request.Events[0] = Event{}
+		request.Events = request.Events[1:]
 		s.EventsLineNum++
+	}
+}
+
+func (s *FileStreamState) popRunEvents(
+	builder *requestJSONBuilder,
+	request *FileStreamRequest,
+) {
+	poppedEvents := 0
+	for _, event := range request.RunEvents {
+		if !builder.TryAddSize(len(event)) {
+			builder.HasMore = true
+			break
+		}
+		builder.RunEvents = append(builder.RunEvents, event)
+		poppedEvents++
+	}
+	if poppedEvents > 0 {
+		request.RunEvents = slices.Clone(request.RunEvents[poppedEvents:])
 	}
 }
 
@@ -190,25 +267,8 @@ func (s *FileStreamState) popSummary(
 	printer *observability.Printer,
 ) {
 	if !request.SummaryUpdates.IsEmpty() {
-		if s.RunSummary == nil {
-			s.RunSummary = runsummary.New()
-		}
-
-		request.SummaryUpdates.Apply(s.RunSummary)
+		s.applySummaryUpdates(request.SummaryUpdates, logger)
 		request.SummaryUpdates = nil
-
-		summaryJSON, err := s.RunSummary.Serialize()
-		if err != nil {
-			// On error, we don't modify UnsentSummary so that we still upload
-			// a previous successfully-serialized value.
-			logger.CaptureError(
-				"filestream",
-				fmt.Errorf("filestream: failed to serialize summary: %v", err),
-			)
-		} else {
-			s.UnsentSummary = string(summaryJSON)
-			s.LastRunSummarySize = len(summaryJSON)
-		}
 	}
 
 	if s.UnsentSummary == "" {
@@ -233,6 +293,10 @@ func (s *FileStreamState) popSummary(
 		// Clear the unsent value; we will not attempt to send it unless
 		// it is modified, in which case it'll be serialized again.
 		s.UnsentSummary = ""
+		if s.IncrementalSummaries {
+			// Drop these changes so that they don't hold back later ones.
+			s.RunSummary = nil
+		}
 		return
 	}
 
@@ -243,7 +307,47 @@ func (s *FileStreamState) popSummary(
 
 	builder.SummaryChunk.Offset = s.SummaryLineNum
 	builder.SummaryChunk.Content = []string{s.UnsentSummary}
+	builder.SummaryDelta = s.IncrementalSummaries
 	s.UnsentSummary = ""
+	if s.IncrementalSummaries {
+		s.RunSummary = nil
+	}
+}
+
+// applySummaryUpdates updates RunSummary and serializes it into UnsentSummary.
+func (s *FileStreamState) applySummaryUpdates(
+	updates *runsummary.Updates,
+	logger *observability.CoreLogger,
+) {
+	if s.RunSummary == nil {
+		s.RunSummary = runsummary.New()
+	}
+
+	if s.IncrementalSummaries {
+		updates.ApplyWithoutHistory(s.RunSummary)
+	} else {
+		updates.Apply(s.RunSummary)
+	}
+
+	if s.IncrementalSummaries && s.RunSummary.IsEmpty() {
+		// Nothing is left to send.
+		s.RunSummary = nil
+		s.UnsentSummary = ""
+		return
+	}
+
+	summaryJSON, err := s.RunSummary.Serialize()
+	if err != nil {
+		// On error, we don't modify UnsentSummary so that we still upload
+		// a previous successfully-serialized value.
+		logger.CaptureError(
+			"filestream",
+			fmt.Errorf("filestream: failed to serialize summary: %v", err),
+		)
+	} else {
+		s.UnsentSummary = string(summaryJSON)
+		s.LastRunSummarySize = len(summaryJSON)
+	}
 }
 
 func (s *FileStreamState) popConsoleLines(
@@ -294,12 +398,16 @@ type requestJSONBuilder struct {
 	HasMore                       bool
 
 	HistoryChunk      OffsetAndContent
+	TypedHistory      *TypedHistoryChunk
 	EventsChunk       OffsetAndContent
 	SummaryChunk      OffsetAndContent
 	ConsoleLinesChunk OffsetAndContent
+	SystemMetrics     *filestreamv1.SystemMetricsChunk
 
-	Uploaded   []string
-	Preempting bool
+	RunEvents    []string
+	Uploaded     []string
+	Preempting   bool
+	SummaryDelta bool
 
 	Complete bool
 	ExitCode int32 // only sent if Complete
@@ -320,32 +428,36 @@ func (b *requestJSONBuilder) TryAddSize(n int) bool {
 
 // Build returns the JSON value to upload.
 func (x *requestJSONBuilder) Build() *FileStreamRequestJSON {
-	json := &FileStreamRequestJSON{}
-	json.Files = make(map[string]OffsetAndContent)
+	requestJSON := &FileStreamRequestJSON{}
+	requestJSON.TypedHistory = x.TypedHistory
+	requestJSON.Files = make(map[string]OffsetAndContent)
 
 	if len(x.HistoryChunk.Content) > 0 {
-		json.Files[HistoryFileName] = x.HistoryChunk
+		requestJSON.Files[HistoryFileName] = x.HistoryChunk
 	}
 	if len(x.EventsChunk.Content) > 0 {
-		json.Files[EventsFileName] = x.EventsChunk
+		requestJSON.Files[EventsFileName] = x.EventsChunk
 	}
 	if len(x.SummaryChunk.Content) > 0 {
-		json.Files[SummaryFileName] = x.SummaryChunk
+		requestJSON.Files[SummaryFileName] = x.SummaryChunk
 	}
 	if len(x.ConsoleLinesChunk.Content) > 0 {
-		json.Files[OutputFileName] = x.ConsoleLinesChunk
+		requestJSON.Files[OutputFileName] = x.ConsoleLinesChunk
 	}
 
-	json.Uploaded = x.Uploaded
-	json.Preempting = nullify.NilIfZero(x.Preempting)
+	requestJSON.RunEvents = x.RunEvents
+	requestJSON.SystemMetrics = x.SystemMetrics
+	requestJSON.Uploaded = x.Uploaded
+	requestJSON.Preempting = nullify.NilIfZero(x.Preempting)
+	requestJSON.SummaryDelta = x.SummaryDelta
 
 	if x.Complete {
 		complete := x.Complete
-		json.Complete = &complete
+		requestJSON.Complete = &complete
 
 		exitCode := x.ExitCode
-		json.ExitCode = &exitCode
+		requestJSON.ExitCode = &exitCode
 	}
 
-	return json
+	return requestJSON
 }

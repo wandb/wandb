@@ -146,7 +146,7 @@ func parseRunDirTimestamp(name string) time.Time {
 		return time.Time{}
 	}
 
-	t, err := time.Parse("20060102_150405", rest[:15])
+	t, err := time.ParseInLocation("20060102_150405", rest[:15], time.Local)
 	if err != nil {
 		return time.Time{}
 	}

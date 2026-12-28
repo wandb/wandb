@@ -4,7 +4,8 @@ import abc
 import gzip
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from datetime import datetime
 from pathlib import Path
 from secrets import token_hex
 from typing import TYPE_CHECKING, Any
@@ -20,10 +21,6 @@ from wandb.proto import wandb_telemetry_pb2 as tpb
 from wandb.sdk.lib import json_util as json
 from wandb.sdk.lib.filesystem import FilesDict, PolicyName
 from wandb.sdk.mailbox import HandleAbandonedError, MailboxHandle
-from wandb.sdk.wandb_settings import (
-    HISTORY_VALUE_ENCODING_JSON,
-    HISTORY_VALUE_ENCODING_TYPED,
-)
 from wandb.util import (
     WandBJSONEncoderOld,
     get_h5_typename,
@@ -231,8 +228,6 @@ class InterfaceBase(abc.ABC):
             proto_run.tags.extend(run._settings.run_tags)
         if run._start_time is not None:
             proto_run.start_time.FromMicroseconds(int(run._start_time * 1e6))
-        if run._starting_step is not None:
-            proto_run.starting_step = run._starting_step
         if run._settings.git_remote_url is not None:
             proto_run.git.remote_url = run._settings.git_remote_url
         if run._settings.git_commit is not None:
@@ -254,15 +249,11 @@ class InterfaceBase(abc.ABC):
             proto_run.branch_point.run = run_moment.run
             proto_run.branch_point.metric = run_moment.metric
             proto_run.branch_point.value = run_moment.value
-        if run._forked:
-            proto_run.forked = run._forked
         if run._config is not None:
             config_dict = run._config._as_dict()  # type: ignore
             self._make_config(data=config_dict, obj=proto_run.config)
         if run._telemetry_obj:
             proto_run.telemetry.MergeFrom(run._telemetry_obj)
-        if run._start_runtime:
-            proto_run.runtime = run._start_runtime
         return proto_run
 
     def publish_run(self, run: Run) -> None:
@@ -781,9 +772,8 @@ class InterfaceBase(abc.ABC):
         if "_timestamp" not in data:
             data["_timestamp"] = time.time()
 
-        encoding = run._settings.x_history_value_encoding.split(",")
-        json_form = HISTORY_VALUE_ENCODING_JSON in encoding
-        typed_form = HISTORY_VALUE_ENCODING_TYPED in encoding
+        json_form = run._settings.x_history_value_encoding_json
+        typed_form = run._settings.x_history_value_encoding_typed
 
         partial_history = pb.PartialHistoryRequest()
         for k, v in data.items():
@@ -940,6 +930,52 @@ class InterfaceBase(abc.ABC):
 
     @abc.abstractmethod
     def _publish_alert(self, alert: pb.AlertRecord) -> None:
+        raise NotImplementedError
+
+    def publish_event(
+        self,
+        *,
+        event_id: str,
+        logged_at_ns: int,
+        name: str,
+        message: str | None,
+        level: str,
+        attributes: Mapping[str, str | int | float | bool] | None,
+        at: datetime | Mapping[str, int | float] | None,
+    ) -> None:
+        event = pb.EventRecord(
+            event_id=event_id,
+            name=name,
+            message=message,
+            level=pb.EventLevel.Value("EVENT_LEVEL_" + level),
+        )
+        event.logged_at.FromNanoseconds(logged_at_ns)
+        if isinstance(at, datetime):
+            event.time.FromDatetime(
+                at if at.utcoffset() is not None else at.astimezone()
+            )
+        elif at is not None:
+            metric, value = next(iter(at.items()))
+            if metric == "_step":
+                event.step = int(value)
+            else:
+                event.metric.name = metric
+                event.metric.value = value
+        for key, value in (attributes or {}).items():
+            attribute = event.attributes[key]
+            match value:
+                case bool():
+                    attribute.boolean = value
+                case int():
+                    attribute.integer = value
+                case float():
+                    attribute.number = value
+                case str():
+                    attribute.text = value
+        self._publish_event(event)
+
+    @abc.abstractmethod
+    def _publish_event(self, event: pb.EventRecord) -> None:
         raise NotImplementedError
 
     def _make_exit(self, exit_code: int | None) -> pb.RunExitRecord:

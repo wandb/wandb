@@ -2,28 +2,38 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import dataclasses
 import datetime
-import http.server
+import http.client
 import json
 import pathlib
 import platform
 import socket
-import ssl
 import threading
 import time
 import types
-import urllib.error
 import urllib.parse
-import urllib.request
 import webbrowser
 from collections.abc import Callable, Iterator
 
+import fastapi
+import fastapi.responses
 import pytest
+import uvicorn
 from wandb import util
 from wandb.errors import AuthenticationError
 from wandb.sdk.lib import ipython
 from wandb.sdk.lib.wbauth import browser_login
+from wandb.sdk.lib.wbauth.browser_login import browser as browser_mod
+from wandb.sdk.lib.wbauth.browser_login import callback_server
+from wandb.sdk.lib.wbauth.browser_login.login import (
+    _REQUEST_TIMEOUT_SECONDS,
+    CLI_CLIENT_ID,
+    _authorize_url,
+    _exchange_code,
+)
 from wandb.sdk.lib.wbauth.host_url import HostUrl
 
 HOST = HostUrl("https://test-host")
@@ -36,154 +46,192 @@ TOKEN_RESPONSE = {
 }
 
 
-class FakeOAuthServer:
-    """The W&B server's OAuth endpoints, served on a loopback port.
+@dataclasses.dataclass
+class FakeOAuthBackend:
+    """A fake W&B backend for the OAuth endpoints.
 
     Every request is recorded in `received` as its path plus its form fields.
     Each one is answered with `status` and `body`; a `body` of None sends an
-    empty response. Set `stall` to hold every response until the server stops.
+    empty response.
     """
 
-    def __init__(self, host: HostUrl) -> None:
-        self.host = host
-        self.received: list[dict[str, str]] = []
-        self.status = 200
-        self.body: object = TOKEN_RESPONSE
-        self.stall = False
-        self.stopped = threading.Event()
+    host: HostUrl
+    """The backend's address."""
+
+    status: int = 200
+    body: object = dataclasses.field(default_factory=lambda: dict(TOKEN_RESPONSE))
+    received: list[dict[str, str]] = dataclasses.field(default_factory=list)
+
+    def to_fast_api(self) -> fastapi.FastAPI:
+        """Returns an ASGI app implemented by this backend."""
+        app = fastapi.FastAPI()
+        app.post("/oidc/token")(self._respond)
+        app.post("/oidc/revoke")(self._respond)
+        return app
+
+    async def _respond(self, request: fastapi.Request) -> fastapi.Response:
+        form = urllib.parse.parse_qsl((await request.body()).decode())
+        self.received.append({"path": request.url.path, **dict(form)})
+
+        if self.body is None:
+            return fastapi.Response(status_code=self.status)
+        return fastapi.responses.JSONResponse(self.body, status_code=self.status)
 
 
 @contextlib.contextmanager
-def serve_oauth(tls: ssl.SSLContext | None = None) -> Iterator[FakeOAuthServer]:
-    fake: FakeOAuthServer
+def serve_oauth(
+    ssl_certfile: str | None = None,
+    ssl_keyfile: str | None = None,
+) -> Iterator[FakeOAuthBackend]:
+    """Serves a FakeOAuthBackend on a loopback port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port: int = sock.getsockname()[1]
 
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length", 0))
-            form = urllib.parse.parse_qsl(self.rfile.read(length).decode())
-            fake.received.append({"path": self.path, **dict(form)})
-            if fake.stall:
-                fake.stopped.wait()
+        scheme = "https" if ssl_certfile else "http"
+        backend = FakeOAuthBackend(
+            HostUrl(f"{scheme}://127.0.0.1:{port}", app_url="https://test-app")
+        )
+        server = uvicorn.Server(
+            uvicorn.Config(
+                backend.to_fast_api(),
+                log_level="warning",
+                ssl_certfile=ssl_certfile,
+                ssl_keyfile=ssl_keyfile,
+            )
+        )
 
-            body = b"" if fake.body is None else json.dumps(fake.body).encode()
-            self.send_response(fake.status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+        thread = threading.Thread(
+            target=asyncio.run,
+            args=[server.serve([sock])],
+            daemon=True,
+        )
+        thread.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started:
+                assert time.monotonic() < deadline, "The fake backend failed to start."
+                time.sleep(0.01)
 
-        def log_message(self, format: str, *args: object) -> None:
-            pass
-
-    httpd = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-    scheme = "http"
-    if tls is not None:
-        httpd.socket = tls.wrap_socket(httpd.socket, server_side=True)
-        scheme = "https"
-
-    url = f"{scheme}://127.0.0.1:{httpd.server_address[1]}"
-    fake = FakeOAuthServer(HostUrl(url, app_url="https://test-app"))
-
-    thread = threading.Thread(
-        target=httpd.serve_forever,
-        kwargs={"poll_interval": 0.01},
-        daemon=True,
-    )
-    thread.start()
-    try:
-        yield fake
-    finally:
-        fake.stopped.set()
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
+            yield backend
+        finally:
+            server.should_exit = True
+            thread.join(timeout=30)
 
 
 @pytest.fixture
-def oauth_server() -> Iterator[FakeOAuthServer]:
-    with serve_oauth() as server:
-        yield server
+def oauth_server() -> Iterator[FakeOAuthBackend]:
+    with serve_oauth() as backend:
+        yield backend
 
 
 @pytest.fixture
-def tls_context(assets_path: Callable[[str], pathlib.Path]) -> ssl.SSLContext:
+def tls_oauth_server(
+    assets_path: Callable[[str], pathlib.Path],
+) -> Iterator[FakeOAuthBackend]:
     certs = assets_path("ssl_certs")
     [cert] = certs.glob("*.0")
 
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(certfile=str(cert), keyfile=str(certs / "localhost.key"))
-    return context
+    with serve_oauth(
+        ssl_certfile=str(cert),
+        ssl_keyfile=str(certs / "localhost.key"),
+    ) as backend:
+        yield backend
 
 
-def mock_browser_login(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    query: dict[str, str] | None = None,
-    redirect_target: dict[str, str] | None = None,
-    responded: threading.Event | None = None,
-    before_redirect: Callable[[str], None] | None = None,
-) -> dict[str, str]:
-    """Replace the browser with one that approves the login immediately.
+def send_callback(
+    redirect_uri: str,
+    query: dict[str, str],
+) -> http.client.HTTPConnection:
+    """Sends a callback to the loopback server without waiting for its reply."""
+    url = urllib.parse.urlsplit(redirect_uri)
+    connection = http.client.HTTPConnection("127.0.0.1", url.port, timeout=10)
+    connection.request("GET", f"{url.path}?{urllib.parse.urlencode(query)}")
+    return connection
 
-    Instead of opening the consent page, sends the redirect the authorization
-    server would, with `query` (an authorization code by default) and the
-    request's state, to the CLI's loopback server.
 
-    Returns the query the CLI put on the consent page URL. Pass
-    redirect_target to record where the loopback response sends the browser,
-    and before_redirect to act on the redirect URI first.
+class FakeBrowser:
+    """Stands in for the browser, approving the login immediately.
+
+    Instead of opening the consent page, sends the redirects the authorization
+    server would to the CLI's loopback server.
+
+    This needs no thread: login() opens the browser and then handles requests,
+    so `open` sends each request without waiting for its reply, and `replies`
+    reads them once login() returns.
     """
-    captured: dict[str, str] = {}
 
-    def fake_open(url: str) -> bool:
-        parsed = urllib.parse.urlparse(url)
-        params = dict(urllib.parse.parse_qsl(parsed.query))
-        captured.update(params)
-        captured["path"] = parsed.path
+    def __init__(self) -> None:
+        self.consent_url = ""
+        self.consent_query: dict[str, str] = {}
 
-        callback = dict(query or {"code": "auth-code"})
-        callback.setdefault("state", params["state"])
-        redirect = f"{params['redirect_uri']}?{urllib.parse.urlencode(callback)}"
+        # Each redirect has the login's state unless it sets its own.
+        self.callbacks: list[dict[str, str]] = [{"code": "auth-code"}]
 
-        def hit_loopback() -> None:
-            try:
-                if before_redirect is not None:
-                    before_redirect(params["redirect_uri"])
-                if redirect_target is None:
-                    urllib.request.urlopen(redirect).read()
-                else:
-                    _open_without_following(redirect, redirect_target)
-            except (urllib.error.URLError, ConnectionError):
-                pass
-            finally:
-                if responded is not None:
-                    responded.set()
+        self.connections: list[http.client.HTTPConnection] = []
 
-        threading.Thread(target=hit_loopback, daemon=True).start()
+    def open(self, url: str) -> bool:
+        self.consent_url = url
+        self.consent_query = dict(
+            urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query)
+        )
+
+        for callback in self.callbacks:
+            connection = send_callback(
+                self.consent_query["redirect_uri"],
+                {"state": self.consent_query["state"], **callback},
+            )
+            self.connections.append(connection)
+
         return True
 
-    monkeypatch.setattr(browser_login, "_open_browser", fake_open)
-    return captured
+    def replies(self) -> list[tuple[int, str | None]]:
+        """Returns the status and Location of each redirect's reply."""
+        replies: list[tuple[int, str | None]] = []
+        for connection in self.connections:
+            with connection.getresponse() as response:
+                response.read()
+                replies.append((response.status, response.getheader("Location")))
+        return replies
 
 
-def _open_without_following(url: str, redirect_target: dict[str, str]) -> None:
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, req, fp, code, msg, headers, newurl):
-            redirect_target["location"] = newurl
-            return None
+@pytest.fixture
+def browser(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeBrowser]:
+    fake = FakeBrowser()
+    monkeypatch.setattr(browser_mod, "_open_browser", fake.open)
 
-    try:
-        urllib.request.build_opener(NoRedirect).open(url).read()
-    except urllib.error.HTTPError:
-        pass
+    yield fake
+
+    for connection in fake.connections:
+        connection.close()
+
+
+def make_token_set(refresh_token: str = "wb_rt_stored") -> browser_login.TokenSet:
+    return browser_login.TokenSet(
+        access_token="wb_at_stored",
+        refresh_token=refresh_token,
+        expires_at=datetime.datetime(2030, 1, 1, tzinfo=datetime.timezone.utc),
+    )
+
+
+def exchange_code(host: HostUrl, verify: bool | str = True) -> browser_login.TokenSet:
+    return _exchange_code(
+        host,
+        code="auth-code",
+        redirect_uri="http://127.0.0.1/callback",
+        verifier="verifier",
+        verify=verify,
+    )
+
+
+def _unused_exchange(params: dict[str, list[str]]) -> browser_login.TokenSet:
+    raise AssertionError("no login ran")
 
 
 def test_login_exchanges_the_code_for_tokens(
-    monkeypatch: pytest.MonkeyPatch,
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
+    browser: FakeBrowser,
 ):
-    mock_browser_login(monkeypatch)
-
     tokens = browser_login.login(host=oauth_server.host, timeout=10)
 
     assert tokens.access_token == "wb_at_new"
@@ -193,23 +241,16 @@ def test_login_exchanges_the_code_for_tokens(
     assert sent["path"] == "/oidc/token"
     assert sent["grant_type"] == "authorization_code"
     assert sent["code"] == "auth-code"
-    assert sent["client_id"] == browser_login.CLI_CLIENT_ID
+    assert sent["client_id"] == CLI_CLIENT_ID
 
 
 def test_loopback_hands_the_tab_off_to_the_success_page(
-    monkeypatch: pytest.MonkeyPatch,
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
+    browser: FakeBrowser,
 ):
-    redirect_target: dict[str, str] = {}
-    responded = threading.Event()
-    mock_browser_login(
-        monkeypatch, redirect_target=redirect_target, responded=responded
-    )
-
     browser_login.login(host=oauth_server.host, timeout=10)
 
-    assert responded.wait(timeout=10)
-    assert redirect_target["location"] == "https://test-app/cli-login-success"
+    assert browser.replies() == [(302, "https://test-app/cli-login-success")]
 
 
 @pytest.mark.parametrize(
@@ -225,49 +266,31 @@ def test_loopback_hands_the_tab_off_to_the_success_page(
     ],
 )
 def test_loopback_hands_a_failed_login_off_to_the_cancelled_page(
-    monkeypatch: pytest.MonkeyPatch,
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
+    browser: FakeBrowser,
     query: dict[str, str],
     message: str,
 ):
-    redirect_target: dict[str, str] = {}
-    responded = threading.Event()
-    mock_browser_login(
-        monkeypatch,
-        query=query,
-        redirect_target=redirect_target,
-        responded=responded,
-    )
+    browser.callbacks = [query]
 
     with pytest.raises(AuthenticationError, match=message):
         browser_login.login(host=oauth_server.host, timeout=10)
 
-    assert responded.wait(timeout=10)
-    assert redirect_target["location"] == "https://test-app/cli-login-cancelled"
+    assert browser.replies() == [(302, "https://test-app/cli-login-cancelled")]
     assert oauth_server.received == []
 
 
 def test_loopback_hands_a_failed_exchange_off_to_the_cancelled_page(
-    monkeypatch: pytest.MonkeyPatch,
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
+    browser: FakeBrowser,
 ):
-    redirect_target: dict[str, str] = {}
-    responded = threading.Event()
-    mock_browser_login(
-        monkeypatch, redirect_target=redirect_target, responded=responded
-    )
     oauth_server.status = 400
     oauth_server.body = {"error": "invalid_grant", "error_description": "Code expired."}
 
     with pytest.raises(AuthenticationError, match="Code expired."):
         browser_login.login(host=oauth_server.host, timeout=10)
 
-    assert responded.wait(timeout=10)
-    assert redirect_target["location"] == "https://test-app/cli-login-cancelled"
-
-
-def _unused_exchange(params: dict[str, list[str]]) -> browser_login.TokenSet:
-    raise AssertionError("no login ran")
+    assert browser.replies() == [(302, "https://test-app/cli-login-cancelled")]
 
 
 @pytest.mark.parametrize(
@@ -287,25 +310,46 @@ def test_login_pages_are_served_from_the_host_root(
 ):
     host = HostUrl("https://test-host", app_url=app_url)
 
-    authorize_url = browser_login._authorize_url(
+    authorize_url = _authorize_url(
         host, redirect_uri="http://127.0.0.1/callback", state="s", challenge="c"
     )
-    with browser_login._CallbackServer(host, "s", _unused_exchange) as server:
+    with callback_server._CallbackServer(
+        host,
+        "s",
+        _unused_exchange,
+        request_timeout=_REQUEST_TIMEOUT_SECONDS,
+    ) as server:
         assert server.success_url == f"{root}/cli-login-success"
         assert server.cancelled_url == f"{root}/cli-login-cancelled"
     assert authorize_url.startswith(f"{consent}?")
 
 
-def test_login_opens_the_consent_page_with_a_pkce_challenge(
+def test_callback_server_does_not_look_up_its_hostname(
     monkeypatch: pytest.MonkeyPatch,
-    oauth_server: FakeOAuthServer,
 ):
-    captured = mock_browser_login(monkeypatch)
+    def getfqdn(name: str = "") -> str:
+        raise AssertionError("reverse DNS can take over 30 seconds")
 
+    monkeypatch.setattr(socket, "getfqdn", getfqdn)
+
+    with callback_server._CallbackServer(
+        HOST,
+        "s",
+        _unused_exchange,
+        request_timeout=_REQUEST_TIMEOUT_SECONDS,
+    ) as server:
+        assert server.redirect_uri.startswith("http://127.0.0.1:")
+
+
+def test_login_opens_the_consent_page_with_a_pkce_challenge(
+    oauth_server: FakeOAuthBackend,
+    browser: FakeBrowser,
+):
     browser_login.login(host=oauth_server.host, timeout=10)
 
-    assert captured["path"] == "/cli-login"
-    assert urllib.parse.urlparse(captured["redirect_uri"]).hostname == "127.0.0.1"
+    captured = browser.consent_query
+    assert urllib.parse.urlsplit(browser.consent_url).path == "/cli-login"
+    assert urllib.parse.urlsplit(captured["redirect_uri"]).hostname == "127.0.0.1"
     assert captured["response_type"] == "code"
     assert captured["code_challenge_method"] == "S256"
     assert captured["code_challenge"]
@@ -314,79 +358,60 @@ def test_login_opens_the_consent_page_with_a_pkce_challenge(
 
 
 def test_login_ignores_a_callback_with_the_wrong_state(
-    monkeypatch: pytest.MonkeyPatch,
-    oauth_server: FakeOAuthServer,
+    oauth_server: FakeOAuthBackend,
+    browser: FakeBrowser,
 ):
-    def send_stray_callbacks(redirect_uri: str) -> None:
-        for state in ("not-the-state-we-sent", "\u00e9", ""):
-            query = urllib.parse.urlencode({"code": "stray-code", "state": state})
-            with pytest.raises(urllib.error.HTTPError) as error:
-                urllib.request.urlopen(f"{redirect_uri}?{query}")
-            assert error.value.code == 400
-
-    mock_browser_login(monkeypatch, before_redirect=send_stray_callbacks)
+    browser.callbacks = [
+        {"code": "stray-code", "state": "not-the-state-we-sent"},
+        {"code": "stray-code", "state": "\u00e9"},
+        {"code": "stray-code", "state": ""},
+        {"code": "auth-code"},
+    ]
 
     browser_login.login(host=oauth_server.host, timeout=10)
 
+    assert [status for status, _ in browser.replies()] == [400, 400, 400, 302]
     assert [request["code"] for request in oauth_server.received] == ["auth-code"]
 
 
-def test_login_is_not_stalled_by_an_idle_connection(
-    monkeypatch: pytest.MonkeyPatch,
-    oauth_server: FakeOAuthServer,
-):
-    monkeypatch.setattr(browser_login._CallbackHandler, "timeout", 0.1)
-    idle_connections: list[socket.socket] = []
+def test_callback_server_is_not_stalled_by_an_idle_connection():
+    def exchange(params: dict[str, list[str]]) -> browser_login.TokenSet:
+        return make_token_set()
 
-    def connect_and_stay_silent(redirect_uri: str) -> None:
-        port = urllib.parse.urlparse(redirect_uri).port
-        idle_connections.append(socket.create_connection(("127.0.0.1", port)))
+    with callback_server._CallbackServer(
+        HOST, "s", exchange, request_timeout=0.1
+    ) as server:
+        with (
+            socket.create_connection(server.server_address),
+            contextlib.closing(
+                send_callback(
+                    server.redirect_uri,
+                    {"state": "s", "code": "auth-code"},
+                )
+            ),
+        ):
+            tokens = callback_server._wait_for_login(server, timeout=10)
 
-    mock_browser_login(monkeypatch, before_redirect=connect_and_stay_silent)
-
-    try:
-        tokens = browser_login.login(host=oauth_server.host, timeout=10)
-    finally:
-        for connection in idle_connections:
-            connection.close()
-
-    assert tokens.refresh_token == "wb_rt_new"
-
-
-def test_login_timeout_bounds_an_idle_connection(monkeypatch: pytest.MonkeyPatch):
-    idle_connections: list[socket.socket] = []
-
-    def connect_and_stay_silent(url: str) -> bool:
-        query = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
-        port = urllib.parse.urlparse(query["redirect_uri"]).port
-        idle_connections.append(socket.create_connection(("127.0.0.1", port)))
-        return True
-
-    monkeypatch.setattr(browser_login, "_open_browser", connect_and_stay_silent)
-
-    start = time.monotonic()
-    try:
-        with pytest.raises(TimeoutError):
-            browser_login.login(host=HOST, timeout=0.3)
-    finally:
-        for connection in idle_connections:
-            connection.close()
-
-    assert time.monotonic() - start < 2
+    assert tokens == make_token_set()
 
 
-def test_login_timeout_bounds_the_token_exchange(
-    monkeypatch: pytest.MonkeyPatch,
-    oauth_server: FakeOAuthServer,
-):
-    mock_browser_login(monkeypatch)
-    oauth_server.stall = True
+# The idle connection would hold the login past this test's timeout
+# if the login's deadline did not bound it.
+@pytest.mark.timeout(10)
+def test_login_deadline_bounds_an_idle_connection():
+    with callback_server._CallbackServer(
+        HOST, "s", _unused_exchange, request_timeout=600
+    ) as server:
+        with socket.create_connection(server.server_address):
+            with pytest.raises(TimeoutError):
+                callback_server._wait_for_login(server, timeout=0.3)
 
-    start = time.monotonic()
-    with pytest.raises(AuthenticationError, match="Could not reach"):
-        browser_login.login(host=oauth_server.host, timeout=0.3)
 
-    assert time.monotonic() - start < 5
+def test_login_times_out_waiting_for_the_browser(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(browser_mod, "_open_browser", lambda url: True)
+
+    with pytest.raises(TimeoutError):
+        browser_login.login(host=HOST, timeout=0.1)
 
 
 @pytest.mark.parametrize(
@@ -408,57 +433,48 @@ def test_login_timeout_bounds_the_token_exchange(
         ),
     ],
 )
-def test_login_rejects_an_incomplete_token_response(
-    monkeypatch: pytest.MonkeyPatch,
-    oauth_server: FakeOAuthServer,
+def test_exchange_rejects_an_incomplete_token_response(
+    oauth_server: FakeOAuthBackend,
     body: dict[str, object],
 ):
-    mock_browser_login(monkeypatch)
     oauth_server.body = body
 
     with pytest.raises(AuthenticationError, match="incomplete token response"):
-        browser_login.login(host=oauth_server.host, timeout=10)
+        exchange_code(oauth_server.host)
 
 
 @pytest.mark.filterwarnings("ignore::urllib3.exceptions.InsecureRequestWarning")
-def test_login_honors_disabled_tls_verification(
-    monkeypatch: pytest.MonkeyPatch,
-    tls_context: ssl.SSLContext,
-):
-    mock_browser_login(monkeypatch)
-
-    with serve_oauth(tls=tls_context) as server:
-        tokens = browser_login.login(host=server.host, timeout=10, verify=False)
+def test_exchange_honors_disabled_tls_verification(tls_oauth_server: FakeOAuthBackend):
+    tokens = exchange_code(tls_oauth_server.host, verify=False)
 
     assert tokens.refresh_token == "wb_rt_new"
 
 
-def test_login_verifies_tls_by_default(
-    monkeypatch: pytest.MonkeyPatch,
-    tls_context: ssl.SSLContext,
-):
-    mock_browser_login(monkeypatch)
+def test_exchange_verifies_tls_by_default(tls_oauth_server: FakeOAuthBackend):
+    with pytest.raises(AuthenticationError, match="Could not reach"):
+        exchange_code(tls_oauth_server.host)
 
-    with serve_oauth(tls=tls_context) as server:
-        with pytest.raises(AuthenticationError, match="Could not reach"):
-            browser_login.login(host=server.host, timeout=10)
-
-        assert server.received == []
+    assert tls_oauth_server.received == []
 
 
-def test_login_times_out_waiting_for_the_browser(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(browser_login, "_open_browser", lambda url: True)
+def test_revoke_sends_the_refresh_token(oauth_server: FakeOAuthBackend):
+    oauth_server.body = {}
 
-    with pytest.raises(TimeoutError):
-        browser_login.login(host=HOST, timeout=0.1)
+    browser_login.revoke(host=oauth_server.host, refresh_token="wb_rt_stored")
+
+    [sent] = oauth_server.received
+    assert sent["path"] == "/oidc/revoke"
+    assert sent["client_id"] == CLI_CLIENT_ID
+    assert sent["token"] == "wb_rt_stored"
+    assert sent["token_type_hint"] == "refresh_token"
 
 
-def make_token_set(refresh_token: str = "wb_rt_stored") -> browser_login.TokenSet:
-    return browser_login.TokenSet(
-        access_token="wb_at_stored",
-        refresh_token=refresh_token,
-        expires_at=datetime.datetime(2030, 1, 1, tzinfo=datetime.timezone.utc),
-    )
+def test_revoke_reports_a_failure(oauth_server: FakeOAuthBackend):
+    oauth_server.status = 500
+    oauth_server.body = None
+
+    with pytest.raises(AuthenticationError, match="Failed to log out"):
+        browser_login.revoke(host=oauth_server.host, refresh_token="wb_rt_stored")
 
 
 def test_credentials_round_trip(tmp_path: pathlib.Path):
@@ -660,9 +676,9 @@ def browser_available(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     monkeypatch.setattr(ipython, "in_jupyter", lambda: False)
     monkeypatch.setattr(util, "_is_databricks", lambda: False)
-    monkeypatch.setattr(browser_login.webbrowser, "get", lambda: object())
+    monkeypatch.setattr(browser_mod.webbrowser, "get", lambda: object())
     monkeypatch.setattr(
-        browser_login,
+        browser_mod,
         "sys",
         types.SimpleNamespace(
             platform="linux",
@@ -701,32 +717,32 @@ def test_can_open_browser_when_nothing_prevents_it(browser_available: None):
             id="databricks",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys.stdin, "isatty", lambda: False),
+            lambda mp: mp.setattr(browser_mod.sys.stdin, "isatty", lambda: False),
             id="stdin-not-a-tty",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys.stderr, "isatty", lambda: False),
+            lambda mp: mp.setattr(browser_mod.sys.stderr, "isatty", lambda: False),
             id="stderr-not-a-tty",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys, "stdin", None),
+            lambda mp: mp.setattr(browser_mod.sys, "stdin", None),
             id="stdin-is-none",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys, "stderr", None),
+            lambda mp: mp.setattr(browser_mod.sys, "stderr", None),
             id="stderr-is-none",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys.stdin, "isatty", _closed_isatty),
+            lambda mp: mp.setattr(browser_mod.sys.stdin, "isatty", _closed_isatty),
             id="stdin-is-closed",
         ),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.sys.stderr, "isatty", _closed_isatty),
+            lambda mp: mp.setattr(browser_mod.sys.stderr, "isatty", _closed_isatty),
             id="stderr-is-closed",
         ),
         pytest.param(lambda mp: mp.delenv("DISPLAY"), id="no-display"),
         pytest.param(
-            lambda mp: mp.setattr(browser_login.webbrowser, "get", _no_browser),
+            lambda mp: mp.setattr(browser_mod.webbrowser, "get", _no_browser),
             id="no-browser",
         ),
     ],
@@ -739,23 +755,3 @@ def test_can_open_browser_rejects(
     prevent(monkeypatch)
 
     assert browser_login.can_open_browser() is False
-
-
-def test_revoke_sends_the_refresh_token(oauth_server: FakeOAuthServer):
-    oauth_server.body = {}
-
-    browser_login.revoke(host=oauth_server.host, refresh_token="wb_rt_stored")
-
-    [sent] = oauth_server.received
-    assert sent["path"] == "/oidc/revoke"
-    assert sent["client_id"] == browser_login.CLI_CLIENT_ID
-    assert sent["token"] == "wb_rt_stored"
-    assert sent["token_type_hint"] == "refresh_token"
-
-
-def test_revoke_reports_a_failure(oauth_server: FakeOAuthServer):
-    oauth_server.status = 500
-    oauth_server.body = None
-
-    with pytest.raises(AuthenticationError, match="Failed to log out"):
-        browser_login.revoke(host=oauth_server.host, refresh_token="wb_rt_stored")

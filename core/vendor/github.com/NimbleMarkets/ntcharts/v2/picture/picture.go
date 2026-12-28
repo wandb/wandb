@@ -12,7 +12,15 @@
 // decodes fetched bytes but also registers nothing itself; see that package.
 //
 // Use picture/pictureurl for URL-driven fetching on top of this base.
-
+//
+// Render an image in the default glyph mode.
+//
+//	m := picture.New()
+//	m.SetSize(4, 1)
+//	img := image.NewRGBA(image.Rect(0, 0, 4, 2))
+//	img.Set(0, 0, color.White)
+//	m.SetImage(img)
+//	fmt.Println(m.View().Content)
 package picture
 
 import (
@@ -543,7 +551,7 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 		modelID, grid := m.modelID, msg.Grid
 		gridCols, gridRows, gridID := m.cols, m.rows, m.kittyID
 		return tea.Sequence(
-			tea.Raw(msg.APC),
+			tea.Raw(synchronizedKittyUpload(msg.APC)),
 			func() tea.Msg {
 				return applyKittyGridMsg{modelID: modelID, cols: gridCols, rows: gridRows, kittyID: gridID, grid: grid}
 			},

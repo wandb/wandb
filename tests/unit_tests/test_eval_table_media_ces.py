@@ -4,7 +4,7 @@ import hashlib
 import os
 import sys
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import MethodType, ModuleType, SimpleNamespace
 from unittest.mock import ANY, MagicMock, call
 
 import pytest
@@ -181,6 +181,12 @@ def artifact_image_factory(tmp_path, monkeypatch):
                 {"id": class_id, "name": label}
                 for class_id, label in class_labels.items()
             ]
+        )
+        # Look up classes through the real saved-model guard; only `get` is faked.
+        source_artifact.is_draft.return_value = False
+        source_artifact._get_obj_entry.return_value = (None, wandb.Classes)
+        source_artifact._get_non_model = MethodType(
+            wandb.Artifact._get_non_model, source_artifact
         )
         source_artifact.get_entry.side_effect = entries.__getitem__
         source_artifact._local_path_to_name.side_effect = local_paths.get

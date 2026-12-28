@@ -43,37 +43,45 @@ namespace Wandb.Internal
         /// if a response is received within the timeout period; otherwise, <c>null</c>.
         /// </returns>
         /// <exception cref="ArgumentNullException">Thrown when the <paramref name="message"/> is <c>null</c>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the client is not connected.</exception>
+        /// <exception cref="InvalidOperationException">Thrown on connection or server errors.</exception>
         /// <exception cref="TimeoutException">Thrown when the response is not received within the timeout period.</exception>
         public async Task<ServerResponse?> SendAsync(ServerRequest message, int timeoutMilliseconds = 0)
         {
             ArgumentNullException.ThrowIfNull(message);
 
-            // TODO: This must exist in the message, but need to gracefully handle it if it doesn't
-            // + check if it's empty, but we're asked to wait for a response
-            string messageId = message.RecordCommunicate != null
-                ? message.RecordCommunicate.Control.MailboxSlot
-                : string.Empty;
-
-            // TODO: Authenticate message is a ServerRequest, which normally does not
-            // expect a response, but in this case, we do. A random ID stored as
-            // StreamId is used to identify the response.
-            if (string.IsNullOrEmpty(messageId))
+            var packet = Pack(message.ToByteArray());
+            if (timeoutMilliseconds <= 0)
             {
-                messageId = message.Authenticate != null
-                    ? message.Authenticate.Info.StreamId
-                    : string.Empty;
+                await WriteAsync(packet).ConfigureAwait(false);
+                return null;
             }
 
-            var data = message.ToByteArray();
-            var packet = Pack(data);
-
-            var tcs = new TaskCompletionSource<ServerResponse>();
-            if (timeoutMilliseconds > 0)
+            var requestId = message.RequestId;
+            var tcs = new TaskCompletionSource<ServerResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (string.IsNullOrEmpty(requestId) || !_pendingRequests.TryAdd(requestId, tcs))
             {
-                _pendingRequests[messageId] = tcs;
+                throw new InvalidOperationException("A unique request ID is required when waiting for a response.");
             }
 
+            try
+            {
+                await WriteAsync(packet).ConfigureAwait(false);
+                var response = await tcs.Task.WaitAsync(TimeSpan.FromMilliseconds(timeoutMilliseconds))
+                    .ConfigureAwait(false);
+                if (response.ErrorResponse is { } error)
+                {
+                    throw new InvalidOperationException(error.Message);
+                }
+                return response;
+            }
+            finally
+            {
+                _pendingRequests.TryRemove(requestId, out _);
+            }
+        }
+
+        private async Task WriteAsync(byte[] packet)
+        {
             if (_networkStream == null)
             {
                 throw new InvalidOperationException("Not connected.");
@@ -87,37 +95,11 @@ namespace Wandb.Internal
             }
             catch (IOException ex)
             {
-                // TODO: Handle disconnection or write errors?
                 throw new InvalidOperationException("Failed to write to the network stream.", ex);
             }
             finally
             {
                 _writeSemaphore.Release();
-            }
-
-            // Don't wait for a response if timeout is <= 0
-            if (timeoutMilliseconds <= 0)
-            {
-                return null;
-            }
-
-            // Wait for a response
-            CancellationTokenSource? cts = null;
-            cts = new CancellationTokenSource(timeoutMilliseconds);
-            cts.Token.Register(() => tcs.TrySetCanceled(), useSynchronizationContext: false);
-
-            try
-            {
-                return await tcs.Task.ConfigureAwait(false);
-            }
-            catch (TaskCanceledException)
-            {
-                _pendingRequests.TryRemove(messageId, out _);
-                throw new TimeoutException("The request timed out.");
-            }
-            finally
-            {
-                cts?.Dispose();
             }
         }
 
@@ -133,11 +115,16 @@ namespace Wandb.Internal
                 while (!cancellationToken.IsCancellationRequested)
                 {
                     var message = await ReadMessageAsync(cancellationToken).ConfigureAwait(false);
-                    if (message != null)
+                    if (message == null)
                     {
-                        ProcessReceivedMessage(message);
+                        break;
                     }
+                    ProcessReceivedMessage(message);
                 }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Disposing the client stops the receive loop.
             }
             catch (Exception ex)
             {
@@ -208,24 +195,10 @@ namespace Wandb.Internal
         /// <param name="message">The message to process.</param>
         private void ProcessReceivedMessage(ServerResponse message)
         {
-            var messageId = message.RequestId;
-
-            // A special case/hack for login messages
-            if (string.IsNullOrEmpty(messageId))
+            // A response can arrive after the request timed out and was cancelled.
+            if (_pendingRequests.TryGetValue(message.RequestId, out var tcs))
             {
-                messageId = message.AuthenticateResponse != null
-                    ? message.AuthenticateResponse.Info.StreamId
-                    : string.Empty;
-            }
-
-            if (_pendingRequests.TryRemove(messageId, out var tcs))
-            {
-                tcs.SetResult(message);
-            }
-            else
-            {
-                // TODO: Handle unsolicited messages, which should not happen
-                Console.WriteLine("Received unsolicited message.");
+                tcs.TrySetResult(message);
             }
         }
 
@@ -252,11 +225,11 @@ namespace Wandb.Internal
         public async ValueTask DisposeAsync()
         {
             await _cancellationTokenSource.CancelAsync().ConfigureAwait(false);
-            _cancellationTokenSource.Dispose();
             if (_receiveTask != null)
             {
                 await _receiveTask.ConfigureAwait(false);
             }
+            _cancellationTokenSource.Dispose();
             _networkStream?.Close();
             _writeSemaphore.Dispose();
         }

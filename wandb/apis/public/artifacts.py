@@ -1019,6 +1019,7 @@ class Artifacts(SizedRelayPaginator["ArtifactFragment", "Artifact"]):
         self.last_response = _ArtifactConnectionGeneric[
             ArtifactFragment
         ].model_validate(conn)
+        self._collection_id = collection.id
 
     # FIXME: For now, we deliberately override the signatures of:
     # - `_convert()`
@@ -1033,7 +1034,7 @@ class Artifacts(SizedRelayPaginator["ArtifactFragment", "Artifact"]):
         from wandb.sdk.artifacts._validators import FullArtifactPath
         from wandb.sdk.artifacts.artifact import Artifact
 
-        return Artifact._from_attrs(
+        artifact = Artifact._from_attrs(
             path=FullArtifactPath(
                 prefix=self.entity,
                 project=self.project,
@@ -1041,7 +1042,11 @@ class Artifacts(SizedRelayPaginator["ArtifactFragment", "Artifact"]):
             ),
             src_art=edge.node,
             service_api=self._service_api,
+            collection_id=self._collection_id,
         )
+        # The node's version belongs to the source when the edge is a portfolio link.
+        artifact._version = edge.version
+        return artifact
 
     @override
     def convert_objects(self) -> list[Artifact]:

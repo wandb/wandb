@@ -71,7 +71,7 @@ type RunUpdateWork struct {
 // Accept implements WorkImpl.Accept.
 func (w *RunUpdateWork) Accept(
 	_ *runwork.Request,
-	_ func(*spb.Record, *runwork.Request),
+	_ func(*spb.Record, *runwork.Request) bool,
 ) bool {
 	// Measure the `_runtime` metric from the moment that the first RunRecord
 	// is received, before the Handler processes any history records.

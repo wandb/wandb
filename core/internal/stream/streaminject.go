@@ -17,6 +17,7 @@ import (
 	"github.com/wandb/wandb/core/internal/runhandle"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/sharedmode"
+	"github.com/wandb/wandb/core/internal/systemmetrics"
 	"github.com/wandb/wandb/core/internal/tensorboard"
 	"github.com/wandb/wandb/core/internal/watcher"
 	"github.com/wandb/wandb/core/internal/wboperation"
@@ -29,6 +30,7 @@ func InjectStream(
 	debugCorePath DebugCorePath,
 	logLevel slog.Level,
 	settings *settings.Settings,
+	filter systemmetrics.Filter,
 ) *Stream {
 	wire.Build(streamProviders)
 	return &Stream{}

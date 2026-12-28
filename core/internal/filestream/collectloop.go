@@ -41,8 +41,13 @@ func (cl CollectLoop) Start(
 		for request := range requests {
 			buffer.Merge(request)
 
-			cl.waitForRateLimit(state, buffer, requests)
-			hasMore = cl.transmit(state, buffer, requests, output)
+			for {
+				cl.waitForRateLimit(state, buffer, requests)
+				hasMore = cl.transmit(state, buffer, requests, output)
+				if !hasMore {
+					break
+				}
+			}
 		}
 
 		for hasMore {

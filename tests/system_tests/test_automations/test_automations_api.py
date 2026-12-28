@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import wandb
 from pytest import FixtureRequest, fixture, mark, raises, skip
+from wandb._filters import FilterableField, FilterExpr
 from wandb.apis.public import ArtifactCollection, Project, Registry
 from wandb.automations import (
     ActionType,
@@ -581,6 +582,7 @@ class TestUpdateAutomation:
         make_automation: Callable[[InputEvent, InputAction], Automation],
         action: InputAction,
         artifact_collection: ArtifactCollection,
+        collection_filter: FilterExpr,
     ) -> Automation:
         """A canonical automation to update.
 
@@ -588,10 +590,7 @@ class TestUpdateAutomation:
         fix them here rather than fan out over every combination. Event- and
         scope-varying behaviors are covered by the parametrized tests below.
         """
-        old_event = OnLinkArtifact(
-            scope=artifact_collection,
-            filter=ArtifactEvent.alias.matches_regex("^my-artifact.*"),
-        )
+        old_event = OnLinkArtifact(scope=artifact_collection, filter=collection_filter)
         return make_automation(old_event, action)
 
     def test_update_name(
@@ -798,12 +797,18 @@ class TestUpdateAutomation:
         old_automation: Automation,
         event_type: EventType,
         artifact_collection: ArtifactCollection,
+        collection_name_field: FilterableField,
     ):
         """Updating an automation with a new event must preserve its filter."""
         event_cls = self.MUTATION_EVENT_CLASSES[event_type]
+        field = (
+            ArtifactEvent.alias
+            if event_type == EventType.ADD_ARTIFACT_ALIAS
+            else collection_name_field
+        )
         new_event = event_cls(
             scope=artifact_collection,
-            filter=ArtifactEvent.alias == "prod",
+            filter=field == "prod",
         )
         expected_filter = new_event.filter
 
@@ -853,6 +858,7 @@ class TestUpdateAutomation:
         action: InputAction,
         event_type: EventType,
         project: Project,
+        collection_filter: FilterExpr,
     ):
         """Updating an automation with a new run event must preserve its filter."""
         if not event_enabled(module_api._service_api, event_type):
@@ -860,9 +866,7 @@ class TestUpdateAutomation:
 
         # Run events only work with a project scope, and an update keeps the
         # automation's existing scope, so it must start out on a project.
-        old_event = OnLinkArtifact(
-            scope=project, filter=ArtifactEvent.alias.matches_regex("^my-artifact.*")
-        )
+        old_event = OnLinkArtifact(scope=project, filter=collection_filter)
         old_automation = make_automation(old_event, action)
 
         factory = self.RUN_EVENT_FACTORIES[event_type]

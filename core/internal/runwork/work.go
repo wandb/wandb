@@ -19,7 +19,7 @@ type Work struct {
 }
 
 // Accept invokes WorkImpl.Accept with this Work's Request.
-func (w Work) Accept(fn func(*spb.Record, *Request)) bool {
+func (w Work) Accept(fn func(*spb.Record, *Request) bool) bool {
 	return w.WorkImpl.Accept(w.Request, fn)
 }
 
@@ -62,7 +62,7 @@ type WorkImpl interface {
 	//
 	// The second function is the Handler method containing legacy
 	// record-processing code.
-	Accept(*Request, func(*spb.Record, *Request)) bool
+	Accept(*Request, func(*spb.Record, *Request) bool) bool
 
 	// ToRecord returns the serialized representation of this Work.
 	//
@@ -116,7 +116,7 @@ type AlwaysAcceptMixin struct{}
 
 func (m AlwaysAcceptMixin) Accept(
 	*Request,
-	func(*spb.Record, *Request),
+	func(*spb.Record, *Request) bool,
 ) bool {
 	return true
 }

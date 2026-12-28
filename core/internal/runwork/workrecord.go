@@ -27,32 +27,9 @@ func WorkFromRecord(record *spb.Record) WorkImpl {
 
 func (wr WorkRecord) Accept(
 	request *Request,
-	fn func(*spb.Record, *Request),
+	fn func(*spb.Record, *Request) bool,
 ) bool {
-	fn(wr.Record, request)
-
-	switch wr.Record.RecordType.(type) {
-	case *spb.Record_Final:
-		// Deprecated.
-		return false
-	case *spb.Record_Footer:
-		// Deprecated.
-		return false
-	case *spb.Record_Header:
-		// The record's VersionInfo gets modified before forwarding.
-		return false
-	case *spb.Record_NoopLinkArtifact:
-		// Deprecated.
-		return false
-	case *spb.Record_Tbrecord:
-		// Never forwarded.
-		return false
-	case *spb.Record_Request:
-		// Requests are not forwarded, but may generate additional work.
-		return false
-	}
-
-	return true
+	return fn(wr.Record, request)
 }
 
 // ToRecord implements WorkImpl.ToRecord.

@@ -128,6 +128,19 @@ async def test_loop_capture_stack_trace(mocker, clean_agent):
             id="reject-container-command",
         ),
         pytest.param(
+            {
+                "runSpec": {
+                    "resource_args": {
+                        "kubernetes": {"configFile": "/tmp/job-kubeconfig.yaml"}
+                    }
+                }
+            },
+            ValueError,
+            'This agent is configured to lock "configFile" in resource args '
+            "but the job specification attempts to override it.",
+            id="reject-config-file",
+        ),
+        pytest.param(
             {"runSpec": {"overrides": {"entry_point": ["some", "code"]}}},
             ValueError,
             'This agent is configured to lock the "entrypoint" override '

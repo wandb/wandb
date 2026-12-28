@@ -69,6 +69,30 @@ def test_item_get():
     assert s["this"] == 2
 
 
+def test_items_reads_summary_once():
+    reads = []
+
+    def get_current_summary() -> dict:
+        reads.append(1)
+        return {"a": 1, "b": {"c": 2}, "_wandb": {"runtime": 3}}
+
+    items = dict(Summary(get_current_summary).items())
+
+    assert len(reads) == 1
+    assert items.keys() == {"a", "b"}
+    assert items["a"] == 1
+    assert items["b"]["c"] == 2
+
+
+def test_iter_and_contains():
+    s, _ = create_summary_and_mock({"a": 1, "_wandb": {"runtime": 3}})
+
+    assert list(s) == ["a"]
+    assert "a" in s
+    assert "b" not in s
+    assert "_wandb" not in s
+
+
 def test_cb_attrib():
     s, m = create_summary_and_mock({})
     s.this = 2

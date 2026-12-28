@@ -7,12 +7,15 @@
 package metricsbatch
 
 import (
+	"cmp"
 	"errors"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/wandb/simplejsonext"
 
 	filestreamv1 "github.com/wandb/wandb/core/internal/filestream/proto"
+	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/runhistory"
 )
 
@@ -45,20 +48,32 @@ type cell struct {
 func Prepare(rh *runhistory.RunHistory) (*Row, error) {
 	row := &Row{}
 	var errs []error
-	rh.ForEachTopLevel(func(key string, value any) {
+
+	for key, value := range pathtree.TopLevelKeys(rh.Tree()) {
 		if key == seqKey {
-			if row.step, row.hasStep = value.(int64); !row.hasStep {
+			if step, ok := value.(int64); ok {
+				row.step = step
+				row.hasStep = true
+			} else {
 				errs = append(errs, errors.New("metricsbatch: sequence must be int64"))
 			}
-			return
+			continue
 		}
+
 		c, err := encodeCell(key, value)
 		if err != nil {
 			errs = append(errs, err)
-			return
+			continue
 		}
+
 		row.cells = append(row.cells, c)
+	}
+
+	// Sort cells by key.
+	slices.SortFunc(row.cells, func(a cell, b cell) int {
+		return cmp.Compare(a.key, b.key)
 	})
+
 	return row, errors.Join(errs...)
 }
 

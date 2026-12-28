@@ -6,8 +6,10 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from textwrap import dedent
+from uuid import UUID
 
 import numpy as np
 import PIL.Image
@@ -41,6 +43,39 @@ def test_log_nan_inf(wandb_backend_spy):
         assert math.isinf(history[0]["inf"])
         assert math.isinf(history[0]["nested"]["neg_inf"])
         assert history[0]["nested"]["neg_inf"] < 0
+
+
+def test_log_event(wandb_backend_spy: WandbBackendSpy):
+    gql = wandb_backend_spy.gql
+    features = [{"name": "RUN_EVENTS", "isEnabled": True}]
+    wandb_backend_spy.stub_gql(
+        gql.Matcher(operation="ServerFeaturesQuery"),
+        gql.Constant(content={"data": {"serverInfo": {"features": features}}}),
+    )
+
+    with wandb.init() as run:
+        before_ms = time.time_ns() // 1_000_000
+        run.log_event(
+            "checkpoint",
+            "Retrying upload",
+            level="warn",
+            at={"_step": 12},
+            attributes={"attempt": 2},
+        )
+        after_ms = time.time_ns() // 1_000_000
+
+    with wandb_backend_spy.freeze() as snapshot:
+        (event,) = snapshot.run_events(run_id=run.id)
+
+    assert UUID(event.pop("event_id")).version == 4
+    assert before_ms <= event.pop("logged_at_ms") <= after_ms
+    assert event == {
+        "name": "checkpoint",
+        "message": "Retrying upload",
+        "level": "WARN",
+        "step": 12,
+        "attributes": {"attempt": {"type": "int64", "value": "2"}},
+    }
 
 
 def test_log_code(user, wandb_backend_spy):

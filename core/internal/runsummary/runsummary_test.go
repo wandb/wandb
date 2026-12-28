@@ -43,9 +43,9 @@ func TestSummaryTypes(t *testing.T) {
 		pathtree.PathOf("x"), false,
 		runsummary.Min|runsummary.Max|runsummary.Mean|runsummary.Latest|runsummary.First,
 	)
-	_, _ = rs.UpdateSummaries(rh1)
-	_, _ = rs.UpdateSummaries(rh2)
-	_, _ = rs.UpdateSummaries(rh3)
+	_ = rs.UpdateSummaries(rh1)
+	_ = rs.UpdateSummaries(rh2)
+	_ = rs.UpdateSummaries(rh3)
 
 	encoded, err := rs.Serialize()
 	require.NoError(t, err)
@@ -62,6 +62,39 @@ func TestSummaryTypes(t *testing.T) {
 		string(encoded))
 }
 
+func TestUpdateSummaries(t *testing.T) {
+	rs := runsummary.New()
+	rh := runhistory.New()
+	rh.SetString(pathtree.PathOf("string"), "xyz")
+	rh.SetFloat(pathtree.PathOf("float"), 0.8)
+	rh.SetInt(pathtree.PathOf("int"), 13)
+	rh.SetInt(pathtree.PathOf("no-summary"), 4)
+
+	rs.ConfigureMetric(pathtree.PathOf("int"), false, runsummary.Min)
+	rs.ConfigureMetric(pathtree.PathOf("no-summary"), true, runsummary.Unset)
+
+	updates := rs.UpdateSummaries(rh)
+
+	updatesRecord, err := updates.ToProto()
+	require.NoError(t, err)
+	assert.Len(t, updatesRecord.Update, 3) // not no-summary
+	assert.Empty(t, updatesRecord.Remove)
+
+	result, resultNoHistory := runsummary.New(), runsummary.New()
+	updates.Apply(result)
+	updates.ApplyWithoutHistory(resultNoHistory)
+
+	assert.Equal(t, map[string]any{
+		"string": "xyz",
+		"float":  float64(0.8),
+		"int":    map[string]any{"min": float64(13)},
+	}, result.ToNestedMaps())
+
+	assert.Equal(t, map[string]any{
+		"int": map[string]any{"min": float64(13)},
+	}, resultNoHistory.ToNestedMaps())
+}
+
 func TestNestedKey(t *testing.T) {
 	rs := runsummary.New()
 	rh := runhistory.New()
@@ -70,7 +103,7 @@ func TestNestedKey(t *testing.T) {
 		1.4,
 	)
 
-	_, _ = rs.UpdateSummaries(rh)
+	_ = rs.UpdateSummaries(rh)
 	rs.Set(pathtree.PathOf("a", "b", "c"), map[string]any{"value": int64(1)})
 
 	encoded, err := rs.Serialize()
@@ -103,7 +136,7 @@ func TestRemove_NestedValue(t *testing.T) {
 	rh.SetFloat(pathtree.PathOf("nested", "x"), 1.5)
 	rh.SetInt(pathtree.PathOf("nested", "deeper", "y"), 2)
 	rh.SetInt(pathtree.PathOf("other"), 3)
-	_, _ = rs.UpdateSummaries(rh)
+	_ = rs.UpdateSummaries(rh)
 
 	rs.Remove(pathtree.PathOf("nested"))
 
@@ -119,12 +152,12 @@ func TestRemove_KeepsMetricConfiguration(t *testing.T) {
 	rh := runhistory.New()
 	rh.SetFloat(pathtree.PathOf("x"), 1.5)
 	rs.ConfigureMetric(pathtree.PathOf("x"), false, runsummary.Latest)
-	_, _ = rs.UpdateSummaries(rh)
+	_ = rs.UpdateSummaries(rh)
 
 	rs.Remove(pathtree.PathOf("x"))
 	assert.Empty(t, rs.ToNestedMaps())
 
-	_, _ = rs.UpdateSummaries(rh)
+	_ = rs.UpdateSummaries(rh)
 
 	encoded, err := rs.Serialize()
 	require.NoError(t, err)

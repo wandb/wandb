@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 
-from wandb._pydantic import GQLResult
+from wandb._pydantic import GQLId, GQLResult, Typename
 
 from .fragments import ArtifactAliasFragment, CollectionInfoFragment
 
@@ -29,12 +31,23 @@ class FetchLinkedArtifactsArtifactArtifactMembershipsEdges(GQLResult):
 
 
 class FetchLinkedArtifactsArtifactArtifactMembershipsEdgesNode(GQLResult):
+    id: GQLId
     version_index: int | None = Field(alias="versionIndex")
     created_at: str = Field(alias="createdAt")
     aliases: list[ArtifactAliasFragment]
-    artifact_collection: CollectionInfoFragment | None = Field(
-        alias="artifactCollection"
-    )
+    artifact_collection: (
+        FetchLinkedArtifactsArtifactArtifactMembershipsEdgesNodeArtifactCollection
+        | None
+    ) = Field(alias="artifactCollection")
+
+
+class FetchLinkedArtifactsArtifactArtifactMembershipsEdgesNodeArtifactCollection(
+    CollectionInfoFragment
+):
+    typename__: Typename[
+        Literal["ArtifactCollection", "ArtifactPortfolio", "ArtifactSequence"]
+    ]
+    id: GQLId
 
 
 FetchLinkedArtifacts.model_rebuild()

@@ -438,11 +438,11 @@ func NewIamCredentialsRESTClient(ctx context.Context, opts ...option.ClientOptio
 		return nil, err
 	}
 
-	callOpts := defaultIamCredentialsRESTCallOptions()
+	client := IamCredentialsClient{CallOptions: defaultIamCredentialsRESTCallOptions()}
 	c := &iamCredentialsRESTClient{
 		endpoint:    endpoint,
 		httpClient:  httpClient,
-		CallOptions: &callOpts,
+		CallOptions: &client.CallOptions,
 		logger:      internaloption.GetLogger(opts),
 	}
 	c.setGoogleClientInfo()
@@ -459,10 +459,10 @@ func NewIamCredentialsRESTClient(ctx context.Context, opts ...option.ClientOptio
 			}),
 		)
 
-		callOpts.GenerateAccessToken = append(callOpts.GenerateAccessToken, gax.WithClientMetrics(metrics))
-		callOpts.GenerateIdToken = append(callOpts.GenerateIdToken, gax.WithClientMetrics(metrics))
-		callOpts.SignBlob = append(callOpts.SignBlob, gax.WithClientMetrics(metrics))
-		callOpts.SignJwt = append(callOpts.SignJwt, gax.WithClientMetrics(metrics))
+		client.CallOptions.GenerateAccessToken = append(client.CallOptions.GenerateAccessToken, gax.WithClientMetrics(metrics))
+		client.CallOptions.GenerateIdToken = append(client.CallOptions.GenerateIdToken, gax.WithClientMetrics(metrics))
+		client.CallOptions.SignBlob = append(client.CallOptions.SignBlob, gax.WithClientMetrics(metrics))
+		client.CallOptions.SignJwt = append(client.CallOptions.SignJwt, gax.WithClientMetrics(metrics))
 	}
 	if gax.IsFeatureEnabled("TRACING") {
 		tracing := gax.NewClientTracing(
@@ -475,10 +475,10 @@ func NewIamCredentialsRESTClient(ctx context.Context, opts ...option.ClientOptio
 			}),
 		)
 
-		callOpts.GenerateAccessToken = append(callOpts.GenerateAccessToken, gax.WithClientTracing(tracing))
-		callOpts.GenerateIdToken = append(callOpts.GenerateIdToken, gax.WithClientTracing(tracing))
-		callOpts.SignBlob = append(callOpts.SignBlob, gax.WithClientTracing(tracing))
-		callOpts.SignJwt = append(callOpts.SignJwt, gax.WithClientTracing(tracing))
+		client.CallOptions.GenerateAccessToken = append(client.CallOptions.GenerateAccessToken, gax.WithClientTracing(tracing))
+		client.CallOptions.GenerateIdToken = append(client.CallOptions.GenerateIdToken, gax.WithClientTracing(tracing))
+		client.CallOptions.SignBlob = append(client.CallOptions.SignBlob, gax.WithClientTracing(tracing))
+		client.CallOptions.SignJwt = append(client.CallOptions.SignJwt, gax.WithClientTracing(tracing))
 	}
 	if gax.IsFeatureEnabled("LOGGING") {
 		logging := gax.NewClientLogging(
@@ -492,13 +492,14 @@ func NewIamCredentialsRESTClient(ctx context.Context, opts ...option.ClientOptio
 			}),
 		)
 
-		callOpts.GenerateAccessToken = append(callOpts.GenerateAccessToken, gax.WithClientLogging(logging))
-		callOpts.GenerateIdToken = append(callOpts.GenerateIdToken, gax.WithClientLogging(logging))
-		callOpts.SignBlob = append(callOpts.SignBlob, gax.WithClientLogging(logging))
-		callOpts.SignJwt = append(callOpts.SignJwt, gax.WithClientLogging(logging))
+		client.CallOptions.GenerateAccessToken = append(client.CallOptions.GenerateAccessToken, gax.WithClientLogging(logging))
+		client.CallOptions.GenerateIdToken = append(client.CallOptions.GenerateIdToken, gax.WithClientLogging(logging))
+		client.CallOptions.SignBlob = append(client.CallOptions.SignBlob, gax.WithClientLogging(logging))
+		client.CallOptions.SignJwt = append(client.CallOptions.SignJwt, gax.WithClientLogging(logging))
 	}
 
-	return &IamCredentialsClient{internalClient: c, CallOptions: callOpts}, nil
+	client.internalClient = c
+	return &client, nil
 }
 
 func defaultIamCredentialsRESTClientOptions() []option.ClientOption {

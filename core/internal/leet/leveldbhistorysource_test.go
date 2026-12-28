@@ -42,6 +42,18 @@ func TestParseHistory_StepAndMetrics(t *testing.T) {
 	require.NotContains(t, msg.Metrics, "_runtime")
 }
 
+func TestParseHistory_NestedMetricNamedLikeAMediaField(t *testing.T) {
+	h := &spb.HistoryRecord{Item: []*spb.HistoryItem{
+		{NestedKey: []string{"_step"}, ValueJson: "1"},
+		{NestedKey: []string{"stats", "count"}, ValueJson: "3"},
+		{NestedKey: []string{"img", "_type"}, ValueJson: `"images/separated"`},
+		{NestedKey: []string{"img", "count"}, ValueJson: "2"},
+	}}
+	msg := leet.ParseHistory("/some/run/path", h, runmetric.New()).(leet.HistoryMsg)
+	require.Contains(t, msg.Metrics, "stats.count")
+	require.NotContains(t, msg.Metrics, "img.count")
+}
+
 func TestReadAllRecordsChunked_HistoryThenExit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "chunky.wandb")
 

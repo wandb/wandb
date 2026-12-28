@@ -566,6 +566,11 @@ class LaunchAgent:
         if not self._secure_mode:
             return
         k8s_config = launch_spec.get("resource_args", {}).get("kubernetes", {})
+        if "configFile" in k8s_config:
+            raise ValueError(
+                'This agent is configured to lock "configFile" in resource args '
+                "but the job specification attempts to override it."
+            )
 
         pod_secure_keys = ["hostPID", "hostIPC", "hostNetwork", "initContainers"]
         pod_spec = k8s_config.get("spec", {}).get("template", {}).get("spec", {})

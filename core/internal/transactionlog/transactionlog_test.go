@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/prototext"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 	"github.com/wandb/wandb/core/internal/transactionlog"
@@ -52,6 +54,36 @@ func Test_ReadAfterWrite(t *testing.T) {
 	reader.Close()
 
 	assert.EqualValues(t, 123, record.Num)
+}
+
+// The v0.31.3 transactionlog writer produced this fixture with OpenWriter(path, 0),
+// one Write per text-format Record below, and Close. Keep it frozen across releases.
+func Test_ReadHistoryFromV0313(t *testing.T) {
+	reader, err := transactionlog.OpenReader(
+		filepath.Join("testdata", "history-v0.31.3.wandb"), observabilitytest.NewTestLogger(t))
+	require.NoError(t, err)
+	t.Cleanup(reader.Close)
+
+	for _, text := range []string{
+		`num: 1 history: {
+			step: {num: 2}
+			item: {nested_key: "samples" integer: 9007199254740993 value_json: "9007199254740993"}
+		}`,
+		`num: 2 history: {
+			step: {num: 5}
+			item: {nested_key: "complete" boolean: false value_json: "false"}
+		}`,
+	} {
+		var want spb.Record
+		require.NoError(t, prototext.Unmarshal([]byte(text), &want))
+
+		got, err := reader.Read()
+		require.NoError(t, err)
+		assert.True(t, proto.Equal(&want, got), "want %v, got %v", &want, got)
+	}
+
+	_, err = reader.Read()
+	assert.ErrorIs(t, err, io.EOF)
 }
 
 func Test_OpenWriter_FileExists(t *testing.T) {

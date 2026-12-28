@@ -11,6 +11,7 @@ import logging
 import os
 from contextlib import suppress
 from os.path import getsize
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Dict, Final, Optional, Union
 from urllib.parse import urlparse
 
@@ -21,7 +22,7 @@ from wandb._strutils import nameof
 from wandb.proto.wandb_telemetry_pb2 import Deprecated
 from wandb.sdk.artifacts._generated import ArtifactDigestAlgorithm
 from wandb.sdk.lib.deprecation import warn_and_record_deprecation
-from wandb.sdk.lib.filesystem import copy_or_overwrite_changed
+from wandb.sdk.lib.filesystem import copy_or_overwrite_changed, system_preferred_path
 from wandb.sdk.lib.hashutil import (
     B64Digest,
     ETag,
@@ -97,6 +98,31 @@ def _write_cached_checksum(file_path: str, checksum: str) -> None:
     except OSError:
         # Non-critical failure, just log it
         logger.debug(f"Failed to write checksum cache for {file_path!r}")
+
+
+def _download_path(root: str, name: LogicalPath) -> str:
+    """Validate the path used for both checksum lookups and downloads."""
+    dest = str(system_preferred_path(validate_fspath(root, name), warn=True))
+    real_root = Path(os.path.realpath(system_preferred_path(root)))
+
+    # Cached copies follow the last symlink. Direct downloads replace it in
+    # its parent directory, so both locations must be inside the root.
+    for path in (os.path.dirname(dest), dest):
+        resolved = Path(os.path.realpath(path))
+        prefix = resolved.parts[: len(real_root.parts)]
+        if prefix == real_root.parts:
+            continue
+        # A different spelling is safe only if it names the same directory.
+        ancestor = Path(*prefix)
+        if not ancestor.exists() or not ancestor.samefile(real_root):
+            raise ValueError(
+                f"Cannot download {name!r} outside {root!r} through a symlink"
+            )
+
+    # shutil.copy2 would otherwise copy a file *into* the directory.
+    if os.path.isdir(dest):
+        raise IsADirectoryError(dest)
+    return dest
 
 
 class ArtifactManifestEntry(ArtifactsBase):
@@ -192,11 +218,7 @@ class ArtifactManifestEntry(ArtifactsBase):
             (str): The path of the downloaded artifact entry.
         """
         artifact = self.parent_artifact()
-        rootdir = artifact._add_download_root(root)
-        dest_path = validate_fspath(rootdir, self.path)
-
-        # Skip checking the cache (and possibly downloading) if the file already exists
-        # and has the digest we're expecting.
+        dest_path = _download_path(artifact._add_download_root(root), self.path)
 
         # Fast integrity check using cached checksum from persistent cache
         with suppress(OSError):
@@ -209,7 +231,7 @@ class ArtifactManifestEntry(ArtifactsBase):
                 existing_hash = xxh128_file_b64(dest_path)
             else:
                 existing_hash = md5_file_b64(dest_path)
-        except (FileNotFoundError, IsADirectoryError):
+        except FileNotFoundError:
             logger.debug(f"unable to find {dest_path!r}, skip searching for file")
         else:
             _write_cached_checksum(dest_path, existing_hash)
@@ -229,10 +251,8 @@ class ArtifactManifestEntry(ArtifactsBase):
                 artifact, self, dest_path=override_cache_path, executor=executor
             )
 
-        # Determine the final path
-        final_path = FilePathStr(
-            override_cache_path or copy_or_overwrite_changed(cache_path, dest_path)
-        )
+        # Copy into place unless the file was already downloaded to `dest_path`.
+        final_path = FilePathStr(copy_or_overwrite_changed(cache_path, dest_path))
 
         # Cache the checksum for future downloads
         _write_cached_checksum(final_path, self.digest)

@@ -71,9 +71,11 @@ from ._factories import make_storage_policy
 from ._generated.enums import ArtifactDigestAlgorithm
 from ._gqlutils import (
     link_artifact_gql_options,
+    membership_gql_options,
     omit_artifact_fields,
     org_info_from_entity,
     resolve_org_entity_name,
+    update_artifact_gql_options,
 )
 from ._validators import (
     ensure_logged,
@@ -114,7 +116,11 @@ if TYPE_CHECKING:
     from wandb.apis.public import ArtifactCollection, ArtifactFiles, Run
     from wandb.apis.public.service_api import ServiceApi
 
-    from ._generated import ArtifactFragment, ArtifactMembershipFragment
+    from ._generated import (
+        ArtifactFragment,
+        ArtifactMembershipFragment,
+        UpdateArtifactResult,
+    )
     from ._models.pagination import FileWithUrlConnection
     from ._validators import FullArtifactPath, LinkArtifactFields
 
@@ -294,6 +300,8 @@ class Artifact:
         # see `_resolve_pending_aliases`.
         self._aliases: list[str] | None = []
         self._saved_aliases: list[str] | None = []
+        self._membership_id: str | None = None
+        self._collection_id: str | None = None
         self._tags: list[str] = []
         self._saved_tags: list[str] = []
         self._distributed_id: str | None = None
@@ -392,23 +400,7 @@ class Artifact:
             ArtifactMembershipByName,
         )
 
-        # Newer server versions support fetching a membership's aliases as a
-        # paginated connection, instead of the unbounded flat `aliases` field.
-        # This avoids multi-second responses for memberships with many aliases.
-        # The connection itself is never fetched here -- see
-        # `_resolve_pending_aliases` -- so this only controls whether the
-        # unbounded field is requested at all.
-        paginate_aliases = service_api.feature_enabled(
-            pb.ARTIFACT_MEMBERSHIP_ALIASES_PAGINATION
-        )
-
-        omit_fields = omit_artifact_fields(service_api)
-        omit_variables = None
-        if paginate_aliases:
-            # `includeAliases` only guards this field, so it'd otherwise be
-            # left declared but unused once the field is stripped.
-            omit_fields.add("aliases")
-            omit_variables = {"includeAliases"}
+        omit_fields, omit_variables = membership_gql_options(service_api)
 
         result = service_api.execute_graphql(
             ARTIFACT_MEMBERSHIP_BY_NAME_GQL,
@@ -473,6 +465,7 @@ class Artifact:
         *,
         # aliases/version_index are taken from the membership, if given
         membership: ArtifactMembershipFragment | None = None,
+        collection_id: str | None = None,
     ) -> Artifact:
         # Placeholder is required to skip validation.
         artifact = cls("placeholder", type="placeholder")
@@ -480,6 +473,12 @@ class Artifact:
         artifact._entity = path.prefix
         artifact._project = path.project
         artifact._name = path.name
+        artifact._membership_id = membership.id if membership else None
+        artifact._collection_id = (
+            membership.artifact_collection.id
+            if membership and membership.artifact_collection
+            else collection_id
+        )
 
         artifact._assign_attrs(src_art, membership=membership)
 
@@ -1084,6 +1083,7 @@ class Artifact:
             entity=self.entity,
             project=self.project,
             name=f"{collection}:{self.version}",
+            membership_id=self._membership_id,
         )
         # Fetch and merge before marking loaded: a transient error partway
         # through iteration leaves `self._aliases` as `None`, so a retried
@@ -1334,6 +1334,10 @@ class Artifact:
         If currently in a run, that run will log this artifact. If not currently in a
         run, a run of type "auto" is created to track this artifact.
 
+        For linked artifacts, fetch the link again after a collection rename.
+        The SDK checks the link before each alias change, but the server uses
+        the collection name and a concurrent rename can race the write.
+
         Args:
             project: A project to use for the artifact in the case that a run is not
                 already in context.
@@ -1446,6 +1450,10 @@ class Artifact:
             self._delete_aliases(old_aliases - new_aliases, target=target)
             self._saved_aliases = copy(self.aliases)
 
+        aliases_after_save = self._aliases
+        saved_aliases_after_save = self._saved_aliases
+        version_before_update = self._version
+
         skip_update_artifact = self.is_link and self._is_source_project_read_only()
         if not skip_update_artifact:
             old_tags, new_tags = set(self._saved_tags), set(self.tags)
@@ -1467,26 +1475,80 @@ class Artifact:
             # membership instead of fanning out across every collection this
             # artifact belongs to (see Artifact.aliases vs
             # ArtifactCollectionMembership.aliases).
-            omit_fields = omit_artifact_fields(client)
-            if not client.feature_enabled(pb.ARTIFACT_MEMBERSHIP_ON_ARTIFACT_PAYLOAD):
-                omit_fields.add("artifactMembership")
+            omit_fields, omit_variables = update_artifact_gql_options(
+                client, is_link=self.is_link
+            )
 
             data = client.execute_graphql(
                 UPDATE_ARTIFACT_GQL,
                 variables={"input": gql_input.model_dump()},
                 parse=UpdateArtifact.model_validate_json,
                 omit_fields=omit_fields,
+                omit_variables=omit_variables or None,
             )
 
-            if not ((result := data.result) and (artifact := result.artifact)):
+            if not ((result := data.result) and result.artifact):
                 raise ValueError("Unable to parse updateArtifact response")
-            self._assign_attrs(artifact, membership=result.artifact_membership)
 
+            self._assign_update_result(
+                result,
+                aliases_omitted="aliases" in omit_fields,
+                aliases_after_save=aliases_after_save,
+                saved_aliases_after_save=saved_aliases_after_save,
+                version_before_update=version_before_update,
+            )
             self._ttl_changed = False  # Reset after updating artifact
         else:
             wandb.termwarn(
                 "Skipping non-alias updates due to insufficient permissions on the source artifact."
             )
+
+    def _assign_update_result(
+        self,
+        result: UpdateArtifactResult,
+        *,
+        aliases_omitted: bool,
+        aliases_after_save: list[str] | None,
+        saved_aliases_after_save: list[str] | None,
+        version_before_update: str | None,
+    ) -> None:
+        if self.is_link:
+            # UpdateArtifact returns the source artifact, even when this
+            # object represents a portfolio link. Refresh the source-level
+            # fields without replacing the link's version or alias state.
+            link_state = (
+                self._name,
+                self._version,
+                self._aliases,
+                self._saved_aliases,
+                self._linked_at,
+            )
+            self._assign_attrs(result.artifact)
+            (
+                self._name,
+                self._version,
+                self._aliases,
+                self._saved_aliases,
+                self._linked_at,
+            ) = link_state
+            return
+
+        self._assign_attrs(result.artifact, membership=result.artifact_membership)
+        if not aliases_omitted:
+            return
+
+        # The request omitted every `aliases` field, so whatever
+        # `_assign_attrs` resolved (possibly an empty list, if no membership
+        # came back) isn't the real alias set. Keep the known post-mutation
+        # set if the version is unchanged; otherwise fetch the aliases on the
+        # next read.
+        if self._version == version_before_update:
+            self._aliases = aliases_after_save
+            self._saved_aliases = saved_aliases_after_save
+        else:
+            membership = result.artifact_membership
+            self._membership_id = membership.id if membership else None
+            self._aliases = self._saved_aliases = None
 
     def _is_source_project_read_only(self) -> bool:
         from ._gqlutils import is_project_read_only
@@ -1504,6 +1566,39 @@ class Artifact:
         # Treat invisible projects as read-only (no write access).
         return read_only is None or read_only
 
+    def _check_alias_target(self, client: ServiceApi, target: FullArtifactPath) -> None:
+        """Best-effort check before a name-based alias mutation."""
+        # A collection can be renamed and replaced between AddAliases and DeleteAliases.
+        if not self.is_link:
+            return
+
+        from ._generated import ARTIFACT_ALIAS_TARGET_GQL, ArtifactAliasTarget
+
+        result = client.execute_graphql(
+            ARTIFACT_ALIAS_TARGET_GQL,
+            variables={
+                "entity": target.prefix,
+                "project": target.project,
+                "collection": target.name,
+                "version": self.version,
+            },
+            parse=ArtifactAliasTarget.model_validate_json,
+        )
+        # ProjectArtifacts returns a version edge without a membership ID.
+        # In that case verify the original collection and source at this version.
+        if not (
+            result.project
+            and (collection := result.project.artifact_collection)
+            and collection.id == self._collection_id
+            and (membership := collection.artifact_membership)
+            and membership.artifact
+            and membership.artifact.id == self.id
+            and (self._membership_id is None or membership.id == self._membership_id)
+        ):
+            raise CommError(
+                "Could not verify artifact membership. Fetch the artifact again before editing aliases."
+            )
+
     def _add_aliases(self, alias_names: set[str], target: FullArtifactPath) -> None:
         from ._generated import ADD_ALIASES_GQL, AddAliasesInput
 
@@ -1512,6 +1607,7 @@ class Artifact:
 
         # If there aren't any aliases to add, we can skip the GraphQL call.
         if alias_names:
+            self._check_alias_target(client, target)
             target_props = {
                 "entityName": target.prefix,
                 "projectName": target.project,
@@ -1539,6 +1635,7 @@ class Artifact:
 
         # If there aren't any aliases to delete, we can skip the GraphQL call.
         if alias_names:
+            self._check_alias_target(client, target)
             target_props = {
                 "entityName": target.prefix,
                 "projectName": target.project,
@@ -2103,6 +2200,21 @@ class Artifact:
         result = wb_class.from_json(json_obj, self)
         result._set_artifact_source(self, name)
         return result
+
+    @ensure_logged
+    def _get_non_model(self, name: str) -> WBValue | None:
+        """Like `get`, but raise instead of loading a saved model.
+
+        For objects that reference other objects in the artifact by name.
+        """
+        entry, wb_class = self._get_obj_entry(name)
+        if wb_class is not None and issubclass(wb_class, data_types._SavedModel):
+            raise ValueError(f"Expected {name!r} not to be a saved model")
+        if entry is not None and (referenced_id := entry._referenced_artifact_id()):
+            artifact = self._referenced_artifact_from_id(referenced_id)
+            assert artifact is not None
+            return artifact._get_non_model(uri_from_path(entry.ref))
+        return self.get(name)
 
     def get_added_local_path_name(self, local_path: str) -> str | None:
         """Get the artifact relative name of a file added by a local filesystem path.
@@ -2712,9 +2824,7 @@ class Artifact:
         # Newer server versions can return artifactMembership directly in the response
         if (result := data.result) and (membership := result.artifact_membership):
             return self._from_membership(
-                membership,
-                target=target,
-                service_api=self._get_service_api(),
+                membership, target=target, service_api=self._get_service_api()
             )
 
         # Old behavior, which requires re-fetching the linked artifact to return it
@@ -2743,19 +2853,45 @@ class Artifact:
 
     @normalize_exceptions
     def _unlink(self) -> None:
-        from ._generated import UNLINK_ARTIFACT_GQL, UnlinkArtifactInput
+        from ._generated import (
+            ARTIFACT_UNLINK_TARGET_GQL,
+            UNLINK_ARTIFACT_GQL,
+            ArtifactUnlinkTarget,
+            UnlinkArtifactInput,
+        )
 
         if self._service_api is None:
             raise RuntimeError("Client not initialized for artifact mutations")
 
-        mutation = UNLINK_ARTIFACT_GQL
+        # Resolving the collection by name could unlink a replacement portfolio.
+        if self._collection_id is None:
+            raise CommError("Missing portfolio ID. Fetch the linked artifact again.")
+
+        # The mutation has no membership precondition. Reject stale handles
+        # before unlinking, even if the same artifact was linked again.
+        target = self._service_api.execute_graphql(
+            ARTIFACT_UNLINK_TARGET_GQL,
+            variables={"id": self._collection_id, "version": self.version},
+            parse=ArtifactUnlinkTarget.model_validate_json,
+        )
+        if not (
+            (collection := target.artifact_collection)
+            and (membership := collection.artifact_membership)
+            and membership.artifact
+            and membership.artifact.id == self.id
+            and (self._membership_id is None or membership.id == self._membership_id)
+        ):
+            raise CommError(
+                "Could not verify artifact membership. Fetch the artifact again before unlinking."
+            )
+
         gql_input = UnlinkArtifactInput(
             artifact_id=self.id,
-            artifact_portfolio_id=self.collection.id,
+            artifact_portfolio_id=self._collection_id,
         )
         gql_vars = {"input": gql_input.model_dump()}
         try:
-            self._service_api.execute_graphql(mutation, variables=gql_vars)
+            self._service_api.execute_graphql(UNLINK_ARTIFACT_GQL, variables=gql_vars)
         except CommError as e:
             raise CommError(
                 f"You do not have permission to unlink the artifact {self.qualified_name!r}"
@@ -2946,6 +3082,8 @@ class Artifact:
                 raise ValueError("Unable to fetch fields for linked artifact")
 
             link_fields = LinkArtifactFields(
+                membership_id=node.id,
+                collection_id=col.id,
                 entity_name=proj.entity.name,
                 project_name=proj.name,
                 name=f"{col.name}:{version}",
@@ -2964,6 +3102,8 @@ class Artifact:
         """Copies the source artifact to a linked artifact."""
         linked_artifact = copy(self)
         linked_artifact._version = link_fields.version
+        linked_artifact._membership_id = link_fields.membership_id
+        linked_artifact._collection_id = link_fields.collection_id
         linked_artifact._aliases = link_fields.aliases
         linked_artifact._saved_aliases = copy(link_fields.aliases)
         linked_artifact._name = link_fields.name

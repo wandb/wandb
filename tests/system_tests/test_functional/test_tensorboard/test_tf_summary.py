@@ -41,9 +41,16 @@ PR_CURVE_SPEC = {
 }
 
 
-def test_histogram(wandb_backend_spy):
+@pytest.fixture
+def logdir() -> str:
+    path = "test/logs"
+    wandb.tensorboard.patch(root_logdir=path)
+    return path
+
+
+def test_histogram(wandb_backend_spy, logdir):
     with wandb.init(sync_tensorboard=True) as run:
-        w = tf.summary.create_file_writer("test/logs")
+        w = tf.summary.create_file_writer(logdir)
 
         with w.as_default():
             for i in range(5):
@@ -64,9 +71,9 @@ def test_histogram(wandb_backend_spy):
         assert summary["initial_weights"]["_type"] == "histogram"
 
 
-def test_image(wandb_backend_spy):
+def test_image(wandb_backend_spy, logdir):
     with wandb.init(sync_tensorboard=True) as run:
-        with tf.summary.create_file_writer("test/logs").as_default():
+        with tf.summary.create_file_writer(logdir).as_default():
             for i in range(5):
                 image1 = tf.random.uniform(shape=[8, 8, 3])
                 tf.summary.image("multi_channel_image", [image1], step=i)
@@ -90,9 +97,9 @@ def test_image(wandb_backend_spy):
         assert summary["grayscale_image"]["format"] == "png"
 
 
-def test_batch_images(wandb_backend_spy):
+def test_batch_images(wandb_backend_spy, logdir):
     with wandb.init(sync_tensorboard=True) as run:
-        with tf.summary.create_file_writer("test/logs").as_default():
+        with tf.summary.create_file_writer(logdir).as_default():
             # tensor shape: (number_of_images, image_height, image_width, channels)
             img_tensor = np.random.rand(5, 15, 10, 3)
             tf.summary.image("Training data", img_tensor, max_outputs=5, step=0)
@@ -113,10 +120,10 @@ def test_batch_images(wandb_backend_spy):
             assert os.path.exists(f"{run.dir}/{file_name}")
 
 
-def test_scalar(wandb_backend_spy):
+def test_scalar(wandb_backend_spy, logdir):
     scalars = [0.345, 0.234, 0.123]
     with wandb.init(sync_tensorboard=True) as run:
-        with tf.summary.create_file_writer("test/logs").as_default():
+        with tf.summary.create_file_writer(logdir).as_default():
             for i, scalar in enumerate(scalars):
                 tf.summary.scalar("loss", scalar, step=i)
 
@@ -137,9 +144,9 @@ def test_scalar(wandb_backend_spy):
             assert history[step]["loss"] == pytest.approx(scalars[step])
 
 
-def test_add_pr_curve(wandb_backend_spy):
+def test_add_pr_curve(wandb_backend_spy, logdir):
     with wandb.init(sync_tensorboard=True) as run:
-        with tf.summary.create_file_writer("test/logs").as_default():
+        with tf.summary.create_file_writer(logdir).as_default():
             tf.summary.experimental.write_raw_pb(
                 tensorboard_summary_v1.pr_curve(
                     "test_pr",
@@ -161,10 +168,10 @@ def test_add_pr_curve(wandb_backend_spy):
         )
 
 
-def test_add_pr_curve_plugin(wandb_backend_spy):
+def test_add_pr_curve_plugin(wandb_backend_spy, logdir):
     with wandb.init(sync_tensorboard=True) as run:
         with tf.compat.v1.Session() as sess:
-            with tf.compat.v1.summary.FileWriter("test/logs", session=sess) as writer:
+            with tf.compat.v1.summary.FileWriter(logdir, session=sess) as writer:
                 summary = tf.compat.v1.summary.merge(
                     [
                         pr_curve_plugins_summary.op(
@@ -192,7 +199,7 @@ def test_add_pr_curve_plugin(wandb_backend_spy):
         assert summary["test_pr/pr_curves"]["_type"] == "table-file"
 
 
-def test_compat_tensorboard(wandb_backend_spy):
+def test_compat_tensorboard(wandb_backend_spy, logdir):
     # Parenthesized context managers which result in better formatting
     # are supported starting Python 3.10.
     # fmt: off
@@ -213,7 +220,7 @@ def test_compat_tensorboard(wandb_backend_spy):
             "x_scalar",
             x_scalar,
         )
-        with tf.compat.v1.summary.FileWriter("test/logs", sess.graph) as writer:
+        with tf.compat.v1.summary.FileWriter(logdir, sess.graph) as writer:
             for step in range(10):
                 sess.run(init)
                 writer.add_summary(
@@ -235,10 +242,11 @@ def test_compat_tensorboard(wandb_backend_spy):
 def test_tb_sync_with_explicit_step_and_log(
     wandb_backend_spy,
     mock_wandb_log,
+    logdir,
 ):
     with wandb.init(sync_tensorboard=True) as run:
         with tf.summary.create_file_writer(
-            "test/logs",
+            logdir,
         ).as_default():
             tf.summary.scalar(
                 "x_scalar",
@@ -264,9 +272,9 @@ def test_tb_sync_with_explicit_step_and_log(
         assert 35 in telemetry["3"]  # sync_tensorboard
 
 
-def test_combines_steps(wandb_backend_spy: WandbBackendSpy):
+def test_combines_steps(wandb_backend_spy: WandbBackendSpy, logdir):
     with wandb.init(sync_tensorboard=True) as run:
-        with tf.summary.create_file_writer("test/logs").as_default():
+        with tf.summary.create_file_writer(logdir).as_default():
             tf.summary.scalar("epoch_loss", 0.7, step=0)
             tf.summary.scalar("epoch_learning_rate", 0.015, step=0)
             tf.summary.scalar("epoch_loss", 0.5, step=1)

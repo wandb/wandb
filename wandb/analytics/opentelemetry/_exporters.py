@@ -11,10 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from opentelemetry.exporter.otlp.proto.common._log_encoder import encode_logs
 from opentelemetry.exporter.otlp.proto.common.metrics_encoder import encode_metrics
-from opentelemetry.sdk._logs import ReadableLogRecord
-from opentelemetry.sdk._logs.export import LogRecordExporter, LogRecordExportResult
 from opentelemetry.sdk.metrics import Counter, Histogram
 from opentelemetry.sdk.metrics.export import (
     AggregationTemporality,
@@ -22,6 +19,33 @@ from opentelemetry.sdk.metrics.export import (
     MetricExportResult,
     MetricsData,
 )
+
+try:
+    from opentelemetry.exporter.otlp.proto.common.log_encoder import encode_logs
+except ModuleNotFoundError:  # opentelemetry-exporter-otlp-proto-common < 1.46
+    from opentelemetry.exporter.otlp.proto.common._log_encoder import encode_logs
+
+try:
+    from opentelemetry.sdk.logs import LoggerProvider, ReadableLogRecord
+    from opentelemetry.sdk.logs.export import (
+        BatchLogRecordProcessor,
+        LogRecordExporter,
+        LogRecordExportResult,
+    )
+except ModuleNotFoundError:  # opentelemetry-sdk < 1.46
+    from opentelemetry.sdk._logs import LoggerProvider, ReadableLogRecord
+    from opentelemetry.sdk._logs.export import (
+        BatchLogRecordProcessor,
+        LogRecordExporter,
+        LogRecordExportResult,
+    )
+
+__all__ = [
+    "BatchLogRecordProcessor",
+    "LoggerProvider",
+    "OnceLogExporter",
+    "OnceMetricExporter",
+]
 
 
 class OnceMetricExporter(MetricExporter):

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from wandb._pydantic import GQLResult
+from wandb._pydantic import GQLId, GQLResult
 
 from .fragments import ArtifactAliasFragment, PageInfoFragment
 
@@ -21,6 +21,7 @@ class ArtifactMembershipAliasesProject(GQLResult):
 
 
 class ArtifactMembershipAliasesProjectArtifactCollectionMembership(GQLResult):
+    id: GQLId
     aliases_connection: ArtifactMembershipAliasesProjectArtifactCollectionMembershipAliasesConnection = Field(
         alias="aliasesConnection"
     )

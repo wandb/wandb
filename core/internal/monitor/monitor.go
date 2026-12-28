@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Khan/genqlient/graphql"
@@ -19,6 +20,7 @@ import (
 	"github.com/wandb/wandb/core/internal/runwork"
 	"github.com/wandb/wandb/core/internal/settings"
 	"github.com/wandb/wandb/core/internal/sharedmode"
+	"github.com/wandb/wandb/core/internal/systemmetrics"
 
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -85,6 +87,18 @@ type SystemMonitor struct {
 
 	// Unique identifier of the writer to the run.
 	writerID sharedmode.ClientID
+
+	// writer is set on typed samples, which are stored only when
+	// x_stats_typed is on.
+	writer *spb.WriterInfo
+
+	// The run's selection, applied before rendering or storing a sample.
+	filter systemmetrics.Filter
+
+	// sequence numbers the writer's samples, counting the ones symon dropped.
+	// It lives here because pausing and resuming the monitor starts a new
+	// subscription for the same writer.
+	sequence atomic.Uint64
 }
 
 // SystemMonitorFactory constructs a SystemMonitor.
@@ -106,6 +120,9 @@ type SystemMonitorFactory struct {
 
 	// Unique identifier of the writer to the run.
 	WriterID sharedmode.ClientID
+
+	// The validated selection of system metrics for this writer.
+	Filter systemmetrics.Filter
 }
 
 // New initializes and returns a new SystemMonitor instance.
@@ -124,11 +141,17 @@ func (f *SystemMonitorFactory) New(extraWork runwork.ExtraWork) *SystemMonitor {
 		samplingInterval: defaultSamplingInterval,
 		graphqlClient:    f.GraphqlClient,
 		writerID:         f.WriterID,
+		filter:           f.Filter,
 	}
 
 	if sm.settings.IsDisableStats() || sm.settings.IsDisableMachineInfo() {
 		sm.logger.Debug("monitor: disabled")
 		return sm
+	}
+
+	if sm.settings.IsStatsTyped() {
+		sm.writer = writerInfo(
+			sm.writerID, sm.settings.GetLabel(), sm.settings.GetStatsPid())
 	}
 
 	bufferSize := sm.settings.GetStatsBufferSize()
@@ -449,31 +472,49 @@ func (sm *SystemMonitor) lockedUpdateSubscription() {
 //
 // It may block until ctx is done.
 func (sm *SystemMonitor) publish(ctx context.Context, response *spb.SubscribeResponse) {
-	metrics := response.GetRecord().GetStats()
-	if len(metrics.GetItem()) == 0 {
-		return // nothing to do
+	sample := response.GetSample()
+	if !sm.filter.Apply(sample) {
+		// A filtered-out delivery still advances the writer's sampling window.
+		if sm.writer != nil && sample != nil {
+			sm.sequence.Add(uint64(sample.GetDroppedSamples()) + 1)
+		}
+		return
+	}
+	stats := systemmetrics.StatsRecord(sample)
+	if stats == nil {
+		if sm.filter == nil || sm.writer == nil {
+			return
+		}
+		// A selected reading such as process.cpu_limit has no legacy key.
+		stats = &spb.StatsRecord{
+			StatsType: spb.StatsRecord_SYSTEM,
+			Timestamp: sample.GetTimestamp(),
+		}
 	}
 
 	// Push metrics to the in-memory buffer when enabled.
 	if sm.buffer != nil {
-		sm.buffer.Push(metrics)
+		sm.buffer.Push(stats)
 	}
 
 	// Label for custom grouping of stats, e.g. per node in a multi-node run.
 	if label := sm.settings.GetLabel(); label != "" {
-		for _, item := range metrics.Item {
+		for _, item := range stats.Item {
 			item.Key = fmt.Sprintf("%s/l:%s", item.Key, label)
 		}
 	}
 
-	record := &spb.Record{
-		RecordType: &spb.Record_Stats{
-			Stats: metrics,
-		},
+	if sm.writer != nil {
+		sample.Writer = sm.writer
+		sample.Sequence = sm.sequence.Add(uint64(sample.GetDroppedSamples()) + 1)
+		stats.Sample = sample
 	}
+
 	sm.extraWork.AddWorkOrCancel(
 		ctx.Done(),
-		runwork.NoRequest(runwork.WorkFromRecord(record)),
+		runwork.NoRequest(runwork.WorkFromRecord(&spb.Record{
+			RecordType: &spb.Record_Stats{Stats: stats},
+		})),
 	)
 }
 

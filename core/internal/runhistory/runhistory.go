@@ -3,6 +3,7 @@ package runhistory
 import (
 	"errors"
 	"fmt"
+	"iter"
 
 	"github.com/wandb/simplejsonext"
 
@@ -24,7 +25,12 @@ func New() *RunHistory {
 // This serializes to an extension of JSON that supports +-Infinity
 // and NaN numbers.
 func (rh *RunHistory) ToExtendedJSON() ([]byte, error) {
-	return rh.metrics.ToExtendedJSON()
+	return simplejsonext.Marshal(pathtree.ToNestedMaps(rh.metrics.Iter()))
+}
+
+// Tree returns the run's metrics as a PathTree iterator.
+func (rh *RunHistory) Tree() pathtree.Iter[any] {
+	return rh.metrics.Iter()
 }
 
 // ToRecords returns the history as a slice of records.
@@ -32,21 +38,20 @@ func (rh *RunHistory) ToExtendedJSON() ([]byte, error) {
 // Metrics that cannot be marshalled to JSON are skipped without affecting
 // other metrics.
 //
-// If includeTyped is true, the records will include the typed value in
-// addition to the JSON value.
+// includeTyped and includeJSON independently select the output value fields.
 //
 // TODO: Don't convert history back to protos. Delete this method.
 func (rh *RunHistory) ToRecords(includeTyped, includeJSON bool) ([]*spb.HistoryItem, error) {
 	var records []*spb.HistoryItem
 	var errs []error
 
-	rh.metrics.ForEachLeaf(func(path pathtree.TreePath, value any) bool {
+	for path, value := range pathtree.Leaves(rh.metrics.Iter()) {
 		valueJSON, err := simplejsonext.Marshal(value)
 
 		if err != nil {
 			errs = append(errs,
 				fmt.Errorf("failed to marshal key %v: %v", path, err))
-			return true
+			continue
 		}
 		valueJSONText := string(valueJSON)
 
@@ -62,9 +67,7 @@ func (rh *RunHistory) ToRecords(includeTyped, includeJSON bool) ([]*spb.HistoryI
 			}
 		}
 		records = append(records, record)
-
-		return true
-	})
+	}
 
 	return records, errors.Join(errs...)
 }
@@ -87,39 +90,39 @@ func setTypedScalar(record *spb.HistoryItem, value any) bool {
 	return true
 }
 
-// ForEachNumber runs a callback on every numeric metric.
+// Numbers iterates over all numeric metrics.
 //
 // All numbers are converted to float64, which may lose precision.
-//
-// The callbacks must not modify the history. The callbacks return true
-// to continue iteration, or false to stop early.
-func (rh *RunHistory) ForEachNumber(
-	fn func(path pathtree.TreePath, value float64) bool,
-) {
-	rh.metrics.ForEachLeaf(func(path pathtree.TreePath, value any) bool {
-		switch x := value.(type) {
+func (rh *RunHistory) Numbers() iter.Seq2[pathtree.TreePath, float64] {
+	return func(yield func(pathtree.TreePath, float64) bool) {
+		for path, value := range pathtree.Leaves(rh.metrics.Iter()) {
+			switch x := value.(type) {
 
-		// Numeric metrics are always float64 or int64 because all our JSON
-		// libraries decode numbers as float64/int64 and because the only
-		// allowed setters are for float64/int64.
-		case float64:
-			return fn(path, x)
-		case int64:
-			return fn(path, float64(x))
-
-		default:
-			return true
+			// Numeric metrics are always float64 or int64 because all our JSON
+			// libraries decode numbers as float64/int64 and because the only
+			// allowed setters are for float64/int64.
+			case float64:
+				if !yield(path, x) {
+					return
+				}
+			case int64:
+				if !yield(path, float64(x)) {
+					return
+				}
+			}
 		}
-	})
+	}
 }
 
-// ForEachKey runs a callback on the key of each metric that has a value.
-//
-// Iteration stops if the callback returns false.
-func (rh *RunHistory) ForEachKey(fn func(path pathtree.TreePath) bool) {
-	rh.metrics.ForEachLeaf(func(path pathtree.TreePath, value any) bool {
-		return fn(path)
-	})
+// Keys iterates over the key of each metric that has a value.
+func (rh *RunHistory) Keys() iter.Seq[pathtree.TreePath] {
+	return func(yield func(pathtree.TreePath) bool) {
+		for path := range pathtree.Leaves(rh.metrics.Iter()) {
+			if !yield(path) {
+				return
+			}
+		}
+	}
 }
 
 // ForEach runs a callback on each metric that has a value.
@@ -130,36 +133,27 @@ func (rh *RunHistory) ForEach(
 	onInt func(path pathtree.TreePath, value int64) bool,
 	onOther func(path pathtree.TreePath, value any) bool,
 ) {
-	rh.metrics.ForEachLeaf(func(path pathtree.TreePath, value any) bool {
+	for path, value := range pathtree.Leaves(rh.metrics.Iter()) {
 		switch x := value.(type) {
 		case float64:
-			if onFloat != nil {
-				return onFloat(path, x)
+			if onFloat != nil && !onFloat(path, x) {
+				return
 			}
 		case int64:
-			if onInt != nil {
-				return onInt(path, x)
+			if onInt != nil && !onInt(path, x) {
+				return
 			}
 		default:
-			if onOther != nil {
-				return onOther(path, x)
+			if onOther != nil && !onOther(path, x) {
+				return
 			}
 		}
-
-		return true
-	})
+	}
 }
 
 // IsEmpty returns true if no metrics are logged.
 func (rh *RunHistory) IsEmpty() bool {
 	return rh.metrics.IsEmpty()
-}
-
-// ForEachTopLevel visits each top-level key in lexical order. A leaf is
-// passed as-is and a subtree as a copied map[string]any. Leaf values,
-// arrays included, are shared and must not be mutated.
-func (rh *RunHistory) ForEachTopLevel(fn func(key string, value any)) {
-	rh.metrics.ForEachTopLevel(fn)
 }
 
 // Contains returns whether there is a value for the metric.

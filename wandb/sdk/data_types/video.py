@@ -4,6 +4,7 @@ import functools
 import logging
 import os
 import pathlib
+import subprocess
 from collections.abc import Sequence
 from io import BytesIO
 from typing import TYPE_CHECKING, Any, Literal
@@ -15,6 +16,7 @@ from wandb.sdk.lib import filesystem, printer, printer_asyncio, runid
 
 from . import _dtypes
 from ._private import MEDIA_TMP
+from .audio import Audio
 from .base_types.media import BatchableMedia
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -84,6 +86,7 @@ class Video(BatchableMedia):
     def _require_format(
         format: str | None,
         source_description: str,
+        audio: Audio | None,
     ) -> str:
         """Validate a `format` argument that is required for the given source.
 
@@ -98,6 +101,8 @@ class Video(BatchableMedia):
             raise ValueError(
                 "wandb.Video accepts {} formats".format(", ".join(Video.EXTS))
             )
+        if format == "gif" and audio is not None:
+            raise ValueError("wandb.Video does not support audio for the gif format.")
         return format
 
     def __init__(
@@ -106,6 +111,7 @@ class Video(BatchableMedia):
         caption: str | None = None,
         fps: int | None = None,
         format: Literal["gif", "mp4", "webm", "ogg"] | None = None,
+        audio: Audio | None = None,
     ):
         """Initialize a W&B Video object.
 
@@ -126,6 +132,9 @@ class Video(BatchableMedia):
                 or io object. This parameter will be used to determine the format
                 to use when encoding the video data. Accepted values are "gif",
                 "mp4", "webm", or "ogg".
+            audio: A `wandb.Audio` to use as the video's audio track. It replaces
+                any audio already in the video. It is cut off at the end of the
+                video if it is longer, and followed by silence if it is shorter. Not supported for the "gif" format.
 
         Examples:
         Log a numpy array as a video
@@ -140,6 +149,24 @@ class Video(BatchableMedia):
                 low=0, high=256, size=(10, 3, 100, 100), dtype=np.uint8
             )
             run.log({"video": wandb.Video(frames, format="mp4", fps=4)})
+        ```
+
+        Log a numpy array as a video with an audio track
+
+        ```python
+        import numpy as np
+        import wandb
+
+        with wandb.init() as run:
+            # axes are (number of frames, channel, height, width)
+            frames = np.random.randint(
+                low=0, high=256, size=(10, 3, 100, 100), dtype=np.uint8
+            )
+            # one second of a 440 Hz tone
+            sample_rate = 44100
+            samples = np.sin(2 * np.pi * 440 * np.arange(sample_rate) / sample_rate)
+            audio = wandb.Audio(samples, sample_rate=sample_rate)
+            run.log({"video": wandb.Video(frames, format="mp4", fps=10, audio=audio)})
         ```
         """
         super().__init__(caption=caption)
@@ -156,7 +183,9 @@ class Video(BatchableMedia):
             wandb.termwarn(msg)
 
         if isinstance(data_or_path, BytesIO):
-            self._format = self._require_format(format, "raw bytes (an io object)")
+            self._format = self._require_format(
+                format, "raw bytes (an io object)", audio
+            )
             filename = os.path.join(
                 MEDIA_TMP.name, runid.generate_id() + "." + self._format
             )
@@ -167,16 +196,11 @@ class Video(BatchableMedia):
             data_or_path = str(data_or_path)
 
             _, ext = os.path.splitext(data_or_path)
-            ext = ext[1:].lower()
-            if ext not in Video.EXTS:
-                raise ValueError(
-                    "wandb.Video accepts {} formats".format(", ".join(Video.EXTS))
-                )
-            self._format = ext
+            self._format = self._require_format(ext[1:].lower(), "a file path", audio)
             self._set_file(data_or_path, is_tmp=False)
             # ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 data_or_path
         else:
-            self._format = self._require_format(format, "a numpy array")
+            self._format = self._require_format(format, "a numpy array", audio)
             if hasattr(data_or_path, "numpy"):  # TF data eager tensors
                 self.data = data_or_path.numpy()
             elif util.is_numpy_array(data_or_path):
@@ -195,6 +219,69 @@ class Video(BatchableMedia):
                 )
             else:
                 self.encode(fps=fps)
+
+        if audio is not None:
+            self._add_audio(audio)
+
+    def _add_audio(self, audio: Audio) -> None:
+        if Audio.path_is_reference(audio._path):
+            raise ValueError(
+                "wandb.Video cannot use a wandb.Audio that references external storage."
+            )
+        imageio_ffmpeg = util.get_module(
+            "imageio_ffmpeg",
+            required='wandb.Video requires imageio-ffmpeg to add audio. Install with "pip install wandb[media]"',
+        )
+
+        filename = os.path.join(
+            MEDIA_TMP.name, runid.generate_id() + "." + self._format
+        )
+        cmd = [
+            imageio_ffmpeg.get_ffmpeg_exe(),
+            "-y",  # Overwrite the output file without asking.
+            "-v",
+            "error",
+            # Input 0: the video.
+            "-i",
+            self._path,
+            # Input 1: the audio.
+            "-i",
+            audio._path,
+            # Input 2: silence that never ends.
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc",
+            # Join the audio and the silence into one stream named [a].
+            "-filter_complex",
+            "[1:a:0][2:a]concat=n=2:v=0:a=1[a]",
+            # Keep the first video stream and [a]. This drops any audio
+            # already in the video.
+            "-map",
+            "0:v:0",
+            "-map",
+            "[a]",
+            # Copy the video as is and encode only the audio.
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac" if self._format == "mp4" else "libvorbis",
+            # Stop at the end of the video, which cuts off longer audio.
+            "-shortest",
+            filename,
+        ]
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+        )
+        if result.returncode != 0:
+            raise ValueError(f"wandb.Video failed to add audio: {result.stderr}")
+
+        if self._is_tmp:
+            os.remove(self._path)
+        self._set_file(filename, is_tmp=True)
 
     def encode(self, fps: int = 4) -> None:
         """Encode the video data to a file.

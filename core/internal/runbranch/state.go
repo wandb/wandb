@@ -95,7 +95,7 @@ type RunParams struct {
 	Resume bool
 
 	Resumed bool
-	Forked  bool
+	Forked  bool // TODO: remove, used only in tests
 
 	StartTime time.Time
 
@@ -148,9 +148,6 @@ func (r *RunParams) SetOnProto(record *spb.RunRecord) {
 	record.JobType = r.JobType
 	record.SweepId = r.SweepID
 
-	record.StartingStep = r.StartingStep
-	record.Runtime = int32(r.Runtime.Seconds())
-
 	record.Tags = slices.Clone(r.Tags)
 
 	record.Summary = &spb.SummaryRecord{}
@@ -165,7 +162,6 @@ func (r *RunParams) SetOnProto(record *spb.RunRecord) {
 	record.Resume = r.Resume
 
 	record.Resumed = r.Resumed
-	record.Forked = r.Forked
 
 	record.StartTime = timestamppb.New(r.StartTime)
 }
@@ -226,13 +222,6 @@ func (r *RunParams) Update(
 		r.SweepID = record.SweepId
 	}
 
-	if record.StartingStep != 0 {
-		r.StartingStep = record.StartingStep
-	}
-	if record.Runtime != 0 {
-		r.Runtime = time.Duration(record.Runtime) * time.Second
-	}
-
 	if len(record.Tags) > 0 {
 		r.Tags = slices.Clone(record.Tags)
 	}
@@ -245,9 +234,6 @@ func (r *RunParams) Update(
 
 	if record.Resumed {
 		r.Resumed = true
-	}
-	if record.Forked {
-		r.Forked = true
 	}
 
 	if startTime := record.StartTime.AsTime(); !startTime.IsZero() {

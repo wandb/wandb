@@ -17,7 +17,7 @@ _CURRENT_VERSION = "3"
 
 # Token formats:
 _UNIX_TOKEN_RE = re.compile(rf"{_CURRENT_VERSION}-(\d+)-unix-(.+)")
-_TCP_TOKEN_RE = re.compile(rf"{_CURRENT_VERSION}-(\d+)-tcp-localhost-(\d+)")
+_TCP_TOKEN_RE = re.compile(rf"{_CURRENT_VERSION}-(\d+)-tcp-localhost-(\d+)-(.+)")
 
 
 class WandbServiceConnectionError(Exception):
@@ -141,9 +141,10 @@ class UnixServiceToken(ServiceToken):
 class TCPServiceToken(ServiceToken):
     """Connects to the service using TCP over a localhost socket."""
 
-    def __init__(self, *, parent_pid: int, port: int) -> None:
+    def __init__(self, *, parent_pid: int, port: int, secret: str) -> None:
         self._parent_pid = parent_pid
         self._port = port
+        self._secret = secret
 
     @override
     def connect(
@@ -151,11 +152,18 @@ class TCPServiceToken(ServiceToken):
         *,
         asyncer: asyncio_manager.AsyncioManager,
     ) -> ServiceClient:
+        async def open_connection() -> tuple[
+            asyncio.StreamReader,
+            asyncio.StreamWriter,
+        ]:
+            reader, writer = await asyncio.open_connection("localhost", self._port)
+            # The service requires the secret before any request.
+            writer.write(self._secret.encode())
+            return reader, writer
+
         try:
             # TODO: This may block indefinitely if the service is unhealthy.
-            reader, writer = asyncer.run(
-                lambda: asyncio.open_connection("localhost", self._port),
-            )
+            reader, writer = asyncer.run(open_connection)
         except Exception as e:
             raise WandbServiceConnectionError(
                 f"Failed to connect to service on port {self._port}",
@@ -172,6 +180,7 @@ class TCPServiceToken(ServiceToken):
                 "tcp",
                 "localhost",
                 str(self._port),
+                self._secret,
             )
         )
 
@@ -182,5 +191,9 @@ class TCPServiceToken(ServiceToken):
         if not match:
             return None
 
-        parent_pid, port = match.groups()
-        return TCPServiceToken(parent_pid=int(parent_pid), port=int(port))
+        parent_pid, port, secret = match.groups()
+        return TCPServiceToken(
+            parent_pid=int(parent_pid),
+            port=int(port),
+            secret=secret,
+        )

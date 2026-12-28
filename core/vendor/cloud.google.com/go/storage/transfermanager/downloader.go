@@ -22,7 +22,6 @@ import (
 	"hash/crc32"
 	"io"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -429,6 +428,10 @@ func (d *Downloader) downloadWorker() {
 	d.workers.Done()
 }
 
+// maxDownloadShards bounds per-object shard state allocation so an unexpectedly
+// large declared object size cannot trigger unbounded memory allocation.
+const maxDownloadShards = 1 << 20
+
 // startDownload downloads the first shard and schedules subsequent shards
 // if necessary.
 func (d *Downloader) startDownload(input *DownloadObjectInput) {
@@ -450,14 +453,20 @@ func (d *Downloader) startDownload(input *DownloadObjectInput) {
 		return
 	}
 
-	numShards := numShards(out.Attrs, input.Range, d.config.partSize)
+	shards := numShards(out.Attrs, input.Range, d.config.partSize)
+	if shards > maxDownloadShards {
+		out.Err = fmt.Errorf("transfermanager: object size %d requires %d shards, exceeding maximum %d (increase WithPartSize or set WithPartSize(0) to disable sharding)", out.Attrs.Size, shards, maxDownloadShards)
+		d.addResult(input, out)
+		return
+	}
 	input.checkCRC = input.checkCRC && !out.Attrs.Decompressed // do not checksum if the object was decompressed
 
-	if numShards > 1 {
-		outs := d.queueShards(input, out.Attrs.Generation, numShards)
+	if shards > 1 {
+		n := int(shards)
+		outs := d.queueShards(input, out.Attrs.Generation, n)
 		// Start a goroutine that gathers shards sent to the output
 		// channel and adds the result once it has received all shards.
-		go d.gatherShards(input, out, outs, numShards, out.crc32c)
+		go d.gatherShards(input, out, outs, n, out.crc32c)
 
 	} else {
 		// Download completed with a single shard.
@@ -881,11 +890,11 @@ type DownloadOutput struct {
 
 // numShards calculates how many shards the given range should be divided into
 // given the part size.
-func numShards(attrs *storage.ReaderObjectAttrs, r *DownloadRange, partSize int64) int {
+func numShards(attrs *storage.ReaderObjectAttrs, r *DownloadRange, partSize int64) int64 {
 	objectSize := attrs.Size
 
-	// Transcoded objects do not support ranged reads.
-	if attrs.ContentEncoding == "gzip" {
+	// Unknown/empty size or transcoded objects cannot be sharded.
+	if objectSize <= 0 || attrs.Decompressed || attrs.ContentEncoding == "gzip" {
 		return 1
 	}
 
@@ -896,27 +905,23 @@ func numShards(attrs *storage.ReaderObjectAttrs, r *DownloadRange, partSize int6
 
 	// Divide entire object into shards if no range given.
 	if r == nil {
-		return int(math.Ceil(float64(objectSize) / float64(partSize)))
+		return (objectSize-1)/partSize + 1
 	}
 	// Negative offset reads the whole object in one go.
 	if r.Offset < 0 {
 		return 1
 	}
-
-	firstByte := r.Offset
-
-	// Read to the end of the object, or, if smaller, read only the amount
-	// of bytes requested.
-	lastByte := min(objectSize-1, r.Offset+r.Length-1)
-
-	// If length is negative, read to the end.
-	if r.Length < 0 {
-		lastByte = objectSize - 1
+	if r.Offset >= objectSize || r.Length == 0 {
+		return 1
 	}
 
-	totalBytes := lastByte - firstByte
+	remaining := objectSize - r.Offset
+	totalBytes := remaining
+	if r.Length > 0 && r.Length < remaining {
+		totalBytes = r.Length
+	}
 
-	return int(totalBytes/partSize) + 1
+	return (totalBytes-1)/partSize + 1
 }
 
 // shardRange calculates the range this shard corresponds to given the

@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/wandb/wandb/core/internal/monitor"
 	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/sharedmode"
+	"github.com/wandb/wandb/core/internal/systemmetrics"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
@@ -21,10 +23,11 @@ type SymonProbeMsg struct {
 	Env *spb.EnvironmentRecord
 }
 
-// SymonSampleMsg is one sampling pass: the system metrics and the processes.
+// SymonSampleMsg is one sampling pass of system metrics, processes and live runs.
 type SymonSampleMsg struct {
 	StatsMsg
 	Processes []*spb.ProcessStats
+	Runs      []SymonRun
 }
 
 // DefaultSymonSamplingInterval is the sampling cadence used by SYMON when the
@@ -49,6 +52,11 @@ type SymonSamplerParams struct {
 type SymonSampler struct {
 	interval time.Duration
 	symon    *monitor.Symon
+
+	// Cleanup may run while a sampling command is in flight.
+	mu     sync.Mutex
+	tails  map[string]*symonRunTail // nil after cleanup
+	logger *observability.CoreLogger
 
 	// subscription describes what the sampler subscribes to.
 	subscription *spb.SubscribeRequest
@@ -75,6 +83,8 @@ func NewSymonSampler(params SymonSamplerParams) *SymonSampler {
 
 	return &SymonSampler{
 		interval: interval,
+		logger:   logger,
+		tails:    make(map[string]*symonRunTail),
 		symon: monitor.NewSymon(
 			context.Background(),
 			monitor.NewSymonResourceManager(false),
@@ -99,13 +109,22 @@ func (s *SymonSampler) Interval() time.Duration {
 //
 // The first call starts the sidecar, whose samples arrive from the next
 // call on.
-func (s *SymonSampler) Sample() SymonSampleMsg {
+func (s *SymonSampler) Sample(showRuns bool) SymonSampleMsg {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tails == nil {
+		return SymonSampleMsg{}
+	}
 	s.symon.Subscribe(s.subscription, s.store)
 
 	msg := SymonSampleMsg{StatsMsg: StatsMsg{Metrics: map[string]float64{}}}
 	if latest := s.latest.Load(); latest != nil {
 		msg = *latest
 	}
+	if showRuns {
+		msg.Runs = sampleLiveRuns(msg.Processes)
+	}
+	s.updateTails(msg.Runs)
 	msg.Timestamp = time.Now().Unix()
 	return msg
 }
@@ -113,7 +132,7 @@ func (s *SymonSampler) Sample() SymonSampleMsg {
 // store keeps a sidecar sample for the next Sample call, with its I/O
 // rates derived from the sample before it.
 func (s *SymonSampler) store(_ context.Context, response *spb.SubscribeResponse) {
-	record := response.GetRecord().GetStats()
+	record := systemmetrics.StatsRecord(response.GetSample())
 	msg, ok := ParseStats("", record).(StatsMsg)
 	if !ok {
 		return
@@ -183,6 +202,12 @@ func (s *SymonSampler) Probe(ctx context.Context) SymonProbeMsg {
 
 // Cleanup ends the sidecar subscription and releases the sidecar process.
 func (s *SymonSampler) Cleanup() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, tail := range s.tails {
+		tail.close()
+	}
+	s.tails = nil
 	s.symon.Close()
 }
 

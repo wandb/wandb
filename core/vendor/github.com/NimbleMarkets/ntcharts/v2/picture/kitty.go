@@ -57,6 +57,17 @@ func tmuxWrap(seq string) string {
 	return seq
 }
 
+// synchronizedKittyUpload brackets a complete Kitty upload (including any
+// prepended geometry-change delete and all chunks) in DEC mode 2026 so
+// terminals do not paint an empty gap while replacing an image ID. Bubble Tea's
+// synchronized text redraw does not wrap tea.Raw output.
+func synchronizedKittyUpload(payload string) string {
+	if payload == "" {
+		return ""
+	}
+	return tmuxWrap(ansi.SetModeSynchronizedOutput) + payload + tmuxWrap(ansi.ResetModeSynchronizedOutput)
+}
+
 // buildKittyAPC encodes img as a Kitty graphics APC sequence at the given
 // (cols, rows) cell rectangle. The caller is responsible for sizing img to
 // (cols*cellPixelW × rows*cellPixelH) — do that via prepareSource. Kitty

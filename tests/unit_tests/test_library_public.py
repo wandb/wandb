@@ -180,6 +180,7 @@ SYMBOLS_RUN = {
     "config_static",
     "log",
     "log_artifact",
+    "log_event",
     "link_artifact",
     "log_model",
     "use_model",
@@ -208,7 +209,6 @@ SYMBOLS_RUN = {
 
 # symbols having to do with resuming, we should clean this up
 SYMBOLS_RUN_RESUME = {
-    "starting_step",
     "step",
     "resumed",
 }

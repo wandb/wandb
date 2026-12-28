@@ -2,6 +2,7 @@ package artifacts
 
 import (
 	"crypto/md5"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -20,7 +21,7 @@ import (
 
 const (
 	defaultDirPermissions  = 0o777 // read/write/execute for all users.
-	defaultFilePermissions = 0o666 // read/write for all users.
+	defaultFilePermissions = 0o666 // read/write for all users, subject to umask.
 
 	maxFileCacheIOTasks = 16
 )
@@ -250,7 +251,12 @@ func (c *FileCache) Write(src io.Reader) (string, error) {
 	if err := os.MkdirAll(tmpDir, defaultDirPermissions); err != nil {
 		return "", err
 	}
-	tmpFile, err := os.CreateTemp(tmpDir, "")
+	// Unlike os.CreateTemp, which always uses 0600, this respects the umask.
+	tmpFile, err := os.OpenFile(
+		filepath.Join(tmpDir, rand.Text()),
+		os.O_RDWR|os.O_CREATE|os.O_EXCL,
+		defaultFilePermissions,
+	)
 	if err != nil {
 		return "", err
 	}
@@ -275,9 +281,6 @@ func (c *FileCache) Write(src io.Reader) (string, error) {
 	}
 	_ = tmpFile.Close()
 	if err := os.Rename(tmpFile.Name(), dstPath); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(dstPath, defaultFilePermissions); err != nil {
 		return "", err
 	}
 	return b64digest, nil

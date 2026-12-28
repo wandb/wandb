@@ -86,25 +86,23 @@ namespace Wandb
         /// the base URL is read from the environment variable <c>WANDB_BASE_URL</c>.
         /// Defaults to <c>https://api.wandb.ai</c>.
         /// </param>
-        /// <returns>Default entity for the API key.</returns>
-        /// <exception cref="InvalidOperationException"></exception>
+        /// <returns>The default entity, or an empty string if the account has none.</returns>
+        /// <exception cref="InvalidOperationException">The API key is missing or verification failed.</exception>
         public async Task<string> Authenticate(string? apiKey = null, string? baseUrl = null)
         {
+            apiKey ??= Environment.GetEnvironmentVariable("WANDB_API_KEY");
+            if (string.IsNullOrEmpty(apiKey))
+            {
+                throw new InvalidOperationException("API key not set");
+            }
+
+            baseUrl ??= Environment.GetEnvironmentVariable("WANDB_BASE_URL") ?? "https://api.wandb.ai";
             var connectionProtocol = await Setup().ConfigureAwait(false);
-
-            var randomStringGenerator = new Library.RandomStringGenerator();
-            var streamId = randomStringGenerator.GenerateRandomString(8);
-            var _interface = new SocketInterface(connectionProtocol, streamId);
-
-            var result = await _interface.Authenticate(
-                apiKey ?? Environment.GetEnvironmentVariable("WANDB_API_KEY") ?? throw new InvalidOperationException("API key not set"),
-                baseUrl ?? Environment.GetEnvironmentVariable("WANDB_BASE_URL") ?? "https://api.wandb.ai",
-                timeoutMilliseconds: 30000 // TODO: get the timeout from settings
-            ).ConfigureAwait(false);
-
-            _interface.Dispose();
-
-            return result;
+            var client = new WandbTcpClient(connectionProtocol.Connect());
+            await using (client.ConfigureAwait(false))
+            {
+                return await SocketInterface.Authenticate(client, apiKey, baseUrl).ConfigureAwait(false);
+            }
         }
 
         /// <summary>

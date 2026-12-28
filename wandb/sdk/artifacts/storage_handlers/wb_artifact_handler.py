@@ -47,6 +47,7 @@ class WBArtifactHandler(StorageHandler):
         self,
         manifest_entry: ArtifactManifestEntry,
         local: bool = False,
+        dest_path: str | None = None,
     ) -> URIStr | FilePathStr:
         """Load the file in the specified artifact given its corresponding entry.
 
@@ -71,12 +72,17 @@ class WBArtifactHandler(StorageHandler):
 
         dep_artifact = self.client._artifact_from_id(artifact_id)
         assert dep_artifact is not None
-        link_target_path: URIStr | FilePathStr
-        if local:
-            link_target_path = dep_artifact.get_entry(artifact_file_path).download()
-        else:
-            link_target_path = dep_artifact.get_entry(artifact_file_path).ref_target()
-        return link_target_path
+        dep_entry = dep_artifact.get_entry(artifact_file_path)
+        if not local:
+            return dep_entry.ref_target()
+        if dest_path is None:
+            return dep_entry.download()
+
+        # Skipping the cache: load the dependency's file straight to `dest_path`.
+        policy = dep_artifact.manifest.storage_policy
+        if dep_entry.ref is not None:
+            return policy.load_reference(dep_entry, local=True, dest_path=dest_path)
+        return policy.load_file(dep_artifact, dep_entry, dest_path=dest_path)
 
     def store_path(
         self,

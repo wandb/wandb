@@ -2,14 +2,18 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
+//go:build !go1.28
+
 // Package exportdata provides a codec for type export data.
 // The [Encode] function returns an encoding of a [types.Package] that
 // may be decoded by calling [Decode].
 //
-// Issue https://go.dev/issue/69491 proposes to publish this package
-// in the go1.28 standard library at go/types/exportdata. Once the
-// package exists, this package will delegate to it and eventually
-// wither away.
+// This package was published in the go1.28 standard library as
+// go/types/exportdata (https://go.dev/issue/69491). This file and the
+// rest of the implementation are used only by older toolchains; when
+// built with go1.28 or later, this package delegates to the standard
+// library (see delegate.go). It will wither away once go1.27 is no
+// longer supported.
 //
 // # Protocol stability
 //

@@ -90,7 +90,7 @@ def test_projects_with_sagemaker_credentials(runner, monkeypatch, mocker):
     monkeypatch.setenv("SM_TRAINING_ENV", "{}")
     with open("secrets.env", "w") as f:
         f.write(f"WANDB_API_KEY={'sagemaker' * 5}\n")
-    mocker.patch.object(wandb.Api, "projects", return_value=[])
+    mocker.patch.object(wandb.Api, "projects", return_value=iter([]))
 
     result = runner.invoke(cli.projects, ["--entity", "example"])
 

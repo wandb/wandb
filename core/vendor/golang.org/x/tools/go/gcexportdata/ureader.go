@@ -476,6 +476,15 @@ func (r *reader) param(kind types.VarKind) *types.Var {
 	pkg, name := r.localIdent()
 	typ := r.typ()
 
+	// The compiler's rewriting of functions that return from within
+	// a range-over-func loop names their unnamed results "#rv1",
+	// "#rv2", etc. (see types2.Signature.RenameResult), and these
+	// names appear in its export data. Discard them.
+	// See go.dev/issue/83923.
+	if kind == types.ResultVar && strings.HasPrefix(name, "#rv") {
+		name = ""
+	}
+
 	param := types.NewParam(pos, pkg, name, typ)
 	param.SetKind(kind) // ∈ {Recv,Param,Result}Var
 	return param

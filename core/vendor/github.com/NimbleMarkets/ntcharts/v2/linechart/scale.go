@@ -142,6 +142,7 @@ func (m *Model) SetXScale(s Scale) {
 // and displayed Y ranges are sanitized as described on SetYRange.
 func (m *Model) SetYScale(s Scale) {
 	m.yScale = s
+	m.yRaw = rawBounds{}
 	m.minY, m.maxY = s.sanitize(m.minY, m.maxY)
 	m.viewMinY, m.viewMaxY = sanitizeView(s, m.viewMinY, m.viewMaxY, m.minY, m.maxY)
 	m.UpdateGraphSizes()

@@ -48,9 +48,10 @@ type Symon struct {
 	focusMgr *FocusManager
 	grid     *SystemMetricsGrid
 	sidebar  *symonSidebar
+	runsPane symonRunsPane
 	help     *HelpModel
 
-	// drag owns mouse resizing of the sidebar border.
+	// drag owns mouse resizing of the sidebar and runs pane.
 	drag paneDragger
 
 	width  int
@@ -108,6 +109,7 @@ func NewSymon(params SymonParams) *Symon {
 		focus:    focus,
 		grid:     grid,
 		sidebar:  newSymonSidebar(cfg),
+		runsPane: symonRunsPane{visible: cfg.SymonRunsVisible()},
 		help:     help,
 		hostname: hostname,
 		sampler: NewSymonSampler(SymonSamplerParams{
@@ -135,8 +137,41 @@ func NewSymon(params SymonParams) *Symon {
 			Activate:   func(int) { s.grid.NavigateFocus(0, 0) },
 			Deactivate: s.grid.ClearFocus,
 		},
+		{
+			Target:     FocusTargetRunsList,
+			Available:  func() bool { return s.layout().runsHeight > 0 },
+			Activate:   func(int) { s.runsPane.runs.Active = true },
+			Deactivate: func() { s.runsPane.runs.Active = false },
+		},
 	})
 	return s
+}
+
+// layout computes the main column: the header and chart grid as the flex
+// section, and the runs pane below it while there are live runs to show.
+func (s *Symon) layout() Layout {
+	sidebarWidth := s.sidebarWidth()
+	contentHeight := max(s.height-StatusBarHeight, 0)
+
+	runsHeight := 0
+	available := contentHeight - 1 - symonHeaderLines - minFlexMetricsHeight
+	if s.runsPane.visible && len(s.runsPane.runs.Items) > 0 && available >= symonRunsPaneMinHeight {
+		h := paneHeightFor(s.drag.overrides().Runs, s.height, s.runsPane.defaultHeight())
+		runsHeight = clamp(h, symonRunsPaneMinHeight, available)
+	}
+	stack := computeVerticalStackLayout(
+		contentHeight,
+		stackSectionSpec{ID: stackSectionMetrics, Visible: true, Flex: true},
+		stackSectionSpec{ID: stackSectionRuns, Visible: runsHeight > 0, Height: runsHeight},
+	)
+	return Layout{
+		leftSidebarWidth:       sidebarWidth,
+		mainContentAreaWidth:   max(s.width-sidebarWidth, 0),
+		totalContentAreaHeight: contentHeight,
+		height:                 stack.Height(stackSectionMetrics),
+		runsY:                  stack.Y(stackSectionRuns),
+		runsHeight:             stack.Height(stackSectionRuns),
+	}
 }
 
 // symonChartOrder lists the charts that open the first page by base key,
@@ -177,6 +212,7 @@ func (s *Symon) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.width, s.height = ws.Width, ws.Height
 		s.help.SetSize(ws.Width, ws.Height)
 		s.resizeGrid()
+		s.focusMgr.Resolve()
 	}
 
 	if bgMsg, ok := msg.(tea.BackgroundColorMsg); ok {
@@ -216,11 +252,7 @@ func (s *Symon) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return s, cmd
 
 	case SymonSampleMsg:
-		s.latest = msg.Metrics
-		s.sidebar.setProcesses(msg.Processes)
-		s.grid.ProcessStats(msg.StatsMsg)
-		s.grid.drawVisible()
-		s.focusMgr.Resolve()
+		s.applySample(msg)
 		cmd := s.sampleLaterCmd()
 		return s, cmd
 
@@ -231,6 +263,21 @@ func (s *Symon) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	default:
 		return s, nil
 	}
+}
+
+func (s *Symon) applySample(msg SymonSampleMsg) {
+	s.latest = msg.Metrics
+	// The sidebar sorts in place. The sampler may reuse this snapshot.
+	s.sidebar.setProcesses(append(s.sidebar.procs.Items[:0], msg.Processes...))
+	oldHeight := s.layout().runsHeight
+	s.runsPane.setRuns(msg.Runs)
+	s.grid.ProcessStats(msg.StatsMsg)
+	if s.layout().runsHeight != oldHeight {
+		s.resizeGrid()
+	} else {
+		s.grid.drawVisible()
+	}
+	s.focusMgr.Resolve()
 }
 
 // View renders the standalone system monitor or its help overlay.
@@ -314,7 +361,7 @@ func (s *Symon) handleQuit(tea.KeyPressMsg) tea.Cmd {
 	return tea.Quit
 }
 
-// handleTab moves focus between the process list and the chart grid.
+// handleTab moves focus among the visible lists and chart grid.
 func (s *Symon) handleTab(msg tea.KeyPressMsg) tea.Cmd {
 	direction := 1
 	if msg.String() == "shift+tab" {
@@ -328,9 +375,32 @@ func (s *Symon) processListFocused() bool {
 	return s.focusMgr.IsTarget(FocusTargetProcessList)
 }
 
+func (s *Symon) runsFocused() bool {
+	return s.focusMgr.IsTarget(FocusTargetRunsList)
+}
+
+// focusedList returns the paged list that owns the navigation keys, or nil
+// when the chart grid does.
+func (s *Symon) focusedList() interface {
+	Up()
+	Down()
+	PageUp()
+	PageDown()
+	Home()
+	End()
+} {
+	switch {
+	case s.processListFocused():
+		return &s.sidebar.procs
+	case s.runsFocused():
+		return &s.runsPane.runs
+	}
+	return nil
+}
+
 func (s *Symon) handlePrevPage(tea.KeyPressMsg) tea.Cmd {
-	if s.processListFocused() {
-		s.sidebar.procs.PageUp()
+	if list := s.focusedList(); list != nil {
+		list.PageUp()
 		return nil
 	}
 	s.grid.Navigate(-1)
@@ -338,8 +408,8 @@ func (s *Symon) handlePrevPage(tea.KeyPressMsg) tea.Cmd {
 }
 
 func (s *Symon) handleNextPage(tea.KeyPressMsg) tea.Cmd {
-	if s.processListFocused() {
-		s.sidebar.procs.PageDown()
+	if list := s.focusedList(); list != nil {
+		list.PageDown()
 		return nil
 	}
 	s.grid.Navigate(1)
@@ -347,8 +417,8 @@ func (s *Symon) handleNextPage(tea.KeyPressMsg) tea.Cmd {
 }
 
 func (s *Symon) handleNavHome(tea.KeyPressMsg) tea.Cmd {
-	if s.processListFocused() {
-		s.sidebar.procs.Home()
+	if list := s.focusedList(); list != nil {
+		list.Home()
 		return nil
 	}
 	s.grid.NavigateHome()
@@ -356,25 +426,24 @@ func (s *Symon) handleNavHome(tea.KeyPressMsg) tea.Cmd {
 }
 
 func (s *Symon) handleNavEnd(tea.KeyPressMsg) tea.Cmd {
-	if s.processListFocused() {
-		s.sidebar.procs.End()
+	if list := s.focusedList(); list != nil {
+		list.End()
 		return nil
 	}
 	s.grid.NavigateEnd()
 	return nil
 }
 
-// handleGridNav moves the process cursor while the list has focus, and
-// the chart focus otherwise. Page, home and end keys have their own
-// handlers.
+// handleGridNav moves the cursor of the focused list, or the chart focus
+// when no list has focus. Page, home and end keys have their own handlers.
 func (s *Symon) handleGridNav(msg tea.KeyPressMsg) tea.Cmd {
 	intent := DecodeNav(msg)
-	if s.processListFocused() {
+	if list := s.focusedList(); list != nil {
 		switch intent {
 		case NavIntentUp:
-			s.sidebar.procs.Up()
+			list.Up()
 		case NavIntentDown:
-			s.sidebar.procs.Down()
+			list.Down()
 		}
 		return nil
 	}
@@ -439,7 +508,7 @@ func (s *Symon) handleClearSystemMetricsFilter(tea.KeyPressMsg) tea.Cmd {
 	if s.grid.FilterQuery() != "" {
 		s.grid.ClearFilter()
 	}
-	if !s.processListFocused() {
+	if s.focusedList() == nil {
 		s.grid.NavigateFocus(0, 0)
 	}
 	return nil
@@ -455,9 +524,19 @@ func (s *Symon) handleToggleSidebar(tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// handleResetLayout restores the default sidebar width.
+// handleResetLayout restores the default pane sizes.
 func (s *Symon) handleResetLayout(tea.KeyPressMsg) tea.Cmd {
 	s.drag.reset()
+	return nil
+}
+
+func (s *Symon) handleToggleRunsPane(tea.KeyPressMsg) tea.Cmd {
+	s.runsPane.visible = !s.runsPane.visible
+	if err := s.config.SetSymonRunsVisible(s.runsPane.visible); err != nil {
+		s.logger.Error(fmt.Sprintf("symon: failed to save runs pane visibility: %v", err))
+	}
+	s.resizeGrid()
+	s.focusMgr.Resolve()
 	return nil
 }
 
@@ -500,12 +579,8 @@ func (s *Symon) handleConfigNumberKey(msg tea.KeyPressMsg) {
 // handleMouse resizes the sidebar on border drags and maps other mouse
 // events in the terminal coordinate space onto the system metrics grid.
 func (s *Symon) handleMouse(msg tea.MouseMsg) tea.Cmd {
-	sidebarWidth := s.sidebarWidth()
-	layout := Layout{
-		leftSidebarWidth:       sidebarWidth,
-		mainContentAreaWidth:   max(s.width-sidebarWidth, 0),
-		totalContentAreaHeight: max(s.height-StatusBarHeight, 0),
-	}
+	layout := s.layout()
+	sidebarWidth := layout.leftSidebarWidth
 	if s.drag.handleMouse(msg, layout, dragTargets{
 		width:        s.width,
 		height:       s.height,
@@ -517,14 +592,22 @@ func (s *Symon) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	mouse := msg.Mouse()
 	_, clicked := msg.(tea.MouseClickMsg)
 
-	if mouse.X < sidebarWidth && mouse.Y < s.height-StatusBarHeight {
+	if mouse.X < sidebarWidth && mouse.Y < layout.totalContentAreaHeight {
 		if clicked {
 			s.sidebar.selectProcessAt(mouse.Y)
 			s.focusMgr.SetTarget(FocusTargetProcessList, 1)
 		}
 		return nil
 	}
-	if mouse.Y < symonHeaderLines || mouse.Y >= s.height-StatusBarHeight {
+	if layout.runsHeight > 0 && mouse.Y >= layout.runsY &&
+		mouse.Y < layout.runsY+layout.runsHeight {
+		if clicked {
+			s.runsPane.selectAt(mouse.Y - layout.runsY)
+			s.focusMgr.SetTarget(FocusTargetRunsList, 1)
+		}
+		return nil
+	}
+	if mouse.Y < symonHeaderLines || mouse.Y >= layout.height {
 		if clicked {
 			s.focusMgr.ClearAll()
 		}
@@ -537,16 +620,16 @@ func (s *Symon) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 
-	dims := s.grid.calculateChartDimensions()
-	if dims.CellHWithPadding == 0 || dims.CellWWithPadding == 0 {
-		return nil
-	}
-	s.handleGridMouse(msg, adjustedX, adjustedY, dims)
+	s.handleGridMouse(msg, adjustedX, adjustedY)
 	return nil
 }
 
 // handleGridMouse focuses, inspects and zooms charts at grid coordinates.
-func (s *Symon) handleGridMouse(msg tea.MouseMsg, adjustedX, adjustedY int, dims GridDims) {
+func (s *Symon) handleGridMouse(msg tea.MouseMsg, adjustedX, adjustedY int) {
+	dims := s.grid.calculateChartDimensions()
+	if dims.CellHWithPadding == 0 || dims.CellWWithPadding == 0 {
+		return
+	}
 	row := adjustedY / dims.CellHWithPadding
 	col := adjustedX / dims.CellWWithPadding
 	alt := msg.Mouse().Mod == tea.ModAlt
@@ -586,25 +669,33 @@ func (s *Symon) handleGridMouse(msg tea.MouseMsg, adjustedX, adjustedY int, dims
 // Rendering helpers
 // --------------------------------------------------------------------
 
-// renderMainView renders the sidebar, the header and system metrics grid,
-// and the status bar.
+// renderMainView renders the sidebar, the header and system metrics grid
+// with the runs pane below, and the status bar.
 func (s *Symon) renderMainView() string {
-	sidebarWidth := s.sidebarWidth()
-	contentHeight := max(s.height-StatusBarHeight, 0)
-	innerW := max(s.width-sidebarWidth-ContentPaddingCols, 0)
+	layout := s.layout()
+	sidebarWidth := layout.leftSidebarWidth
+	mainWidth := layout.mainContentAreaWidth
+	innerW := max(mainWidth-ContentPaddingCols, 0)
 
 	header := symonContainerStyle.Render(
 		renderSystemMetricsHeader(innerW, s.hostname, s.hostStatus(), s.grid))
 	body := symonContainerStyle.Render(renderSystemMetricsBody(
 		innerW,
-		max(contentHeight-symonHeaderLines, 0),
+		max(layout.height-symonHeaderLines, 0),
 		s.grid,
 		"Collecting system metrics...",
 		"No matching system metrics.",
 	))
 	mainView := lipgloss.JoinVertical(lipgloss.Left, header, body)
+	if layout.runsHeight > 0 {
+		runs := s.runsPane.View(mainWidth, layout.runsHeight)
+		mainView = joinWithSeparators([]string{
+			placeMainColumn(mainWidth, layout.height, mainView),
+			placeMainColumn(mainWidth, layout.runsHeight, runs),
+		}, mainWidth, highlightedStackSeparator(s.drag.cue(), layout, 2))
+	}
 	if sidebarWidth > 0 {
-		sidebar := s.sidebar.View(sidebarWidth, contentHeight, s.latest,
+		sidebar := s.sidebar.View(sidebarWidth, layout.totalContentAreaHeight, s.latest,
 			s.drag.cue().boundary == dragBoundaryLeftSidebar)
 		mainView = lipgloss.JoinHorizontal(lipgloss.Top, sidebar, mainView)
 	}
@@ -658,7 +749,10 @@ func (s *Symon) renderStatusBarWith(statusText, helpText string) string {
 	badge := statusBarBadgeStyle.Render(statusBarBadge)
 	barWidth := max(s.width-lipgloss.Width(badge), 0)
 
+	// Keep the bar on one line: trim the head of the status text, whose
+	// tail (a chart title or a run path) matters most.
 	innerWidth := max(barWidth-2*StatusBarPadding, 0)
+	statusText = truncateHead(statusText, max(innerWidth-lipgloss.Width(helpText)-1, 0))
 	spaceForHelp := max(innerWidth-lipgloss.Width(statusText), 0)
 	rightAligned := lipgloss.PlaceHorizontal(spaceForHelp, lipgloss.Right, helpText)
 
@@ -722,6 +816,11 @@ func (s *Symon) buildActiveStatus() string {
 			len(s.sidebar.procs.Items),
 		))
 	}
+	if s.runsFocused() {
+		if run, ok := s.runsPane.runs.CurrentItem(); ok {
+			parts = append(parts, abbreviateHome(run.Path))
+		}
+	}
 	if title := s.grid.FocusedChartTitle(); title != "" {
 		parts = append(parts, title)
 		if viewMode := s.grid.FocusedChartViewModeLabel(); viewMode != "" {
@@ -760,9 +859,10 @@ func (s *Symon) resizeGrid() {
 	if s.width <= 0 || s.height <= 0 {
 		return
 	}
+	layout := s.layout()
 	s.grid.Resize(
-		max(s.width-s.sidebarWidth()-ContentPaddingCols, 0),
-		max(s.height-StatusBarHeight-symonHeaderLines, 1),
+		max(layout.mainContentAreaWidth-ContentPaddingCols, 0),
+		max(layout.height-symonHeaderLines, 1),
 	)
 }
 
@@ -800,7 +900,7 @@ func (s *Symon) sampleNowCmd() tea.Cmd {
 		case <-ctx.Done():
 			return nil
 		default:
-			return s.sampler.Sample()
+			return s.sampler.Sample(s.config.SymonRunsVisible())
 		}
 	}
 }
@@ -817,7 +917,7 @@ func (s *Symon) sampleLaterCmd() tea.Cmd {
 		case <-ctx.Done():
 			return nil
 		default:
-			return s.sampler.Sample()
+			return s.sampler.Sample(s.config.SymonRunsVisible())
 		}
 	})
 }

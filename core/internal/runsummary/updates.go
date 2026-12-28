@@ -16,10 +16,7 @@ import (
 // A nil value acts like no updates but cannot be mutated with Merge/Set/Remove.
 type Updates struct {
 	// update contains values to add to or change in the summary.
-	//
-	// Leaves in the tree are JSON-encodable values (supporting +-Infinity
-	// and NaN).
-	update *pathtree.PathTree[any]
+	update *pathtree.PathTree[metricValue]
 
 	// remove contains paths to remove from the summary.
 	//
@@ -37,7 +34,7 @@ func (u *Updates) IsEmpty() bool {
 // NoUpdates returns a mutable Updates instance that makes no changes.
 func NoUpdates() *Updates {
 	return &Updates{
-		update: pathtree.New[any](),
+		update: pathtree.New[metricValue](),
 		remove: pathtree.New[struct{}](),
 	}
 }
@@ -60,16 +57,37 @@ func FromProto(record *spb.SummaryRecord) (*Updates, error) {
 			continue
 		}
 
-		u.update.Set(path, value)
+		if item.GetLatestFromHistory() {
+			u.SetFromHistory(path, value)
+		} else {
+			u.Set(path, value)
+		}
 	}
 
 	for _, item := range record.GetRemove() {
-		path := keyPath(item)
-		u.remove.Set(path, struct{}{})
-		u.update.Remove(path)
+		u.Remove(keyPath(item))
 	}
 
 	return u, errors.Join(errs...)
+}
+
+// ToProto creates a SummaryRecord equivalent to this Updates instance.
+//
+// A partial success if possible if some values cannot be marshaled to JSON.
+func (u *Updates) ToProto() (*spb.SummaryRecord, error) {
+	record := &spb.SummaryRecord{}
+
+	var err error
+	record.Update, err = toSummaryItems(u.update.Iter())
+
+	for path := range pathtree.Leaves(u.remove.Iter()) {
+		record.Remove = append(record.Remove,
+			&spb.SummaryItem{
+				NestedKey: path.Labels(),
+			})
+	}
+
+	return record, err
 }
 
 // Ignore makes this instance neither remove nor update a path.
@@ -90,7 +108,17 @@ func (u *Updates) Ignore(path pathtree.TreePath) *Updates {
 // Returns self for a fluent API.
 func (u *Updates) Set(path pathtree.TreePath, value any) *Updates {
 	u.remove.Remove(path)
-	u.update.Set(path, value)
+	u.update.Set(path, metricValue{Value: value, FromHistory: false})
+	return u
+}
+
+// SetFromHistory is like Set for a value that is the path's latest history
+// value.
+//
+// Returns self for a fluent API.
+func (u *Updates) SetFromHistory(path pathtree.TreePath, value any) *Updates {
+	u.remove.Remove(path)
+	u.update.Set(path, metricValue{Value: value, FromHistory: true})
 	return u
 }
 
@@ -111,38 +139,47 @@ func (u *Updates) Merge(newUpdates *Updates) {
 		return
 	}
 
-	newUpdates.update.ForEachLeaf(
-		func(path pathtree.TreePath, value any) bool {
-			u.remove.Remove(path)
-			u.update.Set(path, value)
-			return true
-		})
+	for path, value := range pathtree.Leaves(newUpdates.update.Iter()) {
+		u.update.Set(path, value)
+		u.remove.Remove(path)
+	}
 
-	newUpdates.remove.ForEachLeaf(
-		func(path pathtree.TreePath, _ struct{}) bool {
-			u.remove.Set(path, struct{}{})
-			u.update.Remove(path)
-			return true
-		})
+	for path := range pathtree.Leaves(newUpdates.remove.Iter()) {
+		u.remove.Set(path, struct{}{})
+		u.update.Remove(path)
+	}
 }
 
 // Apply modifies the summary with these updates.
 func (u *Updates) Apply(rs *RunSummary) {
+	u.apply(rs, false)
+}
+
+// ApplyWithoutHistory modifies a summary that leaves out latest history
+// values.
+//
+// It is like Apply, except that a path updated to its latest history value
+// is removed from the summary.
+func (u *Updates) ApplyWithoutHistory(rs *RunSummary) {
+	u.apply(rs, true)
+}
+
+func (u *Updates) apply(rs *RunSummary, withoutHistory bool) {
 	if u == nil {
 		return
 	}
 
-	u.update.ForEachLeaf(
-		func(path pathtree.TreePath, value any) bool {
-			rs.Set(path, value)
-			return true
-		})
-
-	u.remove.ForEachLeaf(
-		func(path pathtree.TreePath, _ struct{}) bool {
+	for path, value := range pathtree.Leaves(u.update.Iter()) {
+		if withoutHistory && value.FromHistory {
 			rs.Remove(path)
-			return true
-		})
+		} else {
+			rs.Set(path, value.Value)
+		}
+	}
+
+	for path := range pathtree.Leaves(u.remove.Iter()) {
+		rs.Remove(path)
+	}
 }
 
 // toDottedPath escapes dots in the path components and concatenates them

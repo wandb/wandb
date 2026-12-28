@@ -52,9 +52,8 @@ func NewFrom(tree map[string]any) *RunConfig {
 }
 
 func (rc *RunConfig) Serialize(format Format) ([]byte, error) {
-
 	value := make(map[string]any)
-	for treeKey, treeValue := range rc.pathTree.CloneTree() {
+	for treeKey, treeValue := range pathtree.TopLevelKeys(rc.pathTree.Iter()) {
 		value[treeKey] = map[string]any{"value": treeValue}
 	}
 
@@ -97,12 +96,8 @@ func (rc *RunConfig) ApplyChangeRecord(
 	}
 }
 
-// Inserts W&B-internal values into the run's configuration.
-func (rc *RunConfig) AddInternalData(
-	telemetry *spb.TelemetryRecord,
-	metrics []map[string]any,
-	environment map[string]any,
-) {
+// SetTelemetry updates internal telemetry fields in the config.
+func (rc *RunConfig) SetTelemetry(telemetry *spb.TelemetryRecord) {
 	if telemetry.GetCliVersion() != "" {
 		rc.pathTree.Set(
 			pathtree.PathOf("_wandb", "cli_version"),
@@ -120,18 +115,22 @@ func (rc *RunConfig) AddInternalData(
 		pathtree.PathOf("_wandb", "t"),
 		corelib.ProtoEncodeToDict(telemetry),
 	)
+}
 
+// SetCustomMetrics sets metric definitions in the config.
+func (rc *RunConfig) SetCustomMetrics(metrics []map[string]any) {
 	rc.pathTree.Set(
 		pathtree.PathOf("_wandb", "m"),
 		metrics,
 	)
+}
 
-	if len(environment) > 0 {
-		rc.pathTree.Set(
-			pathtree.PathOf("_wandb", "e"),
-			environment,
-		)
-	}
+// SetEnvironment updates `_wandb.e` in the config.
+func (rc *RunConfig) SetEnvironment(environment map[string]any) {
+	rc.pathTree.Set(
+		pathtree.PathOf("_wandb", "e"),
+		environment,
+	)
 }
 
 // Incorporates the config from a run that's being resumed.
@@ -182,7 +181,7 @@ func (rc *RunConfig) addUnsetKeysFromSubtree(
 }
 
 func (rc *RunConfig) CloneTree() map[string]any {
-	return rc.pathTree.CloneTree()
+	return pathtree.ToNestedMaps(rc.pathTree.Iter())
 }
 
 // keyPath returns the key path for the given config item.

@@ -68,10 +68,15 @@ def normalize_forge_base_url(url: str) -> str:
     """Returns the direct API address for a Forge proxy URL, or the URL as is.
 
     Raises:
-        ValueError: If the URL is on a Forge host but is not its W&B API proxy.
+        ValueError: If the URL is on a Forge host but is not its W&B API proxy,
+            or if it is the API address of a Forge deployment without HTTPS.
     """
     parsed = urlsplit(url)
     if parsed.hostname not in FORGE_HOSTS:
+        if parsed.scheme != "https" and is_forge_host(url):
+            raise ValueError(
+                f"http is not secure, please use https://{parsed.hostname}"
+            )
         return url
     if (
         parsed.scheme == "https"

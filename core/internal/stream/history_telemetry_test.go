@@ -94,7 +94,8 @@ func TestHandlePartialHistory_EmitHistoryReadCounts(t *testing.T) {
 			stats, proxy := telemetryStats(t)
 			in := make(chan runwork.Work, stream.BufferSize)
 			handler := makeHandlerWithSettings(t, in, "", &spb.Settings{
-				XHistoryValueEncoding: wrapperspb.String("json,typed"),
+				XHistoryValueEncodingJson:  wrapperspb.Bool(true),
+				XHistoryValueEncodingTyped: wrapperspb.Bool(true),
 			}, stats)
 			in <- runwork.NoRequest(runwork.WorkRecord{Record: partialHistoryRecord(testCase.items...)})
 
@@ -130,7 +131,14 @@ func TestHistoryTelemetry_SenderReadsBeforeUpload(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			stats, proxy := telemetryStats(t)
 			fileStream := filestreamtest.NewFakeFileStream()
-			x := makeSenderWithFileStream(t, gqlmock.NewMockClient(), fileStream, stats)
+			x := makeSenderWithFileStream(
+				t,
+				gqlmock.NewMockClient(),
+				fileStream,
+				func(factory *stream.SenderFactory) {
+					factory.Stats = stats
+				},
+			)
 			sendHistoryItems(x, testCase.items...)
 			require.NoError(t, proxy.Shutdown(context.Background()))
 			for source, count := range testCase.sourceCounts {

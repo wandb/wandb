@@ -24,9 +24,28 @@ class SummaryDict(metaclass=abc.ABCMeta):
     def get(self, key, default=None):
         return self._as_dict().get(key, default)
 
-    def __getitem__(self, key):
-        item = self._as_dict()[key]
+    def items(self) -> list[tuple[str, t.Any]]:
+        """Returns all (metric key, summary value) pairs.
 
+        Use `dict(run.summary.items())` to efficiently copy a run's summary.
+        The expression `dict(run.summary)` runs in quadratic time.
+        """
+        return [
+            (key, self._wrap(key, item))
+            for key, item in self._as_dict().items()
+            if key != "_wandb"
+        ]
+
+    def __iter__(self) -> t.Iterator[str]:
+        return iter(self.keys())
+
+    def __contains__(self, key: object) -> bool:
+        return key != "_wandb" and key in self._as_dict()
+
+    def __getitem__(self, key):
+        return self._wrap(key, self._as_dict()[key])
+
+    def _wrap(self, key, item):
         if isinstance(item, dict):
             # this nested dict needs to be wrapped:
             wrapped_item = SummarySubDict()

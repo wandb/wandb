@@ -27,38 +27,98 @@ namespace Wandb.Internal
         }
 
         /// <summary>
-        /// Sends a request to wandb-core to authenticate the user's credentials.
-        ///
-        /// TODO: This is an experimental feature and may be removed or changed in the future.
+        /// Verifies credentials through the wandb-core API and returns the default entity.
         /// </summary>
-        /// <param name="apiKey"></param>
-        /// <param name="baseUrl"></param>
-        /// <param name="timeoutMilliseconds"></param>
-        /// <returns></returns>
-        /// <exception cref="TimeoutException"></exception>
-        /// <exception cref="Exception"></exception>
-        public async Task<string> Authenticate(string apiKey, string baseUrl, int timeoutMilliseconds = 0)
+        public Task<string> Authenticate(string apiKey, string baseUrl, int timeoutMilliseconds = 0)
         {
-            ServerRequest request = new()
+            return Authenticate(_client, apiKey, baseUrl, timeoutMilliseconds);
+        }
+
+        internal static async Task<string> Authenticate(
+            WandbTcpClient client,
+            string apiKey,
+            string baseUrl,
+            int timeoutMilliseconds = 0
+        )
+        {
+            ArgumentException.ThrowIfNullOrEmpty(apiKey);
+            ArgumentException.ThrowIfNullOrEmpty(baseUrl);
+
+            if (timeoutMilliseconds <= 0)
             {
-                Authenticate = new ServerAuthenticateRequest
+                timeoutMilliseconds = 30_000;
+            }
+
+            var init = new ServerRequest
+            {
+                RequestId = Guid.NewGuid().ToString(),
+                ApiInitRequest = new ServerApiInitRequest
                 {
-                    ApiKey = apiKey,
-                    BaseUrl = baseUrl,
-                    Info = new _RecordInfo
+                    ServiceName = "wandb",
+                    Settings = new WandbInternal.Settings
                     {
-                        // TODO: This is a hack used to identify the response to this request
-                        StreamId = Guid.NewGuid().ToString()
+                        ApiKey = apiKey,
+                        BaseUrl = baseUrl.TrimEnd('/')
                     }
                 }
             };
-            ServerResponse? response = await _client.SendAsync(request, timeoutMilliseconds).ConfigureAwait(false)
-                ?? throw new TimeoutException("The request timed out.");
-            if (!string.IsNullOrEmpty(response.AuthenticateResponse.ErrorStatus))
+            var initialized = await client.SendAsync(init, Math.Min(timeoutMilliseconds, 10_000)).ConfigureAwait(false);
+            var api = initialized?.ApiInitResponse;
+            if (!string.IsNullOrEmpty(api?.ErrorMessage))
             {
-                throw new Exception(response.AuthenticateResponse.ErrorStatus);
+                throw new InvalidOperationException(api.ErrorMessage);
             }
-            return response.AuthenticateResponse.DefaultEntity;
+            if (string.IsNullOrEmpty(api?.ApiId))
+            {
+                throw new InvalidOperationException("wandb-core did not return an API ID.");
+            }
+
+            var request = new ServerRequest
+            {
+                RequestId = Guid.NewGuid().ToString(),
+                ApiRequest = new ApiRequest
+                {
+                    ApiId = api.ApiId,
+                    AuthRequest = new AuthRequest { AuthenticateRequest = new AuthenticateRequest() }
+                }
+            };
+            try
+            {
+                var response = await client.SendAsync(request, timeoutMilliseconds).ConfigureAwait(false);
+                if (response?.ApiResponse?.ApiErrorResponse is { } error)
+                {
+                    throw new InvalidOperationException(error.Message);
+                }
+                return response?.ApiResponse?.AuthResponse?.AuthenticateResponse?.DefaultEntity
+                    ?? throw new InvalidOperationException("Missing authentication response.");
+            }
+            catch (TimeoutException)
+            {
+                await TryPublish(new ServerRequest
+                {
+                    Cancel = new ServerCancelRequest { RequestId = request.RequestId }
+                }).ConfigureAwait(false);
+                throw;
+            }
+            finally
+            {
+                await TryPublish(new ServerRequest
+                {
+                    ApiCleanupRequest = new ServerApiCleanupRequest { ApiId = api.ApiId }
+                }).ConfigureAwait(false);
+            }
+
+            async Task TryPublish(ServerRequest message)
+            {
+                try
+                {
+                    await client.SendAsync(message).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException ex) when (ex.InnerException is IOException)
+                {
+                    // Core also cleans up on disconnect. Preserve the authentication result.
+                }
+            }
         }
 
         /// <summary>

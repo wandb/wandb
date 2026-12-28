@@ -98,6 +98,36 @@ internal code, not the other way around.
 
 There is a lot of good advice here: https://github.com/uber-go/guide/blob/master/style.md
 
+### Don't use private methods/fields outside their file
+
+In Go, a private symbol (starting with a lowercase letter) can be referenced
+in other files in the same package. This is useful for dividing package-internal
+structs, constants and functions into dedicated, cohesive files.
+
+Within a struct, uppercase and lowercase names should be used to define its own
+abstraction boundary, rather than the package's abstraction boundary.
+
+Never use a struct's private fields or methods outside of their file.
+If you need to use a method outside of the file, even if it's within the same
+package, start its name with an uppercase name to indicate that it's part of
+the struct's intended public interface.
+
+```go
+// OK to use outside the file.
+//
+// Cannot be used outside the package.
+type savedFile struct
+
+// OK to use outside the file.
+//
+// As long as no public function in the package has savedFile as its return
+// type, this method cannot be used outside the package.
+func (f *savedFile) Upload(url string, headers http.Header)
+
+// NOT OK to use outside the file.
+func (f *savedFile) doUpload(uploadURL string, uploadHeaders http.Header)
+```
+
 ### Enhance errors with `fmt.Errorf()`
 
 Go doesn't have stack traces, so to add context to an error, you wrap it

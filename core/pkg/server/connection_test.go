@@ -6,6 +6,11 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/wrapperspb"
+
+	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
 
 func TestConnection_ManageConnectionDataReturnsWhenPeerCloses(t *testing.T) {
@@ -76,4 +81,33 @@ func TestConnection_ManageConnectionDataReturnsWhenServerStops(t *testing.T) {
 			t.Fatal("client connection remained open after server shutdown")
 		}
 	})
+}
+
+func TestConnection_InformInitRejectsDisabledHistoryEncodings(t *testing.T) {
+	conn := &Connection{
+		connLifetimeCtx: context.Background(),
+		outChan:         make(chan *spb.ServerResponse, 1),
+	}
+	conn.handleInformInit("invalid-settings", &spb.ServerInformInitRequest{
+		Settings: &spb.Settings{
+			XHistoryValueEncodingJson:  wrapperspb.Bool(false),
+			XHistoryValueEncodingTyped: wrapperspb.Bool(false),
+		},
+	})
+	response := <-conn.outChan
+	require.Equal(t, "invalid-settings", response.RequestId)
+	require.Contains(t, response.GetErrorResponse().GetMessage(), "at least one")
+}
+
+func TestConnection_InformInitRejectsUnknownMetric(t *testing.T) {
+	conn := &Connection{
+		connLifetimeCtx: context.Background(),
+		outChan:         make(chan *spb.ServerResponse, 1),
+	}
+	conn.handleInformInit("bad-selector", &spb.ServerInformInitRequest{
+		Settings: &spb.Settings{
+			XStatsDrop: &spb.ListStringValue{Value: []string{"host.netwrok"}},
+		},
+	})
+	require.Contains(t, (<-conn.outChan).GetErrorResponse().GetMessage(), "host.netwrok")
 }

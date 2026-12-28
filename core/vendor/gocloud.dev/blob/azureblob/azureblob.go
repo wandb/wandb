@@ -56,6 +56,27 @@
 // To customize the URL opener, or for more details on the URL format,
 // see URLOpener.
 //
+// The default URL opener calls the URLOpenerOptions.ConfigureHTTPTransport
+// function set on blob.DefaultURLMux with the HTTP transport used for requests
+// to Azure Storage. The Azure SDK's own default transport is not exported, so
+// the transport starts as a clone of http.DefaultTransport, with Go's defaults
+// rather than the SDK's: for example, MaxIdleConnsPerHost is 2 instead of 10,
+// and there are no HTTP/2 health-check pings. Set the fields you need in the
+// function. If no function is set, the Azure SDK's default transport is used.
+// If http.DefaultTransport is not an *http.Transport (for example, because it
+// was replaced with a wrapper), the function is not called and the Azure SDK's
+// default transport is used.
+//
+// The default URL opener builds its client the first time it opens a bucket,
+// and reuses that client for every later bucket. As a result:
+//   - the function is called once, not once per bucket;
+//   - all buckets it opens share one transport, and so one connection pool;
+//   - options set with SetOptions after that first open have no effect, even
+//     for buckets opened later.
+//
+// A URLOpener you create ignores the function, since its MakeClient builds
+// the client.
+//
 // See https://gocloud.dev/concepts/urls/ for background information.
 //
 // # Escaping
@@ -290,9 +311,17 @@ func isAlphanumeric(s string) bool {
 }
 
 func verifyLocalhost(domain string) error {
+	// Ensure the domain is a bare host[:port].
+	u, err := url.Parse("http://" + domain)
+	if err != nil {
+		return fmt.Errorf("failed to parse local emulator domain %q as a URL: %w", domain, err)
+	}
+	if u.Host != domain || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("local emulator domain %q must be a bare host[:port]", domain)
+	}
 	host := domain
 
-	// SplitHostPort fails if there is no port, so only overwrite host if it succeeds
+	// SplitHostPort fails if there is no port, so only overwrite host if it succeeds.
 	h, port, err := net.SplitHostPort(domain)
 	if err == nil {
 		host = h
@@ -300,19 +329,19 @@ func verifyLocalhost(domain string) error {
 			return fmt.Errorf("local emulator domain %q port %q must be numeric", domain, port)
 		}
 	} else {
-		// Handle bracketed IPv6 without a port, e.g., "[::1]"
+		// Handle bracketed IPv6 without a port, e.g., "[::1]".
 		host = strings.Trim(host, "[]")
 	}
 
-	// Normalize case and trailing FQDN dot (e.g., "LOCALHOST.")
+	// Normalize case and trailing FQDN dot (e.g., "LOCALHOST.").
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 
-	// Check standard localhost domain names (RFC 6761)
+	// Check standard localhost domain names (RFC 6761).
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return nil
 	}
 
-	// Check if the host is a loopback IP (127.0.0.0/8 for IPv4, ::1 for IPv6)
+	// Check if the host is a loopback IP (127.0.0.0/8 for IPv4, ::1 for IPv6).
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
 		return fmt.Errorf("failed to netip.ParseAddr for local emulator domain %q host %q: %w", domain, host, err)
@@ -399,6 +428,16 @@ type lazyOpener struct {
 func (o *lazyOpener) OpenBucketURL(ctx context.Context, u *url.URL) (*blob.Bucket, error) {
 	o.init.Do(func() {
 		credInfo := newCredInfoFromEnv()
+		if configure := blob.GetURLOpenerOptions(ctx).ConfigureHTTPTransport; configure != nil {
+			// Clone so that http.DefaultTransport is never modified. If it was
+			// replaced with a wrapper (for example, for tracing), there is no
+			// *http.Transport to configure, so keep the Azure SDK's default.
+			if base, ok := http.DefaultTransport.(*http.Transport); ok {
+				t := base.Clone()
+				configure(u.Scheme, t)
+				credInfo.Transport = &http.Client{Transport: t}
+			}
+		}
 		opts := NewDefaultServiceURLOptions()
 		o.opener = &URLOpener{
 			MakeClient:        credInfo.NewClient,
@@ -426,6 +465,10 @@ type credInfoT struct {
 
 	// For credTypeConnectionString
 	ConnectionString string
+
+	// Transport, if non-nil, sends the container client's HTTP requests
+	// instead of the Azure SDK default.
+	Transport policy.Transporter
 }
 
 func newCredInfoFromEnv() *credInfoT {
@@ -458,6 +501,9 @@ func (i *credInfoT) NewClient(svcURL ServiceURL, containerName ContainerName) (*
 	azClientOpts := &container.ClientOptions{}
 	azClientOpts.Telemetry = policy.TelemetryOptions{
 		ApplicationID: useragent.AzureUserAgentPrefix("blob"),
+	}
+	if i.Transport != nil {
+		azClientOpts.Transport = i.Transport
 	}
 
 	containerURL, err := url.JoinPath(string(svcURL), string(containerName))
@@ -548,14 +594,14 @@ func NewDefaultClient(svcURL ServiceURL, containerName ContainerName) (*containe
 // https://godoc.org/github.com/Azure/azure-storage-blob-go/azblob
 // for more details.
 func OpenBucket(ctx context.Context, client *container.Client, opts *Options) (*blob.Bucket, error) {
-	b, err := openBucket(ctx, client, opts)
+	b, err := openBucket(client, opts)
 	if err != nil {
 		return nil, err
 	}
 	return blob.NewBucket(b), nil
 }
 
-func openBucket(ctx context.Context, client *container.Client, opts *Options) (*bucket, error) {
+func openBucket(client *container.Client, opts *Options) (*bucket, error) {
 	if client == nil {
 		return nil, errors.New("azureblob.OpenBucket: client is required")
 	}
@@ -702,6 +748,8 @@ func (b *bucket) NewRangeReader(ctx context.Context, key string, offset, length 
 	}
 	var body io.ReadCloser
 	if length == 0 {
+		// The body isn't used, so close it now.
+		_ = blobDownloadResponse.Body.Close()
 		body = http.NoBody
 	} else {
 		body = blobDownloadResponse.Body

@@ -4,7 +4,7 @@ import re
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 import pytest
-from wandb.sdk.lib.paths import LogicalPath
+from wandb.sdk.lib.paths import LogicalPath, validate_fspath
 from wandb.util import to_forward_slash_path
 
 
@@ -97,6 +97,12 @@ def forward_slash_path_conversion(path):
         canonical = "."
 
     return canonical
+
+
+@pytest.mark.parametrize("name", ["./C:/file.txt", "./D:file.txt", r"./C:\file.txt"])
+def test_validate_fspath_rejects_drive_after_normalization(name):
+    with pytest.raises(ValueError, match="Invalid path"):
+        validate_fspath("downloads", name)
 
 
 def test_path_conversion():

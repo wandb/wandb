@@ -139,9 +139,7 @@ def test_decoration_both_overwrite():
 
 
 def test_track_dataframe():
-    df = pd.read_csv(
-        "https://gist.githubusercontent.com/tijptjik/9408623/raw/b237fa5848349a14a14e5d4107dc7897c21951f5/wine.csv"
-    )
+    df = pd.DataFrame({"alcohol": [14.23, 13.2]})
     assert wandb_track("df", df, testing=True, datasets=True) == "pd.DataFrame"
     assert wandb_track("df", df, testing=True, datasets=False) is None
 
@@ -229,9 +227,7 @@ def test_track_scalar():
 
 
 def test_use_datasets():
-    df = pd.read_csv(
-        "https://gist.githubusercontent.com/tijptjik/9408623/raw/b237fa5848349a14a14e5d4107dc7897c21951f5/wine.csv"
-    )
+    df = pd.DataFrame({"alcohol": [14.23, 13.2]})
     assert wandb_use("df", df, testing=True, datasets=True) == "datasets"
     assert wandb_use("df", df, testing=True, datasets=False) is None
 

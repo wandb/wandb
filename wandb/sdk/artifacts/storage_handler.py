@@ -22,12 +22,14 @@ class _BaseStorageHandler(ABC):
         self,
         manifest_entry: ArtifactManifestEntry,
         local: bool = False,
+        dest_path: str | None = None,
     ) -> URIStr | FilePathStr:
         """Load a file or directory given the corresponding index entry.
 
         Args:
             manifest_entry: The index entry to load
             local: Whether to load the file locally or not
+            dest_path: If set, download the file here instead of into the cache
 
         Returns:
             A path to the file represented by `index_entry`

@@ -57,7 +57,7 @@ var importToGroup = []func(localPrefix, importPath string) (num int, ok bool){
 		return
 	},
 	func(_, importPath string) (num int, ok bool) {
-		firstComponent := strings.Split(importPath, "/")[0]
+		firstComponent, _, _ := strings.Cut(importPath, "/")
 		if strings.Contains(firstComponent, ".") {
 			return 1, true
 		}

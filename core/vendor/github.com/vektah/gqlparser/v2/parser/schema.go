@@ -164,6 +164,9 @@ func (p *parser) parseSchemaDefinition(description descriptionWithComment) *Sche
 	def.EndOfDefinitionComment = p.some(lexer.BraceL, lexer.BraceR, func() {
 		def.OperationTypes = append(def.OperationTypes, p.parseOperationTypeDefinition())
 	})
+	if len(def.OperationTypes) == 0 {
+		p.unexpectedError()
+	}
 	return &def
 }
 
@@ -549,7 +552,7 @@ func (p *parser) parseInputObjectTypeExtension(comment *CommentGroup) *Definitio
 	def.AfterDescriptionComment = comment
 	def.Kind = InputObject
 	def.Name = p.parseName()
-	def.Directives = p.parseDirectives(false)
+	def.Directives = p.parseDirectives(true)
 	def.Fields, def.EndOfDefinitionComment = p.parseInputFieldsDefinition()
 	if len(def.Directives) == 0 && len(def.Fields) == 0 {
 		p.unexpectedError()

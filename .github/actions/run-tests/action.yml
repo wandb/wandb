@@ -19,7 +19,7 @@ inputs:
   server-image:
     description: >-
       local-testcontainer image to start for the tests, like
-      us-central1-docker.pkg.dev/wandb-production/images/local-testcontainer:master.
+      us-central1-docker.pkg.dev/wandb-production/images/local-testcontainer:main.
       No server is started when empty.
     default: ""
   artifact-name:
