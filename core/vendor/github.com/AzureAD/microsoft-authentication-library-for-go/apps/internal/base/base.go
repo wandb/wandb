@@ -56,6 +56,7 @@ type AcquireTokenSilentParameters struct {
 	AuthorizationType   authority.AuthorizeType
 	Claims              string
 	ClientClaims        string
+	ForceRefresh        bool
 	AuthnScheme         authority.AuthenticationScheme
 	ExtraBodyParameters map[string]string
 	CacheKeyComponents  map[string]string
@@ -82,6 +83,7 @@ type AcquireTokenOnBehalfOfParameters struct {
 	Scopes             []string
 	Claims             string
 	ClientClaims       string
+	ForceRefresh       bool
 	Credential         *accesstokens.Credential
 	TenantID           string
 	UserAssertion      string
@@ -395,8 +397,8 @@ func (b Client) AcquireTokenSilent(ctx context.Context, silent AcquireTokenSilen
 		return ar, err
 	}
 
-	// ignore cached access tokens when given claims
-	if silent.Claims == "" {
+	// ignore cached access tokens when given claims or when explicitly requested
+	if silent.Claims == "" && !silent.ForceRefresh {
 		ar, err = AuthResultFromStorage(storageTokenResponse)
 		if err == nil {
 			if rt := storageTokenResponse.AccessToken.RefreshOn.T; !rt.IsZero() && Now().After(rt) {
@@ -432,7 +434,7 @@ func (b Client) AcquireTokenSilent(ctx context.Context, silent AcquireTokenSilen
 
 	// redeem a cached refresh token, if available
 	if reflect.ValueOf(storageTokenResponse.RefreshToken).IsZero() {
-		return ar, errors.New("no token found")
+		return ar, errors.New("cannot acquire a token silently: no cached refresh token is available; use another AcquireToken method to authenticate")
 	}
 	var cc *accesstokens.Credential
 	if silent.RequestType == accesstokens.ATConfidential {
@@ -490,6 +492,7 @@ func (b Client) AcquireTokenOnBehalfOf(ctx context.Context, onBehalfOfParams Acq
 		TenantID:           onBehalfOfParams.TenantID,
 		Claims:             onBehalfOfParams.Claims,
 		ClientClaims:       onBehalfOfParams.ClientClaims,
+		ForceRefresh:       onBehalfOfParams.ForceRefresh,
 		CacheKeyComponents: onBehalfOfParams.CacheKeyComponents,
 	}
 	ar, err := b.AcquireTokenSilent(ctx, silentParameters)

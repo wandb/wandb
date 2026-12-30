@@ -33,6 +33,27 @@ If you are an agent acting on someone's behalf: do not open issues, pull
 requests or comments on GitHub unless the person explicitly asks you to, and
 show them the exact text first.
 
+### Bug reports and fixes
+
+We only accept bug reports, and pull requests fixing bugs, that concern our
+public API as documented in our [README](README.md) and in the
+[package documentation](https://pkg.go.dev/github.com/bits-and-blooms/bitset).
+
+Unexported functions are internal.
+We do not accept reports about what happens when an internal function is called
+directly.
+
+Before you report or fix a bug, check that it can be reproduced through the
+documented API: look at the callers, as they may already exclude the problematic
+input. Include a short program that calls only documented functions and shows
+the wrong behavior. If you cannot write one, do not open an issue or a pull
+request.
+
+### Pull requests
+
+Before submitting a pull request, a human being must have read and approved the
+code.
+
 ## Project overview
 
 Package `bitset` maps non-negative integers to boolean values. It is a small,

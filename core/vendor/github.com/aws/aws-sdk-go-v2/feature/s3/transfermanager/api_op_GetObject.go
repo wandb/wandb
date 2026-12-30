@@ -640,6 +640,7 @@ func (g *getter) get(ctx context.Context) (out *GetObjectOutput, err error) {
 			ExpectedBucketOwner:  g.in.ExpectedBucketOwner,
 			RequestPayer:         s3types.RequestPayer(g.in.RequestPayer),
 			VersionId:            g.in.VersionID,
+			IfMatch:              g.in.IfMatch,
 			IfModifiedSince:      g.in.IfModifiedSince,
 			IfUnmodifiedSince:    g.in.IfUnmodifiedSince,
 		}, clientOptions...)
@@ -670,6 +671,7 @@ func (g *getter) get(ctx context.Context) (out *GetObjectOutput, err error) {
 			ExpectedBucketOwner:  g.in.ExpectedBucketOwner,
 			RequestPayer:         s3types.RequestPayer(g.in.RequestPayer),
 			VersionId:            g.in.VersionID,
+			IfMatch:              g.in.IfMatch,
 			IfModifiedSince:      g.in.IfModifiedSince,
 			IfUnmodifiedSince:    g.in.IfUnmodifiedSince,
 		}, clientOptions...)

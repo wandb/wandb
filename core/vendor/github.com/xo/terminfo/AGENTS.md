@@ -19,9 +19,15 @@ These rules hold in every `xo` repository, for every coding agent (D22).
    commit message.
 3. In a Go project, load the `go-pedantry` skill before you write or review
    Go code. A rule in this file wins where the two conflict.
+4. Never put a `Claude-Session:` line, or any other claude.ai session link or ID,
+   in a commit message, a pull request, an issue, a release note or a comment.
 
 `CLAUDE.md` holds one line that imports this file, so that Claude Code and
 every other agent read the same rules. Edit this file, not that one.
+
+On GitHub, `terminfo` has pull requests, issues and Discussions turned off
+(D30). A report about `terminfo` comes from the Discussions of `xo/rline`.
+Do not open a pull request, an issue or a discussion on `xo/terminfo`.
 
 ## Which document to read
 
@@ -31,7 +37,10 @@ every other agent read the same rules. Edit this file, not that one.
 | about to decide something that is not written down | "Open questions for Ken" at the end of [docs/PLAN.md](docs/PLAN.md). Ask Ken |
 | looking for work that is known and not done | [docs/BACKLOG.md](docs/BACKLOG.md) |
 | changing how a file is decoded | `dec.go` and `terminfo.go`, then D3, D13 and D15 |
-| changing how a parameterized string is evaluated | `param.go` and `stack.go`, then D9 and D16 |
+| changing how a text file is read | `source.go`, `scan.go` and `termcap.go`, then D32, D34 and D35 |
+| changing how a compiled file is written | `enc.go`, then D34 |
+| changing the conversion to termcap | `infocap.go`, then D34 |
+| changing how a parameterized string is evaluated | `param.go` and `stack.go`, then D9, D16 and D34 |
 | changing a capability name or constant | `gen.go`, then D4 and D26. Never edit `capvals.go` by hand |
 | changing color detection | `color.go`, then D10 and D24 |
 | changing how padding is written | `Puts` in `terminfo.go`, then D23 |
@@ -60,12 +69,21 @@ repository first, such as "dbmeta D110" or "tblfmt D37".
 - `load.go` holds `Load` and `LoadFromEnv`. `Load` searches the directories
   that terminfo(5) names, and caches each entry that it opens (D5). A caller
   must not change a cached entry (D27).
+- `enc.go` holds `Encode`, which writes the compiled file format (D34).
+- `source.go`, `scan.go` and `termcap.go` hold `OpenSource` and `DecodeSource`,
+  which read an entry from text in the source form of terminfo or in that of
+  termcap (D32, D33). `Source` goes over all entries of a file, with their
+  faults (D34). `scan.go` splits an entry into capabilities, and `termcap.go`
+  converts the strings of termcap. `Load` reads such a file when no directory
+  holds the entry.
+- `infocap.go` holds `TermcapString`, which converts a string to termcap (D34).
 - `param.go` and `stack.go` evaluate a parameterized string, such as the
   value of `cup`. `Printf` and `Fprintf` are the exported entry points.
 - `color.go` holds `ColorLevel` and `ColorLevelFromEnv` (D10).
-- `caps.go` returns the long and short name of each capability.
-- `capvals.go` holds the capability constants and names. `gen.go` writes it
-  from the `Caps` file of `ncurses` 6.6 (D4, D26). The file says
+- `caps.go` returns the long, short and termcap name of each capability.
+- `capvals.go` holds the capability constants and names, and the termcap names.
+  `gen.go` writes it from the `Caps` and `Caps-ncurses` files of `ncurses` 6.6
+  (D4, D26). The file says
   "DO NOT EDIT", and names the release.
 - `gen.go` is the generator. It has the `ignore` build tag, so the package
   build skips it.
@@ -99,8 +117,23 @@ The tests read the real terminfo database. `TestLoad`, `TestOpen` and
 `TestValues` walk every entry in `/lib/terminfo` and `/usr/share/terminfo`.
 `TestValues` runs `/usr/bin/infocmp -E -x` on each entry and compares each
 value with the decoded one (D3). A machine that runs the tests needs
-`infocmp` at that path and a terminfo database. On Debian and Ubuntu, the
+`infocmp` and `tic` at `/usr/bin` and a terminfo database. On Debian and Ubuntu, the
 packages are `ncurses-bin` and `ncurses-term`.
+
+`TestSourceMatchesTic` compiles the files of `testdata/` with `tic`, and
+compares each entry with what `OpenSource` reads (D32). To check the files of a
+BSD system too, name them in `TERMINFO_TEST_SOURCES`, with a `:` between them:
+
+```sh
+TERMINFO_TEST_SOURCES=termcap:terminfo go test -count=1 -run TestSourceMatchesTic .
+```
+
+## Releases
+
+`.github/workflows/release.yml` publishes a GitHub release when a version tag is
+pushed. The notes are the message of the tag. Write them to a file, and make
+the tag with `git tag -a --cleanup=whitespace -F notes.md vX.Y.Z`. Without
+`--cleanup=whitespace`, git drops each heading.
 
 ## Go conventions
 

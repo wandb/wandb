@@ -62,7 +62,7 @@ func DecodeRaster(data []byte) (r Raster, n int) {
 				break
 			}
 		} else if data[n] >= '0' && data[n] <= '9' {
-			*ptr = (*ptr)*10 + int(data[n]-'0')
+			*ptr = addDigit(*ptr, data[n])
 		} else {
 			break
 		}

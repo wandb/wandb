@@ -9,20 +9,16 @@ import (
 // An unintentional pattern would use a meta character that could match
 // anything.
 func couldUnintentionallyMatchHidden(pattern string) bool {
-	var c byte
-	inClass := false
 	l := len(pattern)
 	for i := 0; i < l; i++ {
-		c = pattern[i]
-		if !inClass && (c == '*' || c == '?') {
+		switch pattern[i] {
+		case '*', '?':
 			return true
-		} else if c == '[' {
-			inClass = true
-		} else if c == '\\' {
+		case '\\':
 			// skip next byte
 			i++
-		} else if inClass && c == ']' {
-			inClass = false
+		case '[':
+			i = indexClosingBracket(pattern, i, true)
 		}
 	}
 	return false

@@ -110,7 +110,7 @@ func (g *glob) doGlob(fsys fs.FS, pattern string, m []string, firstSegment, befo
 	}
 
 	var dirs []string
-	dirs, err = g.doGlob(fsys, dir, matches, false, beforeMeta)
+	dirs, err = g.doGlob(fsys, dir, nil, false, beforeMeta)
 	if err != nil {
 		return
 	}
@@ -138,12 +138,16 @@ func (g *glob) globAlts(fsys fs.FS, pattern string, openingIdx, closingIdx int, 
 		dirs = []string{""}
 	} else {
 		// our alts have a common prefix that we can process first
-		dirs, err = g.doGlob(fsys, pattern[:splitIdx], matches, false, beforeMeta)
+		dirs, err = g.doGlob(fsys, pattern[:splitIdx], nil, false, beforeMeta)
 		if err != nil {
 			return
 		}
 
 		startIdx = splitIdx + 1
+
+		// if the prefix has meta characters, the alts come after a meta
+		// character, so a missing path no longer means the pattern doesn't exist
+		beforeMeta = beforeMeta && !hasMetaExceptAlts(pattern[:splitIdx])
 	}
 
 	for _, d := range dirs {

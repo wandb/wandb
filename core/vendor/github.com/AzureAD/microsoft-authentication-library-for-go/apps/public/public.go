@@ -302,11 +302,48 @@ type acquireTokenSilentOptions struct {
 	account          Account
 	claims, tenantID string
 	authnScheme      AuthenticationScheme
+	forceRefresh     bool
 }
 
 // AcquireSilentOption is implemented by options for AcquireTokenSilent
 type AcquireSilentOption interface {
 	acquireSilentOption()
+}
+
+// WithForceRefresh bypasses the cached access token, as if it had expired, for a
+// [Client.AcquireTokenSilent] call when forceRefresh is true.
+//
+// This is useful when a resource provider responds with HTTP 401 to indicate that
+// authentication must happen again. Inspect the resource's WWW-Authenticate response
+// headers for a "claims" parameter. If present, pass the decoded claims challenge to
+// [WithClaims], which also bypasses the cache, to respond to that specific challenge.
+//
+// When no claims challenge is returned, use WithForceRefresh to request authentication
+// again. It can also be useful after new roles or permissions have been provisioned.
+// Do not overuse this option: frequent forced authentication requests can cause
+// Microsoft Entra ID to throttle your application.
+//
+// False preserves the default cache behavior.
+func WithForceRefresh(forceRefresh bool) interface {
+	AcquireSilentOption
+	options.CallOption
+} {
+	return struct {
+		AcquireSilentOption
+		options.CallOption
+	}{
+		CallOption: options.NewCallOption(
+			func(a any) error {
+				switch t := a.(type) {
+				case *acquireTokenSilentOptions:
+					t.forceRefresh = forceRefresh
+				default:
+					return fmt.Errorf("unexpected options type %T", a)
+				}
+				return nil
+			},
+		),
+	}
 }
 
 // WithSilentAccount uses the passed account during an AcquireTokenSilent() call.
@@ -334,7 +371,7 @@ func WithSilentAccount(account Account) interface {
 
 // AcquireTokenSilent acquires a token from either the cache or using a refresh token.
 //
-// Options: [WithClaims], [WithSilentAccount], [WithTenantID]
+// Options: [WithClaims], [WithForceRefresh], [WithSilentAccount], [WithTenantID]
 func (pca Client) AcquireTokenSilent(ctx context.Context, scopes []string, opts ...AcquireSilentOption) (AuthResult, error) {
 	o := acquireTokenSilentOptions{}
 	if err := options.ApplyOptions(&o, opts); err != nil {
@@ -346,13 +383,14 @@ func (pca Client) AcquireTokenSilent(ctx context.Context, scopes []string, opts 
 	}
 
 	silentParameters := base.AcquireTokenSilentParameters{
-		Scopes:      scopes,
-		Account:     o.account,
-		Claims:      o.claims,
-		RequestType: accesstokens.ATPublic,
-		IsAppCache:  false,
-		TenantID:    o.tenantID,
-		AuthnScheme: o.authnScheme,
+		Scopes:       scopes,
+		Account:      o.account,
+		Claims:       o.claims,
+		RequestType:  accesstokens.ATPublic,
+		IsAppCache:   false,
+		TenantID:     o.tenantID,
+		AuthnScheme:  o.authnScheme,
+		ForceRefresh: o.forceRefresh,
 	}
 
 	return pca.base.AcquireTokenSilent(ctx, silentParameters)

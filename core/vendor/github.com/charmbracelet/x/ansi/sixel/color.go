@@ -68,7 +68,7 @@ func DecodeColor(data []byte) (c Color, n int) {
 				break
 			}
 		} else if data[n] >= '0' && data[n] <= '9' {
-			*pc = (*pc)*10 + int(data[n]-'0')
+			*pc = addDigit(*pc, data[n])
 		} else {
 			break
 		}
@@ -87,7 +87,7 @@ func DecodeColor(data []byte) (c Color, n int) {
 				break
 			}
 		} else if data[n] >= '0' && data[n] <= '9' {
-			*ptr = (*ptr)*10 + int(data[n]-'0')
+			*ptr = addDigit(*ptr, data[n])
 		} else {
 			break
 		}

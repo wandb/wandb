@@ -153,5 +153,6 @@ func resolveMaxUploadParts(o *Options) {
 func (o Options) Copy() Options {
 	to := o
 	to.ObjectProgressListeners = to.ObjectProgressListeners.Copy()
+	to.DirectoryProgressListeners = to.DirectoryProgressListeners.Copy()
 	return to
 }
