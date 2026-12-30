@@ -81,7 +81,7 @@ class RegistryData(ArtifactsBase):
     def _coerce_visibility(cls, v: Any) -> Visibility:
         if isinstance(v, Visibility):
             return v
-        return Visibility.from_project_access(v)
+        return Visibility.from_python(v)
 
     @field_validator("artifact_types", mode="plain")
     def _validate_artifact_types(cls, v: Any) -> AddOnlyArtifactTypesList:

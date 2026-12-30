@@ -8,6 +8,7 @@ from pytest import fixture, mark, param, raises
 from wandb._filters import FilterValidator
 from wandb._pydantic import FilterDict
 from wandb.apis.public.registries._utils import (
+    Visibility,
     prefix_registry_name,
     prepare_artifact_types_input,
 )
@@ -406,3 +407,110 @@ def test_paginator_with_invalid_order(
     """An unsupported or malformed `order` arg raises before any request."""
     with raises(ValueError):
         cls(service_api=service_api, organization="org", order=order)
+
+
+# ------------------------------------------------------------------------------
+# Visibility parsing/validation.
+
+
+@mark.parametrize(
+    ("value", "expected"),
+    [
+        # Python-facing names.
+        ("organization", Visibility.organization),
+        ("restricted", Visibility.restricted),
+        # Backend-facing values.
+        ("PRIVATE", Visibility.organization),
+        ("RESTRICTED", Visibility.restricted),
+    ],
+)
+def test_visibility_from_python_accepts_supported_values(value, expected):
+    """Strict public-input parsing accepts supported names and backend values."""
+    assert Visibility.from_python(value) is expected
+
+
+@mark.parametrize(
+    "value",
+    [
+        "restrictd",
+        "private",  # Lowercase backend value is not a supported Python name.
+        "public",
+        "USER_READ",  # Legacy/non-registry backend access level.
+        "",
+    ],
+)
+def test_visibility_from_python_rejects_unsupported_values(value):
+    """Strict public-input parsing rejects unsupported values and lists valid ones."""
+    with raises(ValueError, match="Invalid visibility"):
+        Visibility.from_python(value)
+
+
+@mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, Visibility.organization),
+        ("RESTRICTED", Visibility.restricted),
+        ("PRIVATE", Visibility.organization),
+        # Legacy/non-registry access levels are tolerated as organization so
+        # that registry listing can proceed when reading from the backend.
+        ("USER_READ", Visibility.organization),
+        ("restrictd", Visibility.organization),
+    ],
+)
+def test_visibility_from_project_access_is_permissive(value, expected):
+    """Permissive parsing of legacy backend access values maps unknowns to org."""
+    assert Visibility.from_project_access(value) is expected
+
+
+# ------------------------------------------------------------------------------
+# RegistryData visibility validation (public input vs. backend read).
+
+
+def _make_registry_data(**overrides):
+    from wandb.sdk.artifacts._models.registry import RegistryData
+
+    kwargs = dict(
+        id="cmVnaXN0cnk6MQ==",
+        created_at="2026-01-01T00:00:00Z",
+        updated_at="2026-01-01T00:00:00Z",
+        organization="my-org",
+        entity="my-org-entity",
+        name="my-registry",
+        allow_all_artifact_types=True,
+        visibility=Visibility.restricted,
+    )
+    kwargs.update(overrides)
+    return RegistryData(**kwargs)
+
+
+def test_registry_data_rejects_unsupported_visibility_assignment():
+    """Assigning an unsupported visibility value raises and keeps the original."""
+    data = _make_registry_data(visibility=Visibility.restricted)
+
+    with raises(ValueError, match="Invalid visibility"):
+        data.visibility = "restrictd"
+
+    # The local object retains its original restricted visibility.
+    assert data.visibility is Visibility.restricted
+
+
+@mark.parametrize(
+    ("value", "expected"),
+    [
+        ("organization", Visibility.organization),
+        ("restricted", Visibility.restricted),
+    ],
+)
+def test_registry_data_allows_supported_visibility_assignment(value, expected):
+    """Valid restricted/organization transitions still save locally."""
+    data = _make_registry_data(visibility=Visibility.organization)
+    data.visibility = value
+    assert data.visibility is expected
+
+
+def test_registry_data_backend_read_tolerates_legacy_access():
+    """Backend reads still accept permissively-parsed legacy access values."""
+    # `from_fragment` pre-parses the raw backend access with the permissive
+    # helper and passes a `Visibility` instance, which must be accepted as-is.
+    data = _make_registry_data(visibility=Visibility.from_project_access("USER_READ"))
+    assert data.visibility is Visibility.organization
