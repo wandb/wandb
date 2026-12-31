@@ -699,7 +699,7 @@ fn test_reader_scan_step_range_http_with_columns_subset() {
 fn create_test_parquet_file_with_step_column(path: &str, steps: ArrayRef) -> std::io::Result<()> {
     let num_rows = steps.len();
     let schema = Arc::new(Schema::new(vec![
-        Field::new(STEP_COLUMN_NAME, steps.data_type().clone(), false),
+        Field::new(STEP_COLUMN_NAME, steps.data_type().clone(), steps.is_nullable()),
         Field::new("value", DataType::Int64, false),
         Field::new("name", DataType::Utf8, false),
     ]));
@@ -809,5 +809,41 @@ fn test_reader_scan_with_float64_step_column() {
     unsafe {
         free_buffer(result.vec_ptr as *mut Vec<u8>);
         free_reader(reader_ptr);
+    }
+}
+
+#[test]
+fn test_scan_skips_null_steps_across_batches() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("steps.parquet");
+    let path = path.to_str().unwrap();
+    // A batch holds 65,536 rows. Leave gaps on either side of the boundary.
+    let steps = Int64Array::from_iter((0..65_540).map(|i| {
+        if i == 65_535 || i == 65_537 {
+            None
+        } else {
+            Some(i)
+        }
+    }));
+    create_test_parquet_file_with_step_column(path, Arc::new(steps)).unwrap();
+    let path = CString::new(path).unwrap();
+    let mut err = std::ptr::null_mut();
+    let reader = unsafe { create_reader(path.as_ptr(), std::ptr::null(), 0, &mut err) };
+    assert!(!reader.is_null());
+    let mut result = StepScanResult {
+        vec_ptr: 0,
+        data_ptr: 0,
+        data_len: 0,
+        num_rows_returned: 0,
+    };
+    let err = unsafe { reader_scan_step_range(reader, 65_534, 65_539, &mut result) };
+    assert!(err.is_null());
+    assert_eq!(result.num_rows_returned, 3);
+    let (steps, values, _) = extract_all_columns(&parse_result(&result));
+    assert_eq!(steps, [65_534, 65_536, 65_538]);
+    assert_eq!(values, [655_340, 655_360, 655_380]);
+    unsafe {
+        free_buffer(result.vec_ptr as *mut Vec<u8>);
+        free_reader(reader);
     }
 }

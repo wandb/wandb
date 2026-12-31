@@ -104,7 +104,6 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
- "arrow-select",
  "bytes",
  "parquet",
  "tempfile",

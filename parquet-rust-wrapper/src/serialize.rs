@@ -34,49 +34,73 @@ pub const TYPE_BINARY: u8 = 6;
 pub const TYPE_LIST: u8 = 7;
 pub const TYPE_MAP: u8 = 8;
 
-/// Serializes filtered RecordBatches into a compact binary key-value format
-/// that Go can decode without arrow-go.
+/// Encode selected rows directly, without materializing a filtered Arrow batch.
 ///
 /// Wire format:
 ///   num_columns: u32
 ///   for each column: name_len: u32, name_bytes: [u8]
 ///   num_rows: u32
 ///   for each row, for each column: type_tag: u8, payload (type-dependent)
-pub fn serialize_batches_to_kv_binary(batches: &[RecordBatch]) -> Result<Vec<u8>, io::Error> {
-    if batches.is_empty() {
-        return Ok(Vec::new());
-    }
+#[derive(Default)]
+pub(crate) struct RowWriter {
+    bytes: Vec<u8>,
+    expected_rows: usize,
+    row_count_offset: usize,
+    rows: u32,
+}
 
-    let schema = batches[0].schema();
-    let num_columns = schema.fields().len();
-    let total_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
-
-    let mut buf = Vec::with_capacity(total_rows * num_columns * 12);
-
-    // Header: num_columns
-    buf.extend_from_slice(&(num_columns as u32).to_le_bytes());
-
-    // Header: column names
-    for field in schema.fields() {
-        let name = field.name().as_bytes();
-        buf.extend_from_slice(&(name.len() as u32).to_le_bytes());
-        buf.extend_from_slice(name);
-    }
-
-    // Header: num_rows
-    buf.extend_from_slice(&(total_rows as u32).to_le_bytes());
-
-    // Row data
-    for batch in batches {
-        for row_idx in 0..batch.num_rows() {
-            for col_idx in 0..batch.num_columns() {
-                let col = batch.column(col_idx);
-                write_value(&mut buf, col.as_ref(), row_idx)?;
-            }
+impl RowWriter {
+    pub(crate) fn new(expected_rows: usize) -> Self {
+        Self {
+            expected_rows,
+            ..Self::default()
         }
     }
 
-    Ok(buf)
+    #[inline]
+    pub(crate) fn push(&mut self, batch: &RecordBatch, row: usize) -> io::Result<()> {
+        if self.rows == 0 {
+            // Reserve for the selected window, capping the initial allocation
+            // because steps may have gaps and the range can be unbounded.
+            let rows = self.expected_rows.min(batch.num_rows());
+            self.bytes
+                .reserve((rows * batch.num_columns() * 12).min(1 << 20));
+            self.bytes
+                .extend_from_slice(&(batch.num_columns() as u32).to_le_bytes());
+            for field in batch.schema_ref().fields() {
+                write_key(&mut self.bytes, field.name());
+            }
+            // The number of matches is unknown until the scan finishes.
+            self.row_count_offset = self.bytes.len();
+            self.bytes.extend_from_slice(&0u32.to_le_bytes());
+        }
+        for column in batch.columns() {
+            write_value(&mut self.bytes, column.as_ref(), row)?;
+        }
+        self.rows = self
+            .rows
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("too many rows"))?;
+        Ok(())
+    }
+
+    pub(crate) fn finish(mut self) -> (Vec<u8>, u32) {
+        if self.rows > 0 {
+            self.bytes[self.row_count_offset..self.row_count_offset + 4]
+                .copy_from_slice(&self.rows.to_le_bytes());
+        }
+        (self.bytes, self.rows)
+    }
+}
+
+pub fn serialize_batches_to_kv_binary(batches: &[RecordBatch]) -> io::Result<Vec<u8>> {
+    let mut writer = RowWriter::default();
+    for batch in batches {
+        for row in 0..batch.num_rows() {
+            writer.push(batch, row)?;
+        }
+    }
+    Ok(writer.finish().0)
 }
 
 fn write_value(buf: &mut Vec<u8>, arr: &dyn Array, idx: usize) -> Result<(), io::Error> {
