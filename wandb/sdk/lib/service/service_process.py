@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
 import platform
+import socket
 import subprocess
 import tempfile
 from typing import TYPE_CHECKING
@@ -101,6 +103,24 @@ class ServiceProcess:
         return self._process.wait()
 
 
+def _port_socket_pair(
+    stack: contextlib.ExitStack,
+) -> tuple[socket.socket, socket.socket] | None:
+    """Use a private socket where Popen can pass a descriptor to the service."""
+    if os.name != "posix":
+        return None
+    try:
+        receiver, sender = socket.socketpair()
+    except OSError:
+        # A sandbox may permit TCP but forbid Unix sockets.
+        return None
+    stack.enter_context(receiver)
+    stack.enter_context(sender)
+    if sender.fileno() < 3:  # A standard stream was closed.
+        return None
+    return receiver, sender
+
+
 def _launch_server(
     settings: Settings,
     *,
@@ -117,8 +137,7 @@ def _launch_server(
 
     pid = str(os.getpid())
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        port_file = pathlib.Path(tmpdir, f"port-{pid}.txt")
+    with contextlib.ExitStack() as stack:
         service_args: list[str] = []
 
         try:
@@ -137,7 +156,16 @@ def _launch_server(
         if dcgm_profiling_enabled():
             service_args.append("--enable-dcgm-profiling")
 
-        service_args.extend(["--port-filename", str(port_file)])
+        pass_fds: tuple[int, ...] = ()
+        pair = _port_socket_pair(stack)
+        if pair:
+            fd = pair[1].fileno()
+            pass_fds = (fd,)
+            service_args.extend(["--port-fd", str(fd)])
+        else:
+            tmpdir = stack.enter_context(tempfile.TemporaryDirectory())
+            port_file = pathlib.Path(tmpdir, f"port-{pid}.txt")
+            service_args.extend(["--port-filename", str(port_file)])
         service_args.extend(["--pid", pid])
 
         if detached:
@@ -150,6 +178,7 @@ def _launch_server(
             service_args,
             env=os.environ,
             close_fds=True,
+            pass_fds=pass_fds,
             creationflags=creationflags,
             start_new_session=start_new_session,
             stdin=subprocess.DEVNULL if detached else None,
@@ -157,10 +186,21 @@ def _launch_server(
             stderr=subprocess.DEVNULL if detached else None,
         )
 
-        token = service_port_file.poll_for_token(
-            port_file,
-            proc,
-            timeout=settings.x_service_wait,
-        )
+        try:
+            if pair:
+                receiver, sender = pair
+                sender.close()
+                token = service_port_file.read_token(
+                    receiver, proc, timeout=settings.x_service_wait
+                )
+            else:
+                token = service_port_file.poll_for_token(
+                    port_file, proc, timeout=settings.x_service_wait
+                )
+        except Exception:
+            # There is no way to reach the service after a failed handshake.
+            proc.kill()
+            proc.wait()
+            raise
 
         return ServiceProcess(connection_token=token, process=proc)
