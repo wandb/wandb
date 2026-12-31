@@ -1,6 +1,26 @@
 # ROFL (Run Operations From Logs)
 
-How much of a run can we recover by watching the SDK talk to a server? This experiment learns which GraphQL and FileStream requests to make from traces of SDK system tests. The async client uses three Python files and the standard library. It runs without the W&B package, a service process or a model loader.
+How much of a run can we recover by watching the SDK talk to a server? This experiment learns which GraphQL and FileStream requests to make from traces of SDK system tests. The client uses the Python standard library. The synchronous API runs requests in a bounded background queue. The coroutine API is also available. It runs without the W&B package, a service process or a model loader.
+
+## Keep ordinary run calls
+
+```python
+from experimental.wire_sdk import sync as wandb
+from experimental.wire_sdk.backend import Backend
+
+with Backend() as server:
+    wandb.login(key="a" * 40, host=server.url)
+    with wandb.init(project="demo", dir="/tmp/rofl") as run:
+        run.config["lr"] = 0.01
+        run.log({"loss": 0.125}, commit=False)
+        run.log({"accuracy": 0.98})
+        run.summary["best"] = 0.98
+    print(run.journal_path)
+```
+
+Each synchronous run snapshots arguments and orders work on one background event loop, with backpressure at 128 queued operations. The default batch holds 16 rows. Reading step or summary drains the queue. Use `run.flush()` to send committed rows, and finish explicitly or use the context manager to surface background failures. There is no global current run. The synchronous API writes a v0 transaction log under `dir` (default `WANDB_DIR` or the working directory). Async users can opt in by passing `dir`. The log records committed history, explicit and final summaries, config and exit. An exit record is local evidence of a requested finish, independent of server acknowledgement.
+
+[Compare real runs and transaction logs](LIVE.md) with the same training script for both clients.
 
 ## Try it offline
 
@@ -53,7 +73,7 @@ The client also supports `await wandb.init(...)`, `resume="never"`, `run.update(
 
 With all 64 states labeled, a direct lookup built from the labels gives the same answers. The network lets us measure what it can infer when examples are missing. The 64 bytes require the template dictionary, GraphQL documents and Python runtime. Code still handles validation, login, response parsing, resume, timestamps, offsets, merging, JSON serialization, batching and HTTP.
 
-## Results
+## Original async benchmark
 
 Captured on `9a168c5e12` with an Apple M4 Max, macOS 26.7.3 and CPython 3.12.12. We ran 17 training cases (52 calls), eight additional SDK sweeps (264 calls) and 12 held-out cases (60 calls). Three parametrized functions appear in both splits with different arguments. The extra sweeps cover all 48 log states.
 
@@ -106,6 +126,6 @@ run_reference experimental.wire_sdk.bench --sdk
 
 ## Limits
 
-This is a scalar and JSON run experiment. It has no offline journal, retries, crash recovery, artifacts, media, custom metric definitions, console capture, writer labels or system metrics. A failed send closes the run. The loopback server simulates GraphQL responses and shared writers. Production authentication, server validation, concurrent summary reconciliation and multi-host behavior remain unverified.
+This is a scalar and JSON run experiment. It has no offline sync engine, retries, crash recovery, artifacts, media, custom metric definitions, console capture, writer labels or system metrics. A failed send closes the run. The loopback server simulates GraphQL responses and shared writers. The live comparison covers one account and two processes on one host. Multi-host behavior and recovery remain unverified.
 
-Outside the demo, the client sends real writes. The default origin is `https://api.wandb.ai`. Only that origin can read `WANDB_API_KEY` automatically. A custom endpoint, including one from `WANDB_BASE_URL`, requires an explicit key. Login never persists credentials.
+Outside the demo, the client sends real writes. The default origin is `https://api.forge.coreweave.com`. The client checks `WANDB_API_KEY` and netrc only for that origin and `https://api.wandb.ai`. A custom endpoint, including one from `WANDB_BASE_URL`, requires an explicit key. Login never persists credentials.

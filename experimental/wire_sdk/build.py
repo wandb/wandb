@@ -12,7 +12,7 @@ def build(path):
             ZipInfo("__main__.py"),
             "from wire_sdk.__main__ import asyncio, demo\nasyncio.run(demo())\n",
         )
-        for name in ("__init__", "transport", "policy", "__main__"):
+        for name in ("__init__", "transport", "policy", "sync", "journal", "__main__"):
             src = root / f"{name}.py"
             archive.writestr(
                 ZipInfo(f"wire_sdk/{src.name}"),

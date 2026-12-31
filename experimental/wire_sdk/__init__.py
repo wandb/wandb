@@ -12,7 +12,10 @@ from collections.abc import Mapping
 from urllib.parse import quote
 
 from . import policy
+from .journal import Journal
 from .transport import Transport
+
+DEFAULT_URL = "https://api.forge.coreweave.com"
 
 
 def _json(data):
@@ -101,6 +104,7 @@ class Client:
         notes=None,
         update_finish_state=True,
         batch_size=1,
+        dir=None,
     ) -> Run:
         if mode not in ("online", "shared") or resume not in (
             None,
@@ -135,16 +139,33 @@ class Client:
                 )
                 run.config._data.update(_snapshot({} if config is None else config))
                 await run._upsert(op)
+        run._start_journal(dir)
         return run
+
+
+def _credentials(url):
+    import netrc
+
+    origin = url.rstrip("/")
+    if origin not in (DEFAULT_URL, "https://api.wandb.ai"):
+        return None
+    if key := os.environ.get("WANDB_API_KEY"):
+        return key
+    try:
+        entries = netrc.netrc(os.environ.get("NETRC")).hosts
+    except (OSError, netrc.NetrcParseError):
+        return None
+    entry = entries.get(origin.removeprefix("https://")) or entries.get("api.wandb.ai")
+    return entry[2] if entry else None
 
 
 async def login(*, key=None, base_url=None, verify=True) -> Client:
     """Return an isolated session. Credentials never go to disk or into the model."""
     if type(verify) is not bool:
         raise TypeError("verify must be boolean")
-    url = base_url or os.environ.get("WANDB_BASE_URL", "https://api.wandb.ai")
-    if key is None and url.rstrip("/") == "https://api.wandb.ai":
-        key = os.environ.get("WANDB_API_KEY")
+    url = base_url or os.environ.get("WANDB_BASE_URL", DEFAULT_URL)
+    if key is None:
+        key = _credentials(url)
     if not key or len(key.strip()) < 40:
         raise ValueError("Provide a W&B API key, explicitly for custom endpoints")
     client = Client(url, key.strip())
@@ -187,6 +208,13 @@ class _Fields(Mapping):
                         raise ValueError(
                             "Use allow_val_change=True to replace a config value"
                         )
+            if self._run._journal:
+                write = (
+                    self._run._journal.config
+                    if self is self._run.config
+                    else self._run._journal.summary
+                )
+                write(patch)
             self._data.update(patch)
             await self._run._send(self._plan)
 
@@ -207,6 +235,7 @@ class Run:
         self._shared, self._update, self._batch = shared, update, batch
         self._lock = asyncio.Lock()
         self._closed = self.resumed = False
+        self._journal = self.journal_path = None
         self._meta, self._lines, self._pending = {}, [], None
         self._offset = self._cursor = 0
         self._start = time.monotonic()
@@ -214,6 +243,27 @@ class Run:
             _Fields(self, policy.CONFIG),
             _Fields(self, policy.SUMMARY),
         )
+
+    def _start_journal(self, directory):
+        if directory is None:
+            return
+        self._journal = Journal(
+            directory,
+            entity=self.entity,
+            project=self.project,
+            run_id=self.id,
+            name=self.name,
+            group=self.group,
+            job_type=self.job_type,
+            tags=self.tags,
+            notes=self.notes,
+            config=self.config,
+            resumed=self.resumed,
+            shared=self._shared,
+            update_finish_state=self._update,
+            segment_id=self._http._shared_id,
+        )
+        self.journal_path = self._journal.path
 
     async def __aenter__(self):
         self._check()
@@ -299,6 +349,8 @@ class Run:
     async def update(self, *, name=None, tags=None, notes=None):
         async with self._lock:
             self._check()
+            if self._journal:
+                self._journal.update(name=name, tags=tags, notes=notes)
             self._meta.update(_fields(name=name, tags=tags, notes=notes))
             await self._send(policy.UPDATE)
 
@@ -336,12 +388,17 @@ class Run:
                 time.time(),
                 time.monotonic() - self._start,
             )
+            if self._journal:
+                self._journal.history(row)
             self._lines.append(_json(row))
             self.summary._data = _merge(self.summary._data, row)
             if "_step" in row:
                 self._cursor = row["_step"] + 1
         if self._pending is not None:
             self._cursor = self._pending.get("_step", self._cursor)
+        if exit_code is not None and self._journal:
+            self._journal.summary(self.summary._data)
+            self._journal.finish(exit_code)
         if exit_code is not None or (plan.rows and len(self._lines) >= self._batch):
             await self._send(plan, exit_code)
 
@@ -370,6 +427,8 @@ class Run:
                 self._lines = []
         except BaseException:
             # An ambiguous network failure must not cause an automatic second write.
+            if self._journal:
+                self._journal.close()
             self._closed = True
             raise
 
