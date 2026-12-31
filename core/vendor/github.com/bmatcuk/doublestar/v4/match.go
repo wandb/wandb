@@ -427,13 +427,7 @@ func indexMatchedClosingAlt(s string, allowEscaping bool) int {
 		} else if s[i] == '[' {
 			// skip the character class so a '}' within it isn't mistaken for
 			// the closing brace of the alternation
-			for i++; i < l; i++ {
-				if allowEscaping && s[i] == '\\' {
-					i++
-				} else if s[i] == ']' {
-					break
-				}
-			}
+			i = indexClosingBracket(s, i, allowEscaping)
 		} else if s[i] == '{' {
 			alts++
 		} else if s[i] == '}' {

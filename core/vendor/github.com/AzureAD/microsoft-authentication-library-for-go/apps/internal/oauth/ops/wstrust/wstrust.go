@@ -83,6 +83,13 @@ func (c Client) SAMLTokenInfo(ctx context.Context, authParameters authority.Auth
 			return SamlTokenInfo{}, err
 		}
 	case authority.ATUsernamePassword:
+		u, err := url.Parse(endpoint.URL)
+		if err != nil {
+			return SamlTokenInfo{}, fmt.Errorf("invalid WS-Trust username/password endpoint URL: %w", err)
+		}
+		if u.Scheme != "https" || u.Host == "" {
+			return SamlTokenInfo{}, errors.New("WS-Trust username/password endpoint must be an HTTPS URL")
+		}
 		wsTrustRequestMessage, err = endpoint.BuildTokenRequestMessageUsernamePassword(
 			cloudAudienceURN, authParameters.Username, authParameters.Password)
 		if err != nil {

@@ -125,7 +125,8 @@ func passThrough[T []byte | string](seq T) bool {
 		!ansi.HasSosPrefix(seq) && !ansi.HasPmPrefix(seq) {
 		return false
 	}
-	return terminated(seq)
+	// The terminal can take a C1 character in it for its end, and run the rest.
+	return seq[0] == ansi.ESC && !hasC1(seq) && terminated(seq)
 }
 
 // terminated reports whether a string-type sequence ended with ST.
@@ -180,6 +181,11 @@ func printString[T []byte | string](
 	lastX, lastY := -1, -1 // last cell written, for folding in combining marks
 	var pending []byte     // pass-through sequences awaiting a cell to ride on
 	for len(str) > 0 {
+		if state == parser.GroundState && startsWithC1(str) {
+			// The decoder can join it to a rune that is cut off after it.
+			str = str[2:]
+			continue
+		}
 		seq, width, n, newState := decoder(str, state, p)
 		// The decoder's ASCII fast path doesn't check for trailing combining
 		// sequences, so re-decode as a full cluster when one starts here.
@@ -187,6 +193,14 @@ func printString[T []byte | string](
 		if n == 1 && seq[0] > 0x1f && seq[0] < 0x7f && len(str) > 1 && str[1] >= 0xc0 {
 			if cluster, cw := ansi.FirstGraphemeCluster(str, method); len(cluster) > 1 {
 				seq, width, n = cluster, cw, len(cluster)
+			}
+		}
+		if width > 0 || len(seq) > 0 && seq[0] >= 0xc0 {
+			// A rune that is cut off takes the rest of the string with it, which
+			// can hold a control character. That is decoded by itself.
+			if i := controlIn(seq); i > 0 {
+				seq, n = seq[:i], i
+				width = method.StringWidth(string(seq))
 			}
 		}
 		switch {
@@ -333,6 +347,33 @@ func printString[T []byte | string](
 	return lines
 }
 
+// startsWithC1 reports whether s starts with a C1 control character, U+0080 to
+// U+009F, encoded as UTF-8. Some terminals run these like the escape sequences
+// that they stand for, so none may reach the terminal.
+func startsWithC1[T []byte | string](s T) bool {
+	return len(s) >= 2 && s[0] == 0xc2 && s[1] >= 0x80 && s[1] < 0xa0
+}
+
+// controlIn returns the index of the first control character in s, or -1.
+func controlIn[T []byte | string](s T) int {
+	for i := range len(s) {
+		if s[i] < 0x20 || s[i] == 0x7f || startsWithC1(s[i:]) {
+			return i
+		}
+	}
+	return -1
+}
+
+// hasC1 reports whether s has a C1 control character anywhere.
+func hasC1[T []byte | string](s T) bool {
+	for i := range len(s) {
+		if startsWithC1(s[i:]) {
+			return true
+		}
+	}
+	return false
+}
+
 // IndependentLine reports whether line, one line of a styled string, draws
 // the same on its own as it does in the whole string, as
 // [StyledString.Draw] draws it without wrapping, with the width method m,
@@ -379,6 +420,10 @@ func IndependentLine(m WidthMethod, line string, last bool) bool {
 				n++
 			}
 			line, printed = line[n:], true
+			continue
+		}
+		if state == parser.GroundState && startsWithC1(line) {
+			line = line[2:]
 			continue
 		}
 		seq, width, n, newState := decode(line, state, p)
@@ -567,6 +612,11 @@ func ReadStyle(params ansi.Params, pen *Style) {
 
 // ReadLink reads a hyperlink escape sequence from a data buffer into link.
 func ReadLink(p []byte, link *Link) {
+	if hasC1(p) {
+		// It would end the link, and the terminal would run what follows.
+		*link = Link{}
+		return
+	}
 	// OSC 8 sequences have this structure `OSC 8 ; params ; URI ST`.
 	// Only the first two semicolons are delimiters, semicolons that follow after are part of the URI.
 	params := bytes.SplitN(p, []byte{';'}, 3)

@@ -47,7 +47,7 @@ func DecodeRepeat(data []byte) (r Repeat, n int) {
 
 	for n = 1; n < len(data); n++ {
 		if data[n] >= '0' && data[n] <= '9' {
-			r.Count = r.Count*10 + int(data[n]-'0')
+			r.Count = addDigit(r.Count, data[n])
 		} else {
 			r.Char = data[n]
 			n++ // Include the character in the count.

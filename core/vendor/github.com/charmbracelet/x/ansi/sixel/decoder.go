@@ -2,6 +2,7 @@ package sixel
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"image"
@@ -9,6 +10,13 @@ import (
 	"io"
 	"slices"
 )
+
+// maxDimension is the largest width or height of an image to decode. The size
+// comes from the data, so it cannot be trusted.
+const maxDimension = 10000
+
+// ErrImageTooLarge is returned when an image is too wide or too high to decode.
+var ErrImageTooLarge = errors.New("image too large")
 
 // Decoder is a Sixel image decoder. It reads Sixel image data from an
 // io.Reader and decodes it into an image.Image.
@@ -35,7 +43,7 @@ func (d *Decoder) Decode(r io.Reader) (image.Image, error) {
 		n := 16
 		for {
 			peeked, err = rd.Peek(n) // random number, just need to read a few bytes
-			if err != nil {
+			if err != nil && !errors.Is(err, io.EOF) {
 				return nil, err //nolint:wrapcheck
 			}
 
@@ -57,22 +65,20 @@ func (d *Decoder) Decode(r io.Reader) (image.Image, error) {
 	}
 
 	if bounds.Max.X == 0 || bounds.Max.Y == 0 {
-		// We're parsing the image with no pixel metrics so unread the byte for the
-		// main read loop
-		// Peek the whole buffer to get the size of the image before we start
-		// decoding it.
-		var data []byte
-		toPeak := 64 // arbitrary number of bytes to peak
-		for {
-			data, err = rd.Peek(toPeak)
-			if err != nil || len(data) < toPeak {
-				break
-			}
-			toPeak *= 2
+		// The image has no pixel metrics, so read all of it to get its size
+		// before decoding it.
+		data, err := io.ReadAll(rd)
+		if err != nil {
+			return nil, d.readError(err)
 		}
+		rd.Reset(bytes.NewReader(data))
 
 		width, height := d.scanSize(data)
 		bounds = image.Rect(0, 0, width, height)
+	}
+
+	if bounds.Dx() > maxDimension || bounds.Dy() > maxDimension {
+		return nil, ErrImageTooLarge
 	}
 
 	img := image.NewRGBA(bounds)
@@ -115,7 +121,7 @@ func (d *Decoder) Decode(r io.Reader) (image.Image, error) {
 
 			// Palette operation
 			c, n := DecodeColor(data)
-			if n == 0 {
+			if n == 0 || c.Pc < 0 || c.Pc >= len(palette) {
 				return img, ErrInvalidColor
 			}
 
@@ -132,22 +138,21 @@ func (d *Decoder) Decode(r io.Reader) (image.Image, error) {
 				if err != nil {
 					return img, d.readError(err)
 				}
-				// Read bytes until we hit a non-numeric and non-repeat byte.
-				if (b < '0' || b > '9') && (b < '?' || b > '~') {
-					rd.UnreadByte() //nolint:errcheck,gosec
+				data = append(data, b)
+				// The first byte that is not a digit is the one to repeat.
+				if b < '0' || b > '9' {
 					break
 				}
-
-				data = append(data, b)
 			}
 
 			// RLE operation
 			r, n := DecodeRepeat(data)
-			if n == 0 {
+			if n == 0 || r.Char < '?' || r.Char > '~' {
 				return img, ErrInvalidRepeat
 			}
 
-			count = r.Count
+			// Nothing is drawn past the width of the image.
+			count = min(r.Count, bounds.Dx()-currentX)
 			b = r.Char
 			fallthrough
 		case b >= '?' && b <= '~':
@@ -173,6 +178,12 @@ func (d *Decoder) writePixel(x int, bandY int, sixel byte, color color.Color, im
 		yOffset++
 		maskedSixel >>= 1
 	}
+}
+
+// addDigit adds a decimal digit to n. It stops far above any number that is
+// valid in an image, so that the number cannot overflow.
+func addDigit(n int, digit byte) int {
+	return min(n*10+int(digit-'0'), 1<<24)
 }
 
 // scanSize is only used for legacy sixel images that do not define pixel metrics
@@ -226,7 +237,8 @@ func (d *Decoder) scanSize(data []byte) (int, int) {
 				count = r.Count
 			}
 
-			currentWidth += count
+			// Stop counting above the limit, so that the width cannot overflow.
+			currentWidth = min(currentWidth+count, maxDimension+1)
 			if newBand {
 				newBand = false
 				bandCount++

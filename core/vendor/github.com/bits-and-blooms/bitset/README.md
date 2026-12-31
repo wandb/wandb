@@ -275,7 +275,7 @@ Developer Tools & Security
 
 ## Contributing
 
-If you wish to contribute to this project, please branch and issue a pull request against master ("[GitHub Flow](https://guides.github.com/introduction/flow/)")
+Pull requests are limited to invited collaborators: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Running all tests
 

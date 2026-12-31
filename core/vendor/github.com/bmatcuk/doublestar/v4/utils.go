@@ -142,13 +142,7 @@ func indexNextAlt(s string, allowEscaping bool) int {
 		} else if s[i] == '[' {
 			// skip the character class so commas within it aren't treated
 			// as alternative separators
-			for i++; i < l; i++ {
-				if allowEscaping && s[i] == '\\' {
-					i++
-				} else if s[i] == ']' {
-					break
-				}
-			}
+			i = indexClosingBracket(s, i, allowEscaping)
 		} else if s[i] == '{' {
 			alts++
 		} else if s[i] == '}' {
@@ -158,6 +152,28 @@ func indexNextAlt(s string, allowEscaping bool) int {
 		}
 	}
 	return -1
+}
+
+// Assuming s[i] == '[', returns the index of the closing ']' of the character
+// class, or len(s) if the character class is unterminated.
+func indexClosingBracket(s string, i int, allowEscaping bool) int {
+	l := len(s)
+	i++
+	if i < l && (s[i] == '^' || s[i] == '!') {
+		i++
+	}
+	if i < l && s[i] == ']' {
+		// class begins with ] which matches a literal ]
+		i++
+	}
+	for ; i < l; i++ {
+		if allowEscaping && s[i] == '\\' {
+			i++
+		} else if s[i] == ']' {
+			return i
+		}
+	}
+	return l
 }
 
 var escapeMetaReplacer = strings.NewReplacer("*", "\\*", "?", "\\?", "[", "\\[", "]", "\\]", "{", "\\{", "}", "\\}")

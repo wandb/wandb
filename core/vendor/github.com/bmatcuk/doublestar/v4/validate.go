@@ -24,7 +24,6 @@ func ValidatePathPattern(s string) bool {
 func doValidatePattern(s string, separator rune) bool {
 	altDepth := 0
 	l := len(s)
-VALIDATE:
 	for i := 0; i < l; i++ {
 		switch s[i] {
 		case '\\':
@@ -37,44 +36,21 @@ VALIDATE:
 			continue
 
 		case '[':
-			if i++; i >= l {
+			if i = indexClosingBracket(s, i, separator != '\\'); i >= l {
 				// class didn't end
 				return false
 			}
-			if s[i] == '^' || s[i] == '!' {
-				i++
-			}
-			if i < l && s[i] == ']' {
-				// class begins with ] which matches a literal ]
-				i++
-			}
-			if i >= l {
-				// class didn't end
-				return false
-			}
-
-			for ; i < l; i++ {
-				if separator != '\\' && s[i] == '\\' {
-					i++
-				} else if s[i] == ']' {
-					// looks good
-					continue VALIDATE
-				}
-			}
-
-			// class didn't end
-			return false
+			continue
 
 		case '{':
 			altDepth++
 			continue
 
 		case '}':
-			if altDepth == 0 {
-				// alt end without a corresponding start
-				return false
+			// An unmatched } is a literal, as Match() treats it.
+			if altDepth > 0 {
+				altDepth--
 			}
-			altDepth--
 			continue
 		}
 	}

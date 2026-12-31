@@ -827,9 +827,9 @@ type uploader struct {
 	in      *UploadObjectInput
 
 	// PartPool allows for the re-usage of streaming payload part buffers between upload calls
-	partPool     bytesBufferPool
-	objectSize   int64
-	multipleRead bool
+	partPool   bytesBufferPool
+	objectSize int64
+	remaining  io.Reader
 
 	progressEmitter *singleObjectProgressEmitter
 }
@@ -937,10 +937,10 @@ func (u *uploader) singleUpload(ctx context.Context, r io.Reader, sz int, cleanU
 
 // nextReader reads the next chunk of data from input Body
 func (u *uploader) nextReader(ctx context.Context) (io.Reader, int, func(), error) {
-	if !u.multipleRead {
-		u.multipleRead = true
-		// read first part up to a maximum of PartSize to avoid allocating 8MB buffer out of the gate
-		r := io.LimitReader(u.in.Body, u.options.MultipartUploadThreshold)
+	if u.remaining == nil {
+		// Read up to the threshold to decide whether to use multipart upload.
+		u.remaining = u.in.Body
+		r := io.LimitReader(u.remaining, u.options.MultipartUploadThreshold)
 		firstPart, err := io.ReadAll(r)
 		if err != nil {
 			return nil, 0, func() {}, err
@@ -950,11 +950,12 @@ func (u *uploader) nextReader(ctx context.Context) (io.Reader, int, func(), erro
 			return bytes.NewReader(firstPart), n, func() {}, io.EOF
 		}
 		if int64(n) > u.options.PartSizeBytes {
-			u.in.Body = io.MultiReader(bytes.NewReader(firstPart[u.options.PartSizeBytes:]), u.in.Body)
+			// Replay the excess bytes without replacing the caller's Body.
+			u.remaining = io.MultiReader(bytes.NewReader(firstPart[u.options.PartSizeBytes:]), u.remaining)
 			return bytes.NewReader(firstPart[:u.options.PartSizeBytes]), int(u.options.PartSizeBytes), func() {}, nil
 		}
 		remainedBytes := u.options.PartSizeBytes - int64(n)
-		r = io.LimitReader(u.in.Body, remainedBytes)
+		r = io.LimitReader(u.remaining, remainedBytes)
 		remainedPart, err := io.ReadAll(r)
 		if err != nil {
 			return nil, 0, func() {}, err
@@ -967,7 +968,7 @@ func (u *uploader) nextReader(ctx context.Context) (io.Reader, int, func(), erro
 		return nil, 0, func() {}, err
 	}
 
-	n, err := readFillBuf(u.in.Body, part)
+	n, err := readFillBuf(u.remaining, part)
 
 	cleanup := func() {
 		u.partPool.Put(part)

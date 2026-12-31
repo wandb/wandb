@@ -129,6 +129,8 @@ type decoder struct {
 	buf []byte
 	pos int
 	n   int
+	// acs is acs_chars before canonicalizeAscChars.
+	acs []byte
 }
 
 // readBytes reads the next n bytes of buf, incrementing pos by n.
@@ -240,7 +242,7 @@ func (d *decoder) readStrings(n, sz int) (map[int][]byte, map[int]bool, error) {
 	strs := make(map[int][]byte)
 	for k, v := range s {
 		if k == AcsChars {
-			v = canonicalizeAscChars(v)
+			d.acs, v = v, canonicalizeAscChars(v)
 		}
 		strs[k] = v
 	}
@@ -254,7 +256,11 @@ func (d *decoder) readStrings(n, sz int) (map[int][]byte, map[int]bool, error) {
 // canonicalizeAscChars orders the pairs in z by their first byte, as
 // repair_acsc in ncurses-6.6/progs/dump_entry.c does. When a first byte
 // repeats, the last pair wins. An unpaired last byte stays at the end.
+// An empty value stays empty, and an absent one stays nil.
 func canonicalizeAscChars(z []byte) []byte {
+	if len(z) == 0 {
+		return z
+	}
 	var c []byte
 	enc := make(map[byte]byte, len(z)/2)
 	for i := 0; i+1 < len(z); i += 2 {
