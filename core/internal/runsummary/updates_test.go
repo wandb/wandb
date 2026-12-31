@@ -1,10 +1,12 @@
 package runsummary_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wandb/simplejsonext"
 
 	"github.com/wandb/wandb/core/internal/pathtree"
 	"github.com/wandb/wandb/core/internal/runsummary"
@@ -54,11 +56,11 @@ func TestUpdates_Merge(t *testing.T) {
 	rs.Set(pathtree.PathOf("not-changed-at-all"), "not changed")
 	rs.Set(pathtree.PathOf("update-then-remove"), "initial")
 	rs.Set(pathtree.PathOf("remove-then-update"), "initial")
-	withoutHistory := runsummary.New()
 
 	u1.Merge(u2)
 	u1.Apply(rs)
-	u1.ApplyWithoutHistory(withoutHistory)
+	noHistory, err := u1.SerializeWithoutHistory()
+	require.NoError(t, err)
 
 	assert.Equal(t,
 		map[string]any{
@@ -68,12 +70,10 @@ func TestUpdates_Merge(t *testing.T) {
 			"logged-then-set":    "set",
 		},
 		rs.ToNestedMaps())
-	assert.Equal(t,
-		map[string]any{
-			"remove-then-update": int64(7),
-			"logged-then-set":    "set",
-		},
-		withoutHistory.ToNestedMaps())
+	assert.JSONEq(t, `{
+		"remove-then-update": 7,
+		"logged-then-set":    "set"
+	}`, string(noHistory))
 }
 
 func TestUpdates_Merge_NilMakesNoChanges(t *testing.T) {
@@ -98,10 +98,9 @@ func TestUpdates_ToAndFromProto(t *testing.T) {
 
 	rs := runsummary.New()
 	rs.Set(pathtree.PathOf("to-be-removed"), 99)
-	rsNoHistory := runsummary.New()
-	rsNoHistory.Set(pathtree.PathOf("to-be-removed"), 99)
 	updatesFromRecord.Apply(rs)
-	updatesFromRecord.ApplyWithoutHistory(rsNoHistory)
+	noHistory, err := updatesFromRecord.SerializeWithoutHistory()
+	require.NoError(t, err)
 
 	assert.Equal(t, map[string]any{
 		"explicit":            int64(1),
@@ -109,10 +108,10 @@ func TestUpdates_ToAndFromProto(t *testing.T) {
 		"latest-from-history": float64(9.5),
 	}, rs.ToNestedMaps())
 
-	assert.Equal(t, map[string]any{
-		"explicit": int64(1),
-		"nested":   map[string]any{"key": int64(2)},
-	}, rsNoHistory.ToNestedMaps())
+	assert.JSONEq(t, `{
+		"explicit": 1,
+		"nested":   {"key": 2}
+	}`, string(noHistory))
 }
 
 func TestUpdates_FromProto_Error(t *testing.T) {
@@ -244,17 +243,62 @@ func TestUpdates_IsEmpty(t *testing.T) {
 	}
 }
 
-func TestUpdates_ApplyWithoutHistory(t *testing.T) {
-	rs := runsummary.New()
-	rs.Set(pathtree.PathOf("set-then-logged"), 1)
-	rs.Set(pathtree.PathOf("removed"), 2)
+func TestUpdates_Serialize(t *testing.T) {
+	updates := runsummary.NoUpdates().
+		Set(pathtree.PathOf("set"), 1).
+		SetFromHistory(pathtree.PathOf("set-from-history"), 2).
+		Remove(pathtree.PathOf("removed"))
 
-	runsummary.NoUpdates().
-		Set(pathtree.PathOf("set"), 3).
-		SetFromHistory(pathtree.PathOf("logged"), 4).
-		SetFromHistory(pathtree.PathOf("set-then-logged"), 5).
-		Remove(pathtree.PathOf("removed")).
-		ApplyWithoutHistory(rs)
+	updatesJSON, err := updates.Serialize()
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"set": 1,
+		"set-from-history": 2
+	}`, string(updatesJSON))
 
-	assert.Equal(t, map[string]any{"set": 3}, rs.ToNestedMaps())
+	noHistoryJSON, err := updates.SerializeWithoutHistory()
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"set": 1}`, string(noHistoryJSON))
+}
+
+func TestUpdates_Serialize_ExtendedJSON(t *testing.T) {
+	updates := runsummary.NoUpdates().
+		Set(pathtree.PathOf("inf"), math.Inf(1)).
+		Set(pathtree.PathOf("-inf"), math.Inf(-1)).
+		Set(pathtree.PathOf("nan"), math.NaN())
+
+	updatesJSON, err := updates.Serialize()
+	require.NoError(t, err)
+
+	updatesMap1, err := simplejsonext.UnmarshalString(updatesJSON)
+	require.NoError(t, err)
+	updatesMap := updatesMap1.(map[string]any)
+
+	assert.True(t, math.IsInf(updatesMap["inf"].(float64), 1))
+	assert.True(t, math.IsInf(updatesMap["-inf"].(float64), -1))
+	assert.True(t, math.IsNaN(updatesMap["nan"].(float64)))
+}
+
+func TestUpdates_Serialize_Nil(t *testing.T) {
+	var updates *runsummary.Updates
+
+	serialized, err := updates.Serialize()
+	require.NoError(t, err)
+	assert.Equal(t, "{}", string(serialized))
+
+	serialized, err = updates.SerializeWithoutHistory()
+	require.NoError(t, err)
+	assert.Equal(t, "{}", string(serialized))
+}
+
+func TestUpdates_Serialize_Empty(t *testing.T) {
+	updates := runsummary.NoUpdates()
+
+	serialized, err := updates.Serialize()
+	require.NoError(t, err)
+	assert.Equal(t, "{}", string(serialized))
+
+	serialized, err = updates.SerializeWithoutHistory()
+	require.NoError(t, err)
+	assert.Equal(t, "{}", string(serialized))
 }
