@@ -525,6 +525,83 @@ def test_image_numpy_pytorch_equal():
     assert np.all(np.array(wb_image.image) == np.array(wb_image_torch.image))
 
 
+@pytest.mark.parametrize(
+    ("data", "expected_pixel"),
+    [
+        pytest.param(
+            np.full((2, 2), 40000, dtype=np.uint16),
+            64,
+            id="uint16_overflow",
+        ),
+        pytest.param(
+            np.full((2, 2), -1, dtype=np.int16),
+            255,
+            id="int16_negative",
+        ),
+        pytest.param(
+            np.full((2, 2), np.nan, dtype=np.float32),
+            None,
+            id="float32_nan",
+        ),
+        pytest.param(
+            torch.full((3, 2, 2), 300.0),
+            None,
+            id="torch_float_high",
+        ),
+    ],
+)
+def test_image_warns_once_on_out_of_range_values(
+    data,
+    expected_pixel,
+    monkeypatch,
+):
+    termwarn = mock.MagicMock()
+    monkeypatch.setattr(wandb, "termwarn", termwarn)
+
+    wb_image = wandb.Image(data)
+
+    termwarn.assert_called_once()
+    msg = termwarn.call_args.args[0]
+    assert (
+        "Image data contains values outside [0, 255]; "
+        "values will wrap when cast to uint8."
+    ) in msg
+    assert termwarn.call_args.kwargs.get("repeat") is False
+    if expected_pixel is not None:
+        assert wb_image.image is not None
+        assert wb_image.image.getpixel((0, 0)) == expected_pixel
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(
+            np.array([[0, 255], [128, 64]], dtype=np.uint8),
+            id="numpy_uint8",
+        ),
+        pytest.param(
+            np.array([[0, 255], [128, 64]], dtype=np.int32),
+            id="numpy_int32",
+        ),
+        pytest.param(
+            np.array([[0.0, 255.0], [127.5, 64.0]], dtype=np.float32),
+            id="numpy_float32",
+        ),
+        pytest.param(
+            torch.tensor([[[0, 255], [128, 64]]], dtype=torch.uint8),
+            id="torch_uint8",
+        ),
+    ],
+)
+def test_image_does_not_warn_on_in_range_values(data, monkeypatch):
+    termwarn = mock.MagicMock()
+    monkeypatch.setattr(wandb, "termwarn", termwarn)
+
+    wandb.Image(data)
+
+    termwarn.assert_not_called()
+
+
 ################################################################################
 # Test wandb.Audio
 ################################################################################

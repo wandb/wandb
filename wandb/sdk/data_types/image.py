@@ -41,6 +41,18 @@ def _convert_to_uint8(data: np.ndarray) -> np.ndarray:
         "numpy",
         required="wandb.Image requires numpy if not supplying PIL Images: pip install numpy",
     )
+    # Use negated range checks so NaN (which compares False) still warns.
+    if (
+        data.dtype != np.uint8
+        and data.size > 0
+        and not (data.min() >= 0 and data.max() <= 255)
+    ):
+        wandb.termwarn(
+            "Image data contains values outside [0, 255]; values will wrap "
+            "when cast to uint8. Ensure pixel values are in [0, 255] before "
+            "passing to wandb.Image.",
+            repeat=False,
+        )
     return data.astype(np.uint8)
 
 
