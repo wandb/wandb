@@ -1,6 +1,8 @@
 // Keep the crate documentation and crates.io quickstart in sync.
 #![doc = include_str!("../README.md")]
 
+#[cfg(feature = "browser-login")]
+mod browser_login;
 mod connection;
 mod credential_file;
 mod error;
@@ -15,6 +17,8 @@ mod settings;
 #[rustfmt::skip]
 mod wandb_internal;
 
+#[cfg(feature = "browser-login")]
+pub use browser_login::login_with_browser;
 pub use error::{Error, Result};
 pub use login::{LoginOptions, LoginPrompt, login};
 pub use run::Run;
