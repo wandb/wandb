@@ -44,6 +44,16 @@ class TestSync(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             run.log({"late": 1})
 
+    def test_committed_summary_and_custom_step(self):
+        with wandb.init() as run:
+            run.define_metric("loss", summary="min,mean", step_metric="epoch")
+            run.log({"epoch": 7})
+            run.log({"loss": 100}, commit=False)
+            run.log({"loss": 4})
+            run.log({"loss": 2})
+        self.assertEqual(self.server.history(run.id)[2]["epoch"], 7)
+        self.assertEqual(self.server.summary(run.id)["loss"], {"min": 2, "mean": 3})
+
     def test_metadata(self):
         with wandb.init(project="test", config={"width": 4}) as run:
             run.config.update({"width": 6}, allow_val_change=True)

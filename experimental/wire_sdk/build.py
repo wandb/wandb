@@ -4,6 +4,16 @@ import sys
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+RUNTIME = (
+    "__init__.py",
+    "transport.py",
+    "policy.py",
+    "sync.py",
+    "journal.py",
+    "metrics/__init__.py",
+    "metrics/policy.py",
+)
+
 
 def build(path):
     root = Path(__file__).parent
@@ -12,10 +22,10 @@ def build(path):
             ZipInfo("__main__.py"),
             "from wire_sdk.__main__ import asyncio, demo\nasyncio.run(demo())\n",
         )
-        for name in ("__init__", "transport", "policy", "sync", "journal", "__main__"):
-            src = root / f"{name}.py"
+        for name in (*RUNTIME, "__main__.py"):
+            src = root / name
             archive.writestr(
-                ZipInfo(f"wire_sdk/{src.name}"),
+                ZipInfo(f"wire_sdk/{name}"),
                 src.read_bytes(),
                 compress_type=ZIP_DEFLATED,
                 compresslevel=9,
