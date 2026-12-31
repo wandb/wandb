@@ -1,6 +1,14 @@
+[workspace]
+members = ["tools/core/*-*"]
+default-members = ["."]
+resolver = "3"
+
+[workspace.package]
+version = "0.32.1-dev.2"
+
 [package]
 name = "wandb"
-version = "0.32.1-dev.1"
+version.workspace = true
 edition = "2024"
 rust-version = "1.88"
 description = "Weights & Biases Rust SDK (experimental)"
@@ -16,9 +24,19 @@ categories = ["development-tools", "science"]
 all-features = true
 
 [features]
+default = ["bundled-core"]
+bundled-core = [
+    "dep:wandb-core-macos-aarch64",
+    "dep:wandb-core-macos-x86_64",
+    "dep:wandb-core-linux-aarch64",
+    "dep:wandb-core-linux-x86_64",
+    "dep:wandb-core-windows-aarch64",
+    "dep:wandb-core-windows-x86_64",
+]
 browser-login = ["dep:base64", "dep:form_urlencoded", "dep:httparse", "dep:sha2", "dep:subtle", "dep:ureq"]
 
 [dependencies]
+cfg-if = "1"
 base64 = { version = "0.23", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
@@ -37,6 +55,24 @@ tempfile = "3.10"
 thiserror = "2.0"
 tracing = "0.1"
 ureq = { version = "3.5", default-features = false, features = ["rustls"], optional = true }
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+wandb-core-macos-aarch64 = { path = "tools/core/macos-aarch64", version = "=0.32.1-dev.2", optional = true }
+
+[target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
+wandb-core-macos-x86_64 = { path = "tools/core/macos-x86_64", version = "=0.32.1-dev.2", optional = true }
+
+[target.'cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))'.dependencies]
+wandb-core-linux-aarch64 = { path = "tools/core/linux-aarch64", version = "=0.32.1-dev.2", optional = true }
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))'.dependencies]
+wandb-core-linux-x86_64 = { path = "tools/core/linux-x86_64", version = "=0.32.1-dev.2", optional = true }
+
+[target.'cfg(all(target_os = "windows", target_arch = "aarch64"))'.dependencies]
+wandb-core-windows-aarch64 = { path = "tools/core/windows-aarch64", version = "=0.32.1-dev.2", optional = true }
+
+[target.'cfg(all(target_os = "windows", target_arch = "x86_64"))'.dependencies]
+wandb-core-windows-x86_64 = { path = "tools/core/windows-x86_64", version = "=0.32.1-dev.2", optional = true }
 
 [dev-dependencies]
 prost-build = "0.14"

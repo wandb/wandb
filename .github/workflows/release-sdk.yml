@@ -447,10 +447,58 @@ jobs:
         with:
           password: ${{ secrets.PYPI_TOKEN }}
 
+  crates-publish-core:
+    name: Publish wandb-core for ${{ matrix.os }} ${{ matrix.arch }}
+    if: ${{ inputs.mode == 'release' && vars.WANDB_PUBLISH_RUST == 'true' }}
+    needs: [prepare-release, pypi-publish]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, macos, windows]
+        arch: [x86_64, aarch64]
+    environment:
+      name: release
+      url: https://crates.io/crates/wandb-core-${{ matrix.os }}-${{ matrix.arch }}
+    permissions:
+      contents: read
+      id-token: write # trusted publishing
+    env:
+      MANIFEST: experimental/rust-sdk/target/wandb-core-${{ matrix.os }}-${{ matrix.arch }}/Cargo.toml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare-release.outputs.sha }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: Package the target service
+        run: |
+          python3 -m experimental.rust-sdk.tools.package_core "${{ matrix.os }}" "${{ matrix.arch }}"
+          cargo generate-lockfile --manifest-path "$MANIFEST"
+          cargo package --locked --manifest-path "$MANIFEST"
+
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish service
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked --manifest-path "$MANIFEST"
+
   crates-publish:
     name: Publish Rust SDK to crates.io
     if: ${{ inputs.mode == 'release' && vars.WANDB_PUBLISH_RUST == 'true' }}
-    needs: [prepare-release, pypi-publish]
+    needs: [prepare-release, crates-publish-core]
     runs-on: ubuntu-latest
     environment:
       name: release
@@ -477,7 +525,12 @@ jobs:
         run: |
           cargo metadata --locked --no-deps --format-version 1 |
             jq -e --arg v "$VERSION" 'any(.packages[]; .name == "wandb" and .version == $v)'
+          cargo test --locked --no-default-features
+          # Verify the packaged SDK against the six published crates.
+          cargo package --locked -p wandb
+          cd "target/package/wandb-$VERSION"
           cargo test --locked --all-features
+          WANDB_MODE=offline cargo run --locked --example basic
 
       - name: Authenticate with crates.io
         id: auth
@@ -486,7 +539,7 @@ jobs:
       - name: Publish crate
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        run: cargo publish --locked
+        run: cargo publish --locked -p wandb
 
   create-dev-branch:
     name: Create dev branch and PR

@@ -12,19 +12,17 @@ Track a training run from Rust with [Weights & Biases](https://wandb.ai). This *
 
 ## Install
 
-Use Rust 1.88 or newer. The crate includes the protocol bindings and builds without Python or `protoc`. Your program needs a **separate `wandb-core` executable** at runtime. Put it on `PATH` or set `WANDB_CORE_PATH` to the executable. The client starts it locally and connects over a Unix domain socket on Unix or loopback TCP on Windows.
-
-Pin the crate and core versions together. For a stable release, use the Python wheel with the same version number as the crate. For the initial development preview, use this tested pairing in a virtual environment.
+Use Rust 1.88 or newer. On **macOS, Linux with glibc and Windows** (x86-64 or ARM64), Cargo selects the matching `wandb-core` package automatically. Your application embeds the service executable and protocol bindings. The crates.io packages need no Python, Go, `protoc` or separate service installation. Building from a Git checkout uses Go to compile the service from source.
 
 ```sh
 cargo new wandb-demo
 cd wandb-demo
-cargo add wandb@=0.32.1-dev.1
-python -m pip install 'wandb==0.32.0'
-export WANDB_CORE_PATH="$(python -c 'from wandb.util import get_core_path; print(get_core_path())')"
+cargo add wandb@=0.32.1-dev.2
 ```
 
-To try an unpublished checkout, use `cargo add wandb --path /path/to/wandb/experimental/rust-sdk` in place of the versioned command. See the [contributor guide](https://github.com/wandb/wandb/blob/main/experimental/rust-sdk/DEVELOPMENT.md) to build a matching core from source.
+Each session writes its bundled executable to a private temporary directory, starts it locally and removes the directory when the service exits. The application can run offline without downloading anything. On systems that prohibit executing files in the temporary directory, set `TMPDIR` to a suitable directory before starting the application.
+
+To use a custom service, set `WANDB_CORE_PATH` to the executable. It takes precedence over the bundle. You can omit the embedded binary with `default-features = false`. Other targets, including musl Linux, need a compatible service at `WANDB_CORE_PATH`. See the [contributor guide](https://github.com/wandb/wandb/blob/main/experimental/rust-sdk/DEVELOPMENT.md) for build instructions.
 
 ## Log a run offline
 

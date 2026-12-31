@@ -1050,9 +1050,10 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "wandb"
-version = "0.32.1-dev.1"
+version = "0.32.1-dev.2"
 dependencies = [
  "base64",
+ "cfg-if",
  "chrono",
  "crossterm",
  "form_urlencoded",
@@ -1071,7 +1072,37 @@ dependencies = [
  "thiserror",
  "tracing",
  "ureq",
+ "wandb-core-linux-aarch64",
+ "wandb-core-linux-x86_64",
+ "wandb-core-macos-aarch64",
+ "wandb-core-macos-x86_64",
+ "wandb-core-windows-aarch64",
+ "wandb-core-windows-x86_64",
 ]
+
+[[package]]
+name = "wandb-core-linux-aarch64"
+version = "0.32.1-dev.2"
+
+[[package]]
+name = "wandb-core-linux-x86_64"
+version = "0.32.1-dev.2"
+
+[[package]]
+name = "wandb-core-macos-aarch64"
+version = "0.32.1-dev.2"
+
+[[package]]
+name = "wandb-core-macos-x86_64"
+version = "0.32.1-dev.2"
+
+[[package]]
+name = "wandb-core-windows-aarch64"
+version = "0.32.1-dev.2"
+
+[[package]]
+name = "wandb-core-windows-x86_64"
+version = "0.32.1-dev.2"
 
 [[package]]
 name = "wasi"
