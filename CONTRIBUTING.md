@@ -198,6 +198,12 @@ uv pip install --reinstall --refresh-package wandb -e .
 
 If you are modifying Go or Rust code, you should rerun the command to rebuild and reinstall the package.
 
+For an experimental smaller build, set `WANDB_BUILD_SKIP_CLOUD_REFERENCES=1` when installing from source.
+This omits direct downloads of artifact references from S3, Google Cloud Storage and Azure Blob Storage, and reading TensorBoard logs from those services.
+Ordinary run file uploads, presigned artifact transfers and local TensorBoard logs still work.
+To restore all storage drivers, unset the variable and reinstall.
+When building `wandb-core` directly with Go, use the `wandb_no_cloud_references` build tag for the same experiment.
+
 ### Linting the code
 
 We are using [prek hooks](https://prek.j178.dev/) to manage our linters and other auto-generated code.

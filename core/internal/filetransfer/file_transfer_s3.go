@@ -1,3 +1,5 @@
+//go:build !wandb_no_cloud_references
+
 package filetransfer
 
 import (

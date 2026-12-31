@@ -13,11 +13,6 @@ import (
 	"gocloud.dev/blob/fileblob"
 
 	"github.com/wandb/wandb/core/internal/paths"
-
-	// Imported for the side-effect of registering blob.OpenBucket() providers.
-	_ "gocloud.dev/blob/azureblob"
-	_ "gocloud.dev/blob/gcsblob"
-	_ "gocloud.dev/blob/s3blob"
 )
 
 // LocalOrCloudPath is a path to a local or cloud file.
@@ -181,6 +176,12 @@ func (p *LocalOrCloudPath) ToSlashPath() string {
 func (p *LocalOrCloudPath) Bucket(ctx context.Context) (*blob.Bucket, error) {
 	switch {
 	case p.CloudPath != nil:
+		if !blob.DefaultURLMux().ValidBucketScheme(p.CloudPath.Scheme) {
+			return nil, fmt.Errorf(
+				"wandb-core was built without TensorBoard support for %s",
+				p.CloudPath.Scheme,
+			)
+		}
 		bucket, err := blob.OpenBucket(ctx,
 			fmt.Sprintf("%s://%s", p.CloudPath.Scheme, p.CloudPath.BucketName))
 

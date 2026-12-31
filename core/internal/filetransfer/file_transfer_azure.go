@@ -1,24 +1,19 @@
+//go:build !wandb_no_cloud_references
+
 package filetransfer
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 	"golang.org/x/sync/errgroup"
 
@@ -57,14 +52,6 @@ type AzureAccountClient interface {
 		containerName string,
 		options *azblob.ListBlobsFlatOptions,
 	) *runtime.Pager[azblob.ListBlobsFlatResponse]
-}
-
-type AzureBlockBlobClient interface {
-	UploadStream(
-		ctx context.Context,
-		body io.Reader,
-		options *blockblob.UploadStreamOptions,
-	) (blockblob.UploadStreamResponse, error)
 }
 
 // AzureClientsMap is a map of account URLs/container names to client objects.
@@ -139,11 +126,7 @@ func (am *AzureClientsMap[T]) LoadOrStore(
 
 // AzureFileTransfer uploads or downloads files to/from Azure.
 type AzureFileTransfer struct {
-	// logger is the logger for the file transfer
-	logger *observability.CoreLogger
-
-	// fileTransferStats is used to track upload/download progress
-	fileTransferStats FileTransferStats
+	azureUploader
 
 	// background context is used to create a reader and get the client
 	ctx context.Context
@@ -156,9 +139,6 @@ type AzureFileTransfer struct {
 
 	// blobClient is a client for a specific blob
 	blobClient AzureBlobClient
-
-	// blockBlobClient is a client for a specific blob
-	blockBlobClient AzureBlockBlobClient
 }
 
 type AzureClientOverrides struct {
@@ -175,13 +155,10 @@ func NewAzureFileTransfer(
 ) *AzureFileTransfer {
 	ctx := context.Background()
 	fileTransfer := &AzureFileTransfer{
-		logger:            logger,
-		fileTransferStats: fileTransferStats,
-		ctx:               ctx,
-		clients:           NewAzureClientsMap[AzureAccountClient](),
-		containerClients:  NewAzureClientsMap[*container.Client](),
-		blobClient:        nil,
-		blockBlobClient:   nil,
+		azureUploader:    azureUploader{logger: logger, fileTransferStats: fileTransferStats},
+		ctx:              ctx,
+		clients:          NewAzureClientsMap[AzureAccountClient](),
+		containerClients: NewAzureClientsMap[*container.Client](),
 	}
 	if clientOverrides != nil {
 		if clientOverrides.AccountClients != nil {
@@ -213,113 +190,6 @@ func setupBlobClient(
 		}
 	}
 	return client, nil
-}
-
-// Upload implements ArtifactFileTransfer.Upload
-func (ft *AzureFileTransfer) Upload(task *DefaultUploadTask) error {
-	ft.logger.Debug("Azure file transfer: uploading file", "path", task.Path, "url", task.Url)
-
-	// open the file for reading and defer closing it
-	file, err := os.Open(task.Path)
-	if err != nil {
-		return err
-	}
-	defer func(file *os.File) {
-		err := file.Close()
-		if err != nil {
-			ft.logger.CaptureError(
-				"filetransfer",
-				fmt.Errorf(
-					"azure file transfer: upload: error closing file %s: %v",
-					task.Path,
-					err,
-				))
-		}
-	}(file)
-
-	requestBody, err := getUploadRequestBody(task, file, ft.fileTransferStats, ft.logger)
-	if err != nil {
-		return err
-	}
-
-	resp, err := ft.uploadBlob(task, requestBody)
-	if err != nil {
-		return err
-	}
-	task.Response = resp
-
-	return nil
-}
-
-// uploadBlob uploads the given request body to a blob at task.Url.
-func (ft *AzureFileTransfer) uploadBlob(
-	task *DefaultUploadTask,
-	requestBody io.Reader,
-) (*http.Response, error) {
-	clientOptions := blockblob.ClientOptions{
-		ClientOptions: azcore.ClientOptions{
-			Retry: policy.RetryOptions{
-				MaxRetries: 0,
-			},
-		},
-	}
-	blockBlobClient := ft.blockBlobClient
-	if blockBlobClient == nil {
-		client, err := blockblob.NewClientWithNoCredential(task.Url, &clientOptions)
-		if err != nil {
-			return nil, err
-		}
-		blockBlobClient = client
-	}
-
-	uploadOptions := blockblob.UploadStreamOptions{
-		Concurrency: 4,
-		BlockSize:   4 * 1024,
-		HTTPHeaders: &blob.HTTPHeaders{},
-	}
-
-	if md5b64 := task.Headers.Get("Content-MD5"); md5b64 != "" {
-		md5, err := base64.StdEncoding.DecodeString(md5b64)
-		if err != nil {
-			return nil, err
-		}
-		uploadOptions.HTTPHeaders.BlobContentMD5 = md5
-	}
-	if contentType := task.Headers.Get("Content-Type"); contentType != "" {
-		uploadOptions.HTTPHeaders.BlobContentType = &contentType
-	}
-
-	resp, err := blockBlobClient.UploadStream(context.Background(), requestBody, &uploadOptions)
-	if err != nil {
-		return nil, err
-	}
-	return &http.Response{
-		StatusCode: 200,
-		Status:     "OK",
-		Header:     getHeadersFromResponse(resp),
-	}, nil
-}
-
-// getHeadersFromResponse gets the relevant headers from the upload response.
-func getHeadersFromResponse(resp blockblob.UploadStreamResponse) http.Header {
-	header := http.Header{}
-	if resp.ETag != nil {
-		header.Set("ETag", string(*resp.ETag))
-	}
-	if resp.ClientRequestID != nil {
-		header.Set("Client-Request-ID", *resp.ClientRequestID)
-	}
-	if resp.RequestID != nil {
-		header.Set("Request-ID", *resp.RequestID)
-	}
-	if resp.Date != nil {
-		header.Set("Date", resp.Date.Format(time.UnixDate))
-	}
-	if resp.LastModified != nil {
-		header.Set("Last-Modified", resp.LastModified.Format(time.UnixDate))
-	}
-	header.Set("Content-MD5", base64.StdEncoding.EncodeToString(resp.ContentMD5))
-	return header
 }
 
 type ParsedBlobInfo struct {
