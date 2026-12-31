@@ -124,6 +124,7 @@ class _FakeRun:
 
 
 def test_public_api_surface_is_narrow() -> None:
+    assert "capture" in activations.__all__
     assert "ProbeSet" in activations.__all__
     assert "PublishResult" in activations.__all__
     assert "stage_checkpoint" not in activations.__all__

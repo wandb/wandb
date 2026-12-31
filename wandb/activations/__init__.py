@@ -1,3 +1,4 @@
+from .capture import capture
 from .plan import CapturePlan
 from .probes import ChatProbe, Message, ProbeRow, ProbeSet, TextProbe
 from .segments import Segment
@@ -12,4 +13,5 @@ __all__ = [
     "PublishResult",
     "Segment",
     "TextProbe",
+    "capture",
 ]
