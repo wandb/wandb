@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::Fields;
 use crate::connection::Connection;
 use crate::error::{Error, Result};
 use crate::session::SessionInner;
@@ -165,23 +166,25 @@ impl Run {
 
     /// Logs metrics to the run's history.
     ///
-    /// Each JSON object becomes one history row. The SDK supplies a Unix
-    /// timestamp in seconds unless the object already contains `_timestamp`.
+    /// Pass a pair, an array of pairs, [`Fields`] or a JSON object. For mixed
+    /// types and variable shorthand use [`crate::log!`]. Each call records one
+    /// row. The SDK adds a Unix timestamp in seconds unless you set `_timestamp`.
     ///
     /// # Examples
     ///
     /// ```no_run
     /// # fn main() -> wandb::Result<()> {
     /// # let run = wandb::init(Default::default())?;
-    /// run.log(wandb::json!({"loss": 0.42, "accuracy": 0.9}))?;
+    /// run.log(("loss", 0.42))?;
+    /// run.log([("loss", 0.35), ("accuracy", 0.9)])?;
     /// # run.finish()
     /// # }
     /// ```
     ///
     /// # Errors
     /// Returns an error for non-object input or if the write to core fails.
-    pub fn log(&self, data: serde_json::Value) -> Result<()> {
-        let mut data = object(data)?;
+    pub fn log(&self, data: impl Into<Fields>) -> Result<()> {
+        let mut data = object(data.into().0)?;
         if !data.contains_key("_timestamp") {
             let time = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -203,23 +206,24 @@ impl Run {
         )))
     }
 
-    /// Updates keys in the run's config.
+    /// Updates keys in the run's config using the same inputs as [`Self::log`].
     ///
     /// # Errors
     /// Returns an error for non-object input or if the write to core fails.
-    pub fn update_config(&self, config: serde_json::Value) -> Result<()> {
-        self.publish(pb::record::RecordType::Config(config_record(config)?))
+    pub fn update_config(&self, config: impl Into<Fields>) -> Result<()> {
+        let record = config_record(config.into().0)?;
+        self.publish(pb::record::RecordType::Config(record))
     }
 
     /// Updates keys in the run's summary.
     ///
-    /// `summary` must be a JSON object. Logging to history also updates the
-    /// summary with the latest value of each metric.
+    /// Accepts the same inputs as [`Self::log`]. Logging to history also
+    /// updates the summary with the latest value of each metric.
     ///
     /// # Errors
     /// Returns an error for non-object input or if the write to core fails.
-    pub fn update_summary(&self, summary: serde_json::Value) -> Result<()> {
-        let update = to_items(object(summary)?)
+    pub fn update_summary(&self, summary: impl Into<Fields>) -> Result<()> {
+        let update = to_items(object(summary.into().0)?)
             .map(|(key, value_json)| pb::SummaryItem {
                 key,
                 value_json,

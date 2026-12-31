@@ -28,7 +28,7 @@ pub enum Error {
     #[error("unexpected response from wandb-core: {0}")]
     UnexpectedResponse(&'static str),
 
-    /// Invalid input, e.g. logging a value that is not a JSON object.
+    /// Invalid input, e.g. passing a JSON array where an object is expected.
     #[error("invalid input: {0}")]
     InvalidInput(String),
 }

@@ -3,13 +3,12 @@
 //!
 //! Run with: cargo run --example basic
 
-use wandb::{Mode, Session, Settings, json};
+use wandb::{Mode, Session, Settings};
 
 fn main() -> wandb::Result<()> {
     let settings = Settings {
-        config: Some(json!({"batch_size": 64})),
         run_tags: Some(vec!["rust".to_string(), "example".to_string()]),
-        ..Settings::for_project("rust")
+        ..Settings::for_project("rust").with_config(("batch_size", 64))
     };
     let session = Session::new()?;
 
@@ -25,17 +24,15 @@ fn main() -> wandb::Result<()> {
     } else {
         println!("Offline run: {}", run.sync_dir().display());
     }
-    run.update_config(json!({"learning_rate": 3e-4}))?;
+    run.update_config(("learning_rate", 3e-4))?;
 
     for epoch in 1..=4 {
-        run.log(json!({
-            "loss": 1.0 / f64::from(epoch),
-            "recall": 1.0 - 0.5 / f64::from(epoch),
-            "epoch": epoch,
-        }))?;
+        let loss = 1.0 / f64::from(epoch);
+        let recall = 1.0 - 0.5 / f64::from(epoch);
+        wandb::log!(run, epoch, loss, recall)?;
     }
 
-    run.update_summary(json!({"best_recall": 0.875}))?;
+    run.update_summary(("best_recall", 0.875))?;
     println!("Final summary: {}", run.summary()?);
 
     run.finish()

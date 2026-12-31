@@ -5,7 +5,7 @@ Track a training run from Rust with [Weights & Biases](https://wandb.ai). This *
 | Supported | Outside this preview |
 | --- | --- |
 | Online runs, offline logs and multiple runs per session | Resume, fork, shared and disabled modes |
-| JSON metrics, one history row per call | Custom steps, partial rows, structured run events, images, tables and other media |
+| Named metrics, one history row per call | Custom steps, partial rows, structured run events, images, tables and other media |
 | Initial config, config updates, summary updates and readback | Artifacts, sweeps and queries for past runs |
 | API keys, identity federation, saved sessions and opt-in browser login | Notebook prompts and process-wide login state |
 | Run IDs, names, tags, links and exit codes | Automatic system metrics, console capture and code snapshots |
@@ -20,42 +20,53 @@ cd wandb-demo
 cargo add wandb@=0.32.1-dev.2
 ```
 
-Each session writes its bundled executable to a private temporary directory, starts it locally and removes the directory when the service exits. The application can run offline without downloading anything. On systems that prohibit executing files in the temporary directory, set `TMPDIR` to a suitable directory before starting the application.
+Each session writes its bundled executable to a private temporary directory, starts it locally and removes the directory when the service exits. The application can run offline without downloading anything. On systems that prohibit executing files in the temporary directory, set `TMPDIR` on Unix or `TMP` on Windows to a suitable directory before starting the application.
 
-To use a custom service, set `WANDB_CORE_PATH` to the executable. It takes precedence over the bundle. You can omit the embedded binary with `default-features = false`. Other targets, including musl Linux, need a compatible service at `WANDB_CORE_PATH`. See the [contributor guide](https://github.com/wandb/wandb/blob/main/experimental/rust-sdk/DEVELOPMENT.md) for build instructions.
+To use a custom service, set `WANDB_CORE_PATH` to the executable. It takes precedence over the bundle. You can omit the embedded binary with `default-features = false`. Other targets, including musl Linux, need a compatible service at `WANDB_CORE_PATH`. See the [contributor guide](https://github.com/wandb/wandb/blob/c1a53f23024bddf23605369433960a7605601d63/experimental/rust-sdk/DEVELOPMENT.md) for build instructions.
 
 ## Log a run offline
 
 Save this as `src/main.rs` and run `cargo run`. Offline mode needs no account.
 
 ```no_run
-use wandb::{Mode, Settings, json};
+use wandb::{Mode, Settings};
 
 fn main() -> wandb::Result<()> {
-    let run = wandb::init(Settings {
-        mode: Some(Mode::Offline),
-        config: Some(json!({"learning_rate": 0.001})),
-        ..Settings::for_project("rust-demo")
-    })?;
+    let settings = Settings::for_project("rust-demo")
+        .with_mode(Mode::Offline)
+        .with_config(("learning_rate", 0.001));
+    let run = wandb::init(settings)?;
 
-    run.update_config(json!({"batch_size": 64}))?;
+    run.update_config(("batch_size", 64))?;
     for epoch in 1..=3 {
-        run.log(json!({"epoch": epoch, "loss": 1.0 / f64::from(epoch)}))?;
+        let loss = 1.0 / f64::from(epoch);
+        wandb::log!(run, epoch, loss)?;
     }
-    run.update_summary(json!({"best_accuracy": 0.94}))?;
+    run.update_summary(("epochs_completed", 3))?;
     println!("Summary: {}", run.summary()?);
     println!("Run directory: {}", run.sync_dir().display());
     run.finish()
 }
 ```
 
-Each `log` call takes a JSON object. Core assigns the step and updates the summary with the latest metric values. The client adds a Unix timestamp in seconds unless you supply `_timestamp`. Use finite numbers because `json!` converts NaN and infinities to JSON null. Config and summary updates also take JSON objects.
+The macro uses variable names as metric keys. Each call writes one history row. Core assigns the step and updates the summary with the latest metric values. The SDK adds a Unix timestamp in seconds unless you supply `_timestamp`.
 
 Runs are stored under `WANDB_DIR/wandb` (default `./wandb`). To upload an offline run later, sign in with the W&B CLI and run `wandb sync <run-directory>` using the printed path.
 
+### Choose how to name metrics
+
+| Use case | One history row |
+| --- | --- |
+| Mix integers and floats | `wandb::log!(run, epoch, loss)?;` |
+| Name an expression or group metrics | `wandb::log!(run, mse = error * error, "val/accuracy" = accuracy)?;` |
+| Compute a key at runtime | `run.log((format!("{split}/loss"), loss))?;` |
+| Log several values of one type | `run.log([("loss", loss), ("accuracy", accuracy)])?;` |
+
+For a variable number of metrics, collect an iterator of pairs into `wandb::Fields`. The methods `log`, `with_config`, `update_config` and `update_summary` accept pairs, arrays of pairs, `Fields` and existing JSON objects. Use finite numbers. NaN and infinities become JSON null.
+
 ## Connect to W&B
 
-Remove the explicit `mode` from the example and set `WANDB_MODE=online` (the default). `wandb::init` never prompts. It returns an error if online credentials are missing. `run.url()` returns the online link or `None` offline.
+Remove `.with_mode(Mode::Offline)` from the example and set `WANDB_MODE=online` (the default). `wandb::init` never prompts. It returns an error if online credentials are missing. `run.url()` returns the online link or `None` offline.
 
 Explicit fields in `Settings` override environment variables. You can set `WANDB_PROJECT`, `WANDB_ENTITY`, `WANDB_NAME`, `WANDB_RUN_ID` and comma-separated `WANDB_TAGS`. For a dedicated or self-managed server, set `WANDB_BASE_URL` to its trusted API endpoint. The default is `https://api.forge.coreweave.com`. Authentication requires HTTPS except for local tests on `127.0.0.1` or `[::1]`.
 
@@ -95,21 +106,17 @@ Use `LoginPrompt::Always` to sign in again and `force: true` to offer only an ex
 
 ### Sign in with a local browser
 
-Enable the optional `browser-login` feature and use a server that supports W&B browser sign-in. This flow opens a temporary loopback listener, uses PKCE and writes a refreshable login to the credentials file. Remove higher-priority keys or identity tokens first. Only the initial browser sign-in needs the feature.
+Run `cargo add wandb --features browser-login` in the project above and use a server that supports W&B browser sign-in. This flow opens a temporary loopback listener, uses PKCE and writes a refreshable login to the credentials file. Remove higher-priority keys or identity tokens first. Only the initial browser sign-in needs the feature.
 
-```no_run
-# #[cfg(feature = "browser-login")]
-# fn main() -> wandb::Result<()> {
-let settings = wandb::Settings::for_project("rust-demo");
-wandb::login_with_browser(&settings, |url| {
-    eprintln!("Open this URL in a browser on this machine: {url}");
-    Ok(())
-})?;
-wandb::init(settings)?.finish()?;
-# Ok(())
-# }
-# #[cfg(not(feature = "browser-login"))]
-# fn main() {}
+```rust,no_run,ignore
+fn main() -> wandb::Result<()> {
+    let settings = wandb::Settings::for_project("rust-demo");
+    wandb::login_with_browser(&settings, |url| {
+        eprintln!("Open this URL in a browser on this machine: {url}");
+        Ok(())
+    })?;
+    wandb::init(settings)?.finish()
+}
 ```
 
 The callback must return immediately. Show the consent URL only to the person signing in. The SDK waits up to five minutes for the local browser redirect. Use an API key or identity federation for remote workers.
@@ -119,17 +126,16 @@ The callback must return immediately. Show the consent URL only to the person si
 `wandb::init` starts a service for one run. Reuse a `Session` to avoid starting a process for each trial. Each run has independent settings and its own connection. Leave `WANDB_RUN_ID` unset to generate a fresh ID per trial.
 
 ```no_run
-use wandb::{Session, Settings, json};
+use wandb::{Session, Settings};
 
 fn main() -> wandb::Result<()> {
     let session = Session::new()?;
     for seed in [1, 2] {
         let run = session.init_run(Settings {
             run_name: Some(format!("trial-{seed}")),
-            config: Some(json!({"seed": seed})),
-            ..Settings::for_project("rust-demo")
+            ..Settings::for_project("rust-demo").with_config(("seed", seed))
         })?;
-        run.log(json!({"score": 0.9}))?;
+        run.log(("score", 0.9))?;
         run.finish()?;
     }
     Ok(())
