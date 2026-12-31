@@ -167,6 +167,7 @@ ignore_errors = true
 extend-exclude = [
     "wandb/__init__.py",
     "wandb/proto/**",
+    "tests/system_tests/proto/**",
 ]
 target-version = "py310"
 
