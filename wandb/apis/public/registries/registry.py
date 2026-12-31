@@ -576,11 +576,11 @@ class Registry:
         # Fetch an existing registry
         registry = api.registry(name="my-registry", organization="my-org")
 
-        user1 = api.user(username="some-user")
-        user2 = api.user(username="other-user")
+        user1 = api.user(username_or_email="some-user")
+        user2 = api.user(username_or_email="other-user")
         registry.add_members(user1, user2)
 
-        my_team = api.team(name="my-team")
+        my_team = api.team(team="my-team")
         registry.add_members(my_team)
         ```
         """
@@ -633,11 +633,11 @@ class Registry:
         # Fetch an existing registry
         registry = api.registry(name="my-registry", organization="my-org")
 
-        user1 = api.user(username="some-user")
-        user2 = api.user(username="other-user")
+        user1 = api.user(username_or_email="some-user")
+        user2 = api.user(username_or_email="other-user")
         registry.remove_members(user1, user2)
 
-        old_team = api.team(name="old-team")
+        old_team = api.team(team="old-team")
         registry.remove_members(old_team)
         ```
         """
