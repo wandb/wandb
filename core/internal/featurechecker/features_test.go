@@ -3,6 +3,8 @@ package featurechecker_test
 import (
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,11 +12,15 @@ import (
 
 	"github.com/Khan/genqlient/graphql"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/wandb/wandb/core/internal/analytics"
+	"github.com/wandb/wandb/core/internal/analyticstest"
 	"github.com/wandb/wandb/core/internal/api"
 	"github.com/wandb/wandb/core/internal/clients"
 	"github.com/wandb/wandb/core/internal/featurechecker"
 	"github.com/wandb/wandb/core/internal/gqlmock"
+	"github.com/wandb/wandb/core/internal/observability"
 	"github.com/wandb/wandb/core/internal/observabilitytest"
 	spb "github.com/wandb/wandb/core/pkg/service_go_proto"
 )
@@ -205,10 +211,12 @@ func TestLoad_AfterError_LoadsAgain(t *testing.T) {
 // HTTP from a server returning the given features list.
 //
 // If marked, the server sets the response-origin header on its response.
+// The provider's telemetry goes to proxy.
 func newHTTPFeatureProvider(
 	t *testing.T,
 	featuresJSON string,
 	marked bool,
+	proxy *analyticstest.OpenTelemetryProxyTest,
 ) *featurechecker.FeatureProvider {
 	t.Helper()
 
@@ -232,7 +240,14 @@ func newHTTPFeatureProvider(
 		api.AsStandardClient(httpClient),
 	)
 
-	return featurechecker.New(gqlClient, observabilitytest.NewTestLogger(t))
+	logger := observability.NewCoreLogger(
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		analytics.NewTelemetryRecorder(
+			proxy.OpenTelemetryProxy,
+			analytics.NewTelemetryContext(),
+		),
+	)
+	return featurechecker.New(gqlClient, logger)
 }
 
 func TestResponseOriginHeader(t *testing.T) {
@@ -254,32 +269,40 @@ func TestResponseOriginHeader(t *testing.T) {
 		null
 	]`
 
+	// reported means the unverified header is recorded as telemetry, which
+	// counts clients behind something, like a proxy, that strips it.
 	testCases := []struct {
 		name     string
 		features string
 		marked   bool
 		want     bool
+		reported bool
 	}{
-		{"enabled and marked", enabled, true, true},
-		{"enabled but response unmarked", enabled, false, false},
-		{"turned off by the server's gate", disabled, true, false},
-		{"old server without the feature", notListed, true, false},
-		{"old server, unmarked", notListed, false, false},
-		{"list cut short, marked", cutShort, true, true},
-		{"list cut short, unmarked", cutShort, false, false},
+		{"enabled and marked", enabled, true, true, false},
+		{"enabled but response unmarked", enabled, false, false, true},
+		{"turned off by the server's gate", disabled, true, false, false},
+		{"old server without the feature", notListed, true, false, false},
+		{"old server, unmarked", notListed, false, false, false},
+		{"list cut short, marked", cutShort, true, true, false},
+		{"list cut short, unmarked", cutShort, false, false, true},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			fp := newHTTPFeatureProvider(t, tc.features, tc.marked)
+			proxy := analyticstest.NewOpenTelemetryProxyTest(t)
+			fp := newHTTPFeatureProvider(t, tc.features, tc.marked, proxy)
 
 			got := fp.Enabled(
 				t.Context(), spb.ServerFeature_RESPONSE_ORIGIN_HEADER)
 			gzip := fp.Enabled(
 				t.Context(), spb.ServerFeature_FILESTREAM_GZIP)
+			require.NoError(t, proxy.Shutdown(context.Background()))
+			_, reported := proxy.FindMetric(
+				"featurechecker_response_origin_header_unverified")
 
 			assert.Equal(t, tc.want, got)
 			assert.True(t, gzip, "other features must not change")
+			assert.Equal(t, tc.reported, reported)
 		})
 	}
 }
