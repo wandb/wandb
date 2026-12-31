@@ -110,6 +110,17 @@ def test_probeset_validation_errors(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="unknown fields"):
         ProbeSet.from_jsonl(bad_jsonl)
 
+    both_jsonl = tmp_path / "both.jsonl"
+    both_jsonl.write_text(
+        '{"text": "x", "messages": [{"role": "user", "content": "hi"}]}\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="expected exactly one of text or messages"):
+        ProbeSet.from_jsonl(both_jsonl)
+
+    with pytest.raises(ValueError, match="Cannot save an empty probe set"):
+        ProbeSet().to_jsonl(tmp_path / "never.jsonl")
+
     empty_jsonl = tmp_path / "empty.jsonl"
     empty_jsonl.write_text("\n", encoding="utf-8")
     with pytest.raises(ValueError, match="empty probe set"):
@@ -162,3 +173,15 @@ def test_probeset_load_from_artifact(tmp_path: Path) -> None:
     assert len(rows) == 2
     assert rows[0]["text"] == "alpha"
     assert rows[1]["messages"] == [{"role": "user", "content": "beta"}]
+
+    class _RunWithUnsupportedVersion(_FakeRun):
+        def use_artifact(self, ref: str, type: str | None = None) -> Any:
+            return SimpleNamespace(
+                metadata={"schema_version": 2},
+                get_entry=lambda name: SimpleNamespace(
+                    download=lambda: str(jsonl_path)
+                ),
+            )
+
+    with pytest.raises(ValueError, match="schema_version 1"):
+        ProbeSet.load("acme/demo/eval-probes:v1", run=_RunWithUnsupportedVersion())
