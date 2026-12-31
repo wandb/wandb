@@ -184,6 +184,7 @@ jobs:
           session: system_tests
           python: ${{ matrix.python }}
           server-image: ${{ matrix.server == 'current' && env.SERVER_IMAGE || env.MIN_SERVER_IMAGE }}
+          filestream-proto-v1: ${{ matrix.server == 'current' && 'accepted' || 'unsupported' }}
           group-index: ${{ matrix.group }}
           group-count: 8
           artifact-name: system-${{ matrix.python }}-${{ matrix.server }}-${{ matrix.group }}
@@ -218,7 +219,10 @@ jobs:
           session: ${{ matrix.session }}
           python: ${{ matrix.python }}
           server-image: ${{ env.SERVER_IMAGE }}
-          artifact-name: ${{ matrix.coverage }}-${{ matrix.session }}-${{ matrix.python }}
+          server-env: ${{ matrix.server-env || '' }}
+          filestream-proto-v1: ${{ matrix.filestream-proto-v1 || '' }}
+          test-path: ${{ matrix.test-path || '' }}
+          artifact-name: ${{ matrix.coverage }}-${{ matrix.artifact || matrix.session }}-${{ matrix.python }}
 
   coverage:
     name: Upload coverage · ${{ matrix.flags }}

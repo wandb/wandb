@@ -138,6 +138,9 @@ def run_pytest(
         # which uses auth information from the home directory.
         "HOME": os.environ.get("HOME"),
         "CI": os.environ.get("CI"),
+        "WANDB_TEST_FILESTREAM_PROTO_V1": os.environ.get(
+            "WANDB_TEST_FILESTREAM_PROTO_V1"
+        ),
     }
 
     # Print 20 slowest tests.
