@@ -6,13 +6,15 @@
 //! memory.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use log::debug;
 use serde_json::Value;
+use tempfile::{NamedTempFile, TempPath};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
@@ -48,9 +50,30 @@ const DEFAULT_CONFIG: &str = r#"{
 pub struct Trainium {
     binary: PathBuf,
     /// The neuron-monitor process, started on the first sweep with a subscriber.
-    child: Mutex<Option<Child>>,
+    monitor: Mutex<Option<NeuronMonitor>>,
     /// The latest report neuron-monitor printed.
     latest: Arc<Mutex<Option<Value>>>,
+}
+
+struct NeuronMonitor {
+    child: Child,
+    // The child reads its config after spawn returns. Only generated files
+    // belong to us and should be removed when the child is dropped.
+    _config: Option<TempPath>,
+}
+
+fn default_config(scopes: &[Scope]) -> std::io::Result<TempPath> {
+    // neuron-monitor averages over its period. Use the shortest interval.
+    let period = scopes
+        .iter()
+        .map(|scope| scope.interval.as_secs())
+        .min()
+        .unwrap_or(1)
+        .max(1);
+    let mut file = NamedTempFile::with_suffix(".json")?;
+    let config = DEFAULT_CONFIG.replace("1s", &format!("{period}s"));
+    file.write_all(config.as_bytes())?;
+    Ok(file.into_temp_path())
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -73,35 +96,24 @@ impl Trainium {
         debug!("Trainium: using {}", binary.display());
         Some(Self {
             binary,
-            child: Mutex::new(None),
+            monitor: Mutex::new(None),
             latest: Arc::default(),
         })
     }
 
     /// Starts neuron-monitor unless it is running.
     fn start(&self, scopes: &[Scope]) -> std::io::Result<()> {
-        let mut child = lock(&self.child);
-        if child.is_some() {
+        let mut monitor = lock(&self.monitor);
+        if monitor.is_some() {
             return Ok(());
         }
-        let config = match scopes
+        let mut generated = None;
+        let config: &Path = match scopes
             .iter()
             .find(|scope| !scope.neuron_monitor_config_path.is_empty())
         {
-            Some(scope) => PathBuf::from(&scope.neuron_monitor_config_path),
-            None => {
-                // neuron-monitor averages over its period, so use the
-                // sampling interval like wandb-core did.
-                let period = scopes
-                    .iter()
-                    .map(|scope| scope.interval.as_secs())
-                    .min()
-                    .unwrap_or(1)
-                    .max(1);
-                let path = std::env::temp_dir().join("neuron_monitor_config.json");
-                std::fs::write(&path, DEFAULT_CONFIG.replace("1s", &format!("{period}s")))?;
-                path
-            }
+            Some(scope) => Path::new(&scope.neuron_monitor_config_path),
+            None => generated.insert(default_config(scopes)?),
         };
         let mut process = Command::new(&self.binary)
             .arg("-c")
@@ -120,7 +132,10 @@ impl Trainium {
                 }
             }
         });
-        *child = Some(process);
+        *monitor = Some(NeuronMonitor {
+            child: process,
+            _config: generated,
+        });
         Ok(())
     }
 }
@@ -196,8 +211,8 @@ impl Collector for Trainium {
     }
 
     fn shutdown(&self) {
-        if let Some(mut child) = lock(&self.child).take() {
-            let _ = child.start_kill();
+        if let Some(mut monitor) = lock(&self.monitor).take() {
+            let _ = monitor.child.start_kill();
         }
     }
 }
@@ -283,6 +298,25 @@ fn fields(value: &Value) -> impl Iterator<Item = (&str, &Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_monitors_keep_their_own_sampling_period() {
+        let config = |secs| {
+            default_config(&[Scope {
+                interval: Duration::from_secs(secs),
+                ..Default::default()
+            }])
+            .unwrap()
+        };
+        let first = config(5);
+        let second = config(10);
+        let period = |path: &Path| {
+            let bytes = std::fs::read(path).unwrap();
+            serde_json::from_slice::<Value>(&bytes).unwrap()["period"].clone()
+        };
+        assert_eq!(period(&first), "5s");
+        assert_eq!(period(&second), "10s");
+    }
 
     #[test]
     fn reads_a_report_into_neuroncores_and_host_memory() {
