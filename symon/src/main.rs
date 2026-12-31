@@ -42,7 +42,6 @@ mod tpu_runtime;
 #[cfg(target_os = "linux")]
 mod trainium;
 
-use clap::Parser;
 use env_logger::Builder;
 use log::{LevelFilter, debug};
 use std::collections::HashMap;
@@ -70,35 +69,71 @@ use tokio::net::UnixListener;
 #[cfg(not(target_os = "windows"))]
 use tokio_stream::wrappers::UnixListenerStream;
 
-/// Command-line arguments for the system metrics service.
-#[derive(Parser, Debug)]
-#[command(author, version, about, long_about=None)]
+/// Arguments passed by wandb-core when it starts the monitor.
+#[derive(Default)]
 struct Args {
-    /// Parent process ID.
-    ///
-    /// If provided, the program will exit if the parent process is no longer alive.
-    #[arg(long, default_value_t = 0)]
     parent_pid: i32,
-
-    /// Verbose logging.
-    ///
-    /// If set, the program will log debug messages.
-    #[arg(short, long, default_value_t = false)]
     verbose: bool,
-
-    /// Enable DCGM profiling.
-    ///
-    /// If set, the program will attempt to use DCGM for
-    /// collection Nvidia GPU performance metrics.
-    #[arg(long, default_value_t = false)]
     enable_dcgm_profiling: bool,
-
-    /// Whether to listen on a localhost socket.
-    ///
-    /// This is less secure than Unix sockets, but not all clients support them.
-    /// On Windows, this is always true regardless of the flag.
-    #[arg(long, default_value_t = false)]
     listen_on_localhost: bool,
+}
+
+impl Args {
+    fn parse() -> Self {
+        fn invalid(message: &str) -> ! {
+            eprintln!("wandb-symon: {message}. Try --help.");
+            std::process::exit(2);
+        }
+
+        let mut args = Self::default();
+        let mut pid = None;
+        let mut argv = std::env::args_os().skip(1).map(|arg| {
+            arg.into_string()
+                .unwrap_or_else(|_| invalid("expected UTF-8 arguments"))
+        });
+        while let Some(arg) = argv.next() {
+            match arg.as_str() {
+                "-h" | "--help" => {
+                    println!(
+                        "Usage: wandb-symon [OPTIONS]
+
+Options:
+      --parent-pid <PID>       Exit when this parent exits (default: 0, disabled)
+  -v, --verbose                Log debug messages
+      --enable-dcgm-profiling  Enable NVIDIA GPU performance metrics through DCGM
+      --listen-on-localhost    Listen on localhost instead of a Unix socket (always on Windows)
+  -h, --help                   Print help
+  -V, --version                Print version"
+                    );
+                    std::process::exit(0);
+                }
+                "-V" | "--version" => {
+                    println!("wandb-symon {}", env!("CARGO_PKG_VERSION"));
+                    std::process::exit(0);
+                }
+                "-v" | "--verbose" if !args.verbose => args.verbose = true,
+                "--enable-dcgm-profiling" if !args.enable_dcgm_profiling => {
+                    args.enable_dcgm_profiling = true
+                }
+                "--listen-on-localhost" if !args.listen_on_localhost => {
+                    args.listen_on_localhost = true
+                }
+                "--parent-pid" if pid.is_none() => {
+                    pid = Some(argv.next().unwrap_or_else(|| invalid("missing parent PID")));
+                }
+                _ if pid.is_none() && arg.starts_with("--parent-pid=") => {
+                    pid = Some(arg["--parent-pid=".len()..].to_owned());
+                }
+                _ => invalid(&format!("unexpected argument {arg:?}")),
+            }
+        }
+        if let Some(pid) = pid {
+            args.parent_pid = pid
+                .parse()
+                .unwrap_or_else(|_| invalid("invalid parent PID"));
+        }
+        args
+    }
 }
 
 /// System monitor service implementation.
@@ -414,11 +449,14 @@ fn init_file_logger(level: LevelFilter) -> Option<std::fs::File> {
 }
 
 /// Main entry point for the system metrics service.
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Parse command-line arguments.
-    let args = Args::parse();
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    serve(Args::parse())
+}
 
+// A monitor handles one local service. Leave a worker free for RPCs while
+// a collector is busy, without creating a thread for every CPU on the host.
+#[tokio::main(worker_threads = 2)]
+async fn serve(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     // Publish the address on stdout before anything that may be slow, such as
     // opening the debug log on a network home directory or initializing drivers.
     let listener = create_listener(&args).await?;
@@ -456,8 +494,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         shutdown_sender.clone(),
     );
 
-    let server_builder =
-        Server::builder().add_service(SystemMonitorServiceServer::new(system_monitor_service));
+    let service = SystemMonitorServiceServer::new(system_monitor_service);
 
     let shutdown_signal = async {
         shutdown_receiver.await.ok();
@@ -466,14 +503,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     match listener.stream {
         ListenerType::Tcp(stream) => {
-            server_builder
-                .serve_with_incoming_shutdown(stream, shutdown_signal)
+            Server::builder()
+                .serve_with_incoming_shutdown(service, stream, shutdown_signal)
                 .await?;
         }
         #[cfg(not(target_os = "windows"))]
         ListenerType::Unix(stream) => {
-            server_builder
-                .serve_with_incoming_shutdown(stream, shutdown_signal)
+            Server::builder()
+                .serve_with_incoming_shutdown(service, stream, shutdown_signal)
                 .await?;
         }
     }

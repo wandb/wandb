@@ -14,16 +14,15 @@ build-proto = ["dep:tempfile", "dep:tonic-prost-build"]
 
 [dependencies]
 log = "0.4.33"
-env_logger = { version = "0.11.11", default-features = false, features = ["auto-color"] }
+env_logger = { version = "0.11.11", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
-clap = { version = "4.6.5", features = ["derive"] }
 prost = "0.14.4"
 prost-types = "0.14.4"
-tonic = "0.14.6"
+tonic = { version = "0.14.6", default-features = false, features = ["codegen", "server"] }
 tonic-prost = "0.14.6"
-tokio = { version = "1.53.1", features = ["full"] }
-tokio-stream = "0.1.19"
+tokio = { version = "1.53.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-stream = { version = "0.1.19", features = ["net"] }
 chrono = "0.4.45"
 sysinfo = { version = "0.38", default-features = false, features = ["system", "disk", "network"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
@@ -43,6 +42,9 @@ zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 nvml-wrapper = "0.13.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Only the TPU collector needs a gRPC client, and Trainium runs neuron-monitor.
+tonic = { version = "0.14.6", default-features = false, features = ["channel"] }
+tokio = { version = "1.53.1", features = ["io-util", "process"] }
 glob = "0.3.4"
 libloading = "0.9"
 sysinfo = { version = "0.38", default-features = false, features = ["component"] }
@@ -57,6 +59,7 @@ libc = "0.2.189"
 nix = { version = "0.31.3", features = ["feature", "fs", "process"] }
 
 [profile.release]
+opt-level = "z"
 strip = "symbols"
 lto = "fat"
 codegen-units = 1

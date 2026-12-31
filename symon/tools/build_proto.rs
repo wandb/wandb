@@ -45,6 +45,7 @@ fn main() -> Result<()> {
 
     tonic_prost_build::configure()
         .build_server(true)
+        .build_client(false)
         .out_dir(&src_dir)
         .compile_protos(&temp_paths, &includes)
         .unwrap_or_else(|e| panic!("Failed to compile wandb protos {:?}", e));
