@@ -84,7 +84,7 @@ class ArtifactCollectionData(ArtifactsBase):
 
     @field_validator("name", mode="after")
     def _validate_name(cls, v: str) -> str:
-        """Ensure this name is a valid artifact collection name after the pydantic string validation has run"""
+        """Validate the name after pydantic's own string validation."""
         from wandb.sdk.artifacts._validators import validate_artifact_name
 
         # Check if the string is empty or whitespace
