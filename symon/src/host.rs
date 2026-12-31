@@ -745,25 +745,38 @@ fn skip(family: &'static str) {
 
 // ===== Memory =====
 
+/// Fresh VM statistics and the number of bytes per page.
+#[cfg(target_os = "macos")]
+#[allow(deprecated)] // libc points at the mach2 crate for mach_host_self
+pub(crate) fn vm_statistics() -> Option<(libc::vm_statistics64, u64)> {
+    use std::sync::LazyLock;
+
+    // SAFETY: mach_host_self takes no arguments. Keep one send right for the
+    // life of the process, since each call acquires another reference.
+    static HOST: LazyLock<libc::mach_port_t> = LazyLock::new(|| unsafe { libc::mach_host_self() });
+
+    // SAFETY: All fields are integers. An older kernel can return success
+    // after writing only the prefix of the struct it knows about.
+    let mut stats = unsafe { std::mem::zeroed::<libc::vm_statistics64>() };
+    let mut count = libc::HOST_VM_INFO64_COUNT;
+    // SAFETY: `count` is the capacity of `stats` in integer_t units.
+    let status = unsafe {
+        libc::host_statistics64(
+            *HOST,
+            libc::HOST_VM_INFO64,
+            (&raw mut stats).cast(),
+            &mut count,
+        )
+    };
+    // SAFETY: libSystem initializes the page size before main.
+    (status == libc::KERN_SUCCESS).then_some((stats, unsafe { libc::vm_page_size } as u64))
+}
+
 /// The free and inactive pages, which is what gopsutil counted as available
 /// memory on macOS. sysinfo's available figure includes the active pages.
 #[cfg(target_os = "macos")]
-#[allow(deprecated)] // libc points at the mach2 crate for mach_host_self
 fn available_memory() -> Option<u64> {
-    let mut stats = std::mem::MaybeUninit::<libc::vm_statistics64>::uninit();
-    let mut count = libc::HOST_VM_INFO64_COUNT;
-    // SAFETY: host_statistics64 writes at most `count` integers into `stats`
-    // and returns KERN_SUCCESS only when it filled them.
-    let filled = unsafe {
-        libc::host_statistics64(
-            libc::mach_host_self(),
-            libc::HOST_VM_INFO64,
-            stats.as_mut_ptr().cast(),
-            &mut count,
-        ) == libc::KERN_SUCCESS
-    };
-    let stats = filled.then(|| unsafe { stats.assume_init() })?;
-    let page = unsafe { libc::vm_page_size } as u64;
+    let (stats, page) = vm_statistics()?;
     Some((u64::from(stats.free_count) + u64::from(stats.inactive_count)) * page)
 }
 
