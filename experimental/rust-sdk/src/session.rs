@@ -140,7 +140,7 @@ impl Session {
 /// Shared session state, kept alive by the session and each of its runs.
 #[derive(Debug)]
 pub(crate) struct SessionInner {
-    connection: Connection,
+    pub connection: Connection,
     pub process: CoreProcess,
 }
 
