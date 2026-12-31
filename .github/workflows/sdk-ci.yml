@@ -103,6 +103,8 @@ jobs:
         run: |
           cargo test --verbose
           cargo check --features build-proto --bin build_proto
+      - name: Test Rust SDK version bumps
+        run: python3 -m doctest .github/scripts/set_rust_version.py
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           # Keep in sync with RUST_TOOLCHAIN in release-sdk.yml.
