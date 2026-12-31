@@ -164,6 +164,8 @@ def _update_netrc(
 
     term.termlog(f"Appending key for {machine} to your netrc file: {path}")
     try:
+        # Drop group and other permissions from an existing file.
+        path.chmod(path.stat().st_mode & 0o700)
         _write_text(path, "\n".join(new_lines))
     except OSError as e:
         # Include the original error message because the stack trace
