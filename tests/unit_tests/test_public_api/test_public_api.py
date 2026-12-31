@@ -24,8 +24,8 @@ def test_api_auto_login_no_tty():
 
 
 @pytest.mark.usefixtures("patch_apikey", "patch_prompt", "skip_verify_login")
-def test_base_url_sanitization():
-    api = Api({"base_url": "https://wandb.corp.net///"})
+def test_base_url_sanitization(dummy_api_key):
+    api = Api({"base_url": "https://wandb.corp.net///"}, api_key=dummy_api_key)
     assert api.settings["base_url"] == "https://wandb.corp.net"
 
 
