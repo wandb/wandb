@@ -37,18 +37,20 @@ use std::{
 
 use core_foundation::{
     array::{CFArrayGetCount, CFArrayGetValueAtIndex, CFArrayRef},
-    base::{CFAllocatorRef, CFRange, CFRelease, CFTypeRef, kCFAllocatorDefault, kCFAllocatorNull},
-    data::{CFDataGetBytes, CFDataGetLength, CFDataRef},
+    base::{
+        CFAllocatorRef, CFRelease, CFType, CFTypeRef, TCFType, kCFAllocatorDefault,
+        kCFAllocatorNull,
+    },
+    data::CFData,
     dictionary::{
-        CFDictionaryCreate, CFDictionaryCreateMutableCopy, CFDictionaryGetCount,
+        CFDictionary, CFDictionaryCreate, CFDictionaryCreateMutableCopy, CFDictionaryGetCount,
         CFDictionaryGetKeysAndValues, CFDictionaryGetValue, CFDictionaryRef,
         CFMutableDictionaryRef, kCFTypeDictionaryKeyCallBacks, kCFTypeDictionaryValueCallBacks,
     },
-    number::{
-        CFNumberCreate, CFNumberGetValue, CFNumberRef, kCFNumberSInt32Type, kCFNumberSInt64Type,
-    },
+    number::{CFNumber, CFNumberCreate, CFNumberRef, kCFNumberSInt32Type},
     string::{
-        CFStringCreateWithBytesNoCopy, CFStringGetCString, CFStringRef, kCFStringEncodingUTF8,
+        CFString, CFStringCreateWithBytesNoCopy, CFStringGetCString, CFStringRef,
+        kCFStringEncodingUTF8,
     },
 };
 use log::warn;
@@ -187,15 +189,19 @@ fn cfio_get_channel(item: CFDictionaryRef) -> String {
     }
 }
 
-pub fn cfio_get_props(entry: u32, name: String) -> WithError<CFDictionaryRef> {
-    unsafe {
-        let mut props: MaybeUninit<CFMutableDictionaryRef> = MaybeUninit::uninit();
-        if IORegistryEntryCreateCFProperties(entry, props.as_mut_ptr(), kCFAllocatorDefault, 0) != 0
-        {
-            return Err(format!("Failed to get properties for {}", name).into());
-        }
+type Properties = CFDictionary<CFString, CFType>;
 
-        Ok(props.assume_init())
+fn cfio_get_props(entry: u32, name: &str) -> WithError<Properties> {
+    let mut props = null_mut();
+    // SAFETY: On success IOKit returns an owned dictionary of CF objects
+    // keyed by strings. The wrapper releases it when it goes out of scope.
+    unsafe {
+        if IORegistryEntryCreateCFProperties(entry, &mut props, kCFAllocatorDefault, 0) != 0
+            || props.is_null()
+        {
+            return Err(format!("Failed to get properties for {name}").into());
+        }
+        Ok(Properties::wrap_under_create_rule(props))
     }
 }
 
@@ -443,29 +449,6 @@ impl SocInfo {
     }
 }
 
-// dynamic voltage and frequency scaling
-pub fn get_dvfs_mhz(dict: CFDictionaryRef, key: &str) -> (Vec<u32>, Vec<u32>) {
-    unsafe {
-        let obj = match cfdict_get_val(dict, key) {
-            Some(obj) => obj as CFDataRef,
-            None => return (vec![], vec![]),
-        };
-        let obj_len = CFDataGetLength(obj);
-        let obj_val = vec![0u8; obj_len as usize];
-        CFDataGetBytes(obj, CFRange::init(0, obj_len), obj_val.as_ptr() as *mut u8);
-
-        // obj_val is pairs of (freq, voltage) 4 bytes each
-        let items_count = (obj_len / 8) as usize;
-        let [mut freqs, mut volts] = [vec![0u32; items_count], vec![0u32; items_count]];
-        for (i, x) in obj_val.chunks_exact(8).enumerate() {
-            volts[i] = u32::from_le_bytes([x[4], x[5], x[6], x[7]]);
-            freqs[i] = u32::from_le_bytes([x[0], x[1], x[2], x[3]]);
-        }
-
-        (volts, freqs)
-    }
-}
-
 fn sysctl_str(name: &str) -> WithError<String> {
     let cname = std::ffi::CString::new(name)?;
     let mut size = 0usize;
@@ -498,24 +481,15 @@ fn sysctl_int(name: &str) -> WithError<u64> {
     })
 }
 
-fn cfnum_get_i64(dict: CFDictionaryRef, key: &str) -> Option<i64> {
-    let obj = cfdict_get_val(dict, key)? as CFNumberRef;
-    let mut val: i64 = 0;
-    let ptr = &mut val as *mut i64 as *mut c_void;
-    unsafe { CFNumberGetValue(obj, kCFNumberSInt64Type, ptr) }.then_some(val)
-}
-
 /// Maps the `acc-clusters` pmgr property to the `voltage-states*-sram` keys of the two
 /// highest CPU core tiers, as (lower, higher). M5 renumbered those keys, so the fixed
 /// names used by earlier chips are missing there.
-fn dvfs_keys_from_acc_clusters(dict: CFDictionaryRef) -> Option<(String, String)> {
-    let obj = cfdict_get_val(dict, "acc-clusters")? as CFDataRef;
-    let len = unsafe { CFDataGetLength(obj) };
-    let mut data = vec![0u8; len as usize];
-    unsafe { CFDataGetBytes(obj, CFRange::init(0, len), data.as_mut_ptr()) };
-
-    // 8-byte entries: byte 0 is the voltage-states index, byte 1 the core tier.
-    let mut clusters: Vec<(u8, u8)> = data.chunks_exact(8).map(|c| (c[1], c[0])).collect();
+fn dvfs_keys_from_acc_clusters(props: &Properties) -> Option<(String, String)> {
+    let data = props
+        .find(CFString::new("acc-clusters"))?
+        .downcast::<CFData>()?;
+    // Each entry starts with the voltage-states index and the core tier.
+    let mut clusters: Vec<_> = data.chunks_exact(8).map(|c| (c[1], c[0])).collect();
     clusters.sort_unstable();
     let [.., (_, lower), (_, higher)] = clusters[..] else {
         return None;
@@ -526,15 +500,28 @@ fn dvfs_keys_from_acc_clusters(dict: CFDictionaryRef) -> Option<(String, String)
     ))
 }
 
-/// Converts a DVFS frequency table to MHz. Chips before M4 and the A series store
-/// frequencies in Hz, M4 and later in kHz.
-fn to_mhz(vals: Vec<u32>) -> Vec<u32> {
-    let scale = match vals.iter().max() {
+/// Each DVFS entry is a little-endian frequency and voltage pair.
+/// Chips before M4 and the A series store frequencies in Hz, newer chips in kHz.
+fn frequencies_mhz(props: &Properties, key: &str) -> Vec<u32> {
+    let Some(data) = props
+        .find(CFString::new(key))
+        .and_then(|v| v.downcast::<CFData>())
+    else {
+        return Vec::new();
+    };
+    let mut frequencies: Vec<_> = data
+        .chunks_exact(8)
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    let scale = match frequencies.iter().max() {
         Some(&max) if max >= 100_000_000 => 1_000_000,
         Some(&max) if max >= 100_000 => 1_000,
         _ => 1,
     };
-    vals.iter().map(|x| *x / scale).collect()
+    for frequency in &mut frequencies {
+        *frequency /= scale;
+    }
+    frequencies
 }
 
 pub fn get_soc_info() -> WithError<SocInfo> {
@@ -556,28 +543,31 @@ pub fn get_soc_info() -> WithError<SocInfo> {
     }
 
     for (entry, name) in IOServiceIterator::new("AGXAccelerator")? {
-        let item = cfio_get_props(entry, name)?;
-        if let Some(cores) = cfnum_get_i64(item, "gpu-core-count") {
-            info.gpu_cores = cores as u8;
+        let props = cfio_get_props(entry, &name)?;
+        if let Some(cores) = props
+            .find(CFString::new("gpu-core-count"))
+            .and_then(|v| v.downcast::<CFNumber>())
+            .and_then(|n| n.to_i64())
+            .and_then(|n| u8::try_from(n).ok())
+        {
+            info.gpu_cores = cores;
         }
-        unsafe { CFRelease(item as _) }
     }
 
     // CPU frequencies
     for (entry, name) in IOServiceIterator::new("AppleARMIODevice")? {
         if name == "pmgr" {
-            let item = cfio_get_props(entry, name)?;
+            let props = cfio_get_props(entry, &name)?;
             // 1) `strings /usr/bin/powermetrics | grep voltage-states` uses non-sram keys
             //    but their values are zero, so sram used here; it looks valid.
             // 2) sudo powermetrics --samplers cpu_power -i 1000 -n 1 | grep "active residency" | grep "Cluster"
-            let (ecpu_key, pcpu_key) = match dvfs_keys_from_acc_clusters(item) {
-                Some(keys) if cfdict_get_val(item, "voltage-states1-sram").is_none() => keys,
+            let (ecpu_key, pcpu_key) = match dvfs_keys_from_acc_clusters(&props) {
+                Some(keys) if !props.contains_key(&CFString::new("voltage-states1-sram")) => keys,
                 _ => ("voltage-states1-sram".into(), "voltage-states5-sram".into()),
             };
-            info.ecpu_freqs = to_mhz(get_dvfs_mhz(item, &ecpu_key).1);
-            info.pcpu_freqs = to_mhz(get_dvfs_mhz(item, &pcpu_key).1);
-            info.gpu_freqs = to_mhz(get_dvfs_mhz(item, "voltage-states9").1);
-            unsafe { CFRelease(item as _) }
+            info.ecpu_freqs = frequencies_mhz(&props, &ecpu_key);
+            info.pcpu_freqs = frequencies_mhz(&props, &pcpu_key);
+            info.gpu_freqs = frequencies_mhz(&props, "voltage-states9");
         }
     }
 
@@ -607,32 +597,47 @@ fn cfio_get_chan(items: Vec<(&str, Option<&str>)>) -> WithError<CFMutableDiction
         }
     }
 
-    let mut channels = vec![];
+    let mut channels: Vec<CFDictionary> = Vec::new();
     for (group, subgroup) in items {
-        let gname = cfstr(group);
-        let sname = subgroup.map_or(null(), cfstr);
-        let chan = unsafe { IOReportCopyChannelsInGroup(gname, sname, 0, 0, 0) };
-        channels.push(chan);
-
-        unsafe { CFRelease(gname as _) };
-        if subgroup.is_some() {
-            unsafe { CFRelease(sname as _) };
+        let group = CFString::new(group);
+        let subgroup = subgroup.map(CFString::new);
+        // SAFETY: Both names live through the call. Each non-null Copy
+        // result is an owned dictionary, including on early return below.
+        let channel = unsafe {
+            IOReportCopyChannelsInGroup(
+                group.as_concrete_TypeRef(),
+                subgroup
+                    .as_ref()
+                    .map_or(null(), TCFType::as_concrete_TypeRef),
+                0,
+                0,
+                0,
+            )
+        };
+        if channel.is_null() {
+            return Err(format!("No IOReport channels for {group}").into());
         }
+        channels.push(unsafe { CFDictionary::wrap_under_create_rule(channel) });
     }
 
-    let chan = channels[0];
-    for i in 1..channels.len() {
-        unsafe { IOReportMergeChannels(chan, channels[i], null()) };
+    // The empty selection was handled above. Keep all groups alive until
+    // the merged dictionary has been copied.
+    let (first, rest) = channels.split_first().expect("nonempty channel selection");
+    let merged = first.as_concrete_TypeRef();
+    // SAFETY: All dictionaries are owned by channels. A capacity of zero
+    // lets Core Foundation size the mutable copy.
+    let chan = unsafe {
+        for group in rest {
+            IOReportMergeChannels(merged, group.as_concrete_TypeRef(), null());
+        }
+        CFDictionaryCreateMutableCopy(kCFAllocatorDefault, 0, merged)
+    };
+    if chan.is_null() {
+        return Err("Failed to copy IOReport channels".into());
     }
-
-    let size = unsafe { CFDictionaryGetCount(chan) };
-    let chan = unsafe { CFDictionaryCreateMutableCopy(kCFAllocatorDefault, size, chan) };
-
-    for i in 0..channels.len() {
-        unsafe { CFRelease(channels[i] as _) };
-    }
-
     if cfdict_get_val(chan, "IOReportChannels").is_none() {
+        // SAFETY: The mutable copy is ours until it is returned.
+        unsafe { CFRelease(chan as _) };
         return Err("Failed to get channels".into());
     }
 
