@@ -193,22 +193,23 @@ impl AppleGpuMonitor {
 impl Collector for AppleGpuMonitor {
     async fn collect_metrics(
         &self,
-        _scopes: &[Scope],
+        scopes: &[Scope],
     ) -> Result<Sample, Box<dyn std::error::Error>> {
+        if scopes.is_empty() {
+            return Ok(Sample::default());
+        }
         let stats = self.sampler.get_metrics().await?;
-        let soc_info = self.sampler.get_soc_info().await?;
         Ok(Sample {
             record: self.sampler.record(&stats),
-            metrics: self.sampler.metadata_metrics(stats, soc_info),
             ..Default::default()
         })
     }
 
     async fn collect_metadata(
         &self,
-        samples: &HashMap<String, &metrics::MetricValue>,
+        _samples: &HashMap<String, &metrics::MetricValue>,
     ) -> EnvironmentRecord {
-        self.sampler.get_metadata(samples)
+        self.sampler.get_metadata()
     }
 }
 
