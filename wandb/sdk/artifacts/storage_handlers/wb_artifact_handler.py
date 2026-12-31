@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from wandb.sdk.artifacts.artifact_file_cache import get_artifact_file_cache
 from wandb.sdk.artifacts.artifact_manifest_entry import ArtifactManifestEntry
 from wandb.sdk.artifacts.storage_handler import StorageHandler
-from wandb.sdk.lib.hashutil import b64_to_hex_id, hex_to_b64_id
+from wandb.sdk.lib.hashutil import hex_to_b64_id
 from wandb.sdk.lib.paths import FilePathStr, StrPath, URIStr
 
 if TYPE_CHECKING:
@@ -18,6 +18,16 @@ if TYPE_CHECKING:
     from wandb.apis.public import Api
     from wandb.sdk.artifacts.artifact import Artifact
     from wandb.sdk.artifacts.artifact_file_cache import ArtifactFileCache
+
+
+def _validate_entry_ref(ref: str) -> None:
+    # ref_url() embeds the filename verbatim. URL parsing on download would
+    # split or strip these characters and could select a different file.
+    if any(char in ref for char in "?#\r\n\t"):
+        raise ValueError(
+            "Cannot save an ambiguous artifact reference. Rename the source file "
+            "to remove '?', '#', tabs, or line breaks."
+        )
 
 
 class WBArtifactHandler(StorageHandler):
@@ -104,35 +114,34 @@ class WBArtifactHandler(StorageHandler):
             (list[ArtifactManifestEntry]): A list of manifest entries to store within
             the artifact
         """
-        # Recursively resolve the reference until a concrete asset is found
-        # TODO: Consider resolving server-side for performance improvements.
-        curr_path: URIStr | FilePathStr | None = path
+        parsed = urlparse(path)
+        target = self.client._artifact_from_id(hex_to_b64_id(parsed.netloc))
+        if target is None:
+            raise ValueError("Referenced artifact is unavailable")
+        return [self.store_entry(target.get_entry(parsed.path.removeprefix("/")), name)]
 
-        while curr_path and (parsed := urlparse(curr_path)).scheme == self._scheme:
-            artifact_id = hex_to_b64_id(parsed.netloc)
-            artifact_file_path = parsed.path.removeprefix("/")
+    @staticmethod
+    def store_entry(
+        entry: ArtifactManifestEntry, name: StrPath | None = None
+    ) -> ArtifactManifestEntry:
+        """Flatten nested references using the source client's permissions."""
+        seen: set[str] = set()
+        while (artifact_id := entry._referenced_artifact_id()) is not None:
+            assert entry.ref is not None
+            _validate_entry_ref(entry.ref)
+            if entry.ref in seen:
+                raise ValueError("Cyclic artifact reference")
+            seen.add(entry.ref)
+            target = entry.parent_artifact()._referenced_artifact_from_id(artifact_id)
+            if target is None:
+                raise ValueError("Referenced artifact is unavailable")
+            entry = target.get_entry(urlparse(entry.ref).path.removeprefix("/"))
 
-            target_artifact = self.client._artifact_from_id(artifact_id)
-            assert target_artifact is not None
-
-            entry = target_artifact.manifest.get_entry_by_path(artifact_file_path)
-            assert entry is not None
-            curr_path = entry.ref
-
-        # Create the path reference
-        assert target_artifact is not None
-        assert target_artifact.id is not None
-        path = (
-            f"{self._scheme}://{b64_to_hex_id(target_artifact.id)}/{artifact_file_path}"
+        ref = entry.ref_url()
+        _validate_entry_ref(ref)
+        return ArtifactManifestEntry(
+            path=name or os.path.basename(entry.path),
+            ref=ref,
+            size=0,
+            digest=entry.digest,
         )
-
-        # Return the new entry
-        assert entry is not None
-        return [
-            ArtifactManifestEntry(
-                path=name or os.path.basename(path),
-                ref=path,
-                size=0,
-                digest=entry.digest,
-            )
-        ]

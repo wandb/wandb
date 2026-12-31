@@ -593,6 +593,63 @@ def test_cache_add_cleans_up_tmp_when_write_fails(artifact_file_cache, monkeypat
     assert not os.path.exists(path)
 
 
+def test_add_private_artifact_entry_uses_source_client(mocker):
+    source = Artifact("private", type="dataset")
+    source._id = "YWJjZA=="
+    source._state = ArtifactState.COMMITTED
+    source._service_api = Mock()
+    weights = ArtifactManifestEntry(path="files/weights.bin", digest=example_digest)
+    source.manifest.add_entry(weights)
+    source.manifest.add_entry(
+        ArtifactManifestEntry(
+            path="nested",
+            ref="wandb-artifact://61626364/files/weights.bin",
+            digest=example_digest,
+        )
+    )
+    mocker.patch(
+        "wandb.sdk.artifacts.artifact.artifact_instance_cache", {source.id: source}
+    )
+    default = mocker.patch("wandb.apis.public.Api", side_effect=AssertionError)
+
+    draft = Artifact("draft", type="dataset")
+    direct = draft.add_reference(source.get_entry(weights.path))[0]
+    nested = draft.add_reference(source.get_entry("nested"), name="copy")[0]
+
+    assert direct.path == "weights.bin"
+    assert nested.path == "copy"
+    assert nested.ref == direct.ref == weights.ref_url()
+    assert nested.digest == direct.digest == example_digest
+    default.assert_not_called()
+
+
+@mark.parametrize(
+    "path", ["weights#final.bin", "weights?final.bin", "weights#", "we\tights"]
+)
+@mark.parametrize("nested", [False, True])
+def test_add_reference_rejects_ambiguous_entry_path(path, nested):
+    source = Artifact("source", type="dataset")
+    source._id = "YWJjZA=="
+    source._state = ArtifactState.COMMITTED
+    for filename in ("weights", path):
+        source.manifest.add_entry(
+            ArtifactManifestEntry(path=filename, digest=md5_string(filename))
+        )
+    entry = source.get_entry(path)
+    if nested:
+        source.manifest.add_entry(
+            ArtifactManifestEntry(
+                path="alias", ref=entry.ref_url(), digest=entry.digest
+            )
+        )
+        entry = source.get_entry("alias")
+
+    draft = Artifact("draft", type="dataset")
+    with raises(ValueError, match="ambiguous artifact reference"):
+        draft.add_reference(entry, name="copy")
+    assert not draft.manifest.entries
+
+
 class FakePublicApi:
     service_api = object()
 

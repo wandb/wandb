@@ -12,6 +12,11 @@ query RegistryHuggingFaceImport($id: ID!) {
     events { edges { node { id time name message } } }
   }
 }
+query RegistryHuggingFaceImportMembership($id: ID!, $includeAliases: Boolean = false) {
+  registryHuggingFaceImport(id: $id) {
+    registryMembership { ...ArtifactMembershipFragment }
+  }
+}
 query RegistryHuggingFaceImports($organization: String!, $cursor: String, $perPage: Int, $states: [RegistryHuggingFaceImportState!], $includeDeleted: Boolean) {
   organization(name: $organization) {
     registryHuggingFaceImports(first: $perPage, after: $cursor, states: $states, includeDeleted: $includeDeleted) {

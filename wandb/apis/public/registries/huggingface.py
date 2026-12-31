@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from wandb.sdk.artifacts._generated.registry_hugging_face_import import (
         RegistryHuggingFaceImportRegistryHuggingFaceImport,
     )
+    from wandb.sdk.artifacts.artifact import Artifact
 
 HuggingFaceSourceStatus = Literal[
     "OK",
@@ -481,6 +482,46 @@ class HuggingFaceImport:
                 f"Hugging Face import {self.id!r} did not finish within"
                 f" {timeout} seconds (state: {self.state})."
             )
+
+    @normalize_exceptions
+    def artifact(self) -> Artifact | None:
+        """The imported artifact, or `None` until the import produces one."""
+        from wandb.sdk.artifacts.artifact import Artifact
+
+        if (artifact := self._current.artifact) is None:
+            return None
+        # The global ID cache may hold a registry link or another client's artifact.
+        return Artifact._fetch_by_id(artifact.id, self._service_api)
+
+    @normalize_exceptions
+    def registry_artifact(self) -> Artifact | None:
+        """Fetch the current registry link, or `None` if it is unavailable.
+
+        A collection can be renamed and its old name reused. Resolve the
+        membership through the import ID, never through the snapshot path.
+        """
+        from wandb.sdk.artifacts._generated import (
+            REGISTRY_HUGGING_FACE_IMPORT_MEMBERSHIP_GQL,
+            RegistryHuggingFaceImportMembership,
+        )
+        from wandb.sdk.artifacts._gqlutils import membership_gql_options
+
+        from ._utils import artifact_from_membership
+
+        omit_fields, omit_variables = membership_gql_options(self._service_api)
+        result = self._service_api.execute_graphql(
+            REGISTRY_HUGGING_FACE_IMPORT_MEMBERSHIP_GQL,
+            variables={"id": self.id},
+            parse=RegistryHuggingFaceImportMembership.model_validate_json,
+            omit_fields=omit_fields,
+            omit_variables=omit_variables,
+        )
+        if not (
+            (current := result.registry_hugging_face_import)
+            and (membership := current.registry_membership)
+        ):
+            return None
+        return artifact_from_membership(membership, self._service_api)
 
     def __repr__(self) -> str:
         return f"<HuggingFaceImport {self.id} ({self.repo_id}, {self.state})>"

@@ -18,6 +18,8 @@ from wandb.proto import wandb_internal_pb2 as pb
 if TYPE_CHECKING:
     from wandb.apis.public import ArtifactCollection, Registry
     from wandb.apis.public.service_api import ServiceApi
+    from wandb.sdk.artifacts._generated import ArtifactMembershipFragment
+    from wandb.sdk.artifacts.artifact import Artifact
 
 logger = logging.getLogger(__name__)
 
@@ -196,6 +198,31 @@ class Visibility(str, Enum):
         except ValueError:
             msg = f"Invalid visibility {name!r}. Expected one of: {repr_join(e.name for e in cls)}"
             raise ValueError(msg) from None
+
+
+def artifact_from_membership(
+    node: ArtifactMembershipFragment, service_api: ServiceApi
+) -> Artifact | None:
+    """Build a registry version from the current collection and version index."""
+    from wandb.sdk.artifacts._validators import FullArtifactPath
+    from wandb.sdk.artifacts.artifact import Artifact
+
+    if not (
+        (collection := node.artifact_collection)
+        and (project := collection.project)
+        and node.artifact
+        and (version_idx := node.version_index) is not None
+    ):
+        return None
+    return Artifact._from_membership(
+        membership=node,
+        target=FullArtifactPath(
+            prefix=project.entity.name,
+            project=project.name,
+            name=f"{collection.name}:v{version_idx}",
+        ),
+        service_api=service_api,
+    )
 
 
 def prepare_artifact_types_input(

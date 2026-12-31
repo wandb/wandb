@@ -40,6 +40,7 @@ __all__ = [
     "REGISTRY_COLLECTIONS_GQL",
     "REGISTRY_HUGGING_FACE_IMPORTS_GQL",
     "REGISTRY_HUGGING_FACE_IMPORT_GQL",
+    "REGISTRY_HUGGING_FACE_IMPORT_MEMBERSHIP_GQL",
     "REGISTRY_HUGGING_FACE_SOURCE_GQL",
     "REGISTRY_TEAM_MEMBERS_GQL",
     "REGISTRY_USER_MEMBERS_GQL",
@@ -1970,6 +1971,104 @@ fragment RegistryHuggingFaceImportFragment on RegistryHuggingFaceImport {
   }
   artifactRef
   registryRef
+}
+"""
+
+REGISTRY_HUGGING_FACE_IMPORT_MEMBERSHIP_GQL = """
+query RegistryHuggingFaceImportMembership($id: ID!, $includeAliases: Boolean = false) {
+  registryHuggingFaceImport(id: $id) {
+    registryMembership {
+      ...ArtifactMembershipFragment
+    }
+  }
+}
+
+fragment ArtifactAliasFragment on ArtifactAlias {
+  __typename
+  id
+  alias
+}
+
+fragment ArtifactFragment on Artifact {
+  __typename
+  id
+  artifactSequence {
+    ...SourceCollectionInfoFragment
+  }
+  versionIndex
+  artifactType {
+    name
+  }
+  description
+  metadata
+  ttlDurationSeconds
+  ttlIsInherited
+  tags {
+    ...TagFragment
+  }
+  historyStep
+  state
+  size
+  digest
+  digestAlgorithm @include(if: true)
+  commitHash
+  fileCount
+  createdAt
+  updatedAt
+  aliases @include(if: $includeAliases) {
+    artifactCollection {
+      ...CollectionInfoFragment
+    }
+    ...ArtifactAliasFragment
+  }
+}
+
+fragment ArtifactMembershipFragment on ArtifactCollectionMembership {
+  __typename
+  id
+  versionIndex
+  createdAt
+  aliases @include(if: true) {
+    ...ArtifactAliasFragment
+  }
+  artifactCollection {
+    id
+    ...CollectionInfoFragment
+  }
+  artifact {
+    ...ArtifactFragment
+  }
+}
+
+fragment CollectionInfoFragment on ArtifactCollection {
+  __typename
+  name
+  project {
+    ...ProjectInfoFragment
+  }
+}
+
+fragment ProjectInfoFragment on Project {
+  id
+  internalId
+  name
+  entity {
+    name
+  }
+}
+
+fragment SourceCollectionInfoFragment on ArtifactSequence {
+  __typename
+  name
+  project {
+    ...ProjectInfoFragment
+  }
+}
+
+fragment TagFragment on Tag {
+  __typename
+  id
+  name
 }
 """
 
