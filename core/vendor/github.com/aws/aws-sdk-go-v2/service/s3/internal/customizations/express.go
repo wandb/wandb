@@ -37,6 +37,12 @@ func (v *ExpressIdentityResolver) GetIdentity(ctx context.Context, props smithy.
 
 	creds, err := v.Provider.Retrieve(ctx, bucket)
 	if err != nil {
+		// wrapping any other error would have the operation retry it on top of
+		// CreateSession's own retries
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("get credentials: %w", err)
+		}
+
 		return nil, fmt.Errorf("get credentials: %v", err)
 	}
 

@@ -1,3 +1,8 @@
+# v1.119.6 (2026-12-30)
+
+* **Bug Fix**: Wrap the context error when a wait for S3 Express credentials is canceled.
+* **Dependency Update**: Updated to the latest SDK module versions
+
 # v1.119.5 (2026-12-29)
 
 * **Dependency Update**: Update to smithy-go v1.33.1.

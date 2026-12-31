@@ -25,6 +25,10 @@ func (e *errReadingBody) Error() string {
 	return fmt.Sprintf("failed to read part body: %v", e.err)
 }
 
+func (e *errReadingBody) Unwrap() error {
+	return e.err
+}
+
 type errInvalidRange struct {
 	max int64
 }

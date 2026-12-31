@@ -148,15 +148,27 @@ func (p *ObjectProgressListeners) emitObjectTransferFailed(ctx context.Context, 
 type singleObjectProgressEmitter struct {
 	Listeners ObjectProgressListeners
 
+	// callerContext, if set, is given to listeners in place of the context of
+	// the transfer, which ends with the directory transfer it belongs to.
+	callerContext context.Context
+
 	input            any
 	totalBytes       int64
 	bytesTransferred atomic.Int64
 }
 
+func (e *singleObjectProgressEmitter) context(ctx context.Context) context.Context {
+	if e.callerContext != nil {
+		return e.callerContext
+	}
+
+	return ctx
+}
+
 func (e *singleObjectProgressEmitter) Start(ctx context.Context, in any, total int64) {
 	e.input = in
 	e.totalBytes = total
-	e.Listeners.emitObjectTransferStart(ctx, &ObjectTransferStartEvent{
+	e.Listeners.emitObjectTransferStart(e.context(ctx), &ObjectTransferStartEvent{
 		Input:      in,
 		TotalBytes: total,
 	})
@@ -164,7 +176,7 @@ func (e *singleObjectProgressEmitter) Start(ctx context.Context, in any, total i
 
 func (e *singleObjectProgressEmitter) BytesTransferred(ctx context.Context, transferred int64) {
 	bytesTransferred := e.bytesTransferred.Add(transferred)
-	e.Listeners.emitObjectBytesTransferred(ctx, &ObjectBytesTransferredEvent{
+	e.Listeners.emitObjectBytesTransferred(e.context(ctx), &ObjectBytesTransferredEvent{
 		Input:            e.input,
 		TotalBytes:       e.totalBytes,
 		BytesTransferred: bytesTransferred,
@@ -172,7 +184,7 @@ func (e *singleObjectProgressEmitter) BytesTransferred(ctx context.Context, tran
 }
 
 func (e *singleObjectProgressEmitter) Complete(ctx context.Context, out any) {
-	e.Listeners.emitObjectTransferComplete(ctx, &ObjectTransferCompleteEvent{
+	e.Listeners.emitObjectTransferComplete(e.context(ctx), &ObjectTransferCompleteEvent{
 		Input:            e.input,
 		TotalBytes:       e.totalBytes,
 		BytesTransferred: e.bytesTransferred.Load(),

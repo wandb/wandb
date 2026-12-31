@@ -1,3 +1,8 @@
+# v1.22.6 (2026-12-30)
+
+* **Bug Fix**: Time out an unanswered STS, SSO, login, or container credential request after one minute when the context has no deadline, so that it no longer blocks all later credential refreshes.
+* **Dependency Update**: Updated to the latest SDK module versions
+
 # v1.22.5 (2026-12-29)
 
 * **Dependency Update**: Update to smithy-go v1.33.1.

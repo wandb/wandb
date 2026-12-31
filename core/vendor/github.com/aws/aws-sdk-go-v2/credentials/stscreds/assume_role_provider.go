@@ -105,6 +105,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials/internal/attempttimeout"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/aws-sdk-go-v2/service/sts/types"
 )
@@ -307,7 +308,9 @@ func (p *AssumeRoleProvider) Retrieve(ctx context.Context) (aws.Credentials, err
 		}
 	}
 
-	resp, err := p.options.Client.AssumeRole(ctx, input)
+	resp, err := p.options.Client.AssumeRole(ctx, input, func(options *sts.Options) {
+		options.APIOptions = append(options.APIOptions, attempttimeout.AddMiddleware)
+	})
 	if err != nil {
 		return aws.Credentials{Source: ProviderName}, classifyError(err)
 	}

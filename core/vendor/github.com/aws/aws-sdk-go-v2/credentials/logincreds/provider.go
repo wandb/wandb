@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials/internal/attempttimeout"
 	internalcontext "github.com/aws/aws-sdk-go-v2/internal/context"
 	"github.com/aws/aws-sdk-go-v2/internal/credentials/nonrecoverable"
 	"github.com/aws/aws-sdk-go-v2/internal/sdk"
@@ -92,7 +93,9 @@ func (p *Provider) Retrieve(ctx context.Context) (aws.Credentials, error) {
 		return token.Credentials(), nil
 	}
 
-	opts := []func(*signin.Options){addSignDPOP(token)}
+	opts := []func(*signin.Options){addSignDPOP(token), func(o *signin.Options) {
+		o.APIOptions = append(o.APIOptions, attempttimeout.AddMiddleware)
+	}}
 	opts = append(opts, p.options.ClientOptions...)
 	if token.SignInRegion != "" {
 		// the session must be refreshed in the region it was created in
