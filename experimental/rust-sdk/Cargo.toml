@@ -4,7 +4,7 @@ default-members = ["."]
 resolver = "3"
 
 [workspace.package]
-version = "0.32.1-dev.2"
+version = "0.32.1-dev.3"
 
 [package]
 name = "wandb"
@@ -57,22 +57,22 @@ tracing = "0.1"
 ureq = { version = "3.5", default-features = false, features = ["rustls"], optional = true }
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
-wandb-core-macos-aarch64 = { path = "tools/core/macos-aarch64", version = "=0.32.1-dev.2", optional = true }
+wandb-core-macos-aarch64 = { path = "tools/core/macos-aarch64", version = "=0.32.1-dev.3", optional = true }
 
 [target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dependencies]
-wandb-core-macos-x86_64 = { path = "tools/core/macos-x86_64", version = "=0.32.1-dev.2", optional = true }
+wandb-core-macos-x86_64 = { path = "tools/core/macos-x86_64", version = "=0.32.1-dev.3", optional = true }
 
 [target.'cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))'.dependencies]
-wandb-core-linux-aarch64 = { path = "tools/core/linux-aarch64", version = "=0.32.1-dev.2", optional = true }
+wandb-core-linux-aarch64 = { path = "tools/core/linux-aarch64", version = "=0.32.1-dev.3", optional = true }
 
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))'.dependencies]
-wandb-core-linux-x86_64 = { path = "tools/core/linux-x86_64", version = "=0.32.1-dev.2", optional = true }
+wandb-core-linux-x86_64 = { path = "tools/core/linux-x86_64", version = "=0.32.1-dev.3", optional = true }
 
 [target.'cfg(all(target_os = "windows", target_arch = "aarch64"))'.dependencies]
-wandb-core-windows-aarch64 = { path = "tools/core/windows-aarch64", version = "=0.32.1-dev.2", optional = true }
+wandb-core-windows-aarch64 = { path = "tools/core/windows-aarch64", version = "=0.32.1-dev.3", optional = true }
 
 [target.'cfg(all(target_os = "windows", target_arch = "x86_64"))'.dependencies]
-wandb-core-windows-x86_64 = { path = "tools/core/windows-x86_64", version = "=0.32.1-dev.2", optional = true }
+wandb-core-windows-x86_64 = { path = "tools/core/windows-x86_64", version = "=0.32.1-dev.3", optional = true }
 
 [dev-dependencies]
 prost-build = "0.14"

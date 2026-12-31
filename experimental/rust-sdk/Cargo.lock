@@ -1050,7 +1050,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "wandb"
-version = "0.32.1-dev.2"
+version = "0.32.1-dev.3"
 dependencies = [
  "base64",
  "cfg-if",
@@ -1082,27 +1082,27 @@ dependencies = [
 
 [[package]]
 name = "wandb-core-linux-aarch64"
-version = "0.32.1-dev.2"
+version = "0.32.1-dev.3"
 
 [[package]]
 name = "wandb-core-linux-x86_64"
-version = "0.32.1-dev.2"
+version = "0.32.1-dev.3"
 
 [[package]]
 name = "wandb-core-macos-aarch64"
-version = "0.32.1-dev.2"
+version = "0.32.1-dev.3"
 
 [[package]]
 name = "wandb-core-macos-x86_64"
-version = "0.32.1-dev.2"
+version = "0.32.1-dev.3"
 
 [[package]]
 name = "wandb-core-windows-aarch64"
-version = "0.32.1-dev.2"
+version = "0.32.1-dev.3"
 
 [[package]]
 name = "wandb-core-windows-x86_64"
-version = "0.32.1-dev.2"
+version = "0.32.1-dev.3"
 
 [[package]]
 name = "wasi"
