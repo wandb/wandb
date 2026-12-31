@@ -113,6 +113,7 @@ class Client:
         update_finish_state=True,
         batch_size=1,
         dir=None,
+        save_run_files=False,
     ) -> Run:
         if mode not in ("online", "shared") or resume not in (
             None,
@@ -131,6 +132,7 @@ class Client:
         shared = mode == "shared"
         http = Transport(self._url, self._key, shared=shared)
         run = Run(http, identity, shared, update_finish_state, batch_size)
+        run._save_run_files = save_run_files
         for op in policy.INIT[resume is not None].gql:
             if op == "RunResumeStatus":
                 result = await _graphql(http, op, identity)
@@ -243,6 +245,7 @@ class Run:
         self._shared, self._update, self._batch = shared, update, batch
         self._lock = asyncio.Lock()
         self._closed = self.resumed = False
+        self._save_run_files = False
         self._journal = self.journal_path = None
         self._metrics = None
         self._meta, self._lines, self._pending = {}, [], None
@@ -365,6 +368,13 @@ class Run:
             self._meta.update(_fields(name=name, tags=tags, notes=notes))
             await self._send(policy.UPDATE)
 
+    async def save(self, path, base_path=None, policy="now"):
+        from .uploads import save
+
+        async with self._lock:
+            self._check()
+            return await save(self, path, base_path, policy)
+
     async def define_metric(self, name, **options):
         from .metrics import Metrics
 
@@ -448,6 +458,10 @@ class Run:
         if plan.preempting:
             payload["preempting"] = True
         try:
+            if plan.complete and self._save_run_files:
+                from .uploads import finish
+
+                await finish(self)
             for op in plan.gql:
                 await self._upsert(op)
             if payload:

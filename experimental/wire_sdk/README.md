@@ -21,6 +21,8 @@ with Backend() as server:
 
 Each synchronous run snapshots arguments and orders work on one background event loop, with backpressure at 128 queued operations. The default batch holds 16 rows. Reading step or summary drains the queue. Use `run.flush()` to send committed rows, and finish explicitly or use the context manager to surface background failures. There is no global current run. The synchronous API writes a v0 transaction log under `dir` (default `WANDB_DIR` or the working directory). Async users can opt in by passing `dir`. The log records committed history, explicit and final summaries, config and exit. An exit record is local evidence of a requested finish, independent of server acknowledgement.
 
+[Run files](uploads/README.md) support a single immediate upload with `run.save(path, base_path=..., policy="now")`. The synchronous client sends config and summary files at finish unless `save_run_files=False`. Async users can enable this with `save_run_files=True`. Only writers updating finish state send the snapshots.
+
 [Metric definitions](metrics/README.md) support learned scalar summaries and step synchronization. Declare metrics before logging. The client does not restore reducer accumulators on resume.
 
 [Compare real runs and transaction logs](LIVE.md) with the same training script for both clients.

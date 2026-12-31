@@ -14,6 +14,10 @@ Each client wrote five journals, one per process. The SDK wrote 326 records in 4
 
 The first immediate SDK restart reported no initialized run. We waited for the resume marker and retried. The SDK then reported step zero at init, which also happened on a separate clean restart. Stored history continued correctly at 12. ROFL reported 12 at init. The totals above include the successful training processes only. A journal reader accepting the records does not prove crash recovery or replay safety.
 
+## File upload follow-up
+
+A second restart pair used the [run-file path](uploads/README.md). Both clients uploaded config.yaml and wandb-summary.json. Downloading and parsing both copies gave the same three user config fields and the same final training values. Config files were 430 bytes for the SDK and 90 for ROFL. Summary files were 235 and 238 bytes respectively. The SDK includes extra metadata. Neither control is included in the six-run journal comparison above.
+
 ## Reproduce
 
 These commands write real runs. Use a spare project and fresh IDs. Supply the same output directory and entity/project to both clients. The reference client and comparison need a built checkout including the Parquet reader. The ROFL job works with site packages disabled. Use a shell with Bash-compatible functions.
