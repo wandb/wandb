@@ -912,19 +912,23 @@ impl MetricSpec {
 
     /// Reads a gRPC proto metric into `out`.
     fn format_grpc(&self, tpu_metric: &proto::TpuMetric, duty_cycle_fanout: u32, out: &mut TpuOut) {
-        let dpc = duty_cycle_fanout.max(1) as i64;
         match self.target {
             Target::Device(gauge) => {
                 let fanout = if self.shape == MetricShape::DutyCycle {
-                    dpc
+                    duty_cycle_fanout.max(1)
                 } else {
                     1
                 };
                 for m in &tpu_metric.metrics {
-                    let chip_id = grpc_device_id(m);
-                    if let Some(v) = grpc_gauge_value(m) {
-                        for d in 0..fanout {
-                            out.gauge(gauge, (chip_id * dpc + d) as u32, v);
+                    let Ok(id) = u32::try_from(grpc_device_id(m)) else {
+                        continue;
+                    };
+                    let Some(first) = id.checked_mul(fanout) else {
+                        continue;
+                    };
+                    if let Some(value) = grpc_gauge_value(m) {
+                        for offset in 0..fanout {
+                            out.gauge(gauge, first + offset, value);
                         }
                     }
                 }
@@ -1612,7 +1616,7 @@ mod tests {
             metrics: vec![grpc_gauge_metric(0, 61.5), grpc_gauge_metric(1, 72.25)],
         };
         let mut out = TpuOut::default();
-        spec(Target::Device(Gauge::RuntimeHbmUtilization)).format_grpc(&tpu_metric, 1, &mut out);
+        spec(Target::Device(Gauge::RuntimeHbmUtilization)).format_grpc(&tpu_metric, 2, &mut out);
         assert_eq!(tpu(&out, 0).runtime_hbm_utilization_ratio, Some(0.615));
         assert_eq!(tpu(&out, 1).runtime_hbm_utilization_ratio, Some(0.7225));
     }
