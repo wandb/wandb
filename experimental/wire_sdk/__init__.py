@@ -88,6 +88,14 @@ class Client:
         self._url, self._key = url, key
         self.entity = None
 
+    async def graphql(self, selector, variables):
+        """Send a named query or mutation, including its normal server-side effects."""
+        from .operations import payload
+
+        http = Transport(self._url, self._key)
+        body = payload(selector, variables)
+        return (await http.post("/graphql", body))["data"]
+
     async def init(
         self,
         *,
