@@ -40,6 +40,9 @@ __all__ = [
     "PROJECT_ARTIFACT_TYPES_GQL",
     "PROJECT_ARTIFACT_TYPE_GQL",
     "REGISTRY_COLLECTIONS_GQL",
+    "REGISTRY_HUGGING_FACE_IMPORTS_GQL",
+    "REGISTRY_HUGGING_FACE_IMPORT_GQL",
+    "REGISTRY_HUGGING_FACE_SOURCE_GQL",
     "REGISTRY_TEAM_MEMBERS_GQL",
     "REGISTRY_USER_MEMBERS_GQL",
     "REGISTRY_VERSIONS_GQL",
@@ -98,6 +101,9 @@ __all__ = [
     "RenameRegistry",
     "UpsertRegistry",
     "DeleteRegistry",
+    "RegistryHuggingFaceSource",
+    "RegistryHuggingFaceImport",
+    "RegistryHuggingFaceImports",
     "RegistryUserMembers",
     "RegistryTeamMembers",
     "CreateRegistryMembers",
@@ -143,6 +149,7 @@ __all__ = [
     "ProjectInfoFragment",
     "RegistryCollectionFragment",
     "RegistryFragment",
+    "RegistryHuggingFaceImportFragment",
     "RegistryRoleFragment",
     "RunInfoFragment",
     "SourceCollectionInfoFragment",
@@ -155,6 +162,8 @@ __all__ = [
     "ArtifactCollectionType",
     "ArtifactDigestAlgorithm",
     "ArtifactState",
+    "RegistryHuggingFaceImportState",
+    "RegistryHuggingFaceSourceStatus",
 ]
 if TYPE_CHECKING:
     from .add_aliases import AddAliases
@@ -183,6 +192,8 @@ if TYPE_CHECKING:
         ArtifactCollectionType,
         ArtifactDigestAlgorithm,
         ArtifactState,
+        RegistryHuggingFaceImportState,
+        RegistryHuggingFaceSourceStatus,
     )
     from .fetch_advanced_registry_features import FetchAdvancedRegistryFeatures
     from .fetch_artifact_manifest import FetchArtifactManifest
@@ -208,6 +219,7 @@ if TYPE_CHECKING:
         ProjectInfoFragment,
         RegistryCollectionFragment,
         RegistryFragment,
+        RegistryHuggingFaceImportFragment,
         RegistryRoleFragment,
         RunInfoFragment,
         SourceCollectionInfoFragment,
@@ -281,6 +293,9 @@ if TYPE_CHECKING:
         PROJECT_ARTIFACT_TYPES_GQL,
         PROJECT_ARTIFACTS_GQL,
         REGISTRY_COLLECTIONS_GQL,
+        REGISTRY_HUGGING_FACE_IMPORT_GQL,
+        REGISTRY_HUGGING_FACE_IMPORTS_GQL,
+        REGISTRY_HUGGING_FACE_SOURCE_GQL,
         REGISTRY_TEAM_MEMBERS_GQL,
         REGISTRY_USER_MEMBERS_GQL,
         REGISTRY_VERSIONS_GQL,
@@ -302,6 +317,9 @@ if TYPE_CHECKING:
     from .project_artifact_types import ProjectArtifactTypes
     from .project_artifacts import ProjectArtifacts
     from .registry_collections import RegistryCollections
+    from .registry_hugging_face_import import RegistryHuggingFaceImport
+    from .registry_hugging_face_imports import RegistryHuggingFaceImports
+    from .registry_hugging_face_source import RegistryHuggingFaceSource
     from .registry_team_members import RegistryTeamMembers
     from .registry_user_members import RegistryUserMembers
     from .registry_versions import RegistryVersions
@@ -353,6 +371,9 @@ _LAZY_IMPORTS = {
     "PROJECT_ARTIFACT_TYPES_GQL": ".operations",
     "PROJECT_ARTIFACT_TYPE_GQL": ".operations",
     "REGISTRY_COLLECTIONS_GQL": ".operations",
+    "REGISTRY_HUGGING_FACE_IMPORTS_GQL": ".operations",
+    "REGISTRY_HUGGING_FACE_IMPORT_GQL": ".operations",
+    "REGISTRY_HUGGING_FACE_SOURCE_GQL": ".operations",
     "REGISTRY_TEAM_MEMBERS_GQL": ".operations",
     "REGISTRY_USER_MEMBERS_GQL": ".operations",
     "REGISTRY_VERSIONS_GQL": ".operations",
@@ -411,6 +432,9 @@ _LAZY_IMPORTS = {
     "RenameRegistry": ".rename_registry",
     "UpsertRegistry": ".upsert_registry",
     "DeleteRegistry": ".delete_registry",
+    "RegistryHuggingFaceSource": ".registry_hugging_face_source",
+    "RegistryHuggingFaceImport": ".registry_hugging_face_import",
+    "RegistryHuggingFaceImports": ".registry_hugging_face_imports",
     "RegistryUserMembers": ".registry_user_members",
     "RegistryTeamMembers": ".registry_team_members",
     "CreateRegistryMembers": ".create_registry_members",
@@ -456,6 +480,7 @@ _LAZY_IMPORTS = {
     "ProjectInfoFragment": ".fragments",
     "RegistryCollectionFragment": ".fragments",
     "RegistryFragment": ".fragments",
+    "RegistryHuggingFaceImportFragment": ".fragments",
     "RegistryRoleFragment": ".fragments",
     "RunInfoFragment": ".fragments",
     "SourceCollectionInfoFragment": ".fragments",
@@ -468,6 +493,8 @@ _LAZY_IMPORTS = {
     "ArtifactCollectionType": ".enums",
     "ArtifactDigestAlgorithm": ".enums",
     "ArtifactState": ".enums",
+    "RegistryHuggingFaceImportState": ".enums",
+    "RegistryHuggingFaceSourceStatus": ".enums",
 }
 
 
