@@ -70,25 +70,38 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 		}
 	}(file)
 
-	requestBody, err := getUploadRequestBody(task, file, ft.fileTransferStats, ft.logger)
+	newBody, err := prepareUploadBody(task, file, ft.fileTransferStats, ft.logger)
 	if err != nil {
 		return err
 	}
 
-	req, err := retryablehttp.NewRequest(http.MethodPut, task.Url, requestBody)
+	resp, err := ft.put(task, task.Url, newBody)
 	if err != nil {
 		return err
 	}
-	maps.Copy(req.Header, task.Headers)
-	if task.Context != nil {
-		req = req.WithContext(task.Context)
-	}
-	resp, err := ft.client.Do(req)
-	if err != nil {
-		return err
+	if task.RefreshURL != nil && shouldRefreshURL(resp.StatusCode) {
+		// The status alone determines whether to refresh. Waiting for the
+		// error body could delay the retry.
+		_ = resp.Body.Close()
+		ft.logger.Warn(
+			"file transfer: upload rejected, retrying with a new URL",
+			"path", task.Path,
+			"status", resp.Status,
+		)
+
+		newURL, err := task.RefreshURL()
+		if err != nil {
+			return fmt.Errorf(
+				"file transfer: upload: status: %s: getting a new URL: %w",
+				resp.Status, err)
+		}
+		resp, err = ft.put(task, newURL, newBody)
+		if err != nil {
+			return err
+		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		// Try to read the body to know the detail error message
+		// Include the final response body in the upload error.
 		return attachErrorResponseBody(
 			"file transfer: upload: failed to upload: status: "+resp.Status,
 			resp,
@@ -97,6 +110,30 @@ func (ft *DefaultFileTransfer) Upload(task *DefaultUploadTask) error {
 	task.Response = resp
 
 	return nil
+}
+
+func (ft *DefaultFileTransfer) put(
+	task *DefaultUploadTask,
+	uploadURL string,
+	newBody retryablehttp.ReaderFunc,
+) (*http.Response, error) {
+	req, err := retryablehttp.NewRequest(http.MethodPut, uploadURL, newBody)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(req.Header, task.Headers)
+	if task.Context != nil {
+		req = req.WithContext(task.Context)
+	}
+	return ft.client.Do(req)
+}
+
+// Storage can return these statuses for both expired URLs and bad checksums.
+// Retrying once avoids parsing provider-specific error bodies.
+func shouldRefreshURL(statusCode int) bool {
+	return statusCode == http.StatusBadRequest ||
+		statusCode == http.StatusUnauthorized ||
+		statusCode == http.StatusForbidden
 }
 
 // attachErrorResponseBody returns an error with the error prefix and
@@ -208,12 +245,15 @@ func (ft *DefaultFileTransfer) Download(task *DefaultDownloadTask) error {
 	return nil
 }
 
-func getUploadRequestBody(
+// prepareUploadBody validates the file range and sets up progress tracking.
+// The returned function creates a fresh reader for each attempt because
+// net/http may still be reading the previous request body.
+func prepareUploadBody(
 	task *DefaultUploadTask,
 	file *os.File,
 	fileTransferStats FileTransferStats,
 	logger *observability.CoreLogger,
-) (io.Reader, error) {
+) (retryablehttp.ReaderFunc, error) {
 	stat, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -247,42 +287,42 @@ func getUploadRequestBody(
 	//
 	// To have it understand 0 as 0, the body must be set to nil or
 	// the NoBody sentinel.
-	var requestBody io.Reader
 	if task.Size == 0 {
-		requestBody = http.NoBody
-	} else {
-		if task.Size > math.MaxInt {
-			return nil, fmt.Errorf("file transfer: file too large (%d bytes)", task.Size)
-		}
+		return func() (io.Reader, error) { return http.NoBody, nil }, nil
+	}
+	if task.Size > math.MaxInt {
+		return nil, fmt.Errorf("file transfer: file too large (%d bytes)", task.Size)
+	}
 
-		progress, err := wboperation.Get(task.Context).NewProgress()
-		if err != nil {
-			logger.CaptureError(
-				"filetransfer",
-				fmt.Errorf("file transfer: %v", err),
-			)
-		}
-
-		requestBody = NewProgressReader(
-			io.NewSectionReader(file, task.Offset, task.Size),
-			task.Size,
-			func(processed, total int64) {
-				if task.ProgressCallback != nil {
-					task.ProgressCallback(int(processed), int(total))
-				}
-
-				progress.SetBytesOfTotal(int(processed), int(total))
-
-				fileTransferStats.UpdateUploadStats(FileUploadInfo{
-					FileKind:      task.FileKind,
-					Path:          task.Path,
-					UploadedBytes: int64(processed),
-					TotalBytes:    int64(total),
-				})
-			},
+	progress, err := wboperation.Get(task.Context).NewProgress()
+	if err != nil {
+		logger.CaptureError(
+			"filetransfer",
+			fmt.Errorf("file transfer: %v", err),
 		)
 	}
-	return requestBody, nil
+	onProgress := func(processed, total int64) {
+		if task.ProgressCallback != nil {
+			task.ProgressCallback(int(processed), int(total))
+		}
+
+		progress.SetBytesOfTotal(int(processed), int(total))
+
+		fileTransferStats.UpdateUploadStats(FileUploadInfo{
+			FileKind:      task.FileKind,
+			Path:          task.Path,
+			UploadedBytes: int64(processed),
+			TotalBytes:    int64(total),
+		})
+	}
+
+	return func() (io.Reader, error) {
+		return NewProgressReader(
+			io.NewSectionReader(file, task.Offset, task.Size),
+			task.Size,
+			onProgress,
+		), nil
+	}, nil
 }
 
 // ensureSafeURL returns a download URL that is safe to use.

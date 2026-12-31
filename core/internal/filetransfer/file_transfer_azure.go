@@ -237,7 +237,11 @@ func (ft *AzureFileTransfer) Upload(task *DefaultUploadTask) error {
 		}
 	}(file)
 
-	requestBody, err := getUploadRequestBody(task, file, ft.fileTransferStats, ft.logger)
+	newBody, err := prepareUploadBody(task, file, ft.fileTransferStats, ft.logger)
+	if err != nil {
+		return err
+	}
+	requestBody, err := newBody()
 	if err != nil {
 		return err
 	}
