@@ -124,7 +124,7 @@ func (p *defaultS3ExpressCredentialsProvider) awaitDoChanRetrieve(ctx context.Co
 	case r := <-ch:
 		return r.Val.(aws.Credentials), r.Err
 	case <-ctx.Done():
-		return aws.Credentials{}, errors.New("s3express retrieve credentials canceled")
+		return aws.Credentials{}, fmt.Errorf("s3express retrieve credentials canceled: %w", ctx.Err())
 	}
 }
 

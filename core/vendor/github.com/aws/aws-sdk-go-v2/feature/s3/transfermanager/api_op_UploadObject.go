@@ -8,7 +8,9 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -830,6 +832,14 @@ type uploader struct {
 	partPool   bytesBufferPool
 	objectSize int64
 	remaining  io.Reader
+	source     *sectionSource
+
+	// callerContext, if set, is used for failure cleanup and progress listeners
+	// in place of the context of the upload, which may be canceled to abort it.
+	callerContext context.Context
+
+	// abortErr is set when the parts of a failed upload were left behind.
+	abortErr error
 
 	progressEmitter *singleObjectProgressEmitter
 }
@@ -851,6 +861,12 @@ func (u *uploader) upload(ctx context.Context) (*UploadObjectOutput, error) {
 			)
 		}}
 
+	source, err := newSectionSource(u.in.Body, u.objectSize, u.options.MultipartUploadThreshold)
+	if err != nil {
+		return nil, fmt.Errorf("unable to initialize upload: %w", err)
+	}
+	u.source = source
+
 	r, n, cleanUp, err := u.nextReader(ctx)
 
 	if err == io.EOF {
@@ -860,8 +876,10 @@ func (u *uploader) upload(ctx context.Context) (*UploadObjectOutput, error) {
 		return nil, err
 	}
 
-	u.partPool = newDefaultSlicePool(u.options.PartSizeBytes, u.options.Concurrency+1) // only create the caching pool for multipart upload
-	defer u.partPool.Close()
+	if u.source == nil {
+		u.partPool = newDefaultSlicePool(u.options.PartSizeBytes, u.options.Concurrency+1) // only create the caching pool for multipart upload
+		defer u.partPool.Close()
+	}
 	mu := multiUploader{
 		uploader: u,
 	}
@@ -870,7 +888,8 @@ func (u *uploader) upload(ctx context.Context) (*UploadObjectOutput, error) {
 
 func (u *uploader) init() error {
 	u.progressEmitter = &singleObjectProgressEmitter{
-		Listeners: u.options.ObjectProgressListeners,
+		Listeners:     u.options.ObjectProgressListeners,
+		callerContext: u.callerContext,
 	}
 	if err := u.initSize(); err != nil {
 		return err
@@ -937,6 +956,10 @@ func (u *uploader) singleUpload(ctx context.Context, r io.Reader, sz int, cleanU
 
 // nextReader reads the next chunk of data from input Body
 func (u *uploader) nextReader(ctx context.Context) (io.Reader, int, func(), error) {
+	if u.source != nil {
+		return u.nextSection()
+	}
+
 	if u.remaining == nil {
 		// Read up to the threshold to decide whether to use multipart upload.
 		u.remaining = u.in.Body
@@ -976,8 +999,110 @@ func (u *uploader) nextReader(ctx context.Context) (io.Reader, int, func(), erro
 	return bytes.NewReader(part[0:n]), n, cleanup, err
 }
 
+func (u *uploader) nextSection() (io.Reader, int, func(), error) {
+	// a non-positive part size would read as the end of the body
+	if u.options.PartSizeBytes <= 0 {
+		return nil, 0, func() {}, fmt.Errorf("part size must be greater than 0")
+	}
+
+	n := min(u.source.end-u.source.offset, u.options.PartSizeBytes)
+	if n <= 0 {
+		return nil, 0, func() {}, io.EOF
+	}
+
+	r := &partSection{io.NewSectionReader(u.source.body, u.source.offset, n)}
+	u.source.offset += n
+	return r, int(n), func() {}, nil
+}
+
+// partSection is a part read in place from the Body. It fails a read that
+// ends before the part's range does, as happens when the file is truncated
+// while the part is in flight, so the shorter content is never uploaded.
+type partSection struct {
+	*io.SectionReader
+}
+
+func (p *partSection) Read(b []byte) (int, error) {
+	n, err := p.SectionReader.Read(b)
+	if err == io.EOF {
+		if pos, serr := p.SectionReader.Seek(0, io.SeekCurrent); serr != nil {
+			return n, serr
+		} else if pos < p.SectionReader.Size() {
+			return n, io.ErrUnexpectedEOF
+		}
+	}
+	return n, err
+}
+
+type readerAtSeeker interface {
+	io.ReaderAt
+	io.Seeker
+}
+
+// sectionSource is a Body whose parts are read in place instead of being
+// copied into the part pool.
+type sectionSource struct {
+	body   readerAtSeeker
+	offset int64
+	end    int64
+}
+
+// newSectionSource returns nil if body must be consumed through Read. size is
+// the number of bytes left in body, the upload stops there even if body grows.
+//
+// The type switch is deliberately limited to concrete types. A caller type that
+// embeds one of them and overrides Read still satisfies io.ReaderAt, and using
+// ReadAt on it would skip the override.
+func newSectionSource(body io.Reader, size, threshold int64) (*sectionSource, error) {
+	var src sectionSource
+	switch r := body.(type) {
+	case *os.File:
+		info, err := r.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, nil
+		}
+
+		src.body = r
+	case *bytes.Reader:
+		src.body = r
+	case *strings.Reader:
+		src.body = r
+	default:
+		return nil, nil
+	}
+
+	if size <= 0 || size < threshold {
+		return nil, nil
+	}
+
+	offset, err := src.body.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return nil, err
+	}
+
+	src.offset = offset
+	src.end = offset + size
+	return &src, nil
+}
+
+// syncOffset leaves the Body positioned after the last part handed out, as
+// consuming it through Read would. It must run before progress listeners see
+// the outcome, since they may seek the Body themselves.
+func (s *sectionSource) syncOffset() {
+	if s == nil {
+		return
+	}
+
+	// The upload result is already decided, so a failed seek has no effect on it.
+	_, _ = s.body.Seek(s.offset, io.SeekStart)
+}
+
 func (u *uploader) freshContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	if u.options.FailTimeout <= 0 {
+		if u.callerContext != nil {
+			return u.callerContext, func() {}
+		}
+
 		return ctx, func() {}
 	}
 	return context.WithTimeout(context.Background(), u.options.FailTimeout)
@@ -1038,6 +1163,7 @@ func (u *multiUploader) upload(ctx context.Context, firstBuf io.Reader, firstBuf
 		append(clientOptions, loc.WrapClient())...)
 	if err != nil {
 		cleanup()
+		u.source.syncOffset()
 		freshCtx, cancel := u.freshContext(ctx)
 		defer cancel()
 		u.progressEmitter.Failed(freshCtx, err)
@@ -1087,6 +1213,7 @@ func (u *multiUploader) upload(ctx context.Context, firstBuf io.Reader, firstBuf
 	// close the channel, wait for workers and complete upload
 	close(ch)
 	u.wg.Wait()
+	u.source.syncOffset()
 	completeOut := u.complete(ctx, clientOptions...)
 
 	if err := u.geterr(); err != nil {
@@ -1204,6 +1331,7 @@ func (u *multiUploader) fail(ctx context.Context, clientOptions ...func(*s3.Opti
 	if err != nil {
 		// Upload workers have finished; retain both failure causes.
 		u.err = errors.Join(err, u.err)
+		u.abortErr = &multipartUploadError{err: err, uploadID: aws.ToString(u.uploadID)}
 	}
 }
 

@@ -147,6 +147,10 @@ type directoryDownloader struct {
 
 	err error
 
+	// cancel cancels the ongoing downloads, terminated reports that it was called.
+	cancel     context.CancelFunc
+	terminated atomic.Bool
+
 	mu           sync.Mutex
 	wg           sync.WaitGroup
 	progressOnce sync.Once
@@ -158,9 +162,13 @@ func (d *directoryDownloader) downloadDirectory(ctx context.Context) (*DownloadD
 	d.init()
 	ch := make(chan objectEntry)
 
+	downloadCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	d.cancel = cancel
+
 	for i := 0; i < d.options.Concurrency; i++ {
 		d.wg.Add(1)
-		go d.downloadObject(ctx, ch)
+		go d.downloadObject(ctx, downloadCtx, ch)
 	}
 
 	isTruncated := true
@@ -252,7 +260,7 @@ func (d *directoryDownloader) getLocalPath(key string) (string, error) {
 	return path, nil
 }
 
-func (d *directoryDownloader) downloadObject(ctx context.Context, ch chan objectEntry) {
+func (d *directoryDownloader) downloadObject(ctx, downloadCtx context.Context, ch chan objectEntry) {
 	defer d.wg.Done()
 	for {
 		data, ok := <-ch
@@ -271,11 +279,11 @@ func (d *directoryDownloader) downloadObject(ctx context.Context, ch chan object
 			continue
 		}
 
-		d.downloadSingleObject(ctx, data)
+		d.downloadSingleObject(ctx, downloadCtx, data)
 	}
 }
 
-func (d *directoryDownloader) downloadSingleObject(ctx context.Context, data objectEntry) {
+func (d *directoryDownloader) downloadSingleObject(ctx, downloadCtx context.Context, data objectEntry) {
 	input := &GetObjectInput{
 		Bucket: d.in.Bucket,
 		Key:    aws.String(data.key),
@@ -315,15 +323,23 @@ func (d *directoryDownloader) downloadSingleObject(ctx context.Context, data obj
 
 	// Options are not forwarded here: d.options.Concurrency is the object worker
 	// count, and reusing it for parts would put workers^2 requests in flight.
-	out, err := d.c.DownloadObject(ctx, mapDownloadObjectInput(input, file))
+	object := downloader{in: mapDownloadObjectInput(input, file), options: d.c.options.Copy(), callerContext: ctx}
+	out, err := object.download(downloadCtx)
 	closeErr := file.Close()
 	if closeErr != nil {
 		d.setErr(fmt.Errorf("error when closing file %s: %v", data.path, closeErr))
 	}
 	if err != nil {
+		// canceled by us, this isn't a failure of its own to report
+		if d.terminated.Load() && errors.Is(err, context.Canceled) {
+			return
+		}
+
 		err = d.failurePolicy.OnDownloadFailed(d.in, input, err)
 		if err != nil {
 			d.setErr(fmt.Errorf("error when downloading object %s to local file %s: %v", data.key, data.path, err))
+			d.terminated.Store(true)
+			d.cancel()
 			return
 		}
 		d.objectsFailed.Add(1)

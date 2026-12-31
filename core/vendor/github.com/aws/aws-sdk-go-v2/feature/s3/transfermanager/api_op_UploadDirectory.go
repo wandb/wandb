@@ -2,6 +2,7 @@ package transfermanager
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -132,6 +133,12 @@ type directoryUploader struct {
 	filesFailed   atomic.Int64
 
 	err error
+	// abortErr is kept apart from err so that setErr can't overwrite it
+	abortErr error
+
+	// cancel cancels the ongoing uploads, terminated reports that it was called.
+	cancel     context.CancelFunc
+	terminated atomic.Bool
 
 	mu           sync.Mutex
 	wg           sync.WaitGroup
@@ -144,9 +151,13 @@ func (u *directoryUploader) uploadDirectory(ctx context.Context) (*UploadDirecto
 	u.init()
 	ch := make(chan fileEntry)
 
+	uploadCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	u.cancel = cancel
+
 	for i := 0; i < u.options.Concurrency; i++ {
 		u.wg.Add(1)
-		go u.uploadFile(ctx, ch)
+		go u.uploadFile(ctx, uploadCtx, ch)
 	}
 
 	if aws.ToBool(u.in.Recursive) {
@@ -193,6 +204,9 @@ func (u *directoryUploader) uploadDirectory(ctx context.Context) (*UploadDirecto
 	close(ch)
 	u.wg.Wait()
 
+	if u.abortErr != nil {
+		u.err = errors.Join(u.err, u.abortErr)
+	}
 	if u.err != nil {
 		freshCtx, cancel := u.freshContext(ctx)
 		defer cancel()
@@ -361,7 +375,7 @@ func (u *directoryUploader) traverseSymlink(path string) (string, error) {
 	}
 }
 
-func (u *directoryUploader) uploadFile(ctx context.Context, ch chan fileEntry) {
+func (u *directoryUploader) uploadFile(ctx, uploadCtx context.Context, ch chan fileEntry) {
 	defer u.wg.Done()
 
 	for {
@@ -381,11 +395,11 @@ func (u *directoryUploader) uploadFile(ctx context.Context, ch chan fileEntry) {
 			continue
 		}
 
-		u.uploadSingleFile(ctx, data)
+		u.uploadSingleFile(ctx, uploadCtx, data)
 	}
 }
 
-func (u *directoryUploader) uploadSingleFile(ctx context.Context, data fileEntry) {
+func (u *directoryUploader) uploadSingleFile(ctx, uploadCtx context.Context, data fileEntry) {
 	f, err := os.Open(data.path)
 	if err != nil {
 		u.setErr(fmt.Errorf("error when opening file %s: %v", data.path, err))
@@ -404,11 +418,23 @@ func (u *directoryUploader) uploadSingleFile(ctx context.Context, data fileEntry
 	if u.in.Callback != nil {
 		u.in.Callback.UpdateRequest(input)
 	}
-	out, err := u.c.UploadObject(ctx, input)
+	object := uploader{in: input, options: u.c.options.Copy(), callerContext: ctx}
+	out, err := object.upload(uploadCtx)
 	if err != nil {
+		// canceled by us, this isn't a failure of its own to report
+		if u.terminated.Load() && errors.Is(err, context.Canceled) {
+			// the caller needs the upload ID to clean up the parts
+			if object.abortErr != nil {
+				u.addAbortErr(fmt.Errorf("error when aborting upload of file %s: %w", data.path, object.abortErr))
+			}
+			return
+		}
+
 		err = u.failurePolicy.OnUploadFailed(u.in, input, err)
 		if err != nil {
 			u.setErr(fmt.Errorf("error when uploading file %s: %v", data.path, err))
+			u.terminated.Store(true)
+			u.cancel()
 			return
 		}
 		// this failed object is ignored, just increase the failure count
@@ -437,6 +463,13 @@ func (u *directoryUploader) setErr(err error) {
 	if u.err == nil || (isCancellationError(u.err) && !isCancellationError(err)) {
 		u.err = err
 	}
+}
+
+func (u *directoryUploader) addAbortErr(err error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	u.abortErr = errors.Join(u.abortErr, err)
 }
 
 func (u *directoryUploader) getErr() error {

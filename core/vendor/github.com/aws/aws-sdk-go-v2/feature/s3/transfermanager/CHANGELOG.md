@@ -1,3 +1,12 @@
+# v0.6.13 (2026-12-30)
+
+* **Bug Fix**: Cancel ongoing transfers in `UploadDirectory` and `DownloadDirectory` when the failure policy returns an error.
+* **Bug Fix**: Multipart uploads of an `*os.File` now upload the size the file had when `UploadObject` was called. Data appended during the upload is not included, rather than causing the upload to fail at the server.
+* **Bug Fix**: Multipart uploads of an `*os.File`, `*bytes.Reader`, or `*strings.Reader` no longer advance the `Body` position while parts are being uploaded. The position is updated once the upload finishes. Use progress listeners to track an upload.
+* **Bug Fix**: Multipart uploads of an `*os.File`, `*bytes.Reader`, or `*strings.Reader` now read each part while it is being sent. Truncating a file during the upload now fails it with `io.ErrUnexpectedEOF` rather than failing at the server.
+* **Bug Fix**: Reduce `UploadObject` memory use for multipart uploads of an `*os.File`, `*bytes.Reader`, or `*strings.Reader` body by reading parts directly from it instead of copying them into buffers.
+* **Dependency Update**: Updated to the latest SDK module versions
+
 # v0.6.12 (2026-12-29)
 
 * **Dependency Update**: Update to smithy-go v1.33.1.

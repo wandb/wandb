@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials/internal/attempttimeout"
 	"github.com/aws/aws-sdk-go-v2/internal/credentials/nonrecoverable"
 	"github.com/aws/aws-sdk-go-v2/internal/sdk"
 	"github.com/aws/aws-sdk-go-v2/service/sso"
@@ -154,6 +155,8 @@ func (p *Provider) Retrieve(ctx context.Context) (aws.Credentials, error) {
 		AccessToken: accessToken,
 		AccountId:   &p.options.AccountID,
 		RoleName:    &p.options.RoleName,
+	}, func(options *sso.Options) {
+		options.APIOptions = append(options.APIOptions, attempttimeout.AddMiddleware)
 	})
 	if err != nil {
 		var unauthorized *ssotypes.UnauthorizedException
