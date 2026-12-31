@@ -576,13 +576,6 @@ impl Collector for Scraper {
         Ok(sample)
     }
 
-    async fn collect_metadata(
-        &self,
-        _samples: &HashMap<String, &metrics::MetricValue>,
-    ) -> EnvironmentRecord {
-        EnvironmentRecord::default()
-    }
-
     /// Lists the GPUs a DCGM exporter reports a model name and UUID for.
     async fn probe(&self, request: &GetMetadataRequest, metadata: &mut EnvironmentRecord) {
         if request.dcgm_exporter.is_empty() {

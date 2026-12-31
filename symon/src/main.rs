@@ -45,7 +45,6 @@ mod trainium;
 use clap::Parser;
 use env_logger::Builder;
 use log::{LevelFilter, debug};
-use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -189,15 +188,7 @@ impl SystemMonitorService for SystemMonitorServiceImpl {
 
         let metadata = self
             .metadata
-            .get_or_init(|| async {
-                let sample = self.collectors.collect_metrics(Vec::new()).await;
-                let samples: HashMap<String, &metrics::MetricValue> = sample
-                    .metrics
-                    .iter()
-                    .map(|(name, value)| (name.to_string(), value))
-                    .collect();
-                self.collectors.collect_metadata(&samples).await
-            })
+            .get_or_init(|| self.collectors.collect_metadata())
             .await;
         let mut metadata = metadata.clone();
         self.collectors

@@ -1,4 +1,3 @@
-use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
@@ -9,13 +8,6 @@ use crate::wandb_internal::{
     ProcessMetrics, ProcessStats, SdkMetrics, SubscribeRequest, SystemMetricsSample,
     accelerator_metrics::Vendor,
 };
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(untagged)] // This makes the enum serialize to just the inner value without the variant name
-pub enum MetricValue {
-    Int(i64),
-    String(String),
-}
 
 /// One of the filters selecting the OpenMetrics samples a subscriber
 /// receives.
@@ -303,9 +295,6 @@ pub struct Sample {
     /// Point-in-time readings in the typed record.
     pub record: SystemMetricsSample,
 
-    /// Static facts used for metadata, keyed by names starting with `_`.
-    pub metrics: Vec<(String, MetricValue)>,
-
     /// Readings that describe the time since the previous sample, such as
     /// GPM utilization. A subscriber receives their mean over its interval.
     pub averages: Vec<(Field, f64)>,
@@ -328,7 +317,6 @@ impl Sample {
     /// Adds another collector's readings to this sample.
     pub fn merge(&mut self, other: Sample) {
         merge(&mut self.record, &other.record);
-        self.metrics.extend(other.metrics);
         self.averages.extend(other.averages);
         self.counters.extend(other.counters);
         self.gpu_pids.extend(other.gpu_pids);

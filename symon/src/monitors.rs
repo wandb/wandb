@@ -1,9 +1,8 @@
 //! Collectors for each metric source.
 
-use crate::metrics::{self, Sample, Scope};
+use crate::metrics::{Sample, Scope};
 use crate::wandb_internal::{EnvironmentRecord, GetMetadataRequest};
 use log::{debug, warn};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// A source of metrics for one kind of hardware or one kind of endpoint.
@@ -19,10 +18,9 @@ pub trait Collector: Send + Sync {
     -> Result<Sample, Box<dyn std::error::Error>>;
 
     /// The static facts about the machine, gathered once per service.
-    async fn collect_metadata(
-        &self,
-        samples: &HashMap<String, &metrics::MetricValue>,
-    ) -> EnvironmentRecord;
+    async fn collect_metadata(&self) -> EnvironmentRecord {
+        EnvironmentRecord::default()
+    }
 
     /// Adds the facts that depend on the request, such as the usage of the
     /// requested disks, to `metadata`. Called on every GetMetadata request.
@@ -122,20 +120,17 @@ impl Collectors {
         }
     }
 
-    pub async fn collect_metadata(
-        &self,
-        samples: &HashMap<String, &metrics::MetricValue>,
-    ) -> EnvironmentRecord {
+    pub async fn collect_metadata(&self) -> EnvironmentRecord {
         let mut metadata = EnvironmentRecord::default();
 
         for collector in &self.collectors {
-            let collector_metadata = collector.collect_metadata(samples).await;
+            let collector_metadata = collector.collect_metadata().await;
             if collector_metadata.gpu_count > 0 {
                 metadata.gpu_count = collector_metadata.gpu_count;
-                metadata.gpu_type = collector_metadata.gpu_type.clone();
+                metadata.gpu_type = collector_metadata.gpu_type;
             }
             if !collector_metadata.cuda_version.is_empty() {
-                metadata.cuda_version = collector_metadata.cuda_version.clone();
+                metadata.cuda_version = collector_metadata.cuda_version;
             }
             metadata.gpu_nvidia.extend(collector_metadata.gpu_nvidia);
             metadata.gpu_amd.extend(collector_metadata.gpu_amd);
@@ -196,19 +191,17 @@ impl Collector for AppleGpuMonitor {
         _scopes: &[Scope],
     ) -> Result<Sample, Box<dyn std::error::Error>> {
         let stats = self.sampler.get_metrics().await?;
-        let soc_info = self.sampler.get_soc_info().await?;
         Ok(Sample {
             record: self.sampler.record(&stats),
-            metrics: self.sampler.metadata_metrics(stats, soc_info),
             ..Default::default()
         })
     }
 
-    async fn collect_metadata(
-        &self,
-        samples: &HashMap<String, &metrics::MetricValue>,
-    ) -> EnvironmentRecord {
-        self.sampler.get_metadata(samples)
+    async fn collect_metadata(&self) -> EnvironmentRecord {
+        EnvironmentRecord {
+            apple: Some(self.sampler.get_metadata().await.unwrap_or_default()),
+            ..Default::default()
+        }
     }
 }
 
@@ -260,21 +253,8 @@ impl Collector for NvidiaGpuMonitor {
         Ok(self.gpu.lock().await.get_metrics()?)
     }
 
-    async fn collect_metadata(
-        &self,
-        samples: &HashMap<String, &metrics::MetricValue>,
-    ) -> EnvironmentRecord {
-        let mut metadata = EnvironmentRecord::default();
-        let nvidia_metadata = self.gpu.lock().await.get_metadata(samples);
-
-        if nvidia_metadata.gpu_count > 0 {
-            metadata.gpu_count = nvidia_metadata.gpu_count;
-            metadata.gpu_type = nvidia_metadata.gpu_type;
-            metadata.cuda_version = nvidia_metadata.cuda_version;
-            metadata.gpu_nvidia = nvidia_metadata.gpu_nvidia;
-        }
-
-        metadata
+    async fn collect_metadata(&self) -> EnvironmentRecord {
+        self.gpu.lock().await.get_metadata()
     }
 }
 
@@ -316,19 +296,12 @@ impl Collector for DcgmGpuMonitor {
             .get_metrics()
             .await?
             .into_iter()
-            .map(|(id, rate, value)| (metrics::Field::Nvidia("dcgm", id, rate), value))
+            .map(|(id, rate, value)| (crate::metrics::Field::Nvidia("dcgm", id, rate), value))
             .collect();
         Ok(Sample {
             averages,
             ..Default::default()
         })
-    }
-
-    async fn collect_metadata(
-        &self,
-        _samples: &HashMap<String, &metrics::MetricValue>,
-    ) -> EnvironmentRecord {
-        EnvironmentRecord::default()
     }
 
     fn shutdown(&self) {
@@ -378,10 +351,7 @@ impl Collector for AmdGpuMonitor {
         })
     }
 
-    async fn collect_metadata(
-        &self,
-        _samples: &HashMap<String, &metrics::MetricValue>,
-    ) -> EnvironmentRecord {
+    async fn collect_metadata(&self) -> EnvironmentRecord {
         self.gpu.lock().await.get_metadata()
     }
 }

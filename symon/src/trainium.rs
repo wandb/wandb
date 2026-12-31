@@ -5,7 +5,7 @@
 //! `neuron_runtime_data` entry of its process as typed NeuronCores and host
 //! memory.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -16,7 +16,7 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 
-use crate::metrics::{MetricValue, Readings, Sample, Scope};
+use crate::metrics::{Readings, Sample, Scope};
 use crate::monitors::Collector;
 use crate::wandb_internal::{
     AcceleratorMetrics, AcceleratorType, Binding, EnvironmentRecord, SystemMetricsSample,
@@ -171,10 +171,7 @@ impl Collector for Trainium {
         Ok(sample)
     }
 
-    async fn collect_metadata(
-        &self,
-        _samples: &HashMap<String, &MetricValue>,
-    ) -> EnvironmentRecord {
+    async fn collect_metadata(&self) -> EnvironmentRecord {
         let mut metadata = EnvironmentRecord::default();
         // neuron-monitor may take a few seconds to print its first report.
         for _ in 0..50 {

@@ -1,4 +1,4 @@
-use crate::metrics::{Field, MetricValue, NvidiaRate, Sample};
+use crate::metrics::{Field, NvidiaRate, Sample};
 use crate::wandb_internal::{
     AcceleratorMetrics, AcceleratorType, EnvironmentRecord, GpuNvidiaInfo, NvidiaMetrics,
     accelerator_metrics::Vendor,
@@ -9,7 +9,6 @@ use nvml_wrapper::enums::gpm::GpmMetricId;
 use nvml_wrapper::error::NvmlError;
 use nvml_wrapper::gpm;
 use nvml_wrapper::{Device, Nvml};
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// Minimum age of the previous GPM sample before a new one is paired with it.
@@ -55,22 +54,6 @@ const NVML_DEVICE_MIG_ENABLE: u32 = 1;
 
 /// The source of the accelerators this collector reports.
 const NVML: &str = "nvml";
-
-/// Static information about a GPU.
-#[derive(Default)]
-struct GpuStaticInfo {
-    name: String,
-    brand: String,
-    cuda_cores: u32,
-    architecture: String,
-
-    /// Globally unique immutable UUID associated with this Device as a 5 part hex string.
-    uuid: String,
-    /// PCI bus ID as NVML formats it, e.g. "00000000:1B:00.0".
-    pci_bus_id: String,
-    /// NUMA node the GPU is attached to, when the platform reports one.
-    numa_node: Option<u32>,
-}
 
 /// Tracks the availability of GPU metrics for the current system.
 #[derive(Clone)]
@@ -174,7 +157,7 @@ pub struct NvidiaGpu {
     nvml: &'static Nvml,
     cuda_version: String,
     device_count: u32,
-    gpu_static_info: Vec<GpuStaticInfo>,
+    gpu_static_info: Vec<GpuNvidiaInfo>,
     gpu_metric_availability: Vec<GpuMetricAvailability>,
     /// The GPM sample from the previous poll and when it was taken, per device.
     gpm_samples: Vec<Option<(gpm::GpmSample<'static>, Instant)>>,
@@ -197,16 +180,13 @@ impl NvidiaGpu {
         for di in 0..device_count {
             let device = nvml.device_by_index(di)?;
 
-            let mut static_info = GpuStaticInfo::default();
+            let mut static_info = GpuNvidiaInfo::default();
 
             if let Ok(name) = device.name() {
                 static_info.name = name;
             }
             if let Ok(uuid) = device.uuid() {
                 static_info.uuid = uuid;
-            }
-            if let Ok(brand) = device.brand() {
-                static_info.brand = format!("{:?}", brand);
             }
             if let Ok(cuda_cores) = device.num_cores() {
                 static_info.cuda_cores = cuda_cores;
@@ -260,7 +240,7 @@ impl NvidiaGpu {
     fn mig_instances(
         device: &Device,
         index: u32,
-        info: &GpuStaticInfo,
+        info: &GpuNvidiaInfo,
     ) -> Vec<(AcceleratorMetrics, Vec<u32>)> {
         let slots = device.mig_device_count().unwrap_or(0);
         (0..slots)
@@ -315,8 +295,8 @@ impl NvidiaGpu {
     }
 
     /// Samples every GPU through NVML: a typed accelerator per device, the
-    /// GPM metrics and the PCIe throughput as averages, the processes on each
-    /// device, and the static facts behind the run metadata under `_` keys.
+    /// GPM metrics and the PCIe throughput as averages, and the processes
+    /// on each device.
     ///
     /// Readings guarded by availability flags are skipped after their first failure.
     ///
@@ -325,17 +305,6 @@ impl NvidiaGpu {
     /// This function should return an error only if an internal NVML call fails.
     pub fn get_metrics(&mut self) -> Result<Sample, NvmlError> {
         let mut sample = Sample::default();
-        let metrics = &mut sample.metrics;
-
-        metrics.push((
-            "_cuda_version".to_string(),
-            MetricValue::String(self.cuda_version.clone()),
-        ));
-        metrics.push((
-            "_gpu.count".to_string(),
-            MetricValue::Int(self.device_count as i64),
-        ));
-
         let gpm_metric_ids: Vec<GpmMetricId> = GPM_METRICS.iter().map(|(id, _, _)| *id).collect();
 
         for di in 0..self.device_count {
@@ -346,38 +315,6 @@ impl NvidiaGpu {
                 }
             };
             let info = &self.gpu_static_info[di as usize];
-
-            // Populate static information about the GPU
-            metrics.push((
-                format!("_gpu.{}.name", di),
-                MetricValue::String(info.name.clone()),
-            ));
-            metrics.push((
-                format!("_gpu.{}.uuid", di),
-                MetricValue::String(info.uuid.clone()),
-            ));
-            metrics.push((
-                format!("_gpu.{}.brand", di),
-                MetricValue::String(info.brand.clone()),
-            ));
-            metrics.push((
-                format!("_gpu.{}.cudaCores", di),
-                MetricValue::Int(info.cuda_cores as i64),
-            ));
-            metrics.push((
-                format!("_gpu.{}.architecture", di),
-                MetricValue::String(info.architecture.clone()),
-            ));
-            metrics.push((
-                format!("_gpu.{}.pciBusId", di),
-                MetricValue::String(info.pci_bus_id.clone()),
-            ));
-            if let Some(numa_node) = info.numa_node {
-                metrics.push((
-                    format!("_gpu.{}.numaNode", di),
-                    MetricValue::Int(numa_node as i64),
-                ));
-            }
 
             let (pids, process_count) = Self::device_pids(&device);
             sample.gpu_pids.insert((di, info.uuid.clone()), pids);
@@ -416,10 +353,6 @@ impl NvidiaGpu {
             }
 
             if let Some(memory) = read(&mut availability.memory_info, || device.memory_info()) {
-                metrics.push((
-                    format!("_gpu.{}.memoryTotal", di),
-                    MetricValue::Int(memory.total as i64),
-                ));
                 gpu.memory_used_ratio = Some(memory.used as f64 / memory.total as f64);
                 gpu.memory_used_bytes = Some(memory.used);
             }
@@ -564,76 +497,27 @@ impl NvidiaGpu {
         Ok(sample)
     }
 
-    /// Extract metadata about the GPUs in the system from the provided samples.
-    pub fn get_metadata(&self, samples: &HashMap<String, &MetricValue>) -> EnvironmentRecord {
-        let mut metadata = EnvironmentRecord {
+    /// The static GPU information and the memory NVML reports for each device.
+    pub fn get_metadata(&self) -> EnvironmentRecord {
+        let Some(first) = self.gpu_static_info.first() else {
+            return EnvironmentRecord::default();
+        };
+        let mut gpu_nvidia = self.gpu_static_info.clone();
+        for (index, info) in gpu_nvidia.iter_mut().enumerate() {
+            if let Ok(memory) = self
+                .nvml
+                .device_by_index(index as u32)
+                .and_then(|device| device.memory_info())
+            {
+                info.memory_total = memory.total;
+            }
+        }
+        EnvironmentRecord {
+            gpu_count: self.device_count,
+            gpu_type: first.name.clone(),
+            cuda_version: self.cuda_version.clone(),
+            gpu_nvidia,
             ..Default::default()
-        };
-
-        let n_gpu = match samples.get("_gpu.count") {
-            Some(MetricValue::Int(n_gpu)) => *n_gpu as u32,
-            _ => return metadata,
-        };
-
-        metadata.gpu_nvidia = [].to_vec();
-        metadata.gpu_count = n_gpu;
-        // TODO: do not assume all GPUs are the same
-        if let Some(value) = samples.get("_gpu.0.name") {
-            if let MetricValue::String(gpu_name) = value {
-                metadata.gpu_type = gpu_name.clone();
-            }
         }
-        if let Some(value) = samples.get("_cuda_version") {
-            if let MetricValue::String(cuda_version) = value {
-                metadata.cuda_version = cuda_version.clone();
-            }
-        }
-
-        for i in 0..n_gpu {
-            let mut gpu_nvidia = GpuNvidiaInfo {
-                ..Default::default()
-            };
-            if let Some(value) = samples.get(&format!("_gpu.{}.name", i)) {
-                if let MetricValue::String(gpu_name) = value {
-                    gpu_nvidia.name = gpu_name.clone();
-                }
-            }
-            if let Some(value) = samples.get(&format!("_gpu.{}.memoryTotal", i)) {
-                if let MetricValue::Int(memory_total) = value {
-                    gpu_nvidia.memory_total = *memory_total as u64;
-                }
-            }
-            // cuda cores
-            if let Some(value) = samples.get(&format!("_gpu.{}.cudaCores", i)) {
-                if let MetricValue::Int(cuda_cores) = value {
-                    gpu_nvidia.cuda_cores = *cuda_cores as u32;
-                }
-            }
-            // architecture
-            if let Some(value) = samples.get(&format!("_gpu.{}.architecture", i)) {
-                if let MetricValue::String(architecture) = value {
-                    gpu_nvidia.architecture = architecture.clone();
-                }
-            }
-            // uuid
-            if let Some(value) = samples.get(&format!("_gpu.{}.uuid", i)) {
-                if let MetricValue::String(uuid) = value {
-                    gpu_nvidia.uuid = uuid.clone();
-                }
-            }
-            if let Some(value) = samples.get(&format!("_gpu.{}.pciBusId", i)) {
-                if let MetricValue::String(pci_bus_id) = value {
-                    gpu_nvidia.pci_bus_id = pci_bus_id.clone();
-                }
-            }
-            if let Some(value) = samples.get(&format!("_gpu.{}.numaNode", i)) {
-                if let MetricValue::Int(numa_node) = value {
-                    gpu_nvidia.numa_node = Some(*numa_node as u32);
-                }
-            }
-            metadata.gpu_nvidia.push(gpu_nvidia);
-        }
-
-        metadata
     }
 }
