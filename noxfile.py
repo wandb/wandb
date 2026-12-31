@@ -512,6 +512,7 @@ def proto_rust(session: nox.Session) -> None:
     """Generate Rust bindings for protobufs."""
     session.run("./core/api/proto/install-protoc.sh", "34.1", external=True)
     session.run("./symon/tools/generate-proto.sh", external=True)
+    session.run("./experimental/rust-sdk/tools/generate-proto.sh", external=True)
 
 
 @nox.session(python=False, name="proto-go", tags=["proto"])
@@ -578,6 +579,19 @@ def proto_check_python(session: nox.Session, pb: int) -> None:
             external=True,
         ),
         directories=(f"wandb/proto/v{pb}",),
+    )
+
+
+@nox.session(python=False, name="proto-check-rust", tags=["proto-check"])
+def proto_check_rust(session: nox.Session) -> None:
+    """Ensure the Rust SDK bindings match the service protocol."""
+    session.run("./core/api/proto/install-protoc.sh", "34.1", external=True)
+    _ensure_no_diff(
+        session,
+        after=lambda: session.run(
+            "./experimental/rust-sdk/tools/generate-proto.sh", external=True
+        ),
+        directories=("experimental/rust-sdk/src",),
     )
 
 

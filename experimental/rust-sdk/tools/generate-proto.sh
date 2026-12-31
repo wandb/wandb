@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.local/bin:$PATH"
+cargo run --locked --example build_proto

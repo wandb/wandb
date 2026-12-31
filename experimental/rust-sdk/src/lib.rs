@@ -1,21 +1,42 @@
-pub mod connection;
-pub mod launcher;
-pub mod printer;
-pub mod run;
-pub mod session;
-pub mod settings;
-pub mod wandb_internal;
+// Keep the crate documentation and crates.io quickstart in sync.
+#![doc = include_str!("../README.md")]
 
-pub fn init(
-    project: Option<String>,
-    settings: Option<settings::Settings>,
-) -> Result<run::Run, std::io::Error> {
-    let mut settings = settings.unwrap_or_default();
+mod connection;
+mod error;
+mod launcher;
+mod run;
+mod session;
+mod settings;
 
-    if let Some(project) = project {
-        settings.set_project(project);
-    }
+#[allow(dead_code, clippy::all, clippy::pedantic, rustdoc::all)]
+#[rustfmt::skip]
+mod wandb_internal;
 
-    let sess = session::Session::new(settings)?;
-    sess.init_run(None)
+pub use error::{Error, Result};
+pub use run::Run;
+pub use serde_json::{Value, json};
+pub use session::Session;
+pub use settings::{Mode, Settings};
+
+/// Starts a new run in its own session.
+///
+/// The wandb-core service shuts down when the returned run is finished or
+/// dropped. To host several runs in one service process, use [`Session`].
+///
+/// # Errors
+/// Returns an error for invalid settings, service startup failures or
+/// a failed run initialization.
+pub fn init(settings: Settings) -> Result<Run> {
+    Session::new()?.init_run(settings)
+}
+
+/// Generates a random ID of `length` lowercase alphanumeric characters.
+pub(crate) fn generate_id(length: usize) -> String {
+    use rand::Rng;
+
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut rng = rand::rng();
+    (0..length)
+        .map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char)
+        .collect()
 }

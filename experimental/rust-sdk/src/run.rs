@@ -1,416 +1,515 @@
-use crate::connection::Interface;
-use crate::session;
-use crate::wandb_internal;
-use chrono;
-use rand::seq::SliceRandom;
-use rand::thread_rng;
-use serde::{Serialize, Serializer};
-use std::collections::HashMap;
+//! A single W&B run.
+
+use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
-use tracing;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::printer;
-use crate::settings::Settings;
+use crate::connection::Connection;
+use crate::error::{Error, Result};
+use crate::session::SessionInner;
+use crate::settings::{RunSettings, Settings};
+use crate::wandb_internal as pb;
 
-pub fn generate_id(length: usize) -> String {
-    // Using ASCII lowercase and digits to create a base-36 alphabet
-    let alphabet: Vec<char> = "abcdefghijklmnopqrstuvwxyz0123456789".chars().collect();
-    let mut rng = thread_rng();
+pub(crate) const INIT_TIMEOUT: Duration = Duration::from_secs(90);
+// Give core time to report its own timeout before cancelling the request.
+const RESPONSE_GRACE: Duration = Duration::from_secs(10);
+// Allow a dropped run to persist its exit without waiting for long uploads.
+const DROP_TIMEOUT: Duration = Duration::from_secs(2);
+const SUMMARY_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const FINISH_TIMEOUT: Duration = Duration::from_secs(600);
 
-    (0..length)
-        .map(|_| *alphabet.as_slice().choose(&mut rng).unwrap_or(&'a'))
-        .collect()
-}
-
-#[derive(Clone)]
-pub enum Value {
-    Float(f64),
-    Int(i32),
-    Str(String),
-}
-
-impl Serialize for Value {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        match self {
-            Value::Float(f) => serializer.serialize_f64(*f),
-            Value::Int(i) => serializer.serialize_i32(*i),
-            Value::Str(s) => serializer.serialize_str(s),
-        }
-    }
-}
-
-#[derive(Debug)]
+/// An active W&B run.
+///
+/// Created with [`crate::init`] or [`crate::Session::init_run`]. Call
+/// [`Run::finish`] to flush and upload all data at the end of the run.
+///
+/// Dropping an unfinished run attempts to close it with a nonzero exit code.
+/// An explicit `finish` waits for core to confirm completion.
+#[must_use = "call Run::finish to flush the run"]
 pub struct Run {
-    pub settings: Settings,
-    pub interface: Interface,
-    pub _session: Arc<session::SessionInner>,
+    settings: RunSettings,
+    connection: Connection,
+    // Keep core alive until our connection has closed.
+    _session: Arc<SessionInner>,
+    finished: bool,
+}
+
+impl fmt::Debug for Run {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Run")
+            .field("id", &self.id())
+            .field("name", &self.name())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Run {
-    fn id(&self) -> String {
-        self.settings.proto.run_id.clone().unwrap()
+    /// The unique ID of the run.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.settings.run_id
     }
 
-    fn project(&self) -> String {
-        self.settings.proto.project.clone().unwrap()
+    /// The display name of the run.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.settings.run_name
     }
-}
 
-impl Run {
-    pub fn init(&mut self, id: Option<String>) {
-        // generate a random string of length 8 if run_id is None:
-        let run_id = match id {
-            Some(id) => id,
-            _ => generate_id(8),
-        };
-        tracing::debug!("Initializing run {}", run_id);
-        self.settings.proto.run_id = Some(run_id.clone());
+    /// The project selected for the run.
+    #[must_use]
+    pub fn project(&self) -> &str {
+        &self.settings.project
+    }
 
-        // generate timespec in YYYYMMDD_HHMMSS format
-        let timespec = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
-        self.settings.proto.timespec = Some(timespec.clone());
+    /// The user or team that owns the run, if known.
+    #[must_use]
+    pub fn entity(&self) -> Option<&str> {
+        (!self.settings.entity.is_empty()).then_some(&self.settings.entity)
+    }
 
-        self.settings.proto.offline = if self.settings.proto.mode == Some("offline".to_string()) {
-            Some(true)
+    /// The URL of the run in the W&B UI, or `None` in offline mode.
+    #[must_use]
+    pub fn url(&self) -> Option<String> {
+        if self.settings.offline() {
+            None
         } else {
-            Some(false)
-        };
+            Some(self.settings.run_url())
+        }
+    }
 
-        // if offline, "offline-run", else "run"
-        let run_mode = if self.settings.proto.offline == Some(true) {
-            "offline-run".to_string()
-        } else {
-            "run".to_string()
-        };
-        self.settings.proto.run_mode = Some(run_mode.clone());
+    /// Directory containing the run's transaction log, files and logs.
+    #[must_use]
+    pub fn sync_dir(&self) -> PathBuf {
+        self.settings.sync_dir()
+    }
 
-        // <get_cwd>/.wandb
-        let wandb_dir = format!("{}/.wandb", std::env::current_dir().unwrap().display());
-        self.settings.proto.wandb_dir = Some(wandb_dir.clone());
+    /// Declares the run to wandb-core and waits for it to be created.
+    pub(crate) fn init(session: Arc<SessionInner>, options: Settings) -> Result<Self> {
+        let settings = RunSettings::resolve(&options)?;
+        let config = options.config.map(config_record).transpose()?;
+        let connection = Connection::connect(&session.process.transport)?;
+        let settings_proto = settings.to_proto()?;
+        settings.create_dirs()?;
 
-        let sync_dir = format!("{}/{}-{}-{}", wandb_dir, run_mode, timespec, run_id);
-        std::fs::create_dir_all(&sync_dir).unwrap();
-        self.settings.proto.sync_dir = Some(sync_dir.clone());
-
-        self.settings.proto.sync_file = Some(format!("{}/run-{}.wandb", sync_dir, run_id));
-        self.settings.proto.files_dir = Some(format!("{}/files", sync_dir));
-        self.settings.proto.log_dir = Some(format!("{}/logs", sync_dir));
-        std::fs::create_dir_all(&format!("{}/logs", sync_dir)).unwrap();
-
-        let server_inform_init_request = wandb_internal::ServerRequest {
-            server_request_type: Some(
-                wandb_internal::server_request::ServerRequestType::InformInit(
-                    wandb_internal::ServerInformInitRequest {
-                        settings: Some(self.settings.proto.clone()),
-                        info: Some(wandb_internal::RecordInfo {
-                            stream_id: self.id(),
+        // Create the stream that owns this run in wandb-core.
+        let request_id = crate::generate_id(12);
+        connection.request(
+            &pb::ServerRequest {
+                request_id,
+                server_request_type: Some(pb::server_request::ServerRequestType::InformInit(
+                    pb::ServerInformInitRequest {
+                        settings: Some(settings_proto),
+                        info: Some(pb::RecordInfo {
+                            stream_id: settings.run_id.clone(),
                             ..Default::default()
                         }),
                     },
-                ),
-            ),
+                )),
+            },
+            INIT_TIMEOUT,
+        )?;
+
+        // Only an acknowledged stream belongs to us. From here on, Drop
+        // also cleans up if the initial run upsert fails.
+        let mut run = Self {
+            settings,
+            connection,
+            _session: session,
+            finished: false,
         };
+        run.start(config)?;
+        tracing::info!(run_id = run.id(), "started W&B run");
+        Ok(run)
+    }
 
-        self.interface
-            .conn
-            .send_message(&server_inform_init_request)
-            .unwrap();
+    /// Creates the run upstream and starts its upload machinery.
+    fn start(&mut self, config: Option<pb::ConfigRecord>) -> Result<()> {
+        // Mark the start of the transaction log.
+        self.publish(pb::record::RecordType::Header(pb::HeaderRecord::default()))?;
 
-        let mut server_publish_run_request = wandb_internal::Record {
-            record_type: Some(wandb_internal::record::RecordType::Run(
-                wandb_internal::RunRecord {
-                    run_id: self.id(),
-                    project: self.project(),
-                    // display_name: "gooba-gaba".to_string(),
-                    info: Some(wandb_internal::RecordInfo {
-                        stream_id: self.id(),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
-            )),
-            info: Some(wandb_internal::RecordInfo {
-                stream_id: self.id(),
+        // Create the run upstream (or locally in offline mode) and adopt the
+        // server-assigned attributes.
+        let result = self.deliver(
+            pb::record::RecordType::Run(pb::RunRecord {
+                run_id: self.settings.run_id.clone(),
+                entity: self.settings.entity.clone(),
+                project: self.settings.project.clone(),
+                display_name: self.settings.run_name.clone(),
+                tags: self.settings.run_tags.clone(),
+                config,
+                start_time: Some(self.settings.start_time.into()),
+                info: Some(self.record_info()),
                 ..Default::default()
             }),
-            ..Default::default()
-        };
-
-        // update settings with backend's response
-        let result = self
-            .interface
-            .conn
-            .send_and_recv_message(&mut server_publish_run_request, &mut self.interface.handles);
-
+            INIT_TIMEOUT + RESPONSE_GRACE,
+        )?;
         match result.result_type {
-            Some(wandb_internal::result::ResultType::RunResult(run_result)) => {
-                // TODO: this should be properly done in the settings module, like in python
-                let run = run_result.run.unwrap();
-                let entity = run.entity;
-                let display_name = run.display_name;
-                let project = run.project;
-                self.settings.proto.entity = Some(entity.clone());
-                self.settings.proto.project = Some(project.clone());
-                self.settings.proto.run_name = Some(display_name.clone());
-
-                let url = format!(
-                    "https://wandb.ai/{}/{}/runs/{}",
-                    entity,
-                    project,
-                    &self.id()
-                );
-                self.settings.proto.run_url = Some(url.clone());
+            Some(pb::result::ResultType::RunResult(update)) => {
+                if let Some(error) = update.error {
+                    return Err(Error::Server(error.message));
+                }
+                let upserted = update
+                    .run
+                    .ok_or(Error::UnexpectedResponse("missing run in run result"))?;
+                self.settings.entity = upserted.entity;
+                self.settings.project = upserted.project;
+                self.settings.run_name = upserted.display_name;
             }
-            Some(_) => {
-                tracing::warn!("Unexpected result type");
-            }
-            _ => {
-                tracing::warn!("No result type, me is puzzled");
-            }
+            _ => return Err(Error::UnexpectedResponse("expected a run result")),
         }
 
-        if self.settings.offline() {
-            printer::print_offline_header();
-        } else {
-            printer::print_header(&self.settings.run_name(), &self.settings.run_url());
+        Ok(())
+    }
+
+    /// Tells wandb-core that no more messages will be sent for this run,
+    /// closing its stream.
+    fn inform_finish(&self) -> Result<()> {
+        self.publish_server_request(pb::server_request::ServerRequestType::InformFinish(
+            pb::ServerInformFinishRequest {
+                info: Some(self.record_info()),
+            },
+        ))
+    }
+
+    /// Logs metrics to the run's history.
+    ///
+    /// Each JSON object becomes one history row. The SDK supplies a Unix
+    /// timestamp in seconds unless the object already contains `_timestamp`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn main() -> wandb::Result<()> {
+    /// # let run = wandb::init(Default::default())?;
+    /// run.log(wandb::json!({"loss": 0.42, "accuracy": 0.9}))?;
+    /// # run.finish()
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    /// Returns an error for non-object input or if the write to core fails.
+    pub fn log(&self, data: serde_json::Value) -> Result<()> {
+        let mut data = object(data)?;
+        if !data.contains_key("_timestamp") {
+            let time = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| Error::InvalidInput("clock precedes the Unix epoch".into()))?;
+            data.insert("_timestamp".into(), time.as_secs_f64().into());
+        }
+        let item = to_items(data)
+            .map(|(key, value_json)| pb::HistoryItem {
+                key,
+                value_json,
+                ..Default::default()
+            })
+            .collect();
+        self.publish(request_record(pb::request::RequestType::PartialHistory(
+            pb::PartialHistoryRequest {
+                item,
+                ..Default::default()
+            },
+        )))
+    }
+
+    /// Updates keys in the run's config.
+    ///
+    /// # Errors
+    /// Returns an error for non-object input or if the write to core fails.
+    pub fn update_config(&self, config: serde_json::Value) -> Result<()> {
+        self.publish(pb::record::RecordType::Config(config_record(config)?))
+    }
+
+    /// Updates keys in the run's summary.
+    ///
+    /// `summary` must be a JSON object. Logging to history also updates the
+    /// summary with the latest value of each metric.
+    ///
+    /// # Errors
+    /// Returns an error for non-object input or if the write to core fails.
+    pub fn update_summary(&self, summary: serde_json::Value) -> Result<()> {
+        let update = to_items(object(summary)?)
+            .map(|(key, value_json)| pb::SummaryItem {
+                key,
+                value_json,
+                ..Default::default()
+            })
+            .collect();
+        self.publish(pb::record::RecordType::Summary(pb::SummaryRecord {
+            update,
+            ..Default::default()
+        }))
+    }
+
+    /// Returns the run's current summary as a JSON object.
+    ///
+    /// # Errors
+    /// Returns an error if core cannot provide a valid JSON summary.
+    pub fn summary(&self) -> Result<serde_json::Value> {
+        decode_summary(self.get_summary_items()?)
+    }
+
+    /// Requests a flush and marks the run successful.
+    ///
+    /// This waits for core to finish. Individual server-side upload failures
+    /// can still appear only in `logs/debug-internal.log` under [`Self::sync_dir`].
+    ///
+    /// # Errors
+    /// Returns an error if core fails to confirm completion or times out.
+    /// In that case some data may not have reached the server.
+    pub fn finish(self) -> Result<()> {
+        self.finish_with_exit_code(0)
+    }
+
+    /// Asks core to flush and finish with a caller-supplied exit code.
+    ///
+    /// Use zero for success and a nonzero code for failure. This has the
+    /// same completion guarantees as [`Self::finish`].
+    ///
+    /// # Errors
+    /// Returns an error on timeout, loss of connection or an unexpected response.
+    pub fn finish_with_exit_code(mut self, exit_code: i32) -> Result<()> {
+        self.close(exit_code, FINISH_TIMEOUT + RESPONSE_GRACE)
+    }
+
+    fn close(&mut self, exit_code: i32, timeout: Duration) -> Result<()> {
+        // Even if the response is lost, never enqueue a second exit.
+        self.finished = true;
+        let result = self.deliver(exit_record(exit_code), timeout);
+        let close = self.inform_finish();
+        check_exit(&result?)?;
+        close
+    }
+
+    fn get_summary_items(&self) -> Result<Vec<pb::SummaryItem>> {
+        let result = self.deliver(
+            request_record(pb::request::RequestType::GetSummary(
+                pb::GetSummaryRequest { info: None },
+            )),
+            SUMMARY_TIMEOUT,
+        )?;
+        match response_of(result)? {
+            pb::response::ResponseType::GetSummaryResponse(r) => Ok(r.item),
+            _ => Err(Error::UnexpectedResponse("expected a summary response")),
         }
     }
 
-    pub fn log(&self, data: HashMap<String, Value>) {
-        tracing::debug!("Logging to run {}", self.id());
-
-        let mut partial_history_request = wandb_internal::PartialHistoryRequest {
+    fn record_info(&self) -> pb::RecordInfo {
+        pb::RecordInfo {
+            stream_id: self.settings.run_id.clone(),
             ..Default::default()
-        };
-
-        for (k, v) in data {
-            let mut item = wandb_internal::HistoryItem {
-                key: k.clone(),
-                ..Default::default()
-            };
-            match v {
-                _ => {
-                    item.value_json = serde_json::to_string(&v).unwrap();
-                }
-            }
-            partial_history_request.item.push(item);
         }
-
-        let record = wandb_internal::Record {
-            record_type: Some(wandb_internal::record::RecordType::Request(
-                wandb_internal::Request {
-                    request_type: Some(wandb_internal::request::RequestType::PartialHistory(
-                        partial_history_request,
-                    )),
-                },
-            )),
-            info: Some(wandb_internal::RecordInfo {
-                stream_id: self.id(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-
-        let message = wandb_internal::ServerRequest {
-            server_request_type: Some(
-                wandb_internal::server_request::ServerRequestType::RecordPublish(record),
-            ),
-        };
-
-        self.interface.conn.send_message(&message).unwrap();
     }
 
-    pub fn finish(&mut self) {
-        tracing::debug!("Finishing run {}", self.id());
+    /// Sends a record for this run without waiting for a response.
+    fn publish(&self, record_type: pb::record::RecordType) -> Result<()> {
+        self.publish_server_request(pb::server_request::ServerRequestType::RecordPublish(
+            self.record(record_type),
+        ))
+    }
 
-        let mut record = wandb_internal::Record {
-            record_type: Some(wandb_internal::record::RecordType::Exit(
-                wandb_internal::RunExitRecord {
-                    exit_code: 0,
-                    info: Some(wandb_internal::RecordInfo {
-                        stream_id: self.id(),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
-            )),
-            info: Some(wandb_internal::RecordInfo {
-                stream_id: self.id(),
-                ..Default::default()
-            }),
+    fn publish_server_request(
+        &self,
+        request_type: pb::server_request::ServerRequestType,
+    ) -> Result<()> {
+        self.connection.notify(&pb::ServerRequest {
+            server_request_type: Some(request_type),
             ..Default::default()
-        };
-        self.interface
-            .conn
-            .send_and_recv_message(&mut record, &mut self.interface.handles);
+        })
+    }
 
-        let mut record = wandb_internal::Record {
-            record_type: Some(wandb_internal::record::RecordType::Request(
-                wandb_internal::Request {
-                    request_type: Some(wandb_internal::request::RequestType::SampledHistory(
-                        wandb_internal::SampledHistoryRequest {
-                            info: Some(wandb_internal::RequestInfo {
-                                stream_id: self.id(),
-                                ..Default::default()
-                            }),
-                        },
-                    )),
-                },
-            )),
-            info: Some(wandb_internal::RecordInfo {
-                stream_id: self.id(),
-                ..Default::default()
-            }),
+    /// Sends a record for this run and waits for its result.
+    fn deliver(
+        &self,
+        record_type: pb::record::RecordType,
+        timeout: Duration,
+    ) -> Result<pb::Result> {
+        let request_id = crate::generate_id(12);
+        let mut record = self.record(record_type);
+        record.control = Some(pb::Control {
+            mailbox_slot: request_id.clone(),
+            req_resp: true,
             ..Default::default()
-        };
+        });
 
-        let sampled_history = self
-            .interface
-            .conn
-            .send_and_recv_message(&mut record, &mut self.interface.handles);
-
-        let sampled_history = match sampled_history.result_type {
-            Some(wandb_internal::result::ResultType::Response(response)) => {
-                match response.response_type {
-                    Some(wandb_internal::response::ResponseType::SampledHistoryResponse(
-                        sampled_history_response,
-                    )) => sampled_history_response.item,
-                    _ => {
-                        tracing::debug!("Unexpected response type");
-                        return ();
-                    }
-                }
-            }
-            Some(_) => {
-                tracing::warn!("Unexpected result type");
-                return;
-            }
-            _ => {
-                tracing::warn!("No result type, me is puzzled");
-                return;
-            }
-        };
-
-        let mut history: HashMap<String, (Vec<f32>, Option<String>)> = HashMap::new();
-        for item in sampled_history {
-            let key = item.key.clone();
-            let value = item.values_float;
-            history.insert(key, (value, None));
+        let response = self.connection.request(
+            &pb::ServerRequest {
+                request_id,
+                server_request_type: Some(pb::server_request::ServerRequestType::RecordPublish(
+                    record,
+                )),
+            },
+            timeout,
+        )?;
+        match response.server_response_type {
+            Some(pb::server_response::ServerResponseType::ResultCommunicate(result)) => Ok(result),
+            _ => Err(Error::UnexpectedResponse("expected a record result")),
         }
+    }
 
-        let mut record = wandb_internal::Record {
-            record_type: Some(wandb_internal::record::RecordType::Request(
-                wandb_internal::Request {
-                    request_type: Some(wandb_internal::request::RequestType::GetSummary(
-                        wandb_internal::GetSummaryRequest {
-                            info: Some(wandb_internal::RequestInfo {
-                                stream_id: self.id(),
-                                ..Default::default()
-                            }),
-                        },
-                    )),
-                },
-            )),
-            info: Some(wandb_internal::RecordInfo {
-                stream_id: self.id(),
-                ..Default::default()
-            }),
+    fn record(&self, record_type: pb::record::RecordType) -> pb::Record {
+        pb::Record {
+            record_type: Some(record_type),
+            info: Some(self.record_info()),
             ..Default::default()
-        };
+        }
+    }
+}
 
-        let summary = self
-            .interface
-            .conn
-            .send_and_recv_message(&mut record, &mut self.interface.handles);
-
-        let summary = match summary.result_type {
-            Some(wandb_internal::result::ResultType::Response(response)) => {
-                match response.response_type {
-                    Some(wandb_internal::response::ResponseType::GetSummaryResponse(
-                        summary_response,
-                    )) => summary_response.item,
-                    _ => {
-                        tracing::warn!("Unexpected response type");
-                        return;
-                    }
-                }
-            }
-            Some(_) => {
-                tracing::warn!("Unexpected result type");
-                return;
-            }
-            _ => {
-                tracing::warn!("No result type, me is puzzled");
-                return;
-            }
-        };
-
-        for item in summary {
-            // check if value is not a string
-            if item.key != "_wandb" && history.contains_key(&item.key) {
-                let value = &history[&item.key];
-                let updated_tuple = (value.0.clone(), Some(item.value_json));
-                history.insert(item.key, updated_tuple);
+impl Drop for Run {
+    fn drop(&mut self) {
+        if !self.finished {
+            // InformFinish closes core's work queue. Sending it immediately
+            // after a fire-and-forget Exit can discard the exit itself.
+            if let Err(error) = self.close(1, DROP_TIMEOUT) {
+                tracing::warn!(%error, run_id = self.id(), "could not finish abandoned run");
             }
         }
+    }
+}
 
-        let mut shutdown_request = wandb_internal::Record {
-            record_type: Some(wandb_internal::record::RecordType::Request(
-                wandb_internal::Request {
-                    request_type: Some(wandb_internal::request::RequestType::Shutdown(
-                        wandb_internal::ShutdownRequest {
-                            info: Some(wandb_internal::RequestInfo {
-                                stream_id: self.id(),
-                                ..Default::default()
-                            }),
-                        },
-                    )),
-                },
-            )),
-            info: Some(wandb_internal::RecordInfo {
-                stream_id: self.id(),
+fn config_record(config: serde_json::Value) -> Result<pb::ConfigRecord> {
+    let update = to_items(object(config)?)
+        .map(|(key, value_json)| pb::ConfigItem {
+            key,
+            value_json,
+            ..Default::default()
+        })
+        .collect();
+    Ok(pb::ConfigRecord {
+        update,
+        ..Default::default()
+    })
+}
+
+fn exit_record(exit_code: i32) -> pb::record::RecordType {
+    pb::record::RecordType::Exit(pb::RunExitRecord {
+        exit_code,
+        ..Default::default()
+    })
+}
+
+fn check_exit(result: &pb::Result) -> Result<()> {
+    match &result.result_type {
+        Some(pb::result::ResultType::ExitResult(exit)) if exit.timed_out => {
+            Err(Error::Timeout(FINISH_TIMEOUT))
+        }
+        Some(pb::result::ResultType::ExitResult(_)) => Ok(()),
+        _ => Err(Error::UnexpectedResponse("expected an exit result")),
+    }
+}
+
+fn decode_summary(items: Vec<pb::SummaryItem>) -> Result<serde_json::Value> {
+    let mut summary = serde_json::Map::new();
+    for item in items {
+        let value = serde_json::from_str(&item.value_json)
+            .map_err(|_| Error::UnexpectedResponse("invalid JSON in summary"))?;
+        let (leaf, path) = item.nested_key.split_last().unwrap_or((&item.key, &[]));
+        let mut node = &mut summary;
+        for part in path {
+            node = node
+                .entry(part.clone())
+                .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()))
+                .as_object_mut()
+                .ok_or(Error::UnexpectedResponse(
+                    "summary key is both a value and an object",
+                ))?;
+        }
+        if node.insert(leaf.clone(), value).is_some() {
+            return Err(Error::UnexpectedResponse("duplicate summary key"));
+        }
+    }
+    Ok(serde_json::Value::Object(summary))
+}
+
+/// Wraps a request in a record, as required by the wandb protocol.
+fn request_record(request_type: pb::request::RequestType) -> pb::record::RecordType {
+    pb::record::RecordType::Request(pb::Request {
+        request_type: Some(request_type),
+    })
+}
+
+/// Unwraps the response carried by a record result.
+fn response_of(result: pb::Result) -> Result<pb::response::ResponseType> {
+    match result.result_type {
+        Some(pb::result::ResultType::Response(pb::Response {
+            response_type: Some(response_type),
+        })) => Ok(response_type),
+        _ => Err(Error::UnexpectedResponse("expected a request response")),
+    }
+}
+
+type Object = serde_json::Map<String, serde_json::Value>;
+
+fn object(data: serde_json::Value) -> Result<Object> {
+    match data {
+        serde_json::Value::Object(map) => Ok(map),
+        _ => Err(Error::InvalidInput("expected a JSON object".into())),
+    }
+}
+
+fn to_items(data: Object) -> impl Iterator<Item = (String, String)> {
+    data.into_iter()
+        .map(|(key, value)| (key, value.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn invalid_input_does_not_echo_its_contents() {
+        let error = object(json!("secret")).unwrap_err();
+        assert!(!error.to_string().contains("secret"));
+    }
+
+    #[test]
+    fn summary_decodes_both_key_formats() {
+        let items = vec![
+            pb::SummaryItem {
+                key: "epoch".into(),
+                value_json: "3".into(),
                 ..Default::default()
-            }),
+            },
+            pb::SummaryItem {
+                nested_key: vec!["eval".into(), "loss".into()],
+                value_json: "0.5".into(),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            decode_summary(items).unwrap(),
+            json!({"epoch": 3, "eval": {"loss": 0.5}})
+        );
+    }
+
+    #[test]
+    fn malformed_summary_is_not_silently_dropped() {
+        let item = pb::SummaryItem {
+            key: "x".into(),
+            value_json: "{".into(),
             ..Default::default()
         };
+        assert!(matches!(
+            decode_summary(vec![item]),
+            Err(Error::UnexpectedResponse(_))
+        ));
+    }
 
-        let result = self
-            .interface
-            .conn
-            .send_and_recv_message(&mut shutdown_request, &mut self.interface.handles);
-
-        tracing::debug!("Result: {:?}", result);
-
-        let inform_finish_request = wandb_internal::ServerRequest {
-            server_request_type: Some(
-                wandb_internal::server_request::ServerRequestType::InformFinish(
-                    wandb_internal::ServerInformFinishRequest {
-                        info: Some(wandb_internal::RecordInfo {
-                            stream_id: self.id(),
-                            ..Default::default()
-                        }),
-                    },
-                ),
-            ),
+    #[test]
+    fn finish_requires_confirmation() {
+        assert!(matches!(
+            check_exit(&pb::Result::default()),
+            Err(Error::UnexpectedResponse(_))
+        ));
+        let timeout = pb::Result {
+            result_type: Some(pb::result::ResultType::ExitResult(pb::RunExitResult {
+                timed_out: true,
+            })),
+            ..Default::default()
         };
-        tracing::debug!("Sending inform finish request {:?}", inform_finish_request);
-        self.interface
-            .conn
-            .send_message(&inform_finish_request)
-            .unwrap();
-
-        if self.settings.offline() {
-            printer::print_offline_footer(&self.settings.sync_dir(), history);
-        } else {
-            printer::print_footer(
-                &self.settings.run_name(),
-                &self.settings.run_url(),
-                &self.settings.sync_dir(),
-                history,
-            );
-        }
+        assert!(matches!(check_exit(&timeout), Err(Error::Timeout(_))));
     }
 }
