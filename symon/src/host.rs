@@ -862,15 +862,23 @@ fn clock_ticks() -> f64 {
 
 #[cfg(target_os = "linux")]
 fn proc_stat(pid: u32) -> Option<ProcStat> {
-    let ticks = clock_ticks();
-    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // The fields after the command, from the state (field 3) on.
-    let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
-    let seconds = |i: usize| Some(fields.get(i)?.parse::<u64>().ok()? as f64 / ticks);
+    let stat = fs::read(format!("/proc/{pid}/stat")).ok()?;
+    parse_proc_stat(&stat, clock_ticks())
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_proc_stat(stat: &[u8], ticks: f64) -> Option<ProcStat> {
+    // The command can contain ')' and arbitrary bytes. Only the fields
+    // after its closing parenthesis are guaranteed to be ASCII.
+    let end = stat.iter().rposition(|&b| b == b')')?;
+    let mut fields = std::str::from_utf8(&stat[end + 1..])
+        .ok()?
+        .split_ascii_whitespace();
+    // Start at state (3), then read utime (14), stime (15) and num_threads (20).
     Some(ProcStat {
-        threads: fields.get(17)?.parse().ok()?,
-        user_s: seconds(11)?,
-        system_s: seconds(12)?,
+        user_s: fields.nth(11)?.parse::<u64>().ok()? as f64 / ticks,
+        system_s: fields.next()?.parse::<u64>().ok()? as f64 / ticks,
+        threads: fields.nth(4)?.parse().ok()?,
     })
 }
 
@@ -1327,6 +1335,16 @@ fn root_device(_mount_point: &Path) -> Option<String> {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn process_times_survive_a_non_utf8_command_name() {
+        let stat = b"42 (bad)\xff) S 1 2 3 4 5 6 7 8 9 10 250 75 0 0 0 0 7 0\n";
+        let reading = parse_proc_stat(stat, 100.0).unwrap();
+        assert_eq!(
+            (reading.user_s, reading.system_s, reading.threads),
+            (2.5, 0.75, 7)
+        );
+    }
 
     #[test]
     fn cgroup_limits_come_from_the_leaf_cgroup() {
