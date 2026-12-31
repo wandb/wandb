@@ -8,14 +8,13 @@ use wandb::{Mode, Session, Settings, json};
 fn main() -> wandb::Result<()> {
     let settings = Settings {
         config: Some(json!({"batch_size": 64})),
-        run_tags: Some(vec!["r".to_string(), "ust".to_string()]),
+        run_tags: Some(vec!["rust".to_string(), "example".to_string()]),
         ..Settings::for_project("rust")
     };
-    let verify_key = settings.mode()? == Mode::Online && settings.identity_token_file().is_none();
     let session = Session::new()?;
 
-    // Verify the API key (offline mode needs no credentials).
-    if verify_key {
+    // Verify the configured credentials (offline mode needs no credentials).
+    if settings.mode()? == Mode::Online {
         let entity = session.authenticate(&settings)?;
         println!("Logged in with default entity: {entity}");
     }

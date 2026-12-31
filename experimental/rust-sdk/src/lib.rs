@@ -2,8 +2,11 @@
 #![doc = include_str!("../README.md")]
 
 mod connection;
+mod credential_file;
 mod error;
 mod launcher;
+mod login;
+mod netrc;
 mod run;
 mod session;
 mod settings;
@@ -13,6 +16,7 @@ mod settings;
 mod wandb_internal;
 
 pub use error::{Error, Result};
+pub use login::{LoginOptions, LoginPrompt, login};
 pub use run::Run;
 pub use serde_json::{Value, json};
 pub use session::Session;

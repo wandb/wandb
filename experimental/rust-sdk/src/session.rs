@@ -50,14 +50,15 @@ impl Session {
         Run::init(Arc::clone(&self.inner), settings)
     }
 
-    /// Verifies an API key and returns the server's default entity.
+    /// Verifies the configured credentials and returns the user's default entity.
     ///
-    /// This optional check does not change the session or authenticate future
-    /// runs. Identity federation authenticates during [run creation](Self::init_run).
+    /// This optional check uses the same credentials as [run creation](Self::init_run).
+    /// Core can refresh a cached browser or identity token during verification.
+    /// Future runs still resolve their own credentials.
     ///
     /// # Errors
-    /// Returns an error in offline mode, when using identity federation,
-    /// without an API key or if the server cannot verify the key.
+    /// Returns an error in offline mode, without credentials or if the server
+    /// cannot verify the credentials.
     pub fn authenticate(&self, settings: &Settings) -> Result<String> {
         use pb::server_request::ServerRequestType;
         use pb::server_response::ServerResponseType;
@@ -67,16 +68,6 @@ impl Session {
                 "cannot authenticate in offline mode".into(),
             ));
         }
-        if settings.identity_token_file().is_some() {
-            return Err(Error::InvalidInput(
-                "identity federation authenticates at init_run, skip the API key check".into(),
-            ));
-        }
-        let base_url = settings.base_url()?;
-        let api_key = settings.api_key_for(&base_url)?.ok_or_else(|| {
-            Error::InvalidInput("no API key configured, set WANDB_API_KEY".into())
-        })?;
-
         let connection = &self.inner.connection;
         let request = |kind| {
             connection.request(
@@ -89,11 +80,7 @@ impl Session {
         };
         let init = request(ServerRequestType::ApiInitRequest(
             pb::ServerApiInitRequest {
-                settings: Some(pb::Settings {
-                    base_url: Some(base_url),
-                    api_key: Some(api_key),
-                    ..Default::default()
-                }),
+                settings: Some(settings.auth_proto()?),
                 service_name: "wandb-rust".into(),
             },
         ))?;
