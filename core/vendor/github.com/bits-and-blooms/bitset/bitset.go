@@ -116,12 +116,15 @@ func From(buf []uint64) *BitSet {
 // the From function.
 // As a user of FromWithLength, you are responsible for ensuring
 // that the length is correct: your slice should have length at
-// least (length+63)/64 in 64-bit words.
+// least (length+63)/64 in 64-bit words. Words beyond that are not
+// part of the BitSet: they are ignored, and Words does not return
+// them. They may be overwritten if the BitSet grows.
 func FromWithLength(length uint, set []uint64) *BitSet {
-	if len(set) < wordsNeeded(length) {
+	n := wordsNeeded(length)
+	if len(set) < n {
 		panic("BitSet.FromWithLength: slice is too short")
 	}
-	return &BitSet{length, set}
+	return &BitSet{length, set[:n]}
 }
 
 // Bytes returns the bitset as array of 64-bit words, giving direct access to the internal representation.
@@ -1034,8 +1037,8 @@ func (b *BitSet) Intersection(compare *BitSet) (result *BitSet) {
 	panicIfNull(compare)
 	b, compare = sortByLength(b, compare)
 	result = New(b.length)
-	for i, word := range b.set {
-		result.set[i] = word & compare.set[i]
+	for i := range result.set {
+		result.set[i] = b.set[i] & compare.set[i]
 	}
 	return
 }
@@ -1091,8 +1094,8 @@ func (b *BitSet) Union(compare *BitSet) (result *BitSet) {
 	panicIfNull(compare)
 	b, compare = sortByLength(b, compare)
 	result = compare.Clone()
-	for i, word := range b.set {
-		result.set[i] = word | compare.set[i]
+	for i := 0; i < b.wordCount(); i++ {
+		result.set[i] = b.set[i] | compare.set[i]
 	}
 	return
 }
@@ -1150,8 +1153,8 @@ func (b *BitSet) SymmetricDifference(compare *BitSet) (result *BitSet) {
 	b, compare = sortByLength(b, compare)
 	// compare is bigger, so clone it
 	result = compare.Clone()
-	for i, word := range b.set {
-		result.set[i] = word ^ compare.set[i]
+	for i := 0; i < b.wordCount(); i++ {
+		result.set[i] = b.set[i] ^ compare.set[i]
 	}
 	return
 }
@@ -1216,8 +1219,8 @@ func (b *BitSet) cleanLastWord() {
 func (b *BitSet) Complement() (result *BitSet) {
 	panicIfNull(b)
 	result = New(b.length)
-	for i, word := range b.set {
-		result.set[i] = ^word
+	for i := range result.set {
+		result.set[i] = ^b.set[i]
 	}
 	result.cleanLastWord()
 	return
@@ -1518,14 +1521,18 @@ func (b *BitSet) UnmarshalBinary(data []byte) error {
 
 // MarshalJSON marshals a BitSet as a JSON structure
 func (b BitSet) MarshalJSON() ([]byte, error) {
-	buffer := bytes.NewBuffer(make([]byte, 0, b.BinaryStorageSize()))
-	_, err := b.WriteTo(buffer)
-	if err != nil {
-		return nil, err
+	// Same layout as WriteTo: length followed by just the logical words.
+	buf := make([]byte, b.BinaryStorageSize())
+	binaryOrder.PutUint64(buf, uint64(b.length))
+	for i, word := range b.set[:b.wordCount()] {
+		binaryOrder.PutUint64(buf[wordBytes*(i+1):], word)
 	}
 
-	// URLEncode all bytes
-	return json.Marshal(base64Encoding.EncodeToString(buffer.Bytes()))
+	// Neither supported base64 alphabet needs JSON escaping.
+	out := make([]byte, base64Encoding.EncodedLen(len(buf))+2)
+	out[0], out[len(out)-1] = '"', '"'
+	base64Encoding.Encode(out[1:], buf)
+	return out, nil
 }
 
 // UnmarshalJSON unmarshals a BitSet from JSON created using MarshalJSON
@@ -1839,7 +1846,7 @@ func (b *BitSet) DepositTo(mask *BitSet, dst *BitSet) {
 	panicIfNull(mask)
 	panicIfNull(dst)
 
-	if len(dst.set) == 0 || len(mask.set) == 0 || len(b.set) == 0 {
+	if dst.length == 0 || len(mask.set) == 0 || len(b.set) == 0 {
 		return
 	}
 
@@ -1849,10 +1856,19 @@ func (b *BitSet) DepositTo(mask *BitSet, dst *BitSet) {
 		length = len(dst.set)
 	}
 
-	// Process each word
+	// FromWithLength may include padding words beyond the destination length.
+	last := int((dst.length - 1) >> log2WordSize)
+	if length > last+1 {
+		length = last + 1
+	}
 	for i := 0; i < length; i++ {
-		if mask.set[i] == 0 {
+		m := mask.set[i]
+		if m == 0 {
 			continue // Skip words with no bits to deposit
+		}
+
+		if i == last && !dst.isLenExactMultiple() {
+			m &= allBits >> (wordSize - wordsIndex(dst.length))
 		}
 
 		// Calculate source word index
@@ -1873,7 +1889,7 @@ func (b *BitSet) DepositTo(mask *BitSet, dst *BitSet) {
 		}
 
 		// Deposit bits according to mask
-		dst.set[i] = (dst.set[i] &^ mask.set[i]) | pdep(sourceBits, mask.set[i])
+		dst.set[i] = (dst.set[i] &^ m) | pdep(sourceBits, m)
 		inPos += uint(bits.OnesCount64(mask.set[i]))
 	}
 }

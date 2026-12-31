@@ -185,7 +185,8 @@ type Client struct {
 }
 
 type AcquireTokenOptions struct {
-	claims string
+	claims       string
+	forceRefresh bool
 }
 
 type ClientOption func(*Client)
@@ -197,6 +198,27 @@ type AcquireTokenOption func(o *AcquireTokenOptions)
 func WithClaims(claims string) AcquireTokenOption {
 	return func(o *AcquireTokenOptions) {
 		o.claims = claims
+	}
+}
+
+// WithForceRefresh bypasses the cached access token, as if it had expired, for a
+// [Client.AcquireToken] call when forceRefresh is true.
+//
+// This is useful when a resource provider responds with HTTP 401 to indicate that
+// authentication must happen again. Inspect the resource's WWW-Authenticate response
+// headers for a "claims" parameter. If present, pass the decoded claims challenge to
+// [WithClaims], which also bypasses the cache, to respond to that specific challenge.
+//
+// When no claims challenge is returned, use WithForceRefresh to request authentication
+// again. It can also be useful after new roles or permissions have been provisioned.
+// Do not overuse this option: frequent forced authentication requests can cause
+// Microsoft Entra ID to throttle your application.
+//
+// False preserves the default cache behavior. This option does not invalidate caches
+// maintained by the managed identity service or other libraries.
+func WithForceRefresh(forceRefresh bool) AcquireTokenOption {
+	return func(o *AcquireTokenOptions) {
+		o.forceRefresh = forceRefresh
 	}
 }
 
@@ -387,7 +409,7 @@ var now = time.Now
 // Acquires tokens from the configured managed identity on an azure resource.
 //
 // Resource: scopes application is requesting access to
-// Options: [WithClaims]
+// Options: [WithClaims], [WithForceRefresh]
 func (c Client) AcquireToken(ctx context.Context, resource string, options ...AcquireTokenOption) (AuthResult, error) {
 	resource = strings.TrimSuffix(resource, "/.default")
 	o := AcquireTokenOptions{}
@@ -396,8 +418,8 @@ func (c Client) AcquireToken(ctx context.Context, resource string, options ...Ac
 	}
 	c.authParams.Scopes = []string{resource}
 
-	// ignore cached access tokens when given claims
-	if o.claims == "" {
+	// ignore cached access tokens when given claims or when explicitly requested
+	if o.claims == "" && !o.forceRefresh {
 		stResp, err := cacheManager.Read(ctx, c.authParams)
 		if err != nil {
 			return AuthResult{}, err

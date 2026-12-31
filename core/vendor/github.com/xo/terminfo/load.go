@@ -17,10 +17,28 @@ var termCache = struct {
 	db: make(map[string]*Terminfo),
 }
 
+// sourceFiles are the files that Load reads when no directory holds the
+// entry. NetBSD has the first one and FreeBSD has the second one, and neither
+// has a directory of compiled entries.
+var sourceFiles = []string{
+	"/usr/share/misc/terminfo",
+	"/usr/share/misc/termcap",
+}
+
+// addToCache adds ti to the cache under each of its names.
+func addToCache(ti *Terminfo) {
+	termCache.Lock()
+	defer termCache.Unlock()
+	for _, n := range ti.Names {
+		termCache.db[n] = ti
+	}
+}
+
 // Load follows the behavior described in terminfo(5) to find correct the
 // terminfo file using the name, reads the file and then returns a Terminfo
-// struct that describes the file. It returns ErrFileNotFound when no
-// directory holds the file.
+// struct that describes the file. When no directory holds the file, Load reads
+// the entry from the text files of NetBSD and FreeBSD, as OpenSource does. It
+// returns ErrFileNotFound when it finds no entry.
 //
 // Load caches each entry that it reads, and returns the same *Terminfo to
 // every caller. A caller must not change the returned value or its maps,
@@ -56,6 +74,12 @@ func Load(name string) (*Terminfo, error) {
 			return nil, err
 		} else if err == nil {
 			return ti, nil
+		}
+	}
+	for _, file := range sourceFiles {
+		ti, err := OpenSource(file, name)
+		if err == nil || !errors.Is(err, ErrFileNotFound) {
+			return ti, err
 		}
 	}
 	return nil, ErrFileNotFound

@@ -233,30 +233,48 @@ func (t *Terminal) Start() error {
 		timer := time.NewTimer(t.opts.EventTimeout)
 		timeout := time.Now().Add(t.opts.EventTimeout)
 
+		handleInput := func(data []byte) {
+			if evs.interruptsReply(buf, data) {
+				sendEvents(buf, true)
+				buf = nil
+			}
+			buf = append(buf, data...)
+			n := sendEvents(buf, false)
+			timeout = time.Now().Add(t.opts.EventTimeout)
+			timer.Stop()
+			if n > 0 {
+				buf = buf[min(n, len(buf)):]
+			}
+			if len(buf) > 0 {
+				timer.Reset(t.opts.EventTimeout)
+			}
+		}
+
 		for {
 			select {
 			case <-t.donec:
 				return nil
 			case <-timer.C:
-				expired := len(buf) > 0 && time.Now().After(timeout)
+				// The rest of the sequence can be waiting already when the
+				// loop is late to see the timeout.
+				select {
+				case data := <-bufc:
+					handleInput(data)
+					continue
+				default:
+				}
+
+				expired := len(buf) > 0 && time.Now().After(timeout) && !evs.waitsForReply(buf)
 				n := sendEvents(buf, expired)
 				if n > 0 {
 					buf = buf[min(n, len(buf)):]
 				}
-				if len(buf) > 0 {
+				// Nothing times out in an open paste, it needs more input.
+				if len(buf) > 0 && evs.paste == nil {
 					timer.Reset(t.opts.EventTimeout)
 				}
 			case data := <-bufc:
-				buf = append(buf, data...)
-				n := sendEvents(buf, false)
-				timeout = time.Now().Add(t.opts.EventTimeout)
-				timer.Stop()
-				if n > 0 {
-					buf = buf[min(n, len(buf)):]
-				}
-				if len(buf) > 0 {
-					timer.Reset(t.opts.EventTimeout)
-				}
+				handleInput(data)
 			}
 		}
 	})

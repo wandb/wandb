@@ -413,6 +413,9 @@ func StyleDiff(from, to *Style) string {
 	return b.String()
 }
 
+// colorEqual reports whether a terminal shows c and o as the same color. The
+// terminal draws a palette color from the user's theme, so one equals only the
+// same palette entry, never the RGB value it has by default.
 func colorEqual(c, o color.Color) bool {
 	if c == nil && o == nil {
 		return true
@@ -420,9 +423,23 @@ func colorEqual(c, o color.Color) bool {
 	if c == nil || o == nil {
 		return false
 	}
+	if ci, oi := paletteIndex(c), paletteIndex(o); ci >= 0 || oi >= 0 {
+		return ci == oi
+	}
 	cr, cg, cb, ca := c.RGBA()
 	or, og, ob, oa := o.RGBA()
 	return cr == or && cg == og && cb == ob && ca == oa
+}
+
+// paletteIndex returns the palette entry c selects, or -1 for any other color.
+func paletteIndex(c color.Color) int {
+	switch c := c.(type) {
+	case ansi.BasicColor:
+		return int(c)
+	case ansi.IndexedColor:
+		return int(c)
+	}
+	return -1
 }
 
 // IsZero returns true if the style is empty.

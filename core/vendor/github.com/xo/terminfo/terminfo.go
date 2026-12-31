@@ -40,6 +40,29 @@ const (
 	ErrEmptyTermName Error = "empty term name"
 	// ErrFileNotFound is the file not found error.
 	ErrFileNotFound Error = "file not found"
+	// ErrInvalidUse is the error for a "use" or "tc" capability in a source
+	// file that names an entry that is not in the file, or that includes
+	// itself.
+	ErrInvalidUse Error = "invalid use"
+	// ErrInvalidNumber is the invalid number error.
+	ErrInvalidNumber Error = "invalid number"
+	// ErrInvalidCharacter is the error for text in a source file that is not
+	// a capability.
+	ErrInvalidCharacter Error = "invalid character"
+	// ErrInvalidEscape is the error for an escape in a source file, such as
+	// \8, that has no meaning.
+	ErrInvalidEscape Error = "invalid escape"
+	// ErrInvalidType is the error for a capability in a source file with a
+	// value of another type.
+	ErrInvalidType Error = "invalid type"
+	// ErrMissingBackslash is the error for a line of a termcap entry that
+	// does not end with a backslash, although the entry goes on.
+	ErrMissingBackslash Error = "missing backslash"
+	// ErrMissingSeparator is the error for a capability in a source file with
+	// no comma or colon after it.
+	ErrMissingSeparator Error = "missing separator"
+	// ErrNoTermcap is the error for a string that termcap cannot express.
+	ErrNoTermcap Error = "no termcap form"
 	// ErrInvalidTermProgramVersion is the invalid TERM_PROGRAM_VERSION error.
 	ErrInvalidTermProgramVersion Error = "invalid TERM_PROGRAM_VERSION"
 )
@@ -64,6 +87,8 @@ type Terminfo struct {
 	StringsM map[int]bool
 	// ExtBools are the extended bool capabilities.
 	ExtBools map[int]bool
+	// ExtBoolsM are the missing extended bool capabilities.
+	ExtBoolsM map[int]bool
 	// ExtBoolNames is the map of extended bool capabilities to their index.
 	ExtBoolNames map[int][]byte
 	// ExtNums are the extended num capabilities.
@@ -76,6 +101,9 @@ type Terminfo struct {
 	ExtStringsM map[int]bool
 	// ExtStringNames is the map of extended string capabilities to their index.
 	ExtStringNames map[int][]byte
+
+	// acs is acs_chars in the order of the entry, for Encode.
+	acs []byte
 }
 
 // Decode decodes the terminfo data contained in buf.
@@ -146,6 +174,7 @@ func Decode(buf []byte) (*Terminfo, error) {
 		NumsM:    numsM,
 		Strings:  strs,
 		StringsM: strsM,
+		acs:      d.acs,
 	}
 	// at the end of file, so no extended caps
 	if d.pos >= d.n {
@@ -165,7 +194,7 @@ func Decode(buf []byte) (*Terminfo, error) {
 		return nil, ErrInvalidExtendedHeader
 	}
 	// read extended bool caps
-	ti.ExtBools, _, err = d.readBools(eh[fieldExtBoolCount])
+	ti.ExtBools, ti.ExtBoolsM, err = d.readBools(eh[fieldExtBoolCount])
 	if err != nil {
 		return nil, err
 	}
@@ -242,12 +271,7 @@ func Open(dir, name string) (*Terminfo, error) {
 	}
 	// save original file name
 	ti.File = filename
-	// add to cache
-	termCache.Lock()
-	for _, n := range ti.Names {
-		termCache.db[n] = ti
-	}
-	termCache.Unlock()
+	addToCache(ti)
 	return ti, nil
 }
 
@@ -390,8 +414,14 @@ func (ti *Terminfo) Puts(w io.Writer, s string, lines, baud int) (int, error) {
 	var buf []byte
 	var n int
 	for i := 0; i < len(s); i++ {
-		if s[i] != '$' || i+1 == len(s) || s[i+1] != '<' {
+		if s[i] != '$' || i+1 == len(s) {
 			buf = append(buf, s[i])
+			continue
+		}
+		if s[i+1] != '<' {
+			// as in ncurses, the byte after a '$' does not start a marker
+			buf = append(buf, s[i], s[i+1])
+			i++
 			continue
 		}
 		// a marker starts with a digit or a '.', and ends with a '>'

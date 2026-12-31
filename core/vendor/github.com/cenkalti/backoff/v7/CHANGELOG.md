@@ -5,6 +5,64 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.1.5] - 2026-12-27
+
+### Fixed
+
+- `NewTicker` with a nil `BackOff` uses `NewExponentialBackOff`, the same default as `Retry`. Previously it panicked. ([#214](https://github.com/cenkalti/backoff/pull/214))
+
+## [7.1.4] - 2026-12-26
+
+### Fixed
+
+- `WithMaxElapsedTime` with a negative duration, such as `time.Until` a deadline that has passed, counts as a limit already reached: the operation runs once and is not retried. Previously a negative duration disabled the limit. ([#212](https://github.com/cenkalti/backoff/pull/212))
+- `ExponentialBackOff` grows a tiny interval by at least 1ns per step. Previously truncation could leave it unchanged, for example 1ns × 1.5, so it never grew. ([#210](https://github.com/cenkalti/backoff/pull/210))
+- `Retry` ignores nil options, and `WithBackOff(nil)` keeps the current policy. Previously both panicked. ([#213](https://github.com/cenkalti/backoff/pull/213))
+
+## [7.1.3] - 2026-12-25
+
+### Fixed
+
+- `LastError` returns the context's cause when retrying stopped because the context ended. Previously it returned the last operation error, which hid the cancellation or deadline from callers.
+
+## [7.1.2] - 2026-12-25
+
+### Fixed
+
+- `Permanent` returns an error that is already permanent unchanged. Previously `Permanent(Permanent(err))` nested the internal marker, which leaked into `RetryError.LastErr`: `LastError` still matched `ErrPermanent`, and passing it to an outer `Retry` stopped that one immediately. ([#206](https://github.com/cenkalti/backoff/pull/206))
+
+## [7.1.1] - 2026-12-23
+
+### Fixed
+
+- `ExponentialBackOff` treats a `MaxInterval` of zero or below as no cap, as `Reset` already did. Previously zero kept the interval at `InitialInterval`, and a negative value made every delay after the first zero. ([#205](https://github.com/cenkalti/backoff/pull/205))
+- `ExponentialBackOff` treats an `InitialInterval` of zero or below as `DefaultInitialInterval`. Previously every delay was zero and never grew, so a struct literal that omitted the field retried in a tight loop.
+- `ConstantBackOff` returns zero for a negative `Interval`. Previously an `Interval` of -1ns equaled `Stop` and ended retries after the first failure.
+
+## [7.1.0] - 2026-12-21
+
+### Added
+
+- `LastError` returns the operation's last error from a `*RetryError`, and any other error unchanged. Use it where callers should see the operation's own error.
+
+## [7.0.5] - 2026-12-21
+
+### Fixed
+
+- `ExponentialBackOff` treats a `Multiplier` below 1 (or NaN) as 1, so the interval stays constant. Previously a value below 1 shrank the interval toward zero, where it reset, and a negative value jumped straight to `MaxInterval`.
+
+## [7.0.4] - 2026-12-21
+
+### Fixed
+
+- `WithMaxElapsedTime` now counts time spent in `WithNotify`: the remaining budget is rechecked after `Notify` returns, so a slow notifier can no longer cause an attempt past the limit. ([#200](https://github.com/cenkalti/backoff/issues/200))
+- `ExponentialBackOff` caps the first interval at `MaxInterval`. Previously the first delay used `InitialInterval` uncapped, even when it was larger than `MaxInterval`. ([#202](https://github.com/cenkalti/backoff/pull/202))
+- `ExponentialBackOff` no longer returns a negative delay, which could equal `Stop` and end `Retry` early. A negative interval or a NaN `RandomizationFactor` now yields zero. ([#203](https://github.com/cenkalti/backoff/pull/203))
+
+### Changed
+
+- `RandomizationFactor` is limited to [0, 1]: a larger value acts as 1, and a negative value disables randomization. ([#203](https://github.com/cenkalti/backoff/pull/203))
+
 ## [7.0.3] - 2026-11-01
 
 ### Fixed

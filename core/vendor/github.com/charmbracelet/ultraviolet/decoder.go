@@ -361,8 +361,9 @@ func (p *EventDecoder) parseCsi(b []byte) (int, Event) {
 	if i >= len(b) || b[i] < 0x40 || b[i] > 0x7E {
 		// Special case for URxvt keys
 		// CSI <number> $ is an invalid sequence, but URxvt uses it for
-		// shift modified keys.
-		if intermed == '$' && b[i-1] == '$' {
+		// shift modified keys. They have one parameter, unlike a mode report
+		// that is missing its final byte.
+		if intermed == '$' && b[i-1] == '$' && paramsLen == 1 {
 			buf := slices.Clone(b[:i-1])
 			n, ev := p.parseCsi(append(buf, '~'))
 			if k, ok := ev.(KeyPressEvent); ok {
@@ -815,6 +816,13 @@ func (p *EventDecoder) parseOsc(b []byte) (int, Event) {
 	case ansi.CAN, ansi.SUB:
 		return i, ignoredEvent(b[:i])
 	case ansi.ESC:
+		if i >= len(b) && cmd != -1 && (start != 0 || end != 2) {
+			// The input ends between the ESC and the backslash of an ST.
+			// A read boundary can fall there in any long sequence, so
+			// it's incomplete until more input says otherwise. Without a
+			// command it's an alt+] key and an escape key instead.
+			return i, incompleteEvent(b[:i])
+		}
 		if i >= len(b) || b[i] != '\\' {
 			if cmd == -1 || (start == 0 && end == 2) {
 				return 2, defaultKey()
@@ -909,6 +917,10 @@ func (p *EventDecoder) parseStTerminated(intro8, intro7 byte, fn func([]byte) Ev
 		case ansi.CAN, ansi.SUB:
 			return i, ignoredEvent(b[:i])
 		case ansi.ESC:
+			if i >= len(b) && start != end {
+				// Incomplete, as in parseOsc.
+				return i, incompleteEvent(b[:i])
+			}
 			if i >= len(b) || b[i] != '\\' {
 				if start == end {
 					return defaultKey(b)
@@ -943,9 +955,12 @@ func (p *EventDecoder) parseStTerminated(intro8, intro7 byte, fn func([]byte) Ev
 }
 
 func (p *EventDecoder) parseDcs(b []byte) (int, Event) {
+	defaultKey := func() KeyPressEvent {
+		return KeyPressEvent{Code: unicode.ToLower(rune(b[1])), Mod: ModShift | ModAlt}
+	}
 	if len(b) == 2 && b[0] == ansi.ESC {
 		// short cut if this is an alt+P key
-		return 2, KeyPressEvent{Code: unicode.ToLower(rune(b[1])), Mod: ModShift | ModAlt}
+		return 2, defaultKey()
 	}
 
 	var params [16]ansi.Param
@@ -959,6 +974,11 @@ func (p *EventDecoder) parseDcs(b []byte) (int, Event) {
 	}
 	if i < len(b) && b[i-1] == ansi.ESC && b[i] == 'P' {
 		i++
+	}
+
+	if i == 2 && b[i] == ansi.ESC && (len(b) == 3 || b[3] != '\\') {
+		// An alt+P key and the start of another one.
+		return 2, defaultKey()
 	}
 
 	// initial DCS byte
