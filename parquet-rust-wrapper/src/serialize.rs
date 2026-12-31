@@ -1,8 +1,8 @@
 use std::io;
 
-use arrow::array::{
+use arrow_array::cast::AsArray;
+use arrow_array::{
     Array,
-    AsArray,
     BooleanArray,
     Float32Array,
     Float64Array,
@@ -20,7 +20,8 @@ use arrow::array::{
     UInt64Array,
     downcast_dictionary_array,
 };
-use arrow::datatypes::{ArrowNativeType, DataType};
+use arrow_buffer::ArrowNativeType;
+use arrow_schema::DataType;
 
 /// Type tags for the binary wire format between Rust and Go.
 pub const TYPE_NULL: u8 = 0;

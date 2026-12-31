@@ -1,16 +1,19 @@
-use std::ffi::{CStr, CString};
+use std::ffi::{c_char, CStr, CString};
 use std::fs::File;
 use parquet::arrow::arrow_reader::{
     ParquetRecordBatchReader,
     ParquetRecordBatchReaderBuilder,
 };
 use parquet::arrow::ProjectionMask;
-use arrow::array::{downcast_primitive_array, Array, AsArray, RecordBatch};
-use arrow::datatypes::{ArrowNativeType, DataType, Float32Type, Float64Type};
+use arrow_array::cast::AsArray;
+use arrow_array::{downcast_primitive_array, Array, BooleanArray, RecordBatch};
+use arrow_array::types::{Float32Type, Float64Type};
+use arrow_buffer::ArrowNativeType;
+use arrow_schema::DataType;
 
 mod httpfile;
 pub mod serialize;
-pub use httpfile::HttpFileReader;  // Export for testing
+pub use httpfile::{register_http_reader, HttpFileReader};
 
 const STEP_COLUMN_NAME: &str = "_step";
 
@@ -37,10 +40,10 @@ pub struct ReaderHandle {
 /// This function is unsafe because it dereferences raw pointers
 #[no_mangle]
 pub unsafe extern "C" fn create_reader(
-    file_path_or_url: *const libc::c_char,
-    column_names: *const *const libc::c_char,
+    file_path_or_url: *const c_char,
+    column_names: *const *const c_char,
     num_columns: usize,
-    out_error: *mut *mut libc::c_char,
+    out_error: *mut *mut c_char,
 ) -> *mut ReaderHandle {
     // Convert the file path from C string to Rust string
     let file_path_cstr = unsafe { CStr::from_ptr(file_path_or_url) };
@@ -228,7 +231,7 @@ pub unsafe extern "C" fn reader_scan_step_range(
     min_step: i64,
     max_step: i64,
     out_result: *mut StepScanResult,
-) -> *const libc::c_char {
+) -> *const c_char {
     if reader_ptr.is_null() {
         return error_to_c_string("Null reader pointer provided");
     }
@@ -333,10 +336,10 @@ pub unsafe extern "C" fn reader_scan_step_range(
         }
 
         // Build the filter mask from the vec
-        let filter_mask = arrow::array::BooleanArray::from(filter_mask_vec);
+        let filter_mask = BooleanArray::from(filter_mask_vec);
 
         // Apply the filter to get matching rows
-        let filtered_batch = match arrow::compute::filter_record_batch(&batch, &filter_mask) {
+        let filtered_batch = match arrow_select::filter::filter_record_batch(&batch, &filter_mask) {
             Ok(b) => b,
             Err(e) => {
                 return error_to_c_string(&format!("Failed to filter batch: {}", e));
@@ -428,7 +431,7 @@ pub unsafe extern "C" fn free_buffer(buffer_ptr: *mut Vec<u8>) {
 /// - Must only be called with pointers returned from this library
 /// - Must only be called once per pointer
 #[no_mangle]
-pub unsafe extern "C" fn free_string(s: *mut libc::c_char) {
+pub unsafe extern "C" fn free_string(s: *mut c_char) {
     if !s.is_null() {
         let _ = CString::from_raw(s);
     }
@@ -450,7 +453,7 @@ pub unsafe extern "C" fn free_reader(reader_ptr: *mut ReaderHandle) {
     }
 }
 
-fn error_to_c_string(error: &str) -> *mut libc::c_char {
+fn error_to_c_string(error: &str) -> *mut c_char {
     let error_json = format!(r#"{{"error":"{}"}}"#, error.replace('"', "\\\""));
     match CString::new(error_json) {
         Ok(cstring) => cstring.into_raw(),
