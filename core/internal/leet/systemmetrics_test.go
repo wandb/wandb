@@ -124,3 +124,45 @@ func TestUnitFormat(t *testing.T) {
 		require.Equal(t, tc.want, got, "val: %.6g, unit: %q", tc.val, tc.unit)
 	}
 }
+
+func BenchmarkMatchMetricDef(b *testing.B) {
+	keys := []string{
+		"cpu",
+		"proc.cpu.threads",
+		"gpu.0.memoryAllocatedBytes",
+		"gpu.process.2.temp/l:rank1",
+		"disk.nvme0n1.writeBps",
+		"tpu.hloExecTiming.tensor_core_0.meanUs",
+		"trn.12.neuroncore_memory_usage.constants",
+		"unknown",
+	}
+	for i := 0; b.Loop(); i++ {
+		leet.MatchMetricDef(keys[i%len(keys)])
+	}
+}
+
+func TestMatchMetricDefLabelsAndDeviceIDs(t *testing.T) {
+	require.Same(
+		t,
+		leet.MatchMetricDef("gpu.1.temp"),
+		leet.MatchMetricDef("/gpu.01.temp/l:worker.0"),
+	)
+	require.Equal(
+		t,
+		"TPU HLO Exec Timing",
+		leet.MatchMetricDef("tpu.hloExecTiming.tensor_core_0.meanUs").Name,
+	)
+	require.Equal(t, "Disk I/O Total", leet.MatchMetricDef("disk.nvme0n1.in/l:node").Name)
+
+	for _, key := range []string{
+		"gpu.temp",
+		"gpu..temp",
+		"gpu.-1.temp",
+		"gpu.0.temp/l:",
+		"disk..out",
+		"disk.sda.readBps/l:node",
+		"tpu.hloExecTiming.",
+	} {
+		require.Nil(t, leet.MatchMetricDef(key), key)
+	}
+}
