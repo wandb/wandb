@@ -287,6 +287,26 @@ def test_json_dumps_safer_uses_wandb_encoder_default():
     assert json.loads(encoded) == {"obj": {"value": 7}}
 
 
+def test_json_friendly_converts_frozenset():
+    data, converted = util.json_friendly(frozenset(["a", "b"]))
+    assert isinstance(data, tuple)
+    assert set(data) == {"a", "b"}
+    assert converted
+
+    val = util.json_friendly_val(
+        {"tags": frozenset(["a", "b"]), "nested": [frozenset([1])]}
+    )
+    dumped = json.loads(json.dumps(val))
+    assert set(dumped["tags"]) == {"a", "b"}
+    assert dumped["nested"] == [[1]]
+
+    encoded = util.json_dumps_safer({"tags": frozenset(["a", "b"])})
+    assert set(json.loads(encoded)["tags"]) == {"a", "b"}
+
+    artifact = wandb.Artifact("a", "x", metadata={"tags": frozenset(["a", "b"])})
+    assert set(artifact.metadata["tags"]) == {"a", "b"}
+
+
 ###############################################################################
 # Test util.image_from_docker_args
 ###############################################################################
