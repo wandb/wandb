@@ -674,7 +674,7 @@ def capture(
     gen_kwargs = _validate_generate_kwargs(generate_kwargs)
     model_id, model_revision = _infer_model_identity(model)
     run_id = str(getattr(run, "id", "") or getattr(run, "name", "") or "local-run")
-    resolved_target_run = target_run or str(getattr(run, "path", "") or run_id)
+    resolved_target_run = target_run or run_id
 
     prepared_probes = [
         _prepare_probe(idx, row, tokenizer, chat_template_kwargs)

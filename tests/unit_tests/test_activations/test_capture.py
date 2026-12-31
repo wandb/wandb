@@ -316,7 +316,7 @@ def test_capture_end_to_end_two_steps_drift_and_cleanup(
         (art0.snapshot_dir / REGISTRATION_FILENAME).read_text(encoding="utf-8")
     )
     assert reg0["step"] == 0
-    assert reg0["target_run"] == "acme/demo/run-e2e"
+    assert reg0["target_run"] == "run-e2e"
     assert reg0["layers"] == [0, 2]
     assert reg0["layer_drift"] == []
     assert res0 is not None
@@ -403,6 +403,9 @@ def test_capture_validates_generate_kwargs_and_accepts_jsonl_and_offline(
     probes.to_jsonl(jsonl_path)
 
     offline_run = _FakeRun(tmp_path, offline=True, run_id="run-offline")
+    # Offline runs without an entity expose a 2-segment run.path; default
+    # target_run must stay bare run_id so wandb sync to any entity/project works.
+    offline_run.path = "demo/run-offline"
 
     for bad_kwargs, match in (
         ({"return_dict_in_generate": False}, "return_dict_in_generate"),
@@ -433,6 +436,11 @@ def test_capture_validates_generate_kwargs_and_accepts_jsonl_and_offline(
     assert res.artifact_id is None
     art, _ = offline_run.logged[0]
     assert art.waited is False
+    assert art.snapshot_dir is not None
+    reg_offline = json.loads(
+        (art.snapshot_dir / REGISTRATION_FILENAME).read_text(encoding="utf-8")
+    )
+    assert reg_offline["target_run"] == "run-offline"
 
 
 def test_capture_clamps_fp16_overflow_and_handles_nonfinite_cka(
