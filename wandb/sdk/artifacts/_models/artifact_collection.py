@@ -32,7 +32,7 @@ class ArtifactCollectionData(ArtifactsBase):
     id: str = Field(frozen=True, repr=False)
     """The encoded GraphQL ID for this object."""
 
-    name: str = Field(min_length=1)  # Disallow empty strings
+    name: str
     """The name of this collection."""
 
     type: str
@@ -82,9 +82,14 @@ class ArtifactCollectionData(ArtifactsBase):
     versions within the collection.
     """
 
-    @field_validator("name", mode="plain")
+    @field_validator("name", mode="after")
     def _validate_name(cls, v: str) -> str:
+        """Validate the name after pydantic's own string validation."""
         from wandb.sdk.artifacts._validators import validate_artifact_name
+
+        # Check if the string is empty or whitespace
+        if not v.strip():
+            raise ValueError("Artifact collection name cannot be empty or whitespace")
 
         return validate_artifact_name(v)
 
