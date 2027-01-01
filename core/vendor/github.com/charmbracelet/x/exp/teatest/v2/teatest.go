@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"sync"
 	"syscall"
 	"testing"
@@ -290,6 +291,10 @@ func (tm *TestModel) GetProgram() *tea.Program {
 // You can update the golden files by running your tests with the -update flag.
 func RequireEqualOutput(tb testing.TB, out []byte) {
 	tb.Helper()
+	if runtime.GOOS == "windows" {
+		// golden does this to the golden file, so the output has to match.
+		out = bytes.ReplaceAll(out, []byte("\r\n"), []byte("\n"))
+	}
 	golden.RequireEqualEscape(tb, out, true) //nolint:staticcheck
 }
 

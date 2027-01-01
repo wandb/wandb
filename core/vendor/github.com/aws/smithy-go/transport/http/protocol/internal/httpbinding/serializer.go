@@ -167,11 +167,9 @@ func (s *ShapeSerializer) setBody(body io.Reader, contentType string) error {
 	if s.request.Header.Get("Content-Type") == "" {
 		s.request.Header.Set("Content-Type", contentType)
 	}
-	sreq, err := s.request.SetStream(body)
-	if err != nil {
+	if err := s.request.SetStreamNoClone(body); err != nil {
 		return fmt.Errorf("set stream: %w", err)
 	}
-	*s.request = *sreq
 	return nil
 }
 

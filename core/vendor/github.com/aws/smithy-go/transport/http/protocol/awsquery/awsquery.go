@@ -93,12 +93,10 @@ func (p *Protocol) SerializeRequest(
 		return &smithy.SerializationError{Err: err}
 	}
 
-	sreq, err := req.SetStream(bytes.NewReader(ss.Bytes()))
-	if err != nil {
+	if err := req.SetStreamNoClone(bytes.NewReader(ss.Bytes())); err != nil {
 		return fmt.Errorf("set stream: %w", err)
 	}
 
-	*req = *sreq
 	return nil
 }
 

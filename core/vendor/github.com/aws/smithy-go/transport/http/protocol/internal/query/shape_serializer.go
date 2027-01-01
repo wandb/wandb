@@ -169,12 +169,20 @@ var unreserved = func() (t [256]bool) {
 	return t
 }()
 
+// escapeGrowth is how many bytes escaping adds to each byte.
+var escapeGrowth = func() (t [256]uint8) {
+	for c := range t {
+		if c != ' ' && !unreserved[c] {
+			t[c] = 2
+		}
+	}
+	return t
+}()
+
 func escapedLen(s string) int {
 	n := len(s)
 	for i := 0; i < len(s); i++ {
-		if c := s[i]; c != ' ' && !unreserved[c] {
-			n += 2
-		}
+		n += int(escapeGrowth[s[i]])
 	}
 	return n
 }
@@ -182,15 +190,21 @@ func escapedLen(s string) int {
 // appendQueryEscape appends s escaped as [net/url.QueryEscape] would.
 func appendQueryEscape(dst []byte, s string) []byte {
 	const hex = "0123456789ABCDEF"
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case unreserved[c]:
-			dst = append(dst, c)
-		case c == ' ':
+	for len(s) > 0 {
+		i := 0
+		for i < len(s) && unreserved[s[i]] {
+			i++
+		}
+		dst = append(dst, s[:i]...)
+		if i == len(s) {
+			break
+		}
+		if c := s[i]; c == ' ' {
 			dst = append(dst, '+')
-		default:
+		} else {
 			dst = append(dst, '%', hex[c>>4], hex[c&0x0f])
 		}
+		s = s[i+1:]
 	}
 	return dst
 }
