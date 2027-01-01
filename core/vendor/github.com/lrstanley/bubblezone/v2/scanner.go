@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	eof = 1
+	eof = -1
 )
 
 type stateFn func(*scanner) stateFn

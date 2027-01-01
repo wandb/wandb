@@ -1,3 +1,18 @@
+# Release (2026-12-31)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.34.0
+  * **Feature**: Various serde performance improvements:
+
+- Add Request.SetStreamNoClone and use it in the schema-serde protocols, so serialization no longer clones the request.
+- Build the awsJson Content-Type header value once per protocol.
+- Speed up escaping of awsQuery and ec2Query request bodies.
+  * **Bug Fix**: Fix event stream operations blocking forever when they fail before any request is sent, such as on a credentials or input validation error. The error is now returned.
+  * **Bug Fix**: Return an error from event stream readers when the response ends partway through a message or the connection breaks, instead of treating it as the end of the stream. `Decoder.Decode` now returns `io.ErrUnexpectedEOF` for a truncated message.
+
 # Release (2026-12-28.2)
 
 ## General Highlights

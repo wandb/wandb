@@ -111,7 +111,7 @@ func (c *Codec) DeserializeEventMessage(schema *smithy.Schema, types *smithy.Typ
 	for {
 		msg, err := decoder.Decode(r, nil)
 		if err != nil {
-			if isEOF(err) {
+			if err == io.EOF {
 				return nil, io.EOF
 			}
 			return nil, fmt.Errorf("decode event: %w", err)
@@ -286,8 +286,4 @@ func deserializeError(msg *eventstream.Message) error {
 		Code:    code,
 		Message: message,
 	}
-}
-
-func isEOF(err error) bool {
-	return err == io.EOF || err == io.ErrUnexpectedEOF
 }

@@ -122,8 +122,20 @@ func (r *Request) IsStreamSeekable() bool {
 // ContentLength is set to the stream's length when it can be determined, and
 // left unchanged otherwise.
 func (r *Request) SetStream(reader io.Reader) (rc *Request, err error) {
-	rc = r.Clone()
+	return setStream(r, r.Clone(), reader)
+}
 
+// SetStreamNoClone is like SetStream, but sets the stream on the request itself
+// instead of returning a modified clone. If it returns an error, the request may
+// have been partially modified.
+func (r *Request) SetStreamNoClone(reader io.Reader) error {
+	_, err := setStream(r, r, reader)
+	return err
+}
+
+// setStream sets the stream on rc, which is either a clone of r or r itself,
+// and returns the request SetStream returns for that outcome.
+func setStream(r, rc *Request, reader io.Reader) (*Request, error) {
 	if reader == http.NoBody {
 		reader = nil
 	}
@@ -160,7 +172,7 @@ func (r *Request) SetStream(reader io.Reader) (rc *Request, err error) {
 		rc.ContentLength = n
 	}
 
-	return rc, err
+	return rc, nil
 }
 
 // Build returns a build standard HTTP request value from the Smithy request.

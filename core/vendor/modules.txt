@@ -157,8 +157,8 @@ github.com/GoogleCloudPlatform/opentelemetry-operations-go/internal/resourcemapp
 ## explicit; go 1.22.5
 github.com/Khan/genqlient/generate
 github.com/Khan/genqlient/graphql
-# github.com/NimbleMarkets/ntcharts/v2 v2.12.0
-## explicit; go 1.26.8
+# github.com/NimbleMarkets/ntcharts/v2 v2.13.0
+## explicit; go 1.27.0
 github.com/NimbleMarkets/ntcharts/v2/canvas
 github.com/NimbleMarkets/ntcharts/v2/canvas/graph
 github.com/NimbleMarkets/ntcharts/v2/canvas/runes
@@ -310,7 +310,7 @@ github.com/aws/aws-sdk-go-v2/service/sts
 github.com/aws/aws-sdk-go-v2/service/sts/internal/endpoints
 github.com/aws/aws-sdk-go-v2/service/sts/schemas
 github.com/aws/aws-sdk-go-v2/service/sts/types
-# github.com/aws/smithy-go v1.33.1
+# github.com/aws/smithy-go v1.34.0
 ## explicit; go 1.25
 github.com/aws/smithy-go
 github.com/aws/smithy-go/auth
@@ -388,7 +388,7 @@ github.com/charmbracelet/x/ansi/sixel
 # github.com/charmbracelet/x/exp/golden v0.1.0
 ## explicit; go 1.24.0
 github.com/charmbracelet/x/exp/golden
-# github.com/charmbracelet/x/exp/teatest/v2 v2.0.0-20261229072030-eaea41f9e878
+# github.com/charmbracelet/x/exp/teatest/v2 v2.0.0-20270101075653-9e3abdd2788f
 ## explicit; go 1.24.2
 github.com/charmbracelet/x/exp/teatest/v2
 # github.com/charmbracelet/x/term v0.2.2
@@ -597,7 +597,7 @@ github.com/klauspost/compress/zstd/internal/xxhash
 ## explicit; go 1.11
 github.com/kylelemons/godebug/diff
 github.com/kylelemons/godebug/pretty
-# github.com/lrstanley/bubblezone/v2 v2.0.1
+# github.com/lrstanley/bubblezone/v2 v2.0.2
 ## explicit; go 1.26.0
 github.com/lrstanley/bubblezone/v2
 # github.com/lucasb-eyer/go-colorful v1.5.0
