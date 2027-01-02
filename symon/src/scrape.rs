@@ -594,23 +594,29 @@ impl Collector for Scraper {
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect();
         let result = query_dcgm(&self.client, &request.dcgm_exporter, &headers).await;
-        let Some(samples) = self.check(&request.dcgm_exporter, result) else {
-            return;
-        };
-        let gpus: Vec<GpuNvidiaInfo> = samples
-            .into_iter()
-            .filter(|sample| !sample.model_name.is_empty() && !sample.uuid.is_empty())
-            .map(|sample| GpuNvidiaInfo {
-                name: sample.model_name,
-                uuid: sample.uuid,
-                ..Default::default()
-            })
-            .collect();
-        if let Some(first) = gpus.first() {
-            metadata.gpu_count = gpus.len() as u32;
-            metadata.gpu_type = first.name.clone();
-            metadata.gpu_nvidia.extend(gpus);
+        if let Some(samples) = self.check(&request.dcgm_exporter, result) {
+            record_dcgm_gpus(metadata, &samples);
         }
+    }
+}
+
+/// A GPU can appear in several queries. Keep the first complete entry for each UUID.
+fn record_dcgm_gpus(metadata: &mut EnvironmentRecord, samples: &[GpuSample]) {
+    let mut seen = HashSet::new();
+    let gpus: Vec<GpuNvidiaInfo> = samples
+        .iter()
+        .filter(|sample| !sample.model_name.is_empty() && !sample.uuid.is_empty())
+        .filter(|sample| seen.insert(&sample.uuid))
+        .map(|sample| GpuNvidiaInfo {
+            name: sample.model_name.clone(),
+            uuid: sample.uuid.clone(),
+            ..Default::default()
+        })
+        .collect();
+    if let Some(first) = gpus.first() {
+        metadata.gpu_count = gpus.len() as u32;
+        metadata.gpu_type = first.name.clone();
+        metadata.gpu_nvidia.extend(gpus);
     }
 }
 
@@ -718,6 +724,32 @@ untyped_metric 3
             "https://host:9400/metrics"
         );
         assert_eq!(redact("not a url secret"), "<invalid URL>");
+    }
+
+    #[test]
+    fn dcgm_metadata_counts_each_gpu_once_across_queries() {
+        let sample = |name: &str, uuid: &str| GpuSample {
+            name: name.into(),
+            uuid: uuid.into(),
+            model_name: "H100".into(),
+            index: "0".into(),
+            label: String::new(),
+            value: 50.0,
+        };
+        let samples = [
+            sample("DCGM_FI_DEV_GPU_TEMP", "GPU-a"),
+            sample("DCGM_FI_DEV_GPU_TEMP", "GPU-b"),
+            sample("DCGM_FI_DEV_POWER_USAGE", "GPU-a"),
+        ];
+        let mut metadata = EnvironmentRecord::default();
+        record_dcgm_gpus(&mut metadata, &samples);
+        assert_eq!(metadata.gpu_count, 2);
+        let ids: Vec<_> = metadata
+            .gpu_nvidia
+            .iter()
+            .map(|gpu| gpu.uuid.as_str())
+            .collect();
+        assert_eq!(ids, ["GPU-a", "GPU-b"]);
     }
 
     #[test]
