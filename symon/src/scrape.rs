@@ -550,7 +550,13 @@ impl Collector for Scraper {
                 let client = self.client_for(headers).clone();
                 let exporter = exporter.clone();
                 let headers = headers.clone();
-                tokio::spawn(async move { query_dcgm(&client, &exporter, &headers).await })
+                // Every subscriber waits for this sweep. All queries to one
+                // exporter share the same timeout.
+                tokio::spawn(async move {
+                    tokio::time::timeout(TIMEOUT, query_dcgm(&client, &exporter, &headers))
+                        .await
+                        .map_err(|_| "DCGM exporter timed out")?
+                })
             })
             .collect();
 
